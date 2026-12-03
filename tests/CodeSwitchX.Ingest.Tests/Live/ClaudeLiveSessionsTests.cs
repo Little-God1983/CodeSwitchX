@@ -1,4 +1,5 @@
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Tests;
 using Microsoft.Extensions.Logging;
@@ -290,6 +291,31 @@ public class ClaudeLiveSessionsTests : IDisposable
         Record(21688, Issues, "codeswitchx-ea", status: status);
 
         _live.ShowsPrompt(Issues).ShouldBe(shows);
+    }
+
+    [Theory]
+    [InlineData("\"status\":\"waiting\",\"waitingFor\":\"permission prompt\"", ChatTabStatus.Waiting)]
+    [InlineData("\"status\":\"busy\"", ChatTabStatus.Busy)]
+    [InlineData("\"status\":\"idle\"", ChatTabStatus.Idle)]
+    [InlineData("\"status\":\"something new\"", null)]
+    [InlineData("\"other\":1", null)]
+    public void A_chat_s_tab_status_is_its_record_s(string status, ChatTabStatus? expected)
+    {
+        Record(21688, Issues, "codeswitchx-ea", status: status);
+
+        _live.StatusOf(Issues).ShouldBe(expected);
+        _live.StatusOf("not-a-chat").ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("\"pid\":\"21688\"", null)]
+    [InlineData("\"updatedAt\":\"2026-12-03T18:21:31Z\"", ChatTabStatus.Busy)]
+    public void A_number_written_as_text_does_not_throw(string changed, ChatTabStatus? expected)
+    {
+        // The engine's sweep asks from a timer, where an exception would end the app. The last of two equal names counts.
+        Record(21688, Issues, "codeswitchx-ea", status: "\"status\":\"busy\"," + changed);
+
+        _live.StatusOf(Issues).ShouldBe(expected);
     }
 
     [Fact]
