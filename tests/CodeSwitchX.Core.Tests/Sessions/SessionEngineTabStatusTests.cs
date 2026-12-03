@@ -135,6 +135,138 @@ public sealed class SessionEngineTabStatusTests : IDisposable
     }
 
     [Fact]
+    public void A_busy_chat_whose_last_line_is_a_result_is_working()
+    {
+        // Steps run side by side, and the first result is in; or Claude thinks for a while.
+        _tabs.Status = ChatTabStatus.Busy;
+
+        _engine.Apply(QuietStep(TimeSpan.FromMinutes(2)) with { InferredSignal = SessionSignal.Stop, PendingToolUse = false });
+        Sweep(TimeSpan.FromMinutes(1));
+
+        State.ShouldBe(SessionState.Working);
+        _changes.ShouldNotContain(c => c.Current.State == SessionState.Idle, "Raven would say it finished");
+    }
+
+    [Fact]
+    public void A_prompt_open_beside_a_step_whose_result_is_in_is_waiting()
+    {
+        _tabs.Status = ChatTabStatus.Waiting;
+        _engine.Apply(QuietStep(TimeSpan.Zero) with { InferredSignal = SessionSignal.ToolUse, PendingToolUse = false });
+
+        Sweep(TimeSpan.FromSeconds(15));
+
+        State.ShouldBe(SessionState.Waiting);
+    }
+
+    [Fact]
+    public void A_waiting_chat_answered_while_the_app_was_down_does_not_finish_while_its_tab_is_busy()
+    {
+        // The result of a step beside the one that asked came in before the app closed, so no step counts as open.
+        _tabs.Status = ChatTabStatus.Busy;
+        _engine.Restore([Stored(SessionState.Waiting, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, WaitingAgents = "main" }]);
+
+        Sweep(TimeSpan.FromSeconds(5));
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Working);
+        _changes.ShouldNotContain(c => c.Current.State == SessionState.Idle);
+    }
+
+    [Theory]
+    [InlineData(ChatTabStatus.Busy, SessionState.Working)]
+    [InlineData(ChatTabStatus.Waiting, SessionState.Waiting)]
+    [InlineData(ChatTabStatus.Idle, SessionState.Idle)]
+    [InlineData(null, SessionState.Idle)]
+    public void A_quiet_working_chat_comes_back_as_its_tab_says(ChatTabStatus? status, SessionState expected)
+    {
+        _tabs.Status = status;
+        _engine.Restore([Stored(SessionState.Working, ago: TimeSpan.FromMinutes(2)) with { ClaudePid = 7 }]);
+
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void The_end_of_a_job_does_not_end_a_turn_its_tab_is_busy_with()
+    {
+        // The turn was over when the app closed; the user began another meanwhile, which is in a long command.
+        _tabs.Status = ChatTabStatus.Busy;
+        var over = _time.GetUtcNow().AddMinutes(-11);
+        _engine.Restore([Stored(SessionState.Working, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, OpenJobs = ["job1"], TurnOverAt = over }]);
+        _engine.Apply(QuietStep(TimeSpan.Zero) with { InferredSignal = SessionSignal.ToolUse, JobsEnded = [new BackgroundJobEvent("job1", _time.GetUtcNow())] });
+        _engine.Get("s1")!.JobsEndedAt.ShouldNotBeNull();
+
+        _time.Advance(SessionEngine.JobEndSettle);
+        _engine.Apply(QuietStep(TimeSpan.Zero) with { AgentId = "a1", InferredSignal = SessionSignal.ToolUse, PendingToolUse = null });
+        Sweep(TimeSpan.FromSeconds(1)); // a sub-agent wrote just now
+        State.ShouldBe(SessionState.Working);
+
+        Sweep(TimeSpan.FromMinutes(3));
+        State.ShouldBe(SessionState.Working);
+
+        _tabs.Status = ChatTabStatus.Idle;
+        Sweep(TimeSpan.FromSeconds(5));
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_sweep_before_the_first_transcript_read_does_not_end_the_turn_that_reacts_to_a_job()
+    {
+        _tabs.Status = ChatTabStatus.Busy;
+        _engine.Restore([Stored(SessionState.Waiting, ago: TimeSpan.FromMinutes(11)) with
+        {
+            ClaudePid = 7, WaitingAgents = "main", JobsEndedAt = _time.GetUtcNow().AddMinutes(-5),
+        }]);
+
+        Sweep(TimeSpan.FromSeconds(5));
+        _engine.Get("s1")!.JobsEndedAt.ShouldBe(_time.GetUtcNow(), "the wait for the reacting turn begins with the answer");
+        _engine.Apply(QuietStep(TimeSpan.FromMinutes(2)) with { LastRequestAt = _time.GetUtcNow().AddMinutes(-2) });
+        Sweep(TimeSpan.FromMinutes(3));
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    [Fact]
+    public void An_idle_tab_does_not_end_a_chat_that_holds_a_job()
+    {
+        _tabs.Status = ChatTabStatus.Idle;
+        _engine.Restore([Stored(SessionState.Working, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, OpenJobs = ["job1"] }]);
+        var since = _engine.Get("s1")!.StateSince;
+
+        Sweep(TimeSpan.FromMinutes(1));
+
+        State.ShouldBe(SessionState.Working);
+        _engine.Get("s1")!.StateSince.ShouldBe(since);
+    }
+
+    [Fact]
+    public void A_chat_that_just_wrote_is_working_whatever_its_tab_said_a_moment_ago()
+    {
+        _tabs.Status = ChatTabStatus.Idle;
+        _engine.Apply(QuietStep(TimeSpan.Zero) with { InferredSignal = SessionSignal.ToolUse });
+
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    [Fact]
+    public void A_hook_that_comes_while_the_tabs_are_read_goes_before_them()
+    {
+        _engine.Restore([Stored(SessionState.Waiting, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, WaitingAgents = "main" }]);
+        _tabs.Status = ChatTabStatus.Busy;
+        _tabs.DuringRead = () => _engine.Apply(new HookEvent
+        {
+            SessionId = "s1", EventName = "PermissionRequest", Signal = SessionSignal.Notification, At = _time.GetUtcNow(), ToolName = "AskUserQuestion",
+        });
+
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Waiting);
+    }
+
+    [Fact]
     public void Without_a_record_a_quiet_step_is_still_taken_for_a_prompt()
     {
         _engine.Apply(QuietStep(TimeSpan.FromMinutes(2)));
@@ -191,9 +323,12 @@ public sealed class SessionEngineTabStatusTests : IDisposable
 
         public int Asked { get; private set; }
 
+        public Action? DuringRead { get; set; }
+
         public ChatTabStatus? StatusOf(string sessionId)
         {
             Asked++;
+            DuringRead?.Invoke();
             return Status;
         }
     }

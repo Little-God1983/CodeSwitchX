@@ -266,7 +266,7 @@ public sealed class ClaudeLiveSessions : IChatTabs
             using var document = JsonDocument.Parse(stream);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("pid", out var pid) || !pid.TryGetInt32(out var id)
+                || !root.TryGetProperty("pid", out var pid) || pid.ValueKind != JsonValueKind.Number || !pid.TryGetInt32(out var id)
                 || Text(root, "sessionId") is not { Length: > 0 } sessionId
                 || Text(root, "name") is not { Length: > 0 } name)
             {
@@ -287,7 +287,7 @@ public sealed class ClaudeLiveSessions : IChatTabs
                 return null;
             }
 
-            var updatedAt = root.TryGetProperty("updatedAt", out var at) && at.TryGetInt64(out var ms) ? ms : 0;
+            var updatedAt = root.TryGetProperty("updatedAt", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetInt64(out var ms) ? ms : 0;
             return new Record(id, sessionId, name, updatedAt, processStart.Value, Text(root, "status"), Text(root, "cwd"),
                 Text(root, "messagingSocketPath"));
         }

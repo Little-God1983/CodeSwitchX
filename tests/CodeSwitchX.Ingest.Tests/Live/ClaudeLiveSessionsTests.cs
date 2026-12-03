@@ -307,6 +307,17 @@ public class ClaudeLiveSessionsTests : IDisposable
         _live.StatusOf("not-a-chat").ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("\"pid\":\"21688\"", null)]
+    [InlineData("\"updatedAt\":\"2026-12-03T18:21:31Z\"", ChatTabStatus.Busy)]
+    public void A_number_written_as_text_does_not_throw(string changed, ChatTabStatus? expected)
+    {
+        // The engine's sweep asks from a timer, where an exception would end the app. The last of two equal names counts.
+        Record(21688, Issues, "codeswitchx-ea", status: "\"status\":\"busy\"," + changed);
+
+        _live.StatusOf(Issues).ShouldBe(expected);
+    }
+
     [Fact]
     public void A_chat_not_open_in_a_tab_tells_nothing_of_its_prompts()
     {

@@ -126,7 +126,9 @@ public sealed class SessionEngine : IDisposable
                 // A chat still running a foreground command or holding a job has said all it will say until that is over. Any
                 // other quiet Working chat may have lost its Stop while the app was closed, and no later line would tell.
                 var runsTool = corrected.AwaitingToolResult && corrected.ClaudePid is not null;
-                if (corrected.State == SessionState.Working && now - corrected.LastEventAt > _options.InferredIdleAfter && !runsTool && corrected.OpenJobs.Count == 0)
+                // Unless its tab says a turn runs or a prompt is open (#456): the first sweep then takes the state from the tab.
+                if (corrected.State == SessionState.Working && now - corrected.LastEventAt > _options.InferredIdleAfter && !runsTool && corrected.OpenJobs.Count == 0
+                    && _tabs?.StatusOf(corrected.SessionId) is not (ChatTabStatus.Busy or ChatTabStatus.Waiting))
                 {
                     corrected = corrected with { State = SessionState.Idle, StateSince = now };
                 }
@@ -786,9 +788,10 @@ public sealed class SessionEngine : IDisposable
     {
         ArgumentNullException.ThrowIfNull(u);
 
-        // A step with no result and no new line is a prompt waiting, or only a long command: the chat's tab knows which (#456).
-        // Asked outside the lock, as it reads files, and only while no hook told of the chat.
-        var tab = u.InferredSignal == SessionSignal.Notification && Get(u.SessionId) is not { HookSeen: true } ? _tabs?.StatusOf(u.SessionId) : null;
+        // Quiet is a prompt waiting, a long command or thought, or the turn's end: the chat's tab knows which (#456). Asked
+        // outside the lock, as it reads files, and only while no hook told of the chat.
+        var tab = u.InferredSignal is SessionSignal.Notification or SessionSignal.Stop && !u.Historical && Get(u.SessionId) is not { HookSeen: true }
+            ? _tabs?.StatusOf(u.SessionId) : null;
         if (tab is { } status)
         {
             u = u with { InferredSignal = SignalOf(status) };
@@ -989,11 +992,11 @@ public sealed class SessionEngine : IDisposable
                     SessionState.Idle when quiet >= _options.StaleAfter => SessionSignal.StaleTimeout,
                     // Only an unknown hook event leaves a session in Starting; nothing else would ever move it.
                     SessionState.Starting when quiet >= _options.InferredIdleAfter => SessionSignal.Stop,
+                    // Before the guesses below. Asked again whether the tab decides: a hook may have spoken since the tabs were read.
+                    SessionState.Working or SessionState.Waiting when tabs.TryGetValue(s.SessionId, out var tab) && TabDecides(s, now) =>
+                        SessionStateMachine.Next(s.State, SignalOf(tab)) != s.State ? SignalOf(tab) : null,
                     // From the end itself (#390): a background agent's steps, which keep the wait, must not put it off either.
                     SessionState.Working when s.JobsEndedAt is { } ended && now - ended >= JobEndSettle => SessionSignal.Stop,
-                    // Asked again whether the tab decides: a hook may have spoken since the tabs were read.
-                    SessionState.Working or SessionState.Waiting when tabs.TryGetValue(s.SessionId, out var tab) && TabDecides(s, quiet) =>
-                        SessionStateMachine.Next(s.State, SignalOf(tab)) != s.State ? SignalOf(tab) : null,
                     SessionState.Working when !s.HookSeen && !s.RestoredWorking && s.OpenJobs.Count == 0 && quiet >= _options.InferredIdleAfter =>
                         s.AwaitingToolResult ? SessionSignal.Notification : SessionSignal.Stop,
                     SessionState.Waiting when !s.HookSeen && s.ClaudePid is null && quiet >= _options.StaleAfter => SessionSignal.Stop,
@@ -1022,7 +1025,7 @@ public sealed class SessionEngine : IDisposable
         }
 
         var now = _time.GetUtcNow();
-        foreach (var s in Snapshots.Where(s => TabDecides(s, now - s.LastEventAt)))
+        foreach (var s in Snapshots.Where(s => TabDecides(s, now)))
         {
             if (_tabs.StatusOf(s.SessionId) is { } status)
             {
@@ -1034,12 +1037,15 @@ public sealed class SessionEngine : IDisposable
     }
 
     /// <summary>
-    /// Whether the chat's tab tells its state (#456): no hook spoke in this run, and it waits, or is quiet in the middle of a
-    /// step. Never once a hook spoke: a question Raven holds keeps the chat Waiting while its tab shows none and is busy.
+    /// Whether the chat's tab tells its state (#456): no hook spoke in this run, and it waits, or it works with no job open and
+    /// is quiet or done waiting for the turn that reacts to its last job. Whether a step is open does not matter: of steps
+    /// side by side, the first result clears that. Never once a hook spoke: a question Raven holds keeps the chat Waiting
+    /// while its tab shows none and is busy.
     /// </summary>
-    private bool TabDecides(SessionSnapshot s, TimeSpan quiet) =>
+    private bool TabDecides(SessionSnapshot s, DateTimeOffset now) =>
         !s.HookSeen && (s.State == SessionState.Waiting
-            || (s.State == SessionState.Working && s.AwaitingToolResult && s.OpenJobs.Count == 0 && quiet >= _options.InferredIdleAfter));
+            || (s.State == SessionState.Working && s.OpenJobs.Count == 0
+                && (now - s.LastEventAt >= _options.InferredIdleAfter || (s.JobsEndedAt is { } ended && now - ended >= JobEndSettle))));
 
     private static SessionSignal SignalOf(ChatTabStatus tab) => tab switch
     {
