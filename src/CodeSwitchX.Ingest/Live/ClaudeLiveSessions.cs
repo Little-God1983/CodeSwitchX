@@ -21,7 +21,7 @@ namespace CodeSwitchX.Ingest.Live;
 /// without one). The engine also keeps a process it may not open as alive, which is right for not flagging a chat Errored and
 /// wrong for naming one to send to (a chat of the user's can always be opened).
 /// </remarks>
-public sealed class ClaudeLiveSessions
+public sealed class ClaudeLiveSessions : IChatTabs
 {
     /// <summary>How long one read of the folder serves: the Yard's tools ask for every chat at once.</summary>
     internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(1);
@@ -42,6 +42,10 @@ public sealed class ClaudeLiveSessions
 
     /// <summary>The status of a chat that waits on the user (seen with 2.1.287: <c>"waitingFor": "permission prompt"</c> with it).</summary>
     private const string WaitingStatus = "waiting";
+
+    private const string BusyStatus = "busy";
+
+    private const string IdleStatus = "idle";
 
     private readonly string _directory;
     private readonly Func<int, long?> _startOf;
@@ -94,13 +98,27 @@ public sealed class ClaudeLiveSessions
     /// question): false when it works or idles; null when it is not open in a tab or its record says no status. Read like
     /// <see cref="NameOf"/>, at most once a <see cref="MaxAge"/>. Any thread; never throws.
     /// </summary>
-    public bool? ShowsPrompt(string sessionId)
+    public bool? ShowsPrompt(string sessionId) => StatusTextOf(sessionId) is { } status ? status == WaitingStatus : null;
+
+    /// <summary>
+    /// What the chat's VS Code tab does now, by its record's status; null when it is not open in a tab, or its record says no
+    /// status known here. Read like <see cref="ShowsPrompt"/>. Any thread; never throws.
+    /// </summary>
+    public ChatTabStatus? StatusOf(string sessionId) => StatusTextOf(sessionId) switch
+    {
+        WaitingStatus => ChatTabStatus.Waiting,
+        BusyStatus => ChatTabStatus.Busy,
+        IdleStatus => ChatTabStatus.Idle,
+        _ => null,
+    };
+
+    private string? StatusTextOf(string sessionId)
     {
         lock (_gate)
         {
             Refresh();
 
-            return _records.GetValueOrDefault(sessionId)?.FirstOrDefault(Runs)?.Status is { } status ? status == WaitingStatus : null;
+            return _records.GetValueOrDefault(sessionId)?.FirstOrDefault(Runs)?.Status;
         }
     }
 

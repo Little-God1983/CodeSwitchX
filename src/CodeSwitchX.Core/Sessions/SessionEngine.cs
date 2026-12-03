@@ -44,13 +44,14 @@ public sealed class SessionEngine : IDisposable
     /// <summary>How often a lookup that cannot tell yet is tried for one claude before the chat keeps what it has.</summary>
     internal const int MaxWindowTries = 5;
     private readonly IIdeWindows? _windows;
+    private readonly IChatTabs? _tabs;
     private const int OpenToolsKept = 32;
     private readonly List<IDisposable> _subscriptions = [];
     private ITimer? _sweepTimer;
     private long _version;
 
     public SessionEngine(IEventBus bus, IWorkspaceResolver resolver, TimeProvider time, ILogger<SessionEngine> logger,
-        SessionEngineOptions? options = null, IProcessProbe? probe = null, IIdeWindows? windows = null)
+        SessionEngineOptions? options = null, IProcessProbe? probe = null, IIdeWindows? windows = null, IChatTabs? tabs = null)
     {
         _bus = bus;
         _resolver = resolver;
@@ -59,6 +60,7 @@ public sealed class SessionEngine : IDisposable
         _options = options ?? new SessionEngineOptions();
         _probe = probe;
         _windows = windows;
+        _tabs = tabs;
     }
 
     public IReadOnlyCollection<SessionSnapshot> Snapshots
@@ -783,6 +785,15 @@ public sealed class SessionEngine : IDisposable
     public void Apply(TranscriptUpdate u)
     {
         ArgumentNullException.ThrowIfNull(u);
+
+        // A step with no result and no new line is a prompt waiting, or only a long command: the chat's tab knows which (#456).
+        // Asked outside the lock, as it reads files, and only while no hook told of the chat.
+        var tab = u.InferredSignal == SessionSignal.Notification && Get(u.SessionId) is not { HookSeen: true } ? _tabs?.StatusOf(u.SessionId) : null;
+        if (tab is { } status)
+        {
+            u = u with { InferredSignal = SignalOf(status) };
+        }
+
         lock (_gate)
         {
             var previous = _sessions.GetValueOrDefault(u.SessionId);
@@ -814,7 +825,7 @@ public sealed class SessionEngine : IDisposable
                 {
                     stateSince = after != state ? activityAt : stateSince;
                     state = after;
-                    answeredByLines = true;
+                    answeredByLines = tab is null; // told by the tab, the step may well run on
                 }
             }
             else if (!u.Interrupted && !s.HookSeen && u.InferredSignal is { } signal && SessionStateMachine.TryNext(state, signal, out var next))
@@ -961,10 +972,12 @@ public sealed class SessionEngine : IDisposable
     /// "Working" only means "the transcript was written recently", so a quiet inferred Working chat becomes Waiting when
     /// its last assistant message left a tool call unanswered (the spec's permission-prompt case) and Idle otherwise.
     /// Waiting never decays on the idle timer; an inferred Waiting chat with no known claude process gives up after the
-    /// stale window, while one with a PID is left to the liveness monitor.
+    /// stale window, while one with a PID is left to the liveness monitor. Where the chat is open in a VS Code tab, what
+    /// Claude Code says of the tab goes before all these guesses (#456): a long command is as quiet as a permission prompt.
     /// </summary>
     public void SweepStale()
     {
+        var tabs = AskTabs();
         lock (_gate)
         {
             var now = _time.GetUtcNow();
@@ -978,6 +991,9 @@ public sealed class SessionEngine : IDisposable
                     SessionState.Starting when quiet >= _options.InferredIdleAfter => SessionSignal.Stop,
                     // From the end itself (#390): a background agent's steps, which keep the wait, must not put it off either.
                     SessionState.Working when s.JobsEndedAt is { } ended && now - ended >= JobEndSettle => SessionSignal.Stop,
+                    // Asked again whether the tab decides: a hook may have spoken since the tabs were read.
+                    SessionState.Working or SessionState.Waiting when tabs.TryGetValue(s.SessionId, out var tab) && TabDecides(s, quiet) =>
+                        SessionStateMachine.Next(s.State, SignalOf(tab)) != s.State ? SignalOf(tab) : null,
                     SessionState.Working when !s.HookSeen && !s.RestoredWorking && s.OpenJobs.Count == 0 && quiet >= _options.InferredIdleAfter =>
                         s.AwaitingToolResult ? SessionSignal.Notification : SessionSignal.Stop,
                     SessionState.Waiting when !s.HookSeen && s.ClaudePid is null && quiet >= _options.StaleAfter => SessionSignal.Stop,
@@ -995,6 +1011,42 @@ public sealed class SessionEngine : IDisposable
             }
         }
     }
+
+    /// <summary>What Claude Code says of the tabs of the chats it decides for (<see cref="TabDecides"/>). Reads files, so outside <see cref="_gate"/>.</summary>
+    private Dictionary<string, ChatTabStatus> AskTabs()
+    {
+        var known = new Dictionary<string, ChatTabStatus>(StringComparer.Ordinal);
+        if (_tabs is null)
+        {
+            return known;
+        }
+
+        var now = _time.GetUtcNow();
+        foreach (var s in Snapshots.Where(s => TabDecides(s, now - s.LastEventAt)))
+        {
+            if (_tabs.StatusOf(s.SessionId) is { } status)
+            {
+                known[s.SessionId] = status;
+            }
+        }
+
+        return known;
+    }
+
+    /// <summary>
+    /// Whether the chat's tab tells its state (#456): no hook spoke in this run, and it waits, or is quiet in the middle of a
+    /// step. Never once a hook spoke: a question Raven holds keeps the chat Waiting while its tab shows none and is busy.
+    /// </summary>
+    private bool TabDecides(SessionSnapshot s, TimeSpan quiet) =>
+        !s.HookSeen && (s.State == SessionState.Waiting
+            || (s.State == SessionState.Working && s.AwaitingToolResult && s.OpenJobs.Count == 0 && quiet >= _options.InferredIdleAfter));
+
+    private static SessionSignal SignalOf(ChatTabStatus tab) => tab switch
+    {
+        ChatTabStatus.Waiting => SessionSignal.Notification,
+        ChatTabStatus.Busy => SessionSignal.ToolUse,
+        _ => SessionSignal.Stop,
+    };
 
     public void ReResolveWorkspaces()
     {
@@ -1085,13 +1137,22 @@ public sealed class SessionEngine : IDisposable
             _mainTurns.Remove(sessionId); // a chat whose process went gets no SessionEnd to clear it
         }
 
+        var now = _time.GetUtcNow();
+        var turnOver = over ? null : previous.TurnOverAt;
+        if (next == SessionState.Idle && previous.OpenJobs.Count > 0)
+        {
+            // The turn is over, as the chat's tab tells it (#456), but a job goes on.
+            next = SessionState.Working;
+            turnOver ??= now;
+        }
+
         Commit(previous, previous with
         {
             State = next,
-            StateSince = since ?? _time.GetUtcNow(),
+            StateSince = since ?? now,
             OpenJobs = over && previous.OpenJobs.Count > 0 ? [] : previous.OpenJobs,
-            TurnOverAt = over ? null : previous.TurnOverAt,
-            JobsEndedAt = next == SessionState.Idle || over ? null : previous.JobsEndedAt,
+            TurnOverAt = turnOver,
+            JobsEndedAt = over ? null : WaitAfter(previous.State, next, previous.OpenJobs, previous.JobsEndedAt, now),
             KeepAliveTurn = KeepAliveGoesOn(previous),
         });
     }

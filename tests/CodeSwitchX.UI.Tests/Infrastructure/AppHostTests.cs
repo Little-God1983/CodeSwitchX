@@ -1,6 +1,8 @@
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Api;
+using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
@@ -9,6 +11,7 @@ using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Infrastructure;
 
@@ -77,6 +80,30 @@ public class AppHostTests
 
         var levels = host.Services.GetRequiredService<AudioLevels>();
         (levels.Voice, levels.Sounds).ShouldBe((0.25f, 0f));
+    }
+
+    /// <summary>#456: the engine's parameter is optional, so without its registration every long command would silently look like a prompt again after a restart.</summary>
+    [Fact]
+    public void The_engine_asks_Claude_Codes_own_records_what_a_tab_does()
+    {
+        var builder = Builder();
+        using (var host = builder.Build())
+        {
+            host.Services.GetRequiredService<IChatTabs>().ShouldBeSameAs(host.Services.GetRequiredService<ClaudeLiveSessions>());
+        }
+
+        var tabs = Substitute.For<IChatTabs>();
+        builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(tabs));
+        using var replaced = builder.Build();
+        var now = TimeProvider.System.GetUtcNow();
+
+        replaced.Services.GetRequiredService<SessionEngine>().Apply(new TranscriptUpdate
+        {
+            SessionId = "s1", TranscriptPath = "p", ObservedAt = now, LastActivityAt = now.AddMinutes(-2), InferredSignal = SessionSignal.Notification, PendingToolUse = true,
+        });
+
+        tabs.Received().StatusOf("s1");
     }
 
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>
