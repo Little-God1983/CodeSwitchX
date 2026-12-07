@@ -166,6 +166,119 @@ public sealed class SessionEngineTabTurnTests : IDisposable
     }
 
     [Fact]
+    public void A_job_start_told_after_the_tab_ended_the_turn_opens_nothing()
+    {
+        // The relay of the step that started the server lands after the turn's Stop (#397), and after a sweep took the tab's word.
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("PreToolUse", SessionSignal.ToolUse, toolName: "Bash", toolUseId: "start", after: TimeSpan.FromSeconds(4));
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(10));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMilliseconds(80));
+        Sweep(TimeSpan.FromMilliseconds(500));
+
+        Hook("PostToolUse", SessionSignal.ToolUse, toolName: "Bash", toolUseId: "start", backgroundJob: "server", after: TimeSpan.FromMilliseconds(400));
+        Sweep(TimeSpan.FromSeconds(5));
+        Sweep(TimeSpan.FromSeconds(10));
+
+        State.ShouldBe(SessionState.Idle);
+        _changes.Count(c => c.Previous?.State == SessionState.Working && c.Current.State == SessionState.Idle).ShouldBe(1, "Raven tells the end once");
+    }
+
+    [Fact]
+    public void A_job_start_read_from_the_lines_after_the_tab_ended_the_turn_opens_nothing()
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(10));
+        var started = _time.GetUtcNow().AddSeconds(-2);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMilliseconds(80));
+        Sweep(TimeSpan.FromSeconds(1));
+
+        _engine.Apply(Lines() with { JobsStarted = [new BackgroundJobEvent("server", started)] });
+        Sweep(TimeSpan.FromSeconds(15));
+
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.OpenJobs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_job_started_by_a_later_turn_holds_the_chat_again()
+    {
+        TurnWithJob("server");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMilliseconds(80));
+        Sweep(TimeSpan.FromSeconds(5));
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        TurnWithJob("agent1");
+
+        State.ShouldBe(SessionState.Working);
+        _engine.Get("s1")!.OpenJobs.ShouldBe(["agent1"]);
+    }
+
+    [Fact]
+    public void A_stop_is_not_undone_by_a_busy_word_while_other_stop_hooks_still_run()
+    {
+        // Claude Code writes idle only once all its Stop hooks are done, and another one may take a while.
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+
+        Sweep(TimeSpan.FromSeconds(15));
+        Sweep(TimeSpan.FromSeconds(30));
+
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_chat_left_finished_while_its_tab_stays_busy_works_again_after_a_while()
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+
+        Sweep(SessionEngine.TabBusyQuiet);
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    [Fact]
+    public void A_turn_the_tab_ends_after_a_long_quiet_is_idle_not_stale()
+    {
+        // A tool call ran for 35 minutes without a hook, and the user pressed Esc: the interrupt's line cannot move a Stale chat.
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("PreToolUse", SessionSignal.ToolUse, toolName: "mcp__slow", toolUseId: "slow", after: TimeSpan.FromSeconds(3));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
+        Sweep(TimeSpan.FromMinutes(35));
+        State.ShouldBe(SessionState.Working);
+
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+        Sweep(TimeSpan.FromSeconds(1));
+
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.StateSince.ShouldBe(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public void A_chat_held_by_a_background_command_comes_back_idle_after_a_restart()
+    {
+        // Else the first sweep ends it, and Raven tells every such chat finished just after the start.
+        var idleSince = _time.GetUtcNow().AddMinutes(-11);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, idleSince);
+        var at = _time.GetUtcNow().AddMinutes(-12);
+        _engine.Restore([new SessionSnapshot
+        {
+            SessionId = "s1", State = SessionState.Working, StartedAt = at, LastEventAt = at, StateSince = at, ClaudePid = 7, OpenJobs = ["server"], TurnOverAt = at,
+        }]);
+
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.StateSince.ShouldBe(idleSince);
+        _engine.Get("s1")!.OpenJobs.ShouldBeEmpty();
+        _engine.Get("s1")!.TurnOverAt.ShouldBeNull();
+
+        _changes.Clear();
+        Sweep(TimeSpan.FromSeconds(5));
+        _changes.ShouldNotContain(c => c.Previous != null && c.Previous.State != c.Current.State, "nothing to tell");
+    }
+
+    [Fact]
     public void Without_a_record_a_job_holds_the_chat_as_before()
     {
         TurnWithJob("server");

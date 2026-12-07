@@ -47,6 +47,9 @@ public sealed class ClaudeLiveSessions : IChatTabs
 
     private const string IdleStatus = "idle";
 
+    /// <summary>Idle with a background command running (2.1.337's terminal REPL): no turn runs, nor any agent (#458).</summary>
+    private const string ShellStatus = "shell";
+
     private readonly string _directory;
     private readonly Func<int, long?> _startOf;
     private readonly TimeProvider _time;
@@ -124,7 +127,7 @@ public sealed class ClaudeLiveSessions : IChatTabs
         {
             WaitingStatus => ChatTabStatus.Waiting,
             BusyStatus => ChatTabStatus.Busy,
-            IdleStatus => ChatTabStatus.Idle,
+            IdleStatus or ShellStatus => ChatTabStatus.Idle,
             _ => null,
         };
         return status is { } known ? new ChatTab(known, record!.StatusSince) : null;

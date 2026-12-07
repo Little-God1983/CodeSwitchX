@@ -298,6 +298,7 @@ public class ClaudeLiveSessionsTests : IDisposable
     [InlineData("\"status\":\"waiting\",\"waitingFor\":\"permission prompt\"", ChatTabStatus.Waiting)]
     [InlineData("\"status\":\"busy\"", ChatTabStatus.Busy)]
     [InlineData("\"status\":\"idle\"", ChatTabStatus.Idle)]
+    [InlineData("\"status\":\"shell\"", ChatTabStatus.Idle)]
     [InlineData("\"status\":\"something new\"", null)]
     [InlineData("\"other\":1", null)]
     public void A_chat_s_tab_status_is_its_record_s(string status, ChatTabStatus? expected)
