@@ -126,11 +126,21 @@ public sealed class SessionEngine : IDisposable
                 // A chat still running a foreground command or holding a job has said all it will say until that is over. Any
                 // other quiet Working chat may have lost its Stop while the app was closed, and no later line would tell.
                 var runsTool = corrected.AwaitingToolResult && corrected.ClaudePid is not null;
+                var tab = corrected.State == SessionState.Working ? _tabs?.TabOf(corrected.SessionId) : null;
                 // Unless its tab says a turn runs or a prompt is open (#456): the first sweep then takes the state from the tab.
                 if (corrected.State == SessionState.Working && now - corrected.LastEventAt > _options.InferredIdleAfter && !runsTool && corrected.OpenJobs.Count == 0
-                    && _tabs?.StatusOf(corrected.SessionId) is not (ChatTabStatus.Busy or ChatTabStatus.Waiting))
+                    && tab?.Status is not (ChatTabStatus.Busy or ChatTabStatus.Waiting))
                 {
                     corrected = corrected with { State = SessionState.Idle, StateSince = now };
+                }
+                else if (corrected.State == SessionState.Working && corrected.OpenJobs.Count > 0 && tab is { Status: ChatTabStatus.Idle } idle)
+                {
+                    // Its jobs are background commands (#458): idle since its tab said so, not since the restart, which is no news.
+                    var since = idle.Since is { } said && said > corrected.LastEventAt && said <= now ? said : corrected.LastEventAt;
+                    corrected = corrected with
+                    {
+                        State = SessionState.Idle, StateSince = since, LastEventAt = since, TurnOverAt = null, OpenJobs = EndJobsLocked(corrected, since),
+                    };
                 }
 
                 if (corrected.State == SessionState.Working && runsTool)
@@ -202,6 +212,24 @@ public sealed class SessionEngine : IDisposable
     /// <summary>The jobs each chat's hooks or transcript told the end of, since its process started: a start told after one opens nothing. Under <see cref="_gate"/>.</summary>
     private readonly Dictionary<string, RecentIds> _endedJobs = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Per chat, when its tab last said idle (#458): a job started before that ran no agent, as an agent keeps the tab busy, so a
+    /// start told after, of a step begun before, is a background command's. Under <see cref="_gate"/>.
+    /// </summary>
+    private readonly Dictionary<string, DateTimeOffset> _tabEnded = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Per chat, the jobs its tab ended as background commands (#458): the turn that reacts to such a job's end has no prompt
+    /// hook, and one that only replies no step either; its lines tell it. Under <see cref="_gate"/>.
+    /// </summary>
+    private readonly Dictionary<string, RecentIds> _tabEndedJobs = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How long the tab's idle word must have held before it ends a turn (#458): between a background agent's end and the turn
+    /// that reacts to it, Claude Code may say idle for a moment.
+    /// </summary>
+    private static readonly TimeSpan TabIdleHeld = TimeSpan.FromSeconds(2);
+
     /// <summary>Per chat, what tells a main step's hook told late (<see cref="MainTurn"/>). Under <see cref="_gate"/>.</summary>
     private readonly Dictionary<string, MainTurn> _mainTurns = new(StringComparer.Ordinal);
 
@@ -210,10 +238,19 @@ public sealed class SessionEngine : IDisposable
         ArgumentNullException.ThrowIfNull(e);
         var chainPid = PickClaudePid(e.ParentChain);
         var lookup = LookUp(e.SessionId, chainPid, e.ParentChain, seenAt: null);
+        // A job's end may look like the end of the chat's work; its tab knows whether a turn or agent still runs (#458). Asked
+        // outside the lock, as it reads files.
+        // A job's start told late may be of a turn the tab said idle after: a background command's (#458).
+        var tabNow = e.EndedJob is not null || e is { BackgroundJob: not null, AgentId: null } ? _tabs?.TabOf(e.SessionId) : null;
+        var tabBusy = e.EndedJob is not null && tabNow?.Status == ChatTabStatus.Busy;
         lock (_gate)
         {
             var previous = _sessions.GetValueOrDefault(e.SessionId);
             var s = previous ?? NewSession(e.SessionId, e.At);
+            if (tabNow is { Status: ChatTabStatus.Idle, Since: { } idleSince })
+            {
+                NoteTabIdleLocked(e.SessionId, idleSince);
+            }
 
             var state = s.State;
             var signal = SignalOfLocked(e, s, out var late);
@@ -229,7 +266,7 @@ public sealed class SessionEngine : IDisposable
                 _logger.LogInformation("Unknown hook event {EventName} for session {SessionId}", e.EventName, e.SessionId);
             }
 
-            var jobs = JobsAfterLocked(e, signal, s);
+            var jobs = JobsAfterLocked(e, signal, s, late);
             // A stale idle prompt describes the turn before: it tells nothing new of the main agent's turn.
             // Nor does a hook of the main agent's step told late (#396, #397).
             var ofMainTurn = !staleIdlePrompt && !late.Any && OfMainTurnLocked(e, signal);
@@ -249,7 +286,7 @@ public sealed class SessionEngine : IDisposable
             else if (e.EndedJob is not null && TurnOverOfLastJobEnd(jobs, s, state) is not null)
             {
                 turnOver = null;
-                if (state == SessionState.Working)
+                if (state == SessionState.Working && !tabBusy)
                 {
                     // A sub-agent stopped the last job while the chat sat at its input prompt, or the stop's hook landed after
                     // the turn's Stop (#381). No turn reacts to a stop, which tells no task notification (#379): the chat is done.
@@ -258,7 +295,8 @@ public sealed class SessionEngine : IDisposable
                 else
                 {
                     // Stopped while a background agent's prompt holds the chat Waiting (#390): once that prompt is answered, the
-                    // wait for a reacting turn runs out as for any end after the turn.
+                    // wait for a reacting turn runs out as for any end after the turn. Or its tab is busy (#458): the sweep ends
+                    // the chat once the tab idles.
                     jobsEndedAt = e.At;
                 }
             }
@@ -336,20 +374,77 @@ public sealed class SessionEngine : IDisposable
     /// read; from a sub-agent too, as the transcript counts its stops. The same list when nothing changed, as a snapshot
     /// compares by it.
     /// </summary>
-    private IReadOnlyList<string> JobsAfterLocked(HookEvent e, SessionSignal? signal, SessionSnapshot s)
+    /// <param name="late">Whether the event is a hook of the main agent's step told late: its step began before the turn's Stop.</param>
+    private IReadOnlyList<string> JobsAfterLocked(HookEvent e, SessionSignal? signal, SessionSnapshot s, ToldLate late)
     {
         if (signal is SessionSignal.SessionStart or SessionSignal.SessionEnd)
         {
             _endedJobs.Remove(e.SessionId);
+            _tabEnded.Remove(e.SessionId);
+            _tabEndedJobs.Remove(e.SessionId);
             return s.OpenJobs.Count > 0 ? [] : s.OpenJobs;
         }
 
-        var jobs = e.BackgroundJob is { } job && e.AgentId is null ? WithJob(s.OpenJobs, e.SessionId, job) : s.OpenJobs;
+        var jobs = e.BackgroundJob is { } job && e.AgentId is null ? WithJobLocked(s.OpenJobs, e.SessionId, job, late.StoppedBefore ?? e.At) : s.OpenJobs;
         return e.EndedJob is { } ended ? WithoutJobLocked(jobs, e.SessionId, ended) : jobs;
     }
 
-    private IReadOnlyList<string> WithJob(IReadOnlyList<string> jobs, string sessionId, string job) =>
-        jobs.Contains(job) || (_endedJobs.TryGetValue(sessionId, out var ended) && ended.Contains(job)) ? jobs : [.. jobs, job];
+    /// <param name="startedBy">When the step that started it ran, at the latest.</param>
+    private IReadOnlyList<string> WithJobLocked(IReadOnlyList<string> jobs, string sessionId, string job, DateTimeOffset startedBy)
+    {
+        if (_tabEnded.TryGetValue(sessionId, out var tabEnded) && startedBy <= tabEnded)
+        {
+            // Started before the tab said idle, which it would not with an agent running: a background command (#458).
+            return WithoutJobLocked(jobs, sessionId, job);
+        }
+
+        return jobs.Contains(job) || (_endedJobs.TryGetValue(sessionId, out var ended) && ended.Contains(job)) ? jobs : [.. jobs, job];
+    }
+
+    /// <summary>
+    /// Ends the chat's open jobs, as its tab idles at <paramref name="at"/> with them open (#458): background commands, which are
+    /// no work of the chat's. Remembered as ended, and so is every job started before, so a start told late opens nothing.
+    /// </summary>
+    private IReadOnlyList<string> EndJobsLocked(SessionSnapshot s, DateTimeOffset at)
+    {
+        var jobs = s.OpenJobs;
+        if (s.OpenJobs.Count > 0 && !_tabEndedJobs.TryGetValue(s.SessionId, out _))
+        {
+            _tabEndedJobs[s.SessionId] = new RecentIds(RecentIds.JobsKept);
+        }
+
+        foreach (var job in s.OpenJobs)
+        {
+            jobs = WithoutJobLocked(jobs, s.SessionId, job);
+            _tabEndedJobs[s.SessionId].Add(job);
+        }
+
+        NoteTabIdleLocked(s.SessionId, at);
+        return jobs;
+    }
+
+    /// <summary>
+    /// When the chat's own request that reacts to the end of a job its tab ended came, as these lines tell (#458); null for none:
+    /// a request after the end, and after the chat went idle. Claude Code is busy with no such request when it compacts.
+    /// </summary>
+    private DateTimeOffset? ReactedToTabEndedJobLocked(TranscriptUpdate u, SessionSnapshot s)
+    {
+        if (u.Historical || u.LastRequestAt is not { } request || request <= s.StateSince || !_tabEndedJobs.TryGetValue(u.SessionId, out var byTab))
+        {
+            return null;
+        }
+
+        return u.JobsEnded.Any(j => byTab.Contains(j.Id) && request > j.At) ? request : null;
+    }
+
+    /// <summary>Remembers that the chat's tab said idle at <paramref name="at"/> (<see cref="_tabEnded"/>).</summary>
+    private void NoteTabIdleLocked(string sessionId, DateTimeOffset at)
+    {
+        if (!_tabEnded.TryGetValue(sessionId, out var known) || at > known)
+        {
+            _tabEnded[sessionId] = at;
+        }
+    }
 
     /// <summary>
     /// When the chat's turn was over, if its last job just ended after that, while it sat at its input prompt or while a
@@ -791,7 +886,10 @@ public sealed class SessionEngine : IDisposable
         // Quiet is a prompt waiting, a long command or thought, or the turn's end: the chat's tab knows which (#456). Asked
         // outside the lock, as it reads files, and only while no hook told of the chat.
         var tab = u.InferredSignal is SessionSignal.Notification or SessionSignal.Stop && !u.Historical && Get(u.SessionId) is not { HookSeen: true }
-            ? _tabs?.StatusOf(u.SessionId) : null;
+            ? _tabs?.TabOf(u.SessionId)?.Status : null;
+        // A job's end read with the lines of a turn that reacts to it must not end the chat while its tab is busy (#458).
+        var tabNow = (u.JobsStarted.Count > 0 || u.JobsEnded.Count > 0) && !u.Historical ? _tabs?.TabOf(u.SessionId) : null;
+        var tabBusy = u.JobsEnded.Count > 0 && (tab ?? tabNow?.Status) == ChatTabStatus.Busy;
         if (tab is { } status)
         {
             u = u with { InferredSignal = SignalOf(status) };
@@ -807,6 +905,11 @@ public sealed class SessionEngine : IDisposable
             }
 
             var s = previous ?? (NewSession(u.SessionId, u.LastActivityAt ?? u.ObservedAt) with { Inferred = true });
+            if (tabNow is { Status: ChatTabStatus.Idle, Since: { } idleSince })
+            {
+                // Also for a chat whose hooks have not spoken since a restart: the lines read late start no job of a turn that ended.
+                NoteTabIdleLocked(u.SessionId, idleSince);
+            }
 
             var state = s.State;
             var stateSince = s.StateSince;
@@ -859,7 +962,7 @@ public sealed class SessionEngine : IDisposable
                 // chat Waiting (#390), it begins again once the prompt is answered.
                 turnOver = null;
                 var endedAt = u.JobsEnded.Max(j => j.At);
-                if (endedAt <= over && state == SessionState.Working)
+                if (endedAt <= over && state == SessionState.Working && !tabBusy)
                 {
                     state = SessionState.Idle;
                     stateSince = activityAt;
@@ -868,6 +971,12 @@ public sealed class SessionEngine : IDisposable
                 {
                     jobsEndedAt = endedAt;
                 }
+            }
+            else if (state is SessionState.Idle or SessionState.Stale && ReactedToTabEndedJobLocked(u, s) is { } reaction)
+            {
+                // The chat reacts to the end of a command its tab ended (#458): it works until that turn's Stop, or its tab idles.
+                state = SessionState.Working;
+                stateSince = reaction;
             }
 
             // A request of the chat's own (a sub-agent's lines hold none) after the end is the turn that reacts to it: it ends
@@ -928,7 +1037,7 @@ public sealed class SessionEngine : IDisposable
         {
             foreach (var started in u.JobsStarted.Where(j => j.At >= s.StartedAt))
             {
-                jobs = WithJob(jobs, s.SessionId, started.Id);
+                jobs = WithJobLocked(jobs, s.SessionId, started.Id, started.At);
             }
         }
 
@@ -977,6 +1086,7 @@ public sealed class SessionEngine : IDisposable
     /// Waiting never decays on the idle timer; an inferred Waiting chat with no known claude process gives up after the
     /// stale window, while one with a PID is left to the liveness monitor. Where the chat is open in a VS Code tab, what
     /// Claude Code says of the tab goes before all these guesses (#456): a long command is as quiet as a permission prompt.
+    /// And whether a turn or a background agent runs, for every chat, though its hooks speak (#458).
     /// </summary>
     public void SweepStale()
     {
@@ -987,14 +1097,20 @@ public sealed class SessionEngine : IDisposable
             foreach (var s in _sessions.Values.ToArray())
             {
                 var quiet = now - s.LastEventAt;
-                SessionSignal? signal = s.State switch
+                // Before the guesses below. Asked again whether the tab decides: a hook may have spoken since the tabs were read.
+                var tab = tabs.GetValueOrDefault(s.SessionId);
+                if (tab is { Status: ChatTabStatus.Idle, Since: { } idleSince })
+                {
+                    NoteTabIdleLocked(s.SessionId, idleSince);
+                }
+
+                SessionSignal? byTab = null;
+                var told = tab is not null && TabTells(s, tab, now, out byTab);
+                SessionSignal? signal = told ? byTab : s.State switch
                 {
                     SessionState.Idle when quiet >= _options.StaleAfter => SessionSignal.StaleTimeout,
                     // Only an unknown hook event leaves a session in Starting; nothing else would ever move it.
                     SessionState.Starting when quiet >= _options.InferredIdleAfter => SessionSignal.Stop,
-                    // Before the guesses below. Asked again whether the tab decides: a hook may have spoken since the tabs were read.
-                    SessionState.Working or SessionState.Waiting when tabs.TryGetValue(s.SessionId, out var tab) && TabDecides(s, now) =>
-                        SessionStateMachine.Next(s.State, SignalOf(tab)) != s.State ? SignalOf(tab) : null,
                     // From the end itself (#390): a background agent's steps, which keep the wait, must not put it off either.
                     SessionState.Working when s.JobsEndedAt is { } ended && now - ended >= JobEndSettle => SessionSignal.Stop,
                     SessionState.Working when !s.HookSeen && !s.RestoredWorking && s.OpenJobs.Count == 0 && quiet >= _options.InferredIdleAfter =>
@@ -1005,8 +1121,11 @@ public sealed class SessionEngine : IDisposable
 
                 if (signal is { } decay)
                 {
-                    SignalLocked(s.SessionId, decay, decay == SessionSignal.StaleTimeout ? StaleSince(s) : null);
-                    if (_sessions[s.SessionId].State == SessionState.Idle && quiet >= _options.StaleAfter)
+                    // An idle tab with a job open runs a background command only, which is no work of the chat's (#458).
+                    SignalLocked(s.SessionId, decay, decay == SessionSignal.StaleTimeout ? StaleSince(s) : null,
+                        endsJobs: told && tab!.Status == ChatTabStatus.Idle ? tab.Since ?? now : null);
+                    // A turn the tab just ended was no quiet chat: an Esc after a long step must not leave it Stale, which no line moves.
+                    if (!told && _sessions[s.SessionId].State == SessionState.Idle && quiet >= _options.StaleAfter)
                     {
                         SignalLocked(s.SessionId, SessionSignal.StaleTimeout, StaleSince(s));
                     }
@@ -1015,26 +1134,87 @@ public sealed class SessionEngine : IDisposable
         }
     }
 
-    /// <summary>What Claude Code says of the tabs of the chats it decides for (<see cref="TabDecides"/>). Reads files, so outside <see cref="_gate"/>.</summary>
-    private Dictionary<string, ChatTabStatus> AskTabs()
+    /// <summary>
+    /// What Claude Code says of the tabs of the chats it may decide for (<see cref="TabDecides"/>, <see cref="TurnStates"/>).
+    /// Reads files, so outside <see cref="_gate"/>.
+    /// </summary>
+    private Dictionary<string, ChatTab> AskTabs()
     {
-        var known = new Dictionary<string, ChatTabStatus>(StringComparer.Ordinal);
+        var known = new Dictionary<string, ChatTab>(StringComparer.Ordinal);
         if (_tabs is null)
         {
             return known;
         }
 
         var now = _time.GetUtcNow();
-        foreach (var s in Snapshots.Where(s => TabDecides(s, now)))
+        foreach (var s in Snapshots.Where(s => TabDecides(s, now) || TurnStates(s.State)))
         {
-            if (_tabs.StatusOf(s.SessionId) is { } status)
+            if (_tabs.TabOf(s.SessionId) is { } tab)
             {
-                known[s.SessionId] = status;
+                known[s.SessionId] = tab;
             }
         }
 
         return known;
     }
+
+    /// <summary>
+    /// The states in which the tab's word on the turn is asked (#458): a Working chat it may end, and an idle one whose idle
+    /// word ends the jobs started before it. A Waiting is the hooks' to end.
+    /// </summary>
+    private static bool TurnStates(SessionState state) => state is SessionState.Working or SessionState.Idle or SessionState.Stale;
+
+    /// <summary>
+    /// Whether the chat's tab decides its state at this sweep, and the signal that takes it there (null: it stays). A chat no hook told of goes by the tab as #456 has it. For any other chat the tab tells whether a
+    /// turn or a background agent runs (#458), which Claude Code knows and the hooks only hint at: a background command
+    /// (a server) keeps no chat working, and a busy tab no chat finished. A busy tab keeps a working chat so at once; the
+    /// other words count once they are newer than the chat's last hook or line, or those have been quiet a while: the Stop
+    /// hook comes a moment before the record says idle, and a prompt a moment before it says busy.
+    /// </summary>
+    private bool TabTells(SessionSnapshot s, ChatTab tab, DateTimeOffset now, out SessionSignal? signal)
+    {
+        signal = null;
+        if (TabDecides(s, now))
+        {
+            var said = SignalOf(tab.Status);
+            signal = SessionStateMachine.Next(s.State, said) != s.State ? said : null;
+            return true;
+        }
+
+        if (tab.Status == ChatTabStatus.Waiting || !TurnStates(s.State))
+        {
+            return false;
+        }
+
+        if (s.State == SessionState.Working && tab.Status == ChatTabStatus.Busy)
+        {
+            return true; // no guess below may end it: a sub-agent's steps keep the hooks from going quiet
+        }
+
+        // A busy tab wakes no chat its hooks or a sweep ended: Claude Code is busy without a turn of the user's too (it compacts
+        // an idle chat), and while other Stop hooks run. The guesses that end a turn early ask the tab themselves.
+        if (s.State != SessionState.Working || tab.Status != ChatTabStatus.Idle)
+        {
+            return false;
+        }
+
+        if (tab.Since is { } written && now - written < TabIdleHeld)
+        {
+            return false; // a moment's idle between an agent's end and the turn that reacts to it
+        }
+
+        var newer = tab.Since is { } since && since > s.LastEventAt;
+        if (!newer && now - s.LastEventAt < _options.InferredIdleAfter)
+        {
+            return false;
+        }
+
+        signal = SessionSignal.Stop;
+        return true;
+    }
+
+    /// <summary>Whether the chat's tab says a turn or a background agent runs (#458). Reads files, so outside <see cref="_gate"/>.</summary>
+    private bool TabBusy(string sessionId) => _tabs?.TabOf(sessionId)?.Status == ChatTabStatus.Busy;
 
     /// <summary>
     /// Whether the chat's tab tells its state (#456): no hook spoke in this run, and it waits, or it works with no job open and
@@ -1047,7 +1227,7 @@ public sealed class SessionEngine : IDisposable
             || (s.State == SessionState.Working && s.OpenJobs.Count == 0
                 && (now - s.LastEventAt >= _options.InferredIdleAfter || (s.JobsEndedAt is { } ended && now - ended >= JobEndSettle))));
 
-    private static SessionSignal SignalOf(ChatTabStatus tab) => tab switch
+    private static SessionSignal SignalOf(ChatTabStatus status) => status switch
     {
         ChatTabStatus.Waiting => SessionSignal.Notification,
         ChatTabStatus.Busy => SessionSignal.ToolUse,
@@ -1122,7 +1302,11 @@ public sealed class SessionEngine : IDisposable
     private DateTimeOffset StaleSince(SessionSnapshot s) => s.LastEventAt + _options.StaleAfter;
 
     /// <param name="since">When the new state began, where the caller knows better than now (a chat found stale).</param>
-    private void SignalLocked(string sessionId, SessionSignal signal, DateTimeOffset? since = null)
+    /// <param name="endsJobs">
+    /// When the chat's tab said idle, where its open jobs end with its turn: they are background commands (#458). Else a turn
+    /// that ends with a job open leaves the chat working until the job ends.
+    /// </param>
+    private void SignalLocked(string sessionId, SessionSignal signal, DateTimeOffset? since = null, DateTimeOffset? endsJobs = null)
     {
         if (!_sessions.TryGetValue(sessionId, out var previous) || !SessionStateMachine.TryNext(previous.State, signal, out var next))
         {
@@ -1140,12 +1324,22 @@ public sealed class SessionEngine : IDisposable
         if (over)
         {
             _endedJobs.Remove(sessionId);
+            _tabEnded.Remove(sessionId);
+            _tabEndedJobs.Remove(sessionId);
             _mainTurns.Remove(sessionId); // a chat whose process went gets no SessionEnd to clear it
         }
 
         var now = _time.GetUtcNow();
         var turnOver = over ? null : previous.TurnOverAt;
-        if (next == SessionState.Idle && previous.OpenJobs.Count > 0)
+        var jobs = over && previous.OpenJobs.Count > 0 ? [] : previous.OpenJobs;
+        var jobsEndedAt = over ? null : WaitAfter(previous.State, next, previous.OpenJobs, previous.JobsEndedAt, now);
+        if (next == SessionState.Idle && endsJobs is { } idleAt)
+        {
+            jobs = EndJobsLocked(previous, idleAt);
+            turnOver = null;
+            jobsEndedAt = null;
+        }
+        else if (next == SessionState.Idle && previous.OpenJobs.Count > 0)
         {
             // The turn is over, as the chat's tab tells it (#456), but a job goes on.
             next = SessionState.Working;
@@ -1156,9 +1350,11 @@ public sealed class SessionEngine : IDisposable
         {
             State = next,
             StateSince = since ?? now,
-            OpenJobs = over && previous.OpenJobs.Count > 0 ? [] : previous.OpenJobs,
+            // The tab's idle word is the chat's own (#458): the quiet that makes it Stale counts from there.
+            LastEventAt = endsJobs is { } said && next == SessionState.Idle && said > previous.LastEventAt && said <= now ? said : previous.LastEventAt,
+            OpenJobs = jobs,
             TurnOverAt = turnOver,
-            JobsEndedAt = over ? null : WaitAfter(previous.State, next, previous.OpenJobs, previous.JobsEndedAt, now),
+            JobsEndedAt = jobsEndedAt,
             KeepAliveTurn = KeepAliveGoesOn(previous),
         });
     }

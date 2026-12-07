@@ -123,15 +123,17 @@ public sealed class SessionEngineTabStatusTests : IDisposable
     }
 
     [Fact]
-    public void A_waiting_chat_whose_tab_idles_works_on_while_a_job_is_open()
+    public void A_waiting_chat_whose_tab_idles_is_idle_though_a_command_runs_in_the_background()
     {
+        // An open job of a chat whose tab idles is a background command (a server): no agent, as that would keep it busy (#458).
         _tabs.Status = ChatTabStatus.Idle;
         _engine.Restore([Stored(SessionState.Waiting, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, OpenJobs = ["job1"], WaitingAgents = "main" }]);
 
         Sweep(TimeSpan.FromSeconds(5));
 
-        State.ShouldBe(SessionState.Working);
-        _engine.Get("s1")!.TurnOverAt.ShouldNotBeNull("the turn is over: the end of the job is what is left to wait for");
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.OpenJobs.ShouldBeEmpty();
+        _engine.Get("s1")!.TurnOverAt.ShouldBeNull();
     }
 
     [Fact]
@@ -228,10 +230,22 @@ public sealed class SessionEngineTabStatusTests : IDisposable
     }
 
     [Fact]
-    public void An_idle_tab_does_not_end_a_chat_that_holds_a_job()
+    public void An_idle_tab_ends_a_chat_that_holds_only_a_background_command()
     {
         _tabs.Status = ChatTabStatus.Idle;
         _engine.Restore([Stored(SessionState.Working, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, OpenJobs = ["job1"] }]);
+
+        Sweep(TimeSpan.FromMinutes(1));
+
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.OpenJobs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_busy_tab_keeps_a_chat_that_holds_a_job_working()
+    {
+        _tabs.Status = ChatTabStatus.Busy;
+        _engine.Restore([Stored(SessionState.Working, ago: TimeSpan.FromMinutes(11)) with { ClaudePid = 7, OpenJobs = ["agent1"] }]);
         var since = _engine.Get("s1")!.StateSince;
 
         Sweep(TimeSpan.FromMinutes(1));
@@ -325,11 +339,11 @@ public sealed class SessionEngineTabStatusTests : IDisposable
 
         public Action? DuringRead { get; set; }
 
-        public ChatTabStatus? StatusOf(string sessionId)
+        public ChatTab? TabOf(string sessionId)
         {
             Asked++;
             DuringRead?.Invoke();
-            return Status;
+            return Status is { } status ? new ChatTab(status, Since: null) : null;
         }
     }
 }
