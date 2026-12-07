@@ -104,13 +104,31 @@ public sealed class ClaudeLiveSessions : IChatTabs
     /// What the chat's VS Code tab does now, by its record's status; null when it is not open in a tab, or its record says no
     /// status known here. Read like <see cref="ShowsPrompt"/>. Any thread; never throws.
     /// </summary>
-    public ChatTabStatus? StatusOf(string sessionId) => StatusTextOf(sessionId) switch
+    public ChatTabStatus? StatusOf(string sessionId) => TabOf(sessionId)?.Status;
+
+    /// <summary>
+    /// What the chat's VS Code tab does now, and since when its record says so (<c>statusUpdatedAt</c>, #458); null when it is
+    /// not open in a tab, or its record says no status known here. Read like <see cref="ShowsPrompt"/>. Any thread; never throws.
+    /// </summary>
+    public ChatTab? TabOf(string sessionId)
     {
-        WaitingStatus => ChatTabStatus.Waiting,
-        BusyStatus => ChatTabStatus.Busy,
-        IdleStatus => ChatTabStatus.Idle,
-        _ => null,
-    };
+        Record? record;
+        lock (_gate)
+        {
+            Refresh();
+
+            record = _records.GetValueOrDefault(sessionId)?.FirstOrDefault(Runs);
+        }
+
+        ChatTabStatus? status = record?.Status switch
+        {
+            WaitingStatus => ChatTabStatus.Waiting,
+            BusyStatus => ChatTabStatus.Busy,
+            IdleStatus => ChatTabStatus.Idle,
+            _ => null,
+        };
+        return status is { } known ? new ChatTab(known, record!.StatusSince) : null;
+    }
 
     private string? StatusTextOf(string sessionId)
     {
@@ -287,9 +305,11 @@ public sealed class ClaudeLiveSessions : IChatTabs
                 return null;
             }
 
-            var updatedAt = root.TryGetProperty("updatedAt", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetInt64(out var ms) ? ms : 0;
+            var updatedAt = Milliseconds(root, "updatedAt") ?? 0;
+            var statusSince = Milliseconds(root, "statusUpdatedAt") is { } written and >= 0 and <= MaxUnixMilliseconds
+                ? DateTimeOffset.FromUnixTimeMilliseconds(written) : (DateTimeOffset?)null;
             return new Record(id, sessionId, name, updatedAt, processStart.Value, Text(root, "status"), Text(root, "cwd"),
-                Text(root, "messagingSocketPath"));
+                Text(root, "messagingSocketPath"), statusSince);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -323,6 +343,13 @@ public sealed class ClaudeLiveSessions : IChatTabs
         }
     }
 
+    /// <summary>The last time <see cref="DateTimeOffset.FromUnixTimeMilliseconds"/> takes.</summary>
+    private const long MaxUnixMilliseconds = 253_402_300_799_999;
+
+    /// <summary>A time in milliseconds since 1970, as Claude Code writes it (JavaScript's <c>Date.now()</c>).</summary>
+    private static long? Milliseconds(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var ms) ? ms : null;
+
     private static string? Text(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
@@ -337,7 +364,9 @@ public sealed class ClaudeLiveSessions : IChatTabs
     /// <param name="Status">"idle", "busy" or "waiting"; null when the record says none.</param>
     /// <param name="Cwd">Where it runs.</param>
     /// <param name="Socket">What it is messaged through; the <c>from</c> of a message it sends names it.</param>
-    private sealed record Record(int Pid, string SessionId, string Name, long UpdatedAt, long ProcessStart, string? Status, string? Cwd, string? Socket);
+    /// <param name="StatusSince">When it wrote <paramref name="Status"/> (<c>statusUpdatedAt</c>); null when it does not say.</param>
+    private sealed record Record(int Pid, string SessionId, string Name, long UpdatedAt, long ProcessStart, string? Status, string? Cwd, string? Socket,
+        DateTimeOffset? StatusSince);
 }
 
 /// <summary>A chat open in a VS Code tab.</summary>

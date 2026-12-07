@@ -103,7 +103,7 @@ public class AppHostTests
             SessionId = "s1", TranscriptPath = "p", ObservedAt = now, LastActivityAt = now.AddMinutes(-2), InferredSignal = SessionSignal.Notification, PendingToolUse = true,
         });
 
-        tabs.Received().StatusOf("s1");
+        tabs.Received().TabOf("s1");
     }
 
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>

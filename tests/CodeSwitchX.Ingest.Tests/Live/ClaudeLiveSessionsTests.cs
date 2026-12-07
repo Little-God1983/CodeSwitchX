@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Ingest.Live;
@@ -305,6 +306,23 @@ public class ClaudeLiveSessionsTests : IDisposable
 
         _live.StatusOf(Issues).ShouldBe(expected);
         _live.StatusOf("not-a-chat").ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("\"statusUpdatedAt\":1796651410905", "2026-12-07T13:50:10.905Z")]
+    [InlineData("\"statusUpdatedAt\":\"1796651410905\"", null)]
+    [InlineData("\"statusUpdatedAt\":-5", null)]
+    [InlineData("\"statusUpdatedAt\":9999999999999999", null)]
+    [InlineData("\"other\":1", null)]
+    public void A_chat_s_tab_tells_when_its_status_was_written(string written, string? expected)
+    {
+        // As seen with 2.1.337: the record went idle 82 ms after the turn's Stop hook came (#458).
+        Record(21688, Issues, "codeswitchx-ea", status: "\"status\":\"idle\"," + written);
+
+        var tab = _live.TabOf(Issues).ShouldNotBeNull();
+
+        tab.Status.ShouldBe(ChatTabStatus.Idle);
+        tab.Since.ShouldBe(expected is null ? null : DateTimeOffset.Parse(expected, CultureInfo.InvariantCulture));
     }
 
     [Theory]

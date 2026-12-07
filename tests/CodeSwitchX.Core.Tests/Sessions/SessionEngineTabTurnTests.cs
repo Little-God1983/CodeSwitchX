@@ -1,0 +1,214 @@
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CodeSwitchX.Core.Tests.Sessions;
+
+/// <summary>
+/// A chat whose hooks speak: Claude Code's own record of its tab says whether a turn or a background agent runs (#458). It is
+/// busy while either does, and idle while only a background command (a server) runs.
+/// </summary>
+public sealed class SessionEngineTabTurnTests : IDisposable
+{
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 7, 13, 49, 40, TimeSpan.Zero));
+    private readonly FakeTabs _tabs = new();
+    private readonly List<SessionChanged> _changes = [];
+    private readonly SessionEngine _engine;
+
+    public SessionEngineTabTurnTests()
+    {
+        var bus = new EventBus(NullLogger<EventBus>.Instance);
+        _engine = new SessionEngine(bus, new WorkspaceResolver(), _time, NullLogger<SessionEngine>.Instance, tabs: _tabs);
+        bus.Subscribe<SessionChanged>(_changes.Add);
+    }
+
+    public void Dispose() => _engine.Dispose();
+
+    [Fact]
+    public void A_turn_that_leaves_a_server_running_is_idle_once_the_tab_is()
+    {
+        // As seen: a brainstorming server started in the background kept the tile working for an hour while the chat waited.
+        TurnWithJob("server");
+        State.ShouldBe(SessionState.Working, "until the tab tells, the job holds the chat");
+
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMilliseconds(80));
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Idle);
+        _engine.Get("s1")!.OpenJobs.ShouldBeEmpty();
+        _engine.Get("s1")!.TurnOverAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_chat_the_tab_ended_stays_idle_through_the_hooks_that_follow_its_stop()
+    {
+        TurnWithJob("server");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMilliseconds(80));
+        Sweep(TimeSpan.FromSeconds(5));
+
+        Hook("Notification", SessionSignal.IdlePrompt, notificationType: "idle_prompt", after: TimeSpan.FromSeconds(60));
+        Hook("SubagentStop", null, after: TimeSpan.FromSeconds(1), informational: true);
+        _engine.Apply(Lines() with { JobsEnded = [new BackgroundJobEvent("server", _time.GetUtcNow())] });
+        Sweep(TimeSpan.FromMinutes(3));
+
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_tab_whose_word_is_older_than_the_stop_waits_for_the_quiet()
+    {
+        // The record says idle from before the turn, as it may until Claude Code writes it again.
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMinutes(-30));
+        TurnWithJob("server");
+
+        Sweep(TimeSpan.FromSeconds(2));
+        State.ShouldBe(SessionState.Working, "the hooks spoke last");
+
+        Sweep(TimeSpan.FromSeconds(10));
+        State.ShouldBe(SessionState.Idle, "the hooks have been quiet, and no turn runs");
+    }
+
+    [Fact]
+    public void A_background_agent_keeps_the_chat_working_after_its_turn()
+    {
+        TurnWithJob("agent1");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddMinutes(-1));
+
+        Sweep(TimeSpan.FromMinutes(10));
+
+        State.ShouldBe(SessionState.Working);
+        _engine.Get("s1")!.OpenJobs.ShouldBe(["agent1"]);
+    }
+
+    [Fact]
+    public void A_busy_tab_keeps_a_chat_working_whose_last_job_ended_long_ago()
+    {
+        // The agent reported back, and the main agent works on: its sub-agent's steps keep the hooks from going quiet.
+        TurnWithJob("agent1");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddMinutes(-1));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _engine.Apply(Lines() with { JobsEnded = [new BackgroundJobEvent("agent1", _time.GetUtcNow())] });
+        _engine.Get("s1")!.JobsEndedAt.ShouldNotBeNull();
+
+        for (var i = 0; i < 40; i++)
+        {
+            Hook("PreToolUse", SessionSignal.ToolUse, agentId: "a2", toolUseId: $"t{i}", after: TimeSpan.FromSeconds(4));
+            _engine.SweepStale();
+        }
+
+        State.ShouldBe(SessionState.Working);
+        _changes.ShouldNotContain(c => c.Current.State == SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_chat_shown_finished_while_its_tab_is_busy_works_again()
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+        State.ShouldBe(SessionState.Idle);
+
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddSeconds(1));
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    [Fact]
+    public void A_stop_is_not_undone_by_a_busy_word_written_before_it()
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_prompt_is_not_undone_by_an_idle_word_written_before_it()
+    {
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit, after: TimeSpan.FromSeconds(1));
+
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    [Fact]
+    public void A_stale_chat_stays_stale_while_its_tab_idles()
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+
+        Sweep(TimeSpan.FromMinutes(31));
+        State.ShouldBe(SessionState.Stale);
+        Sweep(TimeSpan.FromMinutes(5));
+
+        State.ShouldBe(SessionState.Stale);
+    }
+
+    [Fact]
+    public void A_wait_a_hook_told_of_is_left_to_the_hooks_whatever_the_tab_says()
+    {
+        // Raven may hold the chat's question in a hook: its tab shows no question then, and Claude Code says busy or idle.
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("PermissionRequest", SessionSignal.Notification, toolName: "AskUserQuestion", after: TimeSpan.FromSeconds(3));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddSeconds(1));
+
+        Sweep(TimeSpan.FromMinutes(1));
+
+        State.ShouldBe(SessionState.Waiting);
+    }
+
+    [Fact]
+    public void Without_a_record_a_job_holds_the_chat_as_before()
+    {
+        TurnWithJob("server");
+
+        Sweep(TimeSpan.FromMinutes(10));
+
+        State.ShouldBe(SessionState.Working);
+    }
+
+    private SessionState State => _engine.Get("s1").ShouldNotBeNull().State;
+
+    /// <summary>A turn that starts a background job and stops while it runs.</summary>
+    private void TurnWithJob(string job)
+    {
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("PreToolUse", SessionSignal.ToolUse, toolName: "Bash", toolUseId: "start", after: TimeSpan.FromSeconds(4));
+        Hook("PostToolUse", SessionSignal.ToolUse, toolName: "Bash", toolUseId: "start", backgroundJob: job, after: TimeSpan.FromSeconds(1));
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(10));
+    }
+
+    private void Hook(string name, SessionSignal? signal, TimeSpan? after = null, string? toolName = null, string? toolUseId = null,
+        string? backgroundJob = null, string? agentId = null, string? notificationType = null, bool informational = false)
+    {
+        _time.Advance(after ?? TimeSpan.Zero);
+        _engine.Apply(new HookEvent
+        {
+            SessionId = "s1", EventName = name, Signal = signal, At = _time.GetUtcNow(), ToolName = toolName, ToolUseId = toolUseId,
+            BackgroundJob = backgroundJob, AgentId = agentId, NotificationType = notificationType, Informational = informational,
+        });
+    }
+
+    private TranscriptUpdate Lines() => new() { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow() };
+
+    private void Sweep(TimeSpan after)
+    {
+        _time.Advance(after);
+        _engine.SweepStale();
+    }
+
+    private sealed class FakeTabs : IChatTabs
+    {
+        public ChatTab? Tab { get; set; }
+
+        public ChatTab? TabOf(string sessionId) => Tab;
+    }
+}
