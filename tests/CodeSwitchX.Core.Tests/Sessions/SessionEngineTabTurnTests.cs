@@ -103,16 +103,83 @@ public sealed class SessionEngineTabTurnTests : IDisposable
     }
 
     [Fact]
-    public void A_chat_shown_finished_while_its_tab_is_busy_works_again()
+    public void An_agent_s_end_read_with_the_reacting_turn_s_lines_does_not_finish_a_busy_chat()
     {
-        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
-        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
-        State.ShouldBe(SessionState.Idle);
+        // The agent ended a moment before the turn's Stop; its end is read late, with lines of the turn that reacts to it.
+        TurnWithJob("agent1");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddMinutes(-1));
+        var ended = _time.GetUtcNow().AddSeconds(-1);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _engine.Apply(Lines() with { LastActivityAt = _time.GetUtcNow(), JobsEnded = [new BackgroundJobEvent("agent1", ended)] });
 
-        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddSeconds(1));
-        Sweep(TimeSpan.FromSeconds(5));
+        for (var i = 0; i < 12; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(3));
+            _engine.Apply(Lines() with { LastActivityAt = _time.GetUtcNow() });
+            Sweep(TimeSpan.FromSeconds(2));
+        }
 
         State.ShouldBe(SessionState.Working);
+        _changes.ShouldNotContain(c => c.Current.State == SessionState.Idle);
+
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddSeconds(1));
+        Sweep(TimeSpan.FromSeconds(5));
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_job_stopped_after_the_turn_does_not_finish_a_busy_chat()
+    {
+        TurnWithJob("job1");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow().AddMinutes(-1));
+
+        _engine.Apply(new HookEvent
+        {
+            SessionId = "s1", EventName = "PostToolUse", Signal = SessionSignal.ToolUse, At = _time.GetUtcNow().AddSeconds(20), ToolName = "TaskStop",
+            AgentId = "a1", EndedJob = "job1",
+        });
+        Sweep(TimeSpan.FromMinutes(3));
+
+        State.ShouldBe(SessionState.Working);
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+        Sweep(TimeSpan.FromSeconds(5));
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_job_stopped_after_the_turn_finishes_an_idle_tab_s_chat_at_once()
+    {
+        TurnWithJob("job1");
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow().AddMinutes(-1));
+
+        Hook("PostToolUse", SessionSignal.ToolUse, toolName: "TaskStop", agentId: "a1", after: TimeSpan.FromSeconds(2));
+        _engine.Apply(new HookEvent
+        {
+            SessionId = "s1", EventName = "PostToolUse", Signal = SessionSignal.ToolUse, At = _time.GetUtcNow(), ToolName = "TaskStop", EndedJob = "job1",
+        });
+
+        State.ShouldBe(SessionState.Idle);
+    }
+
+    [Fact]
+    public void A_busy_tab_wakes_no_chat_that_went_stale()
+    {
+        // Claude Code compacts an idle chat before its cache runs out (idleCompaction): busy, with no turn of the user's.
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+        Sweep(TimeSpan.FromMinutes(54));
+        State.ShouldBe(SessionState.Stale);
+        _changes.Clear();
+
+        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
+        Sweep(TimeSpan.FromSeconds(5));
+        Sweep(TimeSpan.FromSeconds(60));
+        _tabs.Tab = new ChatTab(ChatTabStatus.Idle, _time.GetUtcNow());
+        Sweep(TimeSpan.FromSeconds(5));
+
+        State.ShouldBe(SessionState.Stale);
+        _changes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -222,21 +289,10 @@ public sealed class SessionEngineTabTurnTests : IDisposable
         Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
 
         Sweep(TimeSpan.FromSeconds(15));
-        Sweep(TimeSpan.FromSeconds(30));
+        Sweep(TimeSpan.FromMinutes(3));
 
         State.ShouldBe(SessionState.Idle);
-    }
-
-    [Fact]
-    public void A_chat_left_finished_while_its_tab_stays_busy_works_again_after_a_while()
-    {
-        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
-        _tabs.Tab = new ChatTab(ChatTabStatus.Busy, _time.GetUtcNow());
-        Hook("Stop", SessionSignal.Stop, after: TimeSpan.FromSeconds(30));
-
-        Sweep(SessionEngine.TabBusyQuiet);
-
-        State.ShouldBe(SessionState.Working);
+        _changes.Count(c => c.Current.State == SessionState.Idle).ShouldBe(1, "Raven tells the end once");
     }
 
     [Fact]
@@ -254,6 +310,9 @@ public sealed class SessionEngineTabTurnTests : IDisposable
 
         State.ShouldBe(SessionState.Idle);
         _engine.Get("s1")!.StateSince.ShouldBe(_time.GetUtcNow());
+        Sweep(TimeSpan.FromSeconds(5));
+        Sweep(TimeSpan.FromMinutes(20));
+        State.ShouldBe(SessionState.Idle, "quiet since the tab said idle, not since the last hook");
     }
 
     [Fact]
