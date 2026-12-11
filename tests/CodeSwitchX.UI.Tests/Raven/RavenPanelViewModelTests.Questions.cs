@@ -64,7 +64,6 @@ public sealed partial class RavenPanelViewModelTests
 
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Answers.ShouldBe(["Banana"]);
-        await Until(() => !card.IsOpen);
         card.IsOpen.ShouldBeFalse();
         card.Outcome.ShouldBe("Answered: Banana");
         vm.OpenQuestions.ShouldBe(0);
@@ -222,7 +221,6 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => _speech.Spoken.Count > 0);
         vm.ChooseOptionCommand.Execute(Card(vm).Questions[0].Options[1]);
-        await Until(() => vm.OpenQuestions == 0);
 
         Type(vm, "does anything wait for me?");
         await WithinAsync(vm.PendingAnswers);
