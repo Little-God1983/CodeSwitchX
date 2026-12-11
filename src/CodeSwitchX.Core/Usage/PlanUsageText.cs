@@ -12,6 +12,12 @@ namespace CodeSwitchX.Core.Usage;
 /// </code>
 /// The minutes are left out on the hour. The text has no year, and its zone is an IANA name in brackets. Its time can be a
 /// minute before the real reset, so it says about when, not exactly when.
+/// <para>
+/// A line is parts set apart by a dot, and only the percent and the reset are read. Any other part is passed over, before
+/// the reset or after it: Claude Code 2.1.345 began to say how far the window is ("64% used · 2h 49m of 5h · resets …",
+/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A reset that
+/// cannot be read still gives no figure, and so does a line with two of them.
+/// </para>
 /// </summary>
 public static partial class PlanUsageText
 {
@@ -87,6 +93,12 @@ public static partial class PlanUsageText
         return nearest?.ToUniversalTime();
     }
 
-    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used(?:\s+\S\s+resets\s+(?<when>.+?)\s*\((?<zone>[^()]+)\))?$", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// The dot between two parts is taken as any one sign that is no letter, digit or space, with spaces around it: the
+    /// "5" of "day 5 of 7" is none. A part that begins with "resets" is the reset, never one to pass over.
+    /// </summary>
+    private const string OtherParts = @"(?:\s+[^\w\s]\s+(?!resets\b)(?:(?!\s[^\w\s]\s).)+)*";
+
+    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used" + OtherParts + @"(?:\s+[^\w\s]\s+resets\s+(?<when>[^()]+?)\s*\((?<zone>[^()]+)\)" + OtherParts + @")?$", RegexOptions.CultureInvariant)]
     private static partial Regex Limit();
 }
