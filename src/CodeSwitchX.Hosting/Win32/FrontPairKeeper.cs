@@ -80,8 +80,8 @@ public sealed class FrontPairKeeper
     /// </summary>
     /// <returns>
     /// Whether it did: the shell has come forward then, and the caller sees that the two end at the front
-    /// (<see cref="CameForward"/>). The window's own Activated does not say so every time: the first activation after a
-    /// restore from the minimized state comes without it (#460).
+    /// (<see cref="CameForward"/>). The window's own Activated does not say so every time: a shell that still counts as
+    /// active on its own thread gets none, as the first time after a restore from the minimized state until #462 (#460).
     /// </returns>
     public bool Moved(nint self, nint upper)
     {
