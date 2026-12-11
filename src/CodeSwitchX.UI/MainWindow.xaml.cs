@@ -315,7 +315,7 @@ public partial class MainWindow : Window, IShellWindow
     {
         _shell.RaiseHostedWindow();
         _frontPair.HandedOver();
-        if (!_frontPair.Settle(_hwnd, _host.ShownInCab))
+        if (!_frontPair.Settle(_hwnd, _host.ShownInCab, ((IShellWindow)this).Dialog))
         {
             _settleUnderHosted?.Stop();
             return;
@@ -329,7 +329,7 @@ public partial class MainWindow : Window, IShellWindow
             };
             _settleUnderHosted.Tick += (_, _) =>
             {
-                if (!_frontPair.Settle(_hwnd, _host.ShownInCab))
+                if (!_frontPair.Settle(_hwnd, _host.ShownInCab, ((IShellWindow)this).Dialog))
                 {
                     _settleUnderHosted.Stop();
                 }

@@ -15,18 +15,34 @@ public sealed class FrontPairKeeperTests
     private bool _pair;
     private nint _front;
     private int _tucks;
+    private int _stands;
     private Action? _duringTuck;
 
     public FrontPairKeeperTests()
     {
         _keeper = new FrontPairKeeper(
-            (_, _, _) => _move,
-            (_, _) =>
+            (_, self, upper) =>
             {
+                (self, upper).ShouldBe((Shell, VsCode));
+                return _move;
+            },
+            (self, upper) =>
+            {
+                (self, upper).ShouldBe((Shell, VsCode));
                 _tucks++;
                 _duringTuck?.Invoke();
             },
-            (_, _) => _pair,
+            (self, upper) =>
+            {
+                (self, upper).ShouldBe((Shell, VsCode));
+                _stands++;
+                _duringTuck?.Invoke();
+            },
+            (upper, lower) =>
+            {
+                (upper, lower).ShouldBe((VsCode, Shell));
+                return _pair;
+            },
             () => _front,
             (hwnd, window) => hwnd == window || (hwnd == VsCodeDialog && window == VsCode),
             hwnd => hwnd is Shell or ShellDialog);
@@ -117,12 +133,40 @@ public sealed class FrontPairKeeperTests
         _keeper.HandedOver();
         _front = VsCode;
 
-        _keeper.Settle(Shell, VsCode).ShouldBeTrue("it looks again whether that made the pair");
-        _tucks.ShouldBe(1);
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue("it looks again whether that made the pair");
+        _stands.ShouldBe(1);
 
         _pair = true;
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
-        _tucks.ShouldBe(1);
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
+        _stands.ShouldBe(1);
+        _tucks.ShouldBe(0, "VS Code is on top: no window of another program is asked to give way");
+    }
+
+    [Fact]
+    public void With_a_dialog_of_the_shell_up_the_shell_stays_where_the_dialog_is()
+    {
+        // Put under VS Code, the shell would take the dialog along and hide it there.
+        _keeper.HandedOver();
+        _front = VsCode;
+
+        _keeper.Settle(Shell, VsCode, ShellDialog).ShouldBeFalse();
+
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse("ended, until the foreground is handed over again");
+        (_stands, _tucks).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public void A_move_over_VS_Code_after_a_tuck_is_tucked_as_the_first_was()
+    {
+        WindowsReportsTheTuckAsAMove();
+        _keeper.Moving(0, Shell, VsCode);
+        _keeper.Moved(Shell, VsCode);
+        _duringTuck = null;
+
+        _keeper.Moving(0, Shell, VsCode);
+        _keeper.Moved(Shell, VsCode);
+
+        _tucks.ShouldBe(2);
     }
 
     [Fact]
@@ -131,9 +175,9 @@ public sealed class FrontPairKeeperTests
         _keeper.HandedOver();
         _front = VsCodeDialog;
 
-        _keeper.Settle(Shell, VsCode);
+        _keeper.Settle(Shell, VsCode, dialog: 0);
 
-        _tucks.ShouldBe(1);
+        _stands.ShouldBe(1);
     }
 
     [Fact]
@@ -142,13 +186,13 @@ public sealed class FrontPairKeeperTests
         _keeper.HandedOver();
 
         _front = Shell; // VS Code has not taken it yet
-        _keeper.Settle(Shell, VsCode).ShouldBeTrue();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
         _front = 0; // nobody has it for a moment
-        _keeper.Settle(Shell, VsCode).ShouldBeTrue();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
         _front = ShellDialog;
-        _keeper.Settle(Shell, VsCode).ShouldBeTrue();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
 
-        _tucks.ShouldBe(0);
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -158,9 +202,9 @@ public sealed class FrontPairKeeperTests
         _pair = true;
         _front = VsCode;
 
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
 
-        _tucks.ShouldBe(0);
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -169,11 +213,11 @@ public sealed class FrontPairKeeperTests
         _keeper.HandedOver();
         _front = OtherApp; // the user went on
 
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
 
         _front = VsCode;
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse("ended, until the foreground is handed over again");
-        _tucks.ShouldBe(0);
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse("ended, until the foreground is handed over again");
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -182,9 +226,9 @@ public sealed class FrontPairKeeperTests
         _keeper.HandedOver();
         _front = VsCode;
 
-        _keeper.Settle(Shell, upper: 0).ShouldBeFalse();
+        _keeper.Settle(Shell, upper: 0, dialog: 0).ShouldBeFalse();
 
-        _tucks.ShouldBe(0);
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -194,14 +238,14 @@ public sealed class FrontPairKeeperTests
         _front = Shell; // VS Code never takes the foreground
         for (var step = 1; step < FrontPairKeeper.SettleSteps; step++)
         {
-            _keeper.Settle(Shell, VsCode).ShouldBeTrue($"step {step}");
+            _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue($"step {step}");
         }
 
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse("the last step");
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse("the last step");
 
         _front = VsCode;
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
-        _tucks.ShouldBe(0);
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -209,9 +253,9 @@ public sealed class FrontPairKeeperTests
     {
         _front = VsCode;
 
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
 
-        _tucks.ShouldBe(0);
+        (_stands, _tucks).ShouldBe((0, 0));
     }
 
     [Fact]
@@ -219,24 +263,24 @@ public sealed class FrontPairKeeperTests
     {
         _keeper.HandedOver();
         _front = OtherApp;
-        _keeper.Settle(Shell, VsCode).ShouldBeFalse();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
 
         _keeper.HandedOver();
         _front = VsCode;
 
-        _keeper.Settle(Shell, VsCode).ShouldBeTrue();
-        _tucks.ShouldBe(1);
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+        _stands.ShouldBe(1);
     }
 
     [Fact]
-    public void The_tuck_that_settles_is_not_taken_for_a_move_over_VS_Code()
+    public void The_move_that_settles_is_not_taken_for_a_move_over_VS_Code()
     {
         WindowsReportsTheTuckAsAMove();
         _keeper.HandedOver();
         _front = VsCode;
 
-        _keeper.Settle(Shell, VsCode);
+        _keeper.Settle(Shell, VsCode, dialog: 0);
 
-        _tucks.ShouldBe(1);
+        (_stands, _tucks).ShouldBe((1, 0));
     }
 }

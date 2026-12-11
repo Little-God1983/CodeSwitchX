@@ -212,12 +212,25 @@ public static unsafe class ZOrder
         }
 
         var covering = Covering(upper, self, Above, Seen, IsTopmost, CoversOf(self, upper, Frame, RootOwner), IsOurs);
-        var keep = SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
-        PInvoke.SetWindowPos(new HWND(self), new HWND(upper), 0, 0, 0, 0, keep);
+        StandUnder(self, upper);
         // Nearest VS Code first, each right under the shell: the ones higher up land above them, in their old order.
         foreach (var window in covering)
         {
-            PInvoke.SetWindowPos(new HWND(window), new HWND(self), 0, 0, 0, 0, keep | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+            PInvoke.SetWindowPos(new HWND(window), new HWND(self), 0, 0, 0, 0, KeepPlace | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+        }
+    }
+
+    private const SET_WINDOW_POS_FLAGS KeepPlace = SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
+
+    /// <summary>
+    /// Puts <paramref name="self"/> right under <paramref name="upper"/> and moves no other window: enough once
+    /// <paramref name="upper"/> is on top, where no window of another program has to give way (#460).
+    /// </summary>
+    public static void StandUnder(nint self, nint upper)
+    {
+        if (upper != 0 && self != upper)
+        {
+            PInvoke.SetWindowPos(new HWND(self), new HWND(upper), 0, 0, 0, 0, KeepPlace);
         }
     }
 

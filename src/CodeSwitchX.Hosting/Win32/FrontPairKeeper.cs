@@ -12,6 +12,7 @@ public sealed class FrontPairKeeper
 
     private readonly Func<nint, nint, nint, FrontMove> _keepUnder;
     private readonly Action<nint, nint> _tuckUnder;
+    private readonly Action<nint, nint> _standUnder;
     private readonly Func<nint, nint, bool> _isFrontPair;
     private readonly Func<nint> _foreground;
     private readonly Func<nint, nint, bool> _isOf;
@@ -21,21 +22,23 @@ public sealed class FrontPairKeeper
     private int _stepsLeft;
 
     public FrontPairKeeper()
-        : this(ZOrder.KeepUnder, ZOrder.TuckUnder, ZOrder.IsFrontPair, Win32WindowEnumerator.Foreground, ZOrder.IsOf, ZOrder.IsOurs)
+        : this(ZOrder.KeepUnder, ZOrder.TuckUnder, ZOrder.StandUnder, ZOrder.IsFrontPair, Win32WindowEnumerator.Foreground, ZOrder.IsOf, ZOrder.IsOurs)
     {
     }
 
     /// <param name="keepUnder"><see cref="ZOrder.KeepUnder"/>: the move's <c>WINDOWPOS</c>, the shell, VS Code.</param>
     /// <param name="tuckUnder"><see cref="ZOrder.TuckUnder"/>: the shell, VS Code.</param>
+    /// <param name="standUnder"><see cref="ZOrder.StandUnder"/>: the shell, VS Code.</param>
     /// <param name="isFrontPair"><see cref="ZOrder.IsFrontPair(nint, nint)"/>: VS Code, the shell.</param>
     /// <param name="foreground">The window the user works in now; 0 while nobody has the foreground.</param>
     /// <param name="isOf"><see cref="ZOrder.IsOf"/>: a window, and the window it may be or belong to.</param>
     /// <param name="isOurs">Whether a window is of the shell's own process.</param>
-    internal FrontPairKeeper(Func<nint, nint, nint, FrontMove> keepUnder, Action<nint, nint> tuckUnder, Func<nint, nint, bool> isFrontPair,
-        Func<nint> foreground, Func<nint, nint, bool> isOf, Func<nint, bool> isOurs)
+    internal FrontPairKeeper(Func<nint, nint, nint, FrontMove> keepUnder, Action<nint, nint> tuckUnder, Action<nint, nint> standUnder,
+        Func<nint, nint, bool> isFrontPair, Func<nint> foreground, Func<nint, nint, bool> isOf, Func<nint, bool> isOurs)
     {
         _keepUnder = keepUnder;
         _tuckUnder = tuckUnder;
+        _standUnder = standUnder;
         _isFrontPair = isFrontPair;
         _foreground = foreground;
         _isOf = isOf;
@@ -73,12 +76,14 @@ public sealed class FrontPairKeeper
     }
 
     /// <summary><see cref="ZOrder.TuckUnder"/>, as a move of the shell's own that <see cref="Moving"/> leaves alone.</summary>
-    public void TuckUnder(nint self, nint upper)
+    public void TuckUnder(nint self, nint upper) => MoveItself(_tuckUnder, self, upper);
+
+    private void MoveItself(Action<nint, nint> move, nint self, nint upper)
     {
         _tucking = true;
         try
         {
-            _tuckUnder(self, upper);
+            move(self, upper);
         }
         finally
         {
@@ -95,15 +100,18 @@ public sealed class FrontPairKeeper
     /// front and asked that window to go below; a window whose program is busy stays where it is until the program gets to
     /// it, and one of an elevated program refuses. The foreground then took VS Code alone to the front, and the shell stayed
     /// behind that window until it was activated a second time (#460). With VS Code on top the shell needs nothing from
-    /// the other program.
+    /// the other program, and asks nothing of it (<see cref="ZOrder.StandUnder"/>): a window that comes up over the two
+    /// meanwhile stays where it is.
     /// <para>
     /// VS Code takes the foreground on its own thread, so the shell may have to look more than once: it waits while the
     /// foreground is still its own or nobody's, and ends when the pair stands, when another program has the foreground
-    /// (the user went on: nothing of theirs is moved), or after <see cref="SettleSteps"/> looks.
+    /// (the user went on), when a dialog of its own is up (put under VS Code, it would take the dialog along and hide it
+    /// there), or after <see cref="SettleSteps"/> looks.
     /// </para>
     /// </summary>
+    /// <param name="dialog">A dialog of the shell's that is up; 0 for none.</param>
     /// <returns>Whether to look again.</returns>
-    public bool Settle(nint self, nint upper)
+    public bool Settle(nint self, nint upper, nint dialog)
     {
         if (_stepsLeft <= 0)
         {
@@ -111,7 +119,7 @@ public sealed class FrontPairKeeper
         }
 
         _stepsLeft--;
-        if (upper == 0 || _isFrontPair(upper, self))
+        if (upper == 0 || dialog != 0 || _isFrontPair(upper, self))
         {
             _stepsLeft = 0;
             return false;
@@ -120,7 +128,7 @@ public sealed class FrontPairKeeper
         var front = _foreground();
         if (_isOf(front, upper))
         {
-            TuckUnder(self, upper);
+            MoveItself(_standUnder, self, upper);
         }
         else if (front != 0 && !_isOurs(front))
         {
