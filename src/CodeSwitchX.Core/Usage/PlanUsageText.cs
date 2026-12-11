@@ -13,10 +13,11 @@ namespace CodeSwitchX.Core.Usage;
 /// The minutes are left out on the hour. The text has no year, and its zone is an IANA name in brackets. Its time can be a
 /// minute before the real reset, so it says about when, not exactly when.
 /// <para>
-/// A line is parts set apart by a dot, and only the percent and the reset are read. Any other part is passed over, before
-/// the reset or after it: Claude Code 2.1.345 began to say how far the window is ("64% used · 2h 49m of 5h · resets …",
-/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A part with
-/// "reset" in it, in any case, is never passed over: one that cannot be read gives no figure, and so do two of them.
+/// A line is parts set apart by a dot, and only the percent and the reset are read. Claude Code adds parts for people as
+/// it sees fit (2.1.345 says how far the window is: "64% used · 2h 49m of 5h · resets …", "… · day 5 of 7 · resets …"),
+/// so any other part is passed over, before the reset or after it (#465). The reset is the part with "reset" in it, in
+/// any case: one that cannot be read gives no figure, and so do two of them. A line with no such part keeps its percent,
+/// without a time.
 /// </para>
 /// </summary>
 public static partial class PlanUsageText
@@ -123,9 +124,9 @@ public static partial class PlanUsageText
     private static partial Regex Limit();
 
     /// <summary>
-    /// The dot between two parts, taken as any one sign that is no letter, digit or space, with room on both sides: the "5"
-    /// of "day 5 of 7" is none. The line is cut here and its parts are read one by one, not matched with one pattern for
-    /// the whole line: that one has many ways to cut a line of many parts and tries them all before it refuses it (#465).
+    /// The dot between two parts, taken as any one sign that is no word character or space, with room on both sides: the
+    /// "5" of "day 5 of 7" is none. The line is cut here and its parts are read one by one: one pattern for the whole line
+    /// backtracks exponentially on a line of many parts (#465).
     /// </summary>
     [GeneratedRegex(@"\s+[^\w\s]\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Dot();

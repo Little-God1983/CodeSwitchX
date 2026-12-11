@@ -18,6 +18,7 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
     internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
     private bool _formatLogged;
+    private bool _noResetLogged;
     private bool _failing;
 
     /// <summary>
@@ -68,13 +69,23 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
         if ((limits.FiveHour is null || limits.Week is null) && !_formatLogged)
         {
             _formatLogged = true;
-            // Only the lines it looks for: the rest of the text quotes the user's own usage.
-            var lines = response.Text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("Current ", StringComparison.Ordinal));
             logger.LogWarning(
                 "/usage gave {Found} of the two limits; none on an API key, otherwise its text changed and the bar cannot show them until this app reads it. Its lines: {Lines}",
-                (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), string.Join(" | ", lines));
+                (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), LimitLines(response.Text));
+        }
+
+        // A reset worded anew is a part the reading passes over, as any part it does not know: the percent stands, and only
+        // this line tells that the bar lost its countdown and its pace mark (#465).
+        if ((limits.FiveHour is { ResetsAt: null } || limits.Week is { ResetsAt: null }) && !_noResetLogged)
+        {
+            _noResetLogged = true;
+            logger.LogWarning("/usage gave a limit without its reset; if its lines name one, their text changed and the bar shows that limit without its countdown until this app reads it. Its lines: {Lines}", LimitLines(response.Text));
         }
 
         return limits.HasAny ? new PlanReading(PlanReadingKind.Read, limits) : new PlanReading(PlanReadingKind.NoFigures);
     }
+
+    /// <summary>Only the lines the reading looks for: the rest of the text quotes the user's own usage.</summary>
+    private static string LimitLines(string text) =>
+        string.Join(" | ", text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("Current ", StringComparison.Ordinal)));
 }

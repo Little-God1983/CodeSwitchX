@@ -85,7 +85,8 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used · 2h 49m of 5h · a part not known yet · resets Nov 4, 10pm (Europe/Berlin)")]
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · a part not known yet")]
     [InlineData("Current session:  54% used  ·  2h 49m of 5h  ·  resets Nov 4, 10pm (Europe/Berlin)")] // more room around the dots
-    [InlineData("Current session: 54% used ·  resets Nov 4, 10pm (Europe/Berlin)")]
+    [InlineData("Current session: 54% used ·  resets Nov 4, 10pm (Europe/Berlin)")] // two spaces after the dot
+    [InlineData("Current session: 54% used | 2h 49m of 5h | resets Nov 4, 10pm (Europe/Berlin)")] // another sign for the dot
     public void Parts_the_reader_does_not_know_are_passed_over(string line)
     {
         var limits = PlanUsageText.Parse(line, Now);
@@ -179,6 +180,7 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used, 2h 49m of 5h")] // more text that is no part of its own
     [InlineData("Current session: 54% used · Resets Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
     [InlineData("Current session: 54% used · reset Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
+    [InlineData("Current session: 54% used · resetsNov 4, 10pm (Europe/Berlin)")] // no room after the word
     [InlineData("Current session: 54% used · 2h 49m of 5h, resets Nov 4, 10pm (Europe/Berlin)")] // a reset inside another part
     [InlineData("Current session: 54% used · · resets Nov 4, 10pm (Europe/Berlin)")] // a stray dot before the reset
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) (Asia/Tokyo)")] // more after the zone
@@ -193,8 +195,8 @@ public class PlanUsageTextTests
     [Fact]
     public async Task A_long_line_that_cannot_be_read_is_given_up_at_once()
     {
-        // Read with one pattern for the whole line, a line of many parts with room around the dots took minutes to refuse:
-        // every dot could be cut from its parts in several ways, and all of them were tried (#465, first review).
+        // Guards against one pattern for the whole line: it can cut every dot from its parts in several ways, and tries
+        // them all before it refuses a line of many parts, which takes minutes (#465).
         var line = "Current session: 54% used" + string.Concat(Enumerable.Repeat("  ·  x", 40)) + " · resets Nov 4, 10pm";
 
         var limits = await Task.Run(() => PlanUsageText.Parse(line, Now), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
