@@ -945,6 +945,47 @@ public class ShellViewModelTests
         _h.Docker.Received(1).Uncloak(500);
     }
 
+    /// <summary>
+    /// #464: the Cab was entered while the shell was minimised, and its VS Code could not be shown when the window said it
+    /// was back (no place for the Cab yet, or VS Code not there yet). The place that comes next can come while the restore
+    /// is still under way, and VS Code given the foreground there is the second fault of #462 again.
+    /// </summary>
+    [Fact]
+    public async Task The_Cab_s_place_told_inside_the_shell_s_restore_shows_VS_Code_for_the_first_time_without_the_foreground()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.VsCodeWindowAppears();
+        _h.Shell.SetShellMinimized(true);
+        await _h.Shell.EnterCabAsync(_h.App.Id); // by its jump hotkey: the Cab has no place yet
+        _h.Docker.ClearReceivedCalls();
+
+        _h.Shell.SetShellMinimized(false);
+        _h.Shell.UpdateCabRect(ScreenRect.FromSize(0, 28, 1600, 900));
+
+        _h.Docker.Received(1).PlaceOnTop(500);
+        _h.Docker.DidNotReceive().BringToFront(500);
+
+        _h.Shell.RaiseHostedWindow(); // the window's hand-over, once its restore is done
+        _h.Docker.Received(1).BringToFront(500);
+    }
+
+    /// <summary>#464: the hand-over ends the restore; a Cab entered later shows its VS Code with the foreground, as ever.</summary>
+    [Fact]
+    public async Task After_the_restore_s_hand_over_the_Cab_s_first_place_shows_VS_Code_with_the_foreground_again()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.VsCodeWindowAppears();
+        _h.Shell.SetShellMinimized(true);
+        _h.Shell.SetShellMinimized(false);
+        _h.Shell.RaiseHostedWindow(); // the window's hand-over: in the Yard there is nothing to raise
+        await _h.Shell.EnterCabAsync(_h.App.Id);
+        _h.Docker.ClearReceivedCalls();
+
+        _h.Shell.UpdateCabRect(ScreenRect.FromSize(0, 28, 1600, 900));
+
+        _h.Docker.Received(1).BringToFront(500);
+    }
+
     [Fact]
     public async Task Opening_a_tile_while_its_autostart_discovery_is_still_running_docks_it_when_discovery_finishes()
     {

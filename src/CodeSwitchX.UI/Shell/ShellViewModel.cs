@@ -39,6 +39,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private bool _shellMinimized;
 
     /// <summary>
+    /// The shell is back from minimised and its window has not handed the foreground over yet: its restore may still be
+    /// under way, and until that hand-over nothing shown takes the foreground (#464, <see cref="SetShellMinimized"/>).
+    /// </summary>
+    private bool _restoring;
+
+    /// <summary>
     /// What a chat's question is taken and kept by (<see cref="TakesAsks"/>, <see cref="KeepsAsks"/>), kept for the hook
     /// threads that ask: the panel is open, and the workspace the Cab shows.
     /// </summary>
@@ -838,7 +844,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// Docked without the foreground: the window says it is back while its restore is still running, and VS Code given
     /// the foreground there, the restore's end activated the shell once more, without the foreground. The shell then
     /// counted as active while VS Code had the keyboard, no activation arrived the next time it came forward, and the
-    /// keyboard stayed in the shell (#462). The window hands the foreground over once its restore is done.
+    /// keyboard stayed in the shell (#462). The window hands the foreground over once its restore is done, by
+    /// <see cref="RaiseHostedWindow()"/>. Until then a VS Code that could not be shown here, because the Cab was entered
+    /// while the shell was minimised and has no place yet or its VS Code is not there yet, is shown without the foreground
+    /// as well, by the Cab's place when that comes (<see cref="UpdateCabRect"/>): it can come inside the restore (#464).
     /// </summary>
     public void SetShellMinimized(bool minimized)
     {
@@ -848,6 +857,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
 
         _shellMinimized = minimized;
+        _restoring = !minimized;
         TellHostWhereTheCabWaits();
         if (Mode != ShellMode.Cab)
         {
@@ -875,6 +885,13 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// <param name="focus">False puts VS Code on top without the foreground: a click on the shell that activated it is still going on, or the shell's restore is (#462).</param>
     public void RaiseHostedWindow(bool focus)
     {
+        if (focus)
+        {
+            // Asked for by the window once its restore is done, or by what cannot come inside one (an activation's
+            // hand-over, an open that finishes): the restore is over (#464).
+            _restoring = false;
+        }
+
         if (!_shellMinimized && Mode == ShellMode.Cab && ActiveWorkspaceId is { } id && Cab.LastHostRect is { } rect)
         {
             // A dialog of the shell's up (Add workspace): VS Code comes in right under it, and the dialog keeps the foreground (#215).
@@ -899,8 +916,9 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         TellHostWhereTheCabWaits();
         if (Mode == ShellMode.Cab && ActiveWorkspaceId is { } id)
         {
-            // A window shown here for the first time comes in under a dialog of the shell's, as in RaiseHostedWindow (#215).
-            _host.Dock(id, rect, under: Window?.Dialog ?? 0);
+            // A window shown here for the first time comes in under a dialog of the shell's, as in RaiseHostedWindow (#215),
+            // and without the foreground while the shell's restore may still be under way (#464).
+            _host.Dock(id, rect, focus: !_restoring, under: Window?.Dialog ?? 0);
         }
     }
 }

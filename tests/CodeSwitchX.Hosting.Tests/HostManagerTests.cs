@@ -1248,4 +1248,21 @@ public class HostManagerTests
         _docker.Received(1).BringToFront(500);
         _manager.Get(_workspace.Id)!.Visible.ShouldBeTrue();
     }
+
+    /// <summary>#464: a first show that comes while the shell's restore is under way must leave the foreground alone.</summary>
+    [Fact]
+    public async Task Dock_told_to_leave_the_foreground_alone_shows_a_hidden_window_on_top_without_it()
+    {
+        WindowAppearsAfterLaunch();
+        await _manager.OpenAsync(_workspace, CancellationToken.None);
+        var rect = ScreenRect.FromSize(0, 28, 1600, 900);
+        _docker.ClearReceivedCalls();
+
+        _manager.Dock(_workspace.Id, rect, focus: false);
+
+        _docker.Received(1).Uncloak(500);
+        _docker.Received(1).PlaceOnTop(500);
+        _docker.DidNotReceive().BringToFront(500);
+        _manager.Get(_workspace.Id)!.Visible.ShouldBeTrue();
+    }
 }
