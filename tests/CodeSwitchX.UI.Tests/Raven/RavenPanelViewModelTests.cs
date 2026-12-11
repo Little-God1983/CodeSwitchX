@@ -1,3 +1,4 @@
+using System.Reflection;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Listening;
@@ -104,6 +105,20 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>One block the way WASAPI hands it over on the RØDE Connect input: 10 ms.</summary>
     private void Block(float rms) => _recorder.BlockCaptured += Raise.Event<EventHandler<CapturedBlock>>(_recorder, new CapturedBlock(rms, TimeSpan.FromMilliseconds(10)));
+
+    // A plain [Fact] here runs the panel on several threads at once, and fails now and then, a different test each time (#468).
+    [WpfFact]
+    public void Every_test_of_the_panel_runs_on_the_panel_s_thread()
+    {
+        var offThread = typeof(RavenPanelViewModelTests)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(m => m.GetCustomAttributes<FactAttribute>().Any())
+            .Where(m => !m.GetCustomAttributes<FactAttribute>().Any(a => a is WpfFactAttribute or WpfTheoryAttribute))
+            .Select(m => m.Name)
+            .ToList();
+
+        offThread.ShouldBeEmpty("these tests need [WpfFact] or [WpfTheory]: " + string.Join(", ", offThread));
+    }
 
     [WpfFact]
     public async Task A_hold_records_and_the_transcript_appears_as_my_turn()
