@@ -15,8 +15,8 @@ namespace CodeSwitchX.Core.Usage;
 /// <para>
 /// A line is parts set apart by a dot, and only the percent and the reset are read. Any other part is passed over, before
 /// the reset or after it: Claude Code 2.1.345 began to say how far the window is ("64% used · 2h 49m of 5h · resets …",
-/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A reset that
-/// cannot be read still gives no figure, and so does a line with two of them.
+/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A part that
+/// speaks of a reset is never passed over: one that cannot be read gives no figure, and so do two of them.
 /// </para>
 /// </summary>
 public static partial class PlanUsageText
@@ -55,12 +55,38 @@ public static partial class PlanUsageText
             return null;
         }
 
-        if (!match.Groups["when"].Success)
+        var parts = Dot().Split(match.Groups["rest"].Value);
+        if (parts[0].Length > 0)
         {
-            return new PlanLimit(percent, null);
+            return null; // more text after "used" that is no part of its own
         }
 
-        return ResetOf(match.Groups["when"].Value, match.Groups["zone"].Value, now) is { } resetsAt ? new PlanLimit(percent, resetsAt) : null;
+        DateTimeOffset? resetsAt = null;
+        foreach (var part in parts.Skip(1).Where(p => p.Contains("reset", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (resetsAt is not null || ResetOf(part, now) is not { } at)
+            {
+                return null;
+            }
+
+            resetsAt = at;
+        }
+
+        return new PlanLimit(percent, resetsAt);
+    }
+
+    /// <summary>The reset of a part that reads "resets Nov 3, 10:39pm (Europe/Berlin)", and of no other.</summary>
+    private static DateTimeOffset? ResetOf(string part, DateTimeOffset now)
+    {
+        const string Word = "resets";
+        var open = part.IndexOf('(');
+        if (!part.StartsWith(Word, StringComparison.Ordinal) || open <= Word.Length || !char.IsWhiteSpace(part[Word.Length])
+            || part.IndexOf(')') != part.Length - 1 || part.LastIndexOf('(') != open)
+        {
+            return null;
+        }
+
+        return ResetOf(part[Word.Length..open].Trim(), part[(open + 1)..^1], now);
     }
 
     /// <summary>The text has no year: of the years it can be in, the one that puts it nearest to now, so a reset across New Year lands in the next year and one just passed stays in the old one.</summary>
@@ -93,12 +119,14 @@ public static partial class PlanUsageText
         return nearest?.ToUniversalTime();
     }
 
-    /// <summary>
-    /// The dot between two parts is taken as any one sign that is no letter, digit or space, with spaces around it: the
-    /// "5" of "day 5 of 7" is none. A part that begins with "resets" is the reset, never one to pass over.
-    /// </summary>
-    private const string OtherParts = @"(?:\s+[^\w\s]\s+(?!resets\b)(?:(?!\s[^\w\s]\s).)+)*";
-
-    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used" + OtherParts + @"(?:\s+[^\w\s]\s+resets\s+(?<when>[^()]+?)\s*\((?<zone>[^()]+)\)" + OtherParts + @")?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used(?<rest>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Limit();
+
+    /// <summary>
+    /// The dot between two parts, taken as any one sign that is no letter, digit or space, with room on both sides: the "5"
+    /// of "day 5 of 7" is none. The parts are cut here and read one by one. One pattern for the whole line gave a line with
+    /// more room after a dot a figure without its reset, and took minutes to refuse a long line it could not read (#465).
+    /// </summary>
+    [GeneratedRegex(@"\s+[^\w\s]\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Dot();
 }

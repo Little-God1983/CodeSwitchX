@@ -4,7 +4,7 @@ namespace CodeSwitchX.Core.Tests.Usage;
 
 /// <summary>
 /// Pins the text of <c>claude -p "/usage"</c>, which is written for people and may change (#370). The samples are captured
-/// from Claude Code 2.1.316, and <see cref="WithTimePassed"/> from 2.1.345.
+/// from Claude Code 2.1.316, and <see cref="WithTimePassed"/> from 2.1.345 with its days moved to fit <see cref="Now"/>.
 /// </summary>
 public class PlanUsageTextTests
 {
@@ -84,6 +84,8 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used · 2h 49m of 5h · resets Nov 4, 10pm (Europe/Berlin)")]
     [InlineData("Current session: 54% used · 2h 49m of 5h · a part not known yet · resets Nov 4, 10pm (Europe/Berlin)")]
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · a part not known yet")]
+    [InlineData("Current session:  54% used  ·  2h 49m of 5h  ·  resets Nov 4, 10pm (Europe/Berlin)")] // more room around the dots
+    [InlineData("Current session: 54% used ·  resets Nov 4, 10pm (Europe/Berlin)")]
     public void Parts_the_reader_does_not_know_are_passed_over(string line)
     {
         var limits = PlanUsageText.Parse(line, Now);
@@ -175,9 +177,28 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used · 2h 49m of 5h · resets Nov 4, 10pm")] // another part, and no zone
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · resets Nov 5, 3am (Europe/Berlin)")] // two resets
     [InlineData("Current session: 54% used, 2h 49m of 5h")] // more text that is no part of its own
+    [InlineData("Current session: 54% used ·  resets soon (Europe/Berlin)")] // more room after the dot, and a time it cannot read
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) ·  resets Nov 5, 3am (Europe/Berlin)")] // two resets, more room
+    [InlineData("Current session: 54% used · Resets Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
+    [InlineData("Current session: 54% used · reset Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
+    [InlineData("Current session: 54% used · 2h 49m of 5h, resets Nov 4, 10pm (Europe/Berlin)")] // a reset inside another part
+    [InlineData("Current session: 54% used · · resets Nov 4, 10pm (Europe/Berlin)")] // a dot with no part
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) (Asia/Tokyo)")] // two zones
     public void A_changed_line_gives_no_figure_rather_than_a_wrong_one(string line)
     {
         var limits = PlanUsageText.Parse(line, Now);
+
+        limits.FiveHour.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_long_line_that_cannot_be_read_is_given_up_at_once()
+    {
+        // Read with one pattern for the whole line, a line of many parts with room around the dots took minutes to refuse:
+        // every dot could be cut from its parts in several ways, and all of them were tried (#465, first review).
+        var line = "Current session: 54% used" + string.Concat(Enumerable.Repeat("  ·  x", 40)) + " · resets Nov 4, 10pm";
+
+        var limits = await Task.Run(() => PlanUsageText.Parse(line, Now), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         limits.FiveHour.ShouldBeNull();
     }
