@@ -28,6 +28,7 @@ public partial class MainWindow : Window, IShellWindow
     private const int WmWindowPosChanged = 0x0047;
     private readonly FrontPairKeeper _frontPair = new();
     private bool _closed;
+    private bool _minimized;
 
     public MainWindow(ShellViewModel shell, HotkeyService hotkeys, TrayIconService tray, HostManager host,
         Func<AddWorkspaceViewModel> addWorkspaceFactory, ILogger<AddWorkspaceLauncher> addWorkspaceLogger, ILogger<WindowLocationWatcher> watcherLogger)
@@ -209,12 +210,21 @@ public partial class MainWindow : Window, IShellWindow
 
         StateChanged += (_, _) =>
         {
-            if (WindowState != WindowState.Minimized)
+            var minimized = WindowState == WindowState.Minimized;
+            if (!minimized)
             {
                 _restored = ((IShellWindow)this).State;
             }
 
-            _shell.SetShellMinimized(WindowState == WindowState.Minimized);
+            _shell.SetShellMinimized(minimized);
+            if (_minimized && !minimized)
+            {
+                // Back up: the shell showed the Cab's VS Code without the foreground, which it gets once the restore, still
+                // running here, is done (#462, ShellViewModel.SetShellMinimized).
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, HandForegroundToHostedWindow);
+            }
+
+            _minimized = minimized;
         };
     }
 
@@ -314,6 +324,11 @@ public partial class MainWindow : Window, IShellWindow
     /// <summary>Gives the Cab's VS Code the foreground and sees that the shell ends right under it.</summary>
     private void HandForegroundToHostedWindow()
     {
+        if (_closed)
+        {
+            return; // queued before the window closed: its VS Code windows were given back to the desktop
+        }
+
         _shell.RaiseHostedWindow();
         SettleUnderHostedWindow(keepsForeground: false);
     }

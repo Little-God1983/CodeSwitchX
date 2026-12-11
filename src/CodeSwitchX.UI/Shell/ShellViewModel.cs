@@ -833,9 +833,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     public void CloseSettings() => Mode = ShellMode.Yard;
 
     /// <summary>
-    /// Called by the window when it is minimised or restored. A minimised shell reports an off-screen host rectangle;
-    /// docking VS Code there would leave an invisible window holding keyboard focus, so it is hidden instead and
-    /// docked again on restore.
+    /// Called by the window when it is minimised or restored. A minimised shell stands off screen; docking VS Code there
+    /// would leave an invisible window holding keyboard focus, so it is hidden instead and docked again on restore.
+    /// Docked without the foreground: the window says it is back while its restore is still running, and VS Code given
+    /// the foreground there, the restore's end activated the shell once more, without the foreground. The shell then
+    /// counted as active while VS Code had the keyboard, no activation arrived the next time it came forward, and the
+    /// keyboard stayed in the shell (#462). The window hands the foreground over once its restore is done.
     /// </summary>
     public void SetShellMinimized(bool minimized)
     {
@@ -857,7 +860,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
         else
         {
-            RaiseHostedWindow();
+            RaiseHostedWindow(focus: false);
         }
     }
 
@@ -879,15 +882,20 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
     }
 
-    /// <summary>Called by the Cab view whenever the host area's screen rectangle changes: a move only, never a raise.</summary>
+    /// <summary>
+    /// Called by the Cab view whenever the host area's screen rectangle changes: a move only, never a raise. The view
+    /// tells none of a minimised window, which stands off screen. One that comes while the shell still counts as
+    /// minimised is the window's on its way back, told before its state is: kept, it is where the restore shows VS Code.
+    /// Dropped, the restore showed it at the place before (#462).
+    /// </summary>
     public void UpdateCabRect(ScreenRect rect)
     {
+        Cab.LastHostRect = rect;
         if (_shellMinimized)
         {
-            return; // a minimised window measures at roughly (-32000, -32000)
+            return; // VS Code is hidden: nothing to move
         }
 
-        Cab.LastHostRect = rect;
         TellHostWhereTheCabWaits();
         if (Mode == ShellMode.Cab && ActiveWorkspaceId is { } id)
         {

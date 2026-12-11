@@ -895,14 +895,53 @@ public class ShellViewModelTests
         _h.Shell.SetShellMinimized(true);
         _h.Docker.Received(1).Cloak(500);
 
-        var offScreen = ScreenRect.FromSize(-32000, -32000, 1600, 900);
-        _h.Shell.UpdateCabRect(offScreen);
-        _h.Docker.DidNotReceive().MoveTo(500, offScreen);
-
         _h.Shell.SetShellMinimized(false);
         _h.Docker.Received(1).Uncloak(500);
         _h.Docker.Received(1).MoveTo(500, rect);
         _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+    }
+
+    /// <summary>
+    /// #462: the window says it is back while its restore is still running. VS Code given the foreground there, the
+    /// restore's end left the shell active without it, and the next time it came forward the keyboard stayed in the shell.
+    /// </summary>
+    [Fact]
+    public async Task Restoring_the_shell_shows_VS_Code_without_the_foreground_which_the_window_hands_over_after()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.VsCodeWindowAppears();
+        _h.Shell.Cab.LastHostRect = ScreenRect.FromSize(0, 28, 1600, 900);
+        await _h.Shell.EnterCabAsync(_h.App.Id);
+        _h.Shell.SetShellMinimized(true);
+        _h.Docker.ClearReceivedCalls();
+
+        _h.Shell.SetShellMinimized(false);
+
+        _h.Docker.Received(1).PlaceOnTop(500);
+        _h.Docker.DidNotReceive().BringToFront(500);
+
+        _h.Shell.RaiseHostedWindow();
+        _h.Docker.Received(1).BringToFront(500);
+    }
+
+    /// <summary>#462: on the way back the window's place is told before its state is, and the restore showed VS Code at the old one.</summary>
+    [Fact]
+    public async Task The_Cab_s_place_told_while_the_shell_still_counts_as_minimised_is_where_restoring_shows_VS_Code()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.VsCodeWindowAppears();
+        _h.Shell.Cab.LastHostRect = ScreenRect.FromSize(0, 28, 1600, 900);
+        await _h.Shell.EnterCabAsync(_h.App.Id);
+        _h.Shell.SetShellMinimized(true);
+        _h.Docker.ClearReceivedCalls();
+
+        var back = ScreenRect.FromSize(200, 128, 1200, 700);
+        _h.Shell.UpdateCabRect(back);
+        _h.Docker.DidNotReceiveWithAnyArgs().MoveTo(default, default); // hidden still: nothing to move
+
+        _h.Shell.SetShellMinimized(false);
+        _h.Docker.Received(1).MoveTo(500, back);
+        _h.Docker.Received(1).Uncloak(500);
     }
 
     [Fact]
