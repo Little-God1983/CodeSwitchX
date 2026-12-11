@@ -872,7 +872,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// </summary>
     public void RaiseHostedWindow() => RaiseHostedWindow(focus: true);
 
-    /// <param name="focus">False puts VS Code on top without the foreground: a click on the shell that activated it is still going on.</param>
+    /// <param name="focus">False puts VS Code on top without the foreground: a click on the shell that activated it is still going on, or the shell's restore is (#462).</param>
     public void RaiseHostedWindow(bool focus)
     {
         if (!_shellMinimized && Mode == ShellMode.Cab && ActiveWorkspaceId is { } id && Cab.LastHostRect is { } rect)

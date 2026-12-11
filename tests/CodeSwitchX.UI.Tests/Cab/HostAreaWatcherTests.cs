@@ -28,7 +28,8 @@ public class HostAreaWatcherTests
     /// Shows a window with a host area in it and runs the body on its thread. Off every screen, and see-through: without
     /// a taskbar button Windows minimizes it to a title bar at the primary screen's bottom left, which nobody should see.
     /// </summary>
-    private static Task OnWindowAsync(Action<Window, nint, List<(ScreenRect Rect, bool Minimized)>> body) => StaThread.RunAsync(() =>
+    /// <param name="body">Gets the window, its handle, and what was told: the rectangle, whether the window was minimized then, and how many state changes it had announced by then.</param>
+    private static Task OnWindowAsync(Action<Window, nint, List<(ScreenRect Rect, bool Minimized, int StateChanges)>> body) => StaThread.RunAsync(() =>
     {
         var area = new Border();
         var window = new Window
@@ -37,9 +38,11 @@ public class HostAreaWatcherTests
             Left = -20000, Top = -20000, Width = 600, Height = 400, WindowStyle = WindowStyle.None, AllowsTransparency = true, Opacity = 0,
         };
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
-        var told = new List<(ScreenRect Rect, bool Minimized)>();
+        var told = new List<(ScreenRect Rect, bool Minimized, int StateChanges)>();
+        var stateChanges = 0;
+        window.StateChanged += (_, _) => stateChanges++; // before the watcher's own handler, which is added as the window loads
         var watcher = new HostAreaWatcher(area, area);
-        watcher.RectChanged += rect => told.Add((rect, IsIconic(hwnd)));
+        watcher.RectChanged += rect => told.Add((rect, IsIconic(hwnd), stateChanges));
         window.Show();
         try
         {
@@ -77,15 +80,18 @@ public class HostAreaWatcherTests
         StaThread.SendMessage(hwnd, WmSysCommand, ScMinimize, 0);
         Pump();
 
+        window.Left += 40; // it comes back somewhere else (Windows also pulls a place off every screen onto one)
         ShowWindow(hwnd, SwShowNoActivate); // back up, without taking the foreground from whoever runs the tests
-        Pump();
-        window.Left += 40;
         Pump();
 
         IsIconic(hwnd).ShouldBeFalse();
-        told.Count.ShouldBe(2, "down and up again where it was is no change; the move after is one");
+        window.WindowState.ShouldBe(WindowState.Normal);
+        told.Count.ShouldBe(2);
         told[1].Minimized.ShouldBeFalse();
-        told[1].Rect.Left.ShouldBeGreaterThan(before.Left);
-        (told[1].Rect.Top, told[1].Rect.Width, told[1].Rect.Height).ShouldBe((before.Top, before.Width, before.Height));
+        var now = ((Border)window.Content).PointToScreen(new Point(0, 0));
+        (told[1].Rect.Left, told[1].Rect.Top).ShouldBe(((int)Math.Round(now.X), (int)Math.Round(now.Y)));
+        (told[1].Rect.Left, told[1].Rect.Top).ShouldNotBe((before.Left, before.Top));
+        (told[1].Rect.Width, told[1].Rect.Height).ShouldBe((before.Width, before.Height));
+        told[1].StateChanges.ShouldBe(1, "told as the window moves back, before it says it is up: the shell keeps it for the restore");
     });
 }

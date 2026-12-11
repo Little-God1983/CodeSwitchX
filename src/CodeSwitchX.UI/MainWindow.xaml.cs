@@ -30,6 +30,9 @@ public partial class MainWindow : Window, IShellWindow
     private bool _closed;
     private bool _minimized;
 
+    /// <summary>Back up from minimized, the Cab's VS Code has not been given the foreground yet.</summary>
+    private bool _handOverOwed;
+
     public MainWindow(ShellViewModel shell, HotkeyService hotkeys, TrayIconService tray, HostManager host,
         Func<AddWorkspaceViewModel> addWorkspaceFactory, ILogger<AddWorkspaceLauncher> addWorkspaceLogger, ILogger<WindowLocationWatcher> watcherLogger)
     {
@@ -217,22 +220,16 @@ public partial class MainWindow : Window, IShellWindow
             }
 
             _shell.SetShellMinimized(minimized);
-            if (_minimized && !minimized)
+            if (minimized)
+            {
+                _handOverOwed = false;
+            }
+            else if (_minimized)
             {
                 // Back up: the shell showed the Cab's VS Code without the foreground, which it gets once the restore, still
-                // running here, is done (#462, ShellViewModel.SetShellMinimized). Brought back under a held button, by a drag
-                // that hovers over the taskbar button, on the release: as after a click (OnActivated).
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
-                {
-                    if (WindowActivation.AnyMouseButtonDown())
-                    {
-                        HandForegroundOnRelease();
-                    }
-                    else
-                    {
-                        HandForegroundToHostedWindow();
-                    }
-                });
+                // running here, is done (#462, ShellViewModel.SetShellMinimized).
+                _handOverOwed = true;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, HandForegroundAfterRestore);
             }
 
             _minimized = minimized;
@@ -311,6 +308,29 @@ public partial class MainWindow : Window, IShellWindow
         HandForegroundOnRelease();
     }
 
+    /// <summary>
+    /// The hand-over a restore owes, unless the activation that came with the restore has made it already (from the
+    /// taskbar, by a hotkey): a second one could take the keyboard from a click on the shell's content that came in
+    /// between. Brought back under a held button, by a drag that hovers over the taskbar button, on the release: as after
+    /// a click (<see cref="OnActivated"/>).
+    /// </summary>
+    private void HandForegroundAfterRestore()
+    {
+        if (!_handOverOwed)
+        {
+            return;
+        }
+
+        if (WindowActivation.AnyMouseButtonDown())
+        {
+            HandForegroundOnRelease();
+        }
+        else
+        {
+            HandForegroundToHostedWindow();
+        }
+    }
+
     /// <summary>Gives the Cab's VS Code the foreground once no mouse button is held any more.</summary>
     private void HandForegroundOnRelease()
     {
@@ -351,6 +371,7 @@ public partial class MainWindow : Window, IShellWindow
             return; // queued before the window closed: its VS Code windows were given back to the desktop
         }
 
+        _handOverOwed = false;
         _shell.RaiseHostedWindow();
         SettleUnderHostedWindow(keepsForeground: false);
     }
