@@ -1,6 +1,7 @@
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.Voice.Audio;
 using LittleGod.Speech;
@@ -30,7 +31,7 @@ public sealed partial class RavenPanelViewModelTests
     private void Gap() => _time.Advance(SoundQueue.Gap);
 
     /// <summary>Five windows, each with a chat; the user is in chat 1, CodeSwitchX's, where "b" runs.</summary>
-    private async Task<(RavenPanelViewModel Vm, ChatAsks Asks)> TrafficVmAsync(IChatBrains? brains = null)
+    private async Task<(RavenPanelViewModel Vm, ChatAsks Asks)> TrafficVmAsync(IChatBrains? brains = null, IUiDispatcher? dispatcher = null)
     {
         string[] workspaces = ["CodeSwitchX", "ContentAutomatorX", "DiffusionNexus", "RawCutX", "VideoX"];
         string[] ids = ["b", "a", "c", "d", "e"];
@@ -41,7 +42,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new ImmediateDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, asks: asks, yard: _yard, brains: brains, sounds: _sounds, picks: _picks,
             cues: new ChatSoundCues(_bus, news, _time));
         await WithinAsync(vm.RefreshMicrophonesAsync());

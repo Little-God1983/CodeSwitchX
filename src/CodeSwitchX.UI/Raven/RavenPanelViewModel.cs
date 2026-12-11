@@ -624,8 +624,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <summary>The last question to Raven's brain; completes once every question asked is answered.</summary>
     internal Task PendingAnswers => _conversation;
 
-    /// <summary>The last check of whether a reply written as said was heard to its end (#178).</summary>
-    internal Task PendingHeardCheck => Task.WhenAll(_pendingCounts.All, _pendingReads.All);
+    /// <summary>
+    /// The last check of whether a reply written as said was heard to its end (#178), or reached the sound before its line
+    /// (#306): a sound it never played is back in the queue once this completes (#464).
+    /// </summary>
+    internal Task PendingHeardCheck => Task.WhenAll(_pendingCounts.All, _pendingReads.All, _preludeChecks.All);
+
+    /// <summary>The checks of replies given a sound before their line, which give the sound back when it was never played.</summary>
+    private readonly PendingTasks _preludeChecks = new();
 
     /// <summary>
     /// The waits for an Open mic answer, or an allow's read-back, to be heard before the follow-up runs from then (#217):
@@ -3166,13 +3172,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject
             Volatile.Write(ref played.Value, 1);
             return sounds.PlayAsync(sound, ct);
         };
-        _ = spoken.Played.ContinueWith(_ => _dispatcher.Post(() =>
+        _preludeChecks.Add(spoken.Played.ContinueWith(_ => _dispatcher.Post(() =>
         {
             if (Volatile.Read(ref played.Value) == 0)
             {
                 GiveBack([cue]); // never played before the line: nothing of the line was heard
             }
-        }), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default));
     }
 
     /// <summary>A voice is there to say Raven's lines: the engine is ready, or installed and not started yet (it starts to speak).</summary>
