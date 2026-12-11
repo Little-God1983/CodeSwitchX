@@ -13,15 +13,11 @@ public sealed class FrontPairKeeper
     /// <summary>How many looks the window in front gets to give way before the shell leads VS Code up itself.</summary>
     public const int LeadAfter = 5;
 
-    /// <summary>How many looks VS Code, asked up, is waited for: ten seconds.</summary>
-    public const int AwaitSteps = 333;
-
     private readonly Func<nint, nint, nint, FrontMove> _keepUnder;
     private readonly Action<nint, nint> _tuckUnder;
     private readonly Action<nint, nint> _standUnder;
-    private readonly Action<nint, nint> _leadUp;
+    private readonly Func<nint, nint, bool> _leadUp;
     private readonly Func<nint, nint, bool> _isFrontPair;
-    private readonly Func<nint, nint, bool> _isRightUnder;
     private readonly Func<nint> _foreground;
     private readonly Func<nint, nint, bool> _isOf;
     private readonly Func<nint, bool> _isOurs;
@@ -31,13 +27,9 @@ public sealed class FrontPairKeeper
     private bool _keepsForeground;
     private int _looksInFront;
 
-    /// <summary>The VS Code window asked to come right under the shell (<see cref="ZOrder.LeadUp"/>) that has not come yet; 0 for none.</summary>
-    private nint _awaited;
-    private int _awaitLeft;
-
     public FrontPairKeeper()
-        : this(ZOrder.KeepUnder, ZOrder.TuckUnder, ZOrder.StandUnder, ZOrder.LeadUp, ZOrder.IsFrontPair, ZOrder.IsRightUnder,
-            Win32WindowEnumerator.Foreground, ZOrder.IsOf, ZOrder.IsOurs)
+        : this(ZOrder.KeepUnder, ZOrder.TuckUnder, ZOrder.StandUnder, ZOrder.LeadUp, ZOrder.IsFrontPair, Win32WindowEnumerator.Foreground,
+            ZOrder.IsOf, ZOrder.IsOurs)
     {
     }
 
@@ -46,20 +38,18 @@ public sealed class FrontPairKeeper
     /// <param name="standUnder"><see cref="ZOrder.StandUnder"/>: the shell, VS Code.</param>
     /// <param name="leadUp"><see cref="ZOrder.LeadUp"/>: the shell, VS Code.</param>
     /// <param name="isFrontPair"><see cref="ZOrder.IsFrontPair(nint, nint)"/>: VS Code, the shell.</param>
-    /// <param name="isRightUnder"><see cref="ZOrder.IsRightUnder(nint, nint)"/>: VS Code, the shell.</param>
     /// <param name="foreground">The window the user works in now; 0 while nobody has the foreground.</param>
     /// <param name="isOf"><see cref="ZOrder.IsOf"/>: a window, and the window it may be or belong to.</param>
     /// <param name="isOurs">Whether a window is of the shell's own process.</param>
     internal FrontPairKeeper(Func<nint, nint, nint, FrontMove> keepUnder, Action<nint, nint> tuckUnder, Action<nint, nint> standUnder,
-        Action<nint, nint> leadUp, Func<nint, nint, bool> isFrontPair, Func<nint, nint, bool> isRightUnder, Func<nint> foreground,
-        Func<nint, nint, bool> isOf, Func<nint, bool> isOurs)
+        Func<nint, nint, bool> leadUp, Func<nint, nint, bool> isFrontPair, Func<nint> foreground, Func<nint, nint, bool> isOf,
+        Func<nint, bool> isOurs)
     {
         _keepUnder = keepUnder;
         _tuckUnder = tuckUnder;
         _standUnder = standUnder;
         _leadUp = leadUp;
         _isFrontPair = isFrontPair;
-        _isRightUnder = isRightUnder;
         _foreground = foreground;
         _isOf = isOf;
         _isOurs = isOurs;
@@ -69,19 +59,15 @@ public sealed class FrontPairKeeper
     /// With each <c>WM_WINDOWPOSCHANGING</c> of the shell: a move over VS Code is held back or noted
     /// (<see cref="ZOrder.KeepUnder"/>). Not a move the keeper makes itself (under VS Code, or to the top to lead it up):
     /// Windows reports the one under VS Code as a move right under the shell's hidden IME window, which reads as one more
-    /// move over VS Code, and the shell tucked itself a second time from inside the first (#460). Nor while VS Code is on
-    /// its way up to the shell: the shell is over it on purpose then, and held back or tucked it would leave VS Code where
-    /// the shell no longer is.
+    /// move over VS Code, and the shell tucked itself a second time from inside the first (#460).
     /// </summary>
     /// <param name="windowPos">The message's <c>WINDOWPOS</c>.</param>
     public void Moving(nint windowPos, nint self, nint upper)
     {
-        if (_movingItself)
+        if (!_movingItself)
         {
-            return;
+            _tuckWhenMoved = _keepUnder(windowPos, self, upper) == FrontMove.Lifted;
         }
-
-        _tuckWhenMoved = _awaited == 0 && _keepUnder(windowPos, self, upper) == FrontMove.Lifted;
     }
 
     /// <summary>
@@ -100,14 +86,14 @@ public sealed class FrontPairKeeper
     }
 
     /// <summary><see cref="ZOrder.TuckUnder"/>, as a move of the shell's own that <see cref="Moving"/> leaves alone.</summary>
-    public void TuckUnder(nint self, nint upper) => MoveItself(_tuckUnder, self, upper);
+    public void TuckUnder(nint self, nint upper) => MoveItself(() => _tuckUnder(self, upper));
 
-    private void MoveItself(Action<nint, nint> move, nint self, nint upper)
+    private void MoveItself(Action move)
     {
         _movingItself = true;
         try
         {
-            move(self, upper);
+            move();
         }
         finally
         {
@@ -140,19 +126,13 @@ public sealed class FrontPairKeeper
     /// </para>
     /// <para>
     /// With the foreground kept, neither came forward until that window answered. The window gets <see cref="LeadAfter"/>
-    /// looks to give way; then the shell goes to the top and asks VS Code to come right under it, which Windows grants
-    /// where it refuses VS Code the top (<see cref="ZOrder.LeadUp"/>). Asked once: asked again, a VS Code that is slow
-    /// would go back under the shell after the shell went under it. Not with the foreground given away: VS Code would
-    /// take the foreground first and then go under the shell, as it was asked.
+    /// looks to give way; then the shell leads VS Code up (<see cref="ZOrder.LeadUp"/>), once each time it comes forward:
+    /// a VS Code that does not answer either is left where it is, as asking costs the shell the wait for its answer. Not
+    /// with the foreground given away: VS Code is on its way to the top by itself.
     /// </para>
     /// <para>
-    /// VS Code right under the shell is the pair the wrong way round, and the shell goes under it wherever the two are
-    /// (<see cref="ZOrder.IsRightUnder(nint, nint)"/>). VS Code asked up answers on its own thread, so it is waited for
-    /// past everything below, for <see cref="AwaitSteps"/> looks: it would come under the shell with nobody looking.
-    /// </para>
-    /// <para>
-    /// Otherwise the looks end when the Cab shows no VS Code, when the pair stands, when another program has the
-    /// foreground (the user went on), when a dialog of the shell's is up (put under VS Code, the shell would take the
+    /// The looks end when the Cab shows no VS Code, when the pair stands, when another program has the foreground (the
+    /// user went on: nothing is moved), when a dialog of the shell's is up (put under VS Code, the shell would take the
     /// dialog along and hide it there), or after <see cref="SettleSteps"/> of them.
     /// </para>
     /// </summary>
@@ -160,61 +140,35 @@ public sealed class FrontPairKeeper
     /// <returns>Whether to look again.</returns>
     public bool Settle(nint self, nint upper, nint dialog)
     {
-        // Another VS Code in the Cab by now, or none; or the one asked up never came.
-        if (_awaited != 0 && (upper != _awaited || --_awaitLeft <= 0))
-        {
-            _awaited = 0;
-        }
-
-        var looks = _stepsLeft > 0;
-        if (!looks && _awaited == 0)
+        if (_stepsLeft <= 0)
         {
             return false;
         }
 
-        _stepsLeft = Math.Max(0, _stepsLeft - 1);
-        if (upper == 0 || dialog != 0)
+        _stepsLeft--;
+        if (upper == 0 || dialog != 0 || _isFrontPair(upper, self))
         {
             _stepsLeft = 0;
-        }
-        else if (_isRightUnder(upper, self))
-        {
-            MoveItself(_standUnder, self, upper);
-            _awaited = 0;
-        }
-        else if (looks)
-        {
-            Look(self, upper);
-        }
-
-        return _stepsLeft > 0 || _awaited != 0;
-    }
-
-    private void Look(nint self, nint upper)
-    {
-        if (_isFrontPair(upper, self))
-        {
-            _stepsLeft = 0;
-            return;
+            return false;
         }
 
         var front = _foreground();
         if (_isOf(front, upper))
         {
-            MoveItself(_standUnder, self, upper);
+            MoveItself(() => _standUnder(self, upper));
         }
         else if (front == self && _keepsForeground)
         {
-            if (_awaited == 0 && _looksInFront++ == LeadAfter)
+            if (_looksInFront++ == LeadAfter)
             {
-                MoveItself(_leadUp, self, upper);
-                _awaited = upper;
-                _awaitLeft = AwaitSteps;
+                MoveItself(() => _leadUp(self, upper));
             }
         }
         else if (front != 0 && !_isOurs(front))
         {
             _stepsLeft = 0;
         }
+
+        return _stepsLeft > 0;
     }
 }

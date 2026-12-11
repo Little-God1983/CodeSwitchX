@@ -13,11 +13,11 @@ public sealed class FrontPairKeeperTests
     private readonly FrontPairKeeper _keeper;
     private FrontMove _move = FrontMove.Lifted;
     private bool _pair;
-    private bool _vsCodeUnderShell; // VS Code right under the shell: the pair the wrong way round
     private nint _front;
     private int _tucks;
     private int _stands;
     private int _leads;
+    private bool _vsCodeAnswers = true;
     private Action? _duringTuck;
 
     public FrontPairKeeperTests()
@@ -45,16 +45,12 @@ public sealed class FrontPairKeeperTests
                 (self, upper).ShouldBe((Shell, VsCode));
                 _leads++;
                 _duringTuck?.Invoke();
+                return _vsCodeAnswers;
             },
             (upper, lower) =>
             {
                 (upper, lower).ShouldBe((VsCode, Shell));
                 return _pair;
-            },
-            (window, over) =>
-            {
-                (window, over).ShouldBe((VsCode, Shell));
-                return _vsCodeUnderShell;
             },
             () => _front,
             (hwnd, window) => hwnd == window || (hwnd == VsCodeDialog && window == VsCode),
@@ -299,24 +295,19 @@ public sealed class FrontPairKeeperTests
 
     // #460: a click on the shell's content keeps the foreground in the shell; behind a busy window neither came forward
     [Fact]
-    public void Keeping_the_foreground_behind_a_window_that_does_not_give_way_the_shell_leads_VS_Code_up_and_goes_under_it()
+    public void Keeping_the_foreground_behind_a_window_that_does_not_give_way_the_shell_leads_VS_Code_up()
     {
         _keeper.CameForward(keepsForeground: true);
         _front = Shell;
         Look(FrontPairKeeper.LeadAfter);
         _leads.ShouldBe(0, "the window in front gets its time to give way");
 
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue("it looks again whether that made the pair");
         _leads.ShouldBe(1);
 
-        _vsCodeUnderShell = true; // VS Code has come
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
-        _stands.ShouldBe(1);
-
-        _vsCodeUnderShell = false;
         _pair = true;
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
-        (_leads, _stands, _tucks).ShouldBe((1, 1, 0));
+        (_leads, _stands, _tucks).ShouldBe((1, 0, 0));
     }
 
     /// <summary>So many looks, each of which asks for another.</summary>
@@ -344,7 +335,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void Having_given_VS_Code_the_foreground_the_shell_does_not_lead_it_up()
     {
-        // VS Code takes the foreground first and would then go under the shell, as it was asked.
+        // VS Code is on its way to the top by itself.
         _keeper.CameForward(keepsForeground: false);
         _front = Shell;
 
@@ -354,105 +345,16 @@ public sealed class FrontPairKeeperTests
     }
 
     [Fact]
-    public void VS_Code_is_asked_up_once()
+    public void VS_Code_is_led_up_once_each_time_the_shell_comes_forward()
     {
-        // Asked again, a VS Code that is slow would go back under the shell after the shell went under it.
+        // Also one that did not answer: asking it costs the shell the wait for its answer.
+        _vsCodeAnswers = false;
         _keeper.CameForward(keepsForeground: true);
         _front = Shell;
 
         Look(FrontPairKeeper.SettleSteps - 1);
 
         _leads.ShouldBe(1);
-    }
-
-    [Fact]
-    public void VS_Code_asked_up_is_waited_for_past_the_looks_and_whoever_has_the_foreground()
-    {
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        Look(FrontPairKeeper.SettleSteps + 10);
-        _front = OtherApp; // the user went on; VS Code still has the move in its queue
-        Look(3);
-
-        _vsCodeUnderShell = true;
-
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse("VS Code has come and the shell went under it: nothing is left to wait for");
-        (_leads, _stands).ShouldBe((1, 1));
-    }
-
-    [Fact]
-    public void A_VS_Code_that_never_comes_is_given_up()
-    {
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        Look(FrontPairKeeper.LeadAfter + 1);
-
-        Look(FrontPairKeeper.AwaitSteps - 1);
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
-
-        _vsCodeUnderShell = true;
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
-        (_leads, _stands).ShouldBe((1, 0));
-    }
-
-    [Fact]
-    public void With_a_dialog_of_the_shell_up_the_shell_waits_to_go_under_the_VS_Code_it_asked_up()
-    {
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        Look(FrontPairKeeper.LeadAfter + 1);
-        _vsCodeUnderShell = true;
-
-        _keeper.Settle(Shell, VsCode, ShellDialog).ShouldBeTrue();
-        _stands.ShouldBe(0, "it would take the dialog along");
-
-        _keeper.Settle(Shell, VsCode, dialog: 0);
-        _stands.ShouldBe(1);
-    }
-
-    [Fact]
-    public void Without_the_VS_Code_it_asked_up_in_the_Cab_the_shell_waits_for_none()
-    {
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        Look(FrontPairKeeper.LeadAfter + 1);
-
-        _keeper.Settle(Shell, upper: 0, dialog: 0).ShouldBeFalse();
-
-        _vsCodeUnderShell = true;
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
-        _stands.ShouldBe(0);
-    }
-
-    [Fact]
-    public void While_VS_Code_is_on_its_way_up_the_shell_stays_over_it()
-    {
-        // A move of the shell then is none over VS Code to hold back or to undo: the shell is where it leads from.
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        Look(FrontPairKeeper.LeadAfter + 1);
-
-        _keeper.Moving(0, Shell, VsCode);
-        _keeper.Moved(Shell, VsCode);
-        _tucks.ShouldBe(0);
-
-        _vsCodeUnderShell = true;
-        _keeper.Settle(Shell, VsCode, dialog: 0);
-        _keeper.Moving(0, Shell, VsCode);
-        _keeper.Moved(Shell, VsCode);
-        _tucks.ShouldBe(1, "VS Code has come: the shell's moves count again");
-    }
-
-    [Fact]
-    public void The_shell_under_which_VS_Code_stands_goes_under_it_at_once()
-    {
-        _keeper.CameForward(keepsForeground: true);
-        _front = Shell;
-        _vsCodeUnderShell = true;
-
-        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
-
-        (_leads, _stands).ShouldBe((0, 1));
     }
 
     [Fact]
@@ -497,7 +399,20 @@ public sealed class FrontPairKeeperTests
     }
 
     [Fact]
-    public void Leading_VS_Code_up_is_not_taken_for_a_move_over_it()
+    public void A_shell_that_comes_forward_again_leads_VS_Code_up_again()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        Look(FrontPairKeeper.LeadAfter + 1);
+
+        _keeper.CameForward(keepsForeground: true);
+        Look(FrontPairKeeper.LeadAfter + 1);
+
+        _leads.ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_shells_moves_while_it_leads_VS_Code_up_are_not_taken_for_moves_over_it()
     {
         WindowsReportsTheTuckAsAMove();
         _keeper.CameForward(keepsForeground: true);
@@ -506,5 +421,18 @@ public sealed class FrontPairKeeperTests
         Look(FrontPairKeeper.LeadAfter + 1);
 
         (_leads, _tucks).ShouldBe((1, 0));
+    }
+
+    [Fact]
+    public void A_move_over_VS_Code_after_the_shell_led_it_up_is_tucked_as_ever()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        Look(FrontPairKeeper.LeadAfter + 1);
+
+        _keeper.Moving(0, Shell, VsCode);
+        _keeper.Moved(Shell, VsCode);
+
+        _tucks.ShouldBe(1);
     }
 }

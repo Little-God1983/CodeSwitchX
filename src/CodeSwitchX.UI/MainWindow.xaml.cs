@@ -319,9 +319,9 @@ public partial class MainWindow : Window, IShellWindow
     /// Sees that the shell, come forward, ends right under the Cab's VS Code with the two at the front. From behind another
     /// program's window the shell went under a VS Code that was still under that window, and a window whose program is busy
     /// does not go below when asked: VS Code then came to the front alone, and the shell only at a second click on its
-    /// taskbar button; after a click on the shell neither came (#460, <see cref="FrontPairKeeper.Settle"/>). VS Code moves
-    /// on its own thread, so the shell looks again every 30 ms until the two stand together: for two seconds, and for ten
-    /// where it asked VS Code to come up to it.
+    /// taskbar button; after a click on the shell neither came (#460, <see cref="FrontPairKeeper.Settle"/>). VS Code
+    /// takes the foreground on its own thread, and the window in front gets a moment to give way, so the shell looks again
+    /// every 30 ms until the two stand together, for two seconds at most.
     /// </summary>
     /// <param name="keepsForeground">Whether the shell keeps the foreground: a click on it; false once VS Code was given it.</param>
     private void SettleUnderHostedWindow(bool keepsForeground)
