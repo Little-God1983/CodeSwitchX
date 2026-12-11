@@ -208,7 +208,8 @@ public class AddWorkspaceViewModelTests : IDisposable
 - Test names say the behaviour as a sentence: `Probe_errors_are_shown_not_thrown`.
 - Arrange / act / assert separated by blank lines; one behaviour per test.
 - Real objects where they are cheap (`WorkspaceProbe`, `EventBus`), NSubstitute for stores and I/O boundaries.
-- Fakes the suite already has: `ImmediateDispatcher` (UI tests), `ListLogger<T>` (`tests/Shared`, assert on log
+- Fakes the suite already has: `ImmediateDispatcher` (UI tests), `PanelThreadDispatcher` (the Raven panel tests run
+  on one thread with `[WpfFact]`/`[WpfTheory]` and it, #468), `ListLogger<T>` (`tests/Shared`, assert on log
   lines and levels), `FakeTimeProvider` (advance time instead of sleeping), `ShellTestHarness`.
 - Temp folders per test instance with a GUID, deleted in `Dispose`.
 - A test needing a privilege or a machine feature that may be missing calls `Assert.Skip(...)`, never passes silently.
