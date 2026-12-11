@@ -281,7 +281,8 @@ public static unsafe class ZOrder
         return new ScreenRect(rect.left, rect.top, rect.right, rect.bottom);
     }
 
-    private static bool IsOurs(nint hwnd)
+    /// <summary>Whether the window is of this process: the shell, a dialog of it.</summary>
+    internal static bool IsOurs(nint hwnd)
     {
         uint process;
         return PInvoke.GetWindowThreadProcessId(new HWND(hwnd), &process) != 0 && process == (uint)Environment.ProcessId;

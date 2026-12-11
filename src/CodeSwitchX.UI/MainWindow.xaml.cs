@@ -22,10 +22,11 @@ public partial class MainWindow : Window, IShellWindow
     private MouseBackButtonHook? _backButtonHook;
     private System.Windows.Threading.DispatcherTimer? _livenessTimer;
     private System.Windows.Threading.DispatcherTimer? _focusOnRelease;
+    private System.Windows.Threading.DispatcherTimer? _settleUnderHosted;
     private nint _hwnd;
     private const int WmWindowPosChanging = 0x0046;
     private const int WmWindowPosChanged = 0x0047;
-    private bool _tuckUnderHostedWhenMoved;
+    private readonly FrontPairKeeper _frontPair = new();
 
     public MainWindow(ShellViewModel shell, HotkeyService hotkeys, TrayIconService tray, HostManager host,
         Func<AddWorkspaceViewModel> addWorkspaceFactory, ILogger<AddWorkspaceLauncher> addWorkspaceLogger, ILogger<WindowLocationWatcher> watcherLogger)
@@ -115,7 +116,7 @@ public partial class MainWindow : Window, IShellWindow
             // Takes no keyboard, so also while a key or button is held.
             if (_host.ShownInCab is var shown and not 0 && !ZOrder.IsFrontPair(shown, _hwnd))
             {
-                ZOrder.TuckUnder(_hwnd, shown);
+                _frontPair.TuckUnder(_hwnd, shown);
             }
 
             return;
@@ -227,12 +228,11 @@ public partial class MainWindow : Window, IShellWindow
     {
         if (msg == WmWindowPosChanging)
         {
-            _tuckUnderHostedWhenMoved = ZOrder.KeepUnder(lParam, hwnd, _host.ShownInCab) == FrontMove.Lifted;
+            _frontPair.Moving(lParam, hwnd, _host.ShownInCab);
         }
-        else if (msg == WmWindowPosChanged && _tuckUnderHostedWhenMoved)
+        else if (msg == WmWindowPosChanged)
         {
-            _tuckUnderHostedWhenMoved = false;
-            ZOrder.TuckUnder(hwnd, _host.ShownInCab);
+            _frontPair.Moved(hwnd, _host.ShownInCab);
         }
 
         return 0;
@@ -252,7 +252,7 @@ public partial class MainWindow : Window, IShellWindow
     {
         if (!WindowActivation.AnyMouseButtonDown())
         {
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => _shell.RaiseHostedWindow());
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, HandForegroundToHostedWindow);
             return;
         }
 
@@ -272,7 +272,7 @@ public partial class MainWindow : Window, IShellWindow
 
             if (_host.ShownInCab is var shown and not 0)
             {
-                ZOrder.TuckUnder(_hwnd, shown);
+                _frontPair.TuckUnder(_hwnd, shown);
             }
         });
         if (onContent)
@@ -301,13 +301,49 @@ public partial class MainWindow : Window, IShellWindow
         }
 
         _focusOnRelease!.Stop();
+        HandForegroundToHostedWindow();
+    }
+
+    /// <summary>
+    /// Gives the Cab's VS Code the foreground and sees that the shell ends right under it. From behind another program's
+    /// window the shell went under a VS Code that was still under that window, and a window whose program is busy does not
+    /// go below when asked: VS Code then came to the front alone, and the shell only at a second click on its taskbar
+    /// button (#460, <see cref="FrontPairKeeper.Settle"/>). VS Code takes the foreground on its own thread, so the shell
+    /// looks again every 30 ms until the two stand together, for two seconds at most.
+    /// </summary>
+    private void HandForegroundToHostedWindow()
+    {
         _shell.RaiseHostedWindow();
+        _frontPair.HandedOver();
+        if (!_frontPair.Settle(_hwnd, _host.ShownInCab))
+        {
+            _settleUnderHosted?.Stop();
+            return;
+        }
+
+        if (_settleUnderHosted is null)
+        {
+            _settleUnderHosted = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(30),
+            };
+            _settleUnderHosted.Tick += (_, _) =>
+            {
+                if (!_frontPair.Settle(_hwnd, _host.ShownInCab))
+                {
+                    _settleUnderHosted.Stop();
+                }
+            };
+        }
+
+        _settleUnderHosted.Start();
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _livenessTimer?.Stop();
         _focusOnRelease?.Stop();
+        _settleUnderHosted?.Stop();
         _locationWatcher?.Dispose();
         _backButtonHook?.Dispose();
         _hotkeys.Detach();
