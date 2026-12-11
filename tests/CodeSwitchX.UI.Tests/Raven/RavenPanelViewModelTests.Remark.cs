@@ -280,10 +280,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task A_remark_hushed_before_it_is_heard_leaves_the_sounds()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
-        // The hush gives both sounds back from two pool threads, while the press goes on: one at a time here, as on the UI
-        // thread, or two changes to the queue's list at once may lose one of them (#464).
-        var ui = new OneAtATimeDispatcher();
-        var (vm, _) = await TrafficVmAsync(dispatcher: ui);
+        var (vm, _) = await TrafficVmAsync();
         _teller.Answer = _ => [new BrainText("1. the tests pass\nR. ContentAutomatorX finished too.")];
         _speech.Gate = new TaskCompletionSource(); // the voice is still making the reply's first audio
         Changes("a", SessionState.Working, SessionState.Idle);
@@ -292,7 +289,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _speech.Spoken.Count == 1);
         await WithinAsync(vm.PendingAnswers); // the news is told and its remark sent: only its audio waits
 
-        ui.Run(() => vm.PressMic(TalkInput.MicButton)); // the user talks over it
+        vm.PressMic(TalkInput.MicButton); // the user talks over it
         _speech.Gate.SetResult();
         // Both sounds are back in the queue before the grace is advanced: one given back once the other's run has ended
         // would wait a grace of its own (#464).

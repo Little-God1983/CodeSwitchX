@@ -669,19 +669,20 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine));
     }
 
-    /// <summary>
-    /// Runs what the UI thread holds, on the test thread, until <paramref name="done"/>. The hold is never let go: a post
-    /// from another thread would then run there, beside the test reading the log.
-    /// </summary>
+    /// <summary>Runs what the UI thread holds, on the panel thread, until <paramref name="done"/>.</summary>
     private static async Task RunHeldUntil(HoldingDispatcher ui, Func<bool> done) => await Until(() =>
     {
         ui.RunHeld();
         return done();
     });
 
-    /// <summary>Runs posts inline, like <see cref="ImmediateDispatcher"/>, except while <see cref="Holding"/>: then they wait for <see cref="RunHeld"/>.</summary>
+    /// <summary>
+    /// Runs posts on the panel thread, like <see cref="PanelThreadDispatcher"/>, except while <see cref="Holding"/>: then
+    /// they wait for <see cref="RunHeld"/>, which the test calls on the panel thread.
+    /// </summary>
     private sealed class HoldingDispatcher : IUiDispatcher
     {
+        private readonly PanelThreadDispatcher _panel = new();
         private readonly Queue<Action> _held = new();
 
         public volatile bool Holding;
@@ -699,7 +700,7 @@ public sealed partial class RavenPanelViewModelTests
                 }
             }
 
-            action();
+            _panel.Post(action);
         }
 
         /// <summary>Runs the posts held so far; those they post while still holding wait for the next call.</summary>
