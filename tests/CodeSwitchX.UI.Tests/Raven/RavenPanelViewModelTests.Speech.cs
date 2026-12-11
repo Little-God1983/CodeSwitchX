@@ -28,22 +28,18 @@ public sealed partial class RavenPanelViewModelTests
         {
             if (e.PropertyName == nameof(RavenPanelViewModel.State))
             {
-                lock (states)
-                {
-                    states.Add(vm.State);
-                }
+                states.Add(vm.State);
             }
         };
 
         Type(vm, "What's waiting on me?");
         await WithinAsync(vm.PendingAnswers);
-        await Until(() => vm.State == RavenState.Idle && _speech.Spoken.Count == 1);
+        // Idle comes before the voice begins too: first the speaking, then the idle after it (#468).
+        await Until(() => states.Contains(RavenState.Speaking));
+        await Until(() => vm.State == RavenState.Idle);
 
         _speech.Spoken.ShouldBe(["You have one chat waiting. It is the API one."]);
-        lock (states)
-        {
-            states.ShouldContain(RavenState.Speaking);
-        }
+        states.SkipWhile(s => s != RavenState.Speaking).ShouldContain(RavenState.Idle, "idle once it has played out");
     }
 
     /// <summary>#292: what the CLI does between the brain's last word and the end of its turn does not hold up the answer.</summary>
