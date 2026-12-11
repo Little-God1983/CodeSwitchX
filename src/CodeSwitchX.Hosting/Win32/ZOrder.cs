@@ -11,7 +11,9 @@ namespace CodeSwitchX.Hosting.Win32;
 /// <para>
 /// VS Code cannot be raised over the shell once the shell has the foreground: Windows takes a move of another program's
 /// window to the top, asynchronous or not, and leaves it where it was (checked on screen with VS Code and with a plain
-/// window, #213). So the shell is kept under VS Code, or puts itself back under it; it never asks VS Code to rise.
+/// window, #213). So the shell is kept under VS Code, or puts itself back under it; it never asks VS Code to rise over it.
+/// Where the window over the two does not give way, the shell goes to the top itself, has VS Code put right under it,
+/// which Windows grants, and then goes under VS Code (<see cref="LeadUp"/>, #460).
 /// </para>
 /// </summary>
 public static unsafe class ZOrder
@@ -212,14 +214,64 @@ public static unsafe class ZOrder
         }
 
         var covering = Covering(upper, self, Above, Seen, IsTopmost, CoversOf(self, upper, Frame, RootOwner), IsOurs);
-        var keep = SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
-        PInvoke.SetWindowPos(new HWND(self), new HWND(upper), 0, 0, 0, 0, keep);
+        StandUnder(self, upper);
         // Nearest VS Code first, each right under the shell: the ones higher up land above them, in their old order.
         foreach (var window in covering)
         {
-            PInvoke.SetWindowPos(new HWND(window), new HWND(self), 0, 0, 0, 0, keep | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+            PInvoke.SetWindowPos(new HWND(window), new HWND(self), 0, 0, 0, 0, KeepPlace | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
         }
     }
+
+    private const SET_WINDOW_POS_FLAGS KeepPlace = SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
+
+    /// <summary>
+    /// Puts <paramref name="self"/> right under <paramref name="upper"/> and moves no other window: enough once
+    /// <paramref name="upper"/> is on top, where no window of another program has to give way (#460).
+    /// </summary>
+    public static void StandUnder(nint self, nint upper)
+    {
+        if (upper != 0 && self != upper)
+        {
+            Under(self, upper);
+        }
+    }
+
+    /// <summary>
+    /// The other way to the front for the two, for when a window over them does not give way and <paramref name="self"/>
+    /// has the foreground: <paramref name="self"/> goes to the top, <paramref name="upper"/> is put right under it, and
+    /// <paramref name="self"/> goes under <paramref name="upper"/>. Windows refuses another program's window the top over
+    /// the foreground window (#213) but puts it under a window it is given, as it does under a dialog of the shell's
+    /// (#215). Nothing is asked of the window that was over them (#460). Always the shell first: put under a shell that
+    /// is not on top, VS Code would go under the window in front for good.
+    /// <para>
+    /// The move of VS Code waits for VS Code, where the others the shell asks of another program's window are posted:
+    /// posted, it would land whenever VS Code got to it, with the shell long under it again, or the user elsewhere. So
+    /// VS Code is asked first whether it answers (<see cref="ForegroundLock.Answers(nint)"/>), and one that does not is
+    /// left alone; one that hangs right after that still holds the shell for as long as it hangs.
+    /// </para>
+    /// </summary>
+    /// <returns>False when nothing was moved: no VS Code, or one that does not answer.</returns>
+    public static bool LeadUp(nint self, nint upper) => LeadUp(self, upper, ForegroundLock.Answers, ToTop, Under);
+
+    /// <param name="answers">Whether a window answers now.</param>
+    /// <param name="toTop">Puts a window on top.</param>
+    /// <param name="under">Puts a window right under another, and waits for it.</param>
+    internal static bool LeadUp(nint self, nint upper, Func<nint, bool> answers, Action<nint> toTop, Action<nint, nint> under)
+    {
+        if (upper == 0 || self == upper || !answers(upper))
+        {
+            return false;
+        }
+
+        toTop(self);
+        under(upper, self);
+        under(self, upper);
+        return true;
+    }
+
+    private static void ToTop(nint window) => PInvoke.SetWindowPos(new HWND(window), HWND.HWND_TOP, 0, 0, 0, 0, KeepPlace);
+
+    private static void Under(nint window, nint above) => PInvoke.SetWindowPos(new HWND(window), new HWND(above), 0, 0, 0, 0, KeepPlace);
 
     /// <summary>
     /// The windows of other programs above <paramref name="upper"/> that anybody sees, that cover <paramref name="self"/>
@@ -281,7 +333,8 @@ public static unsafe class ZOrder
         return new ScreenRect(rect.left, rect.top, rect.right, rect.bottom);
     }
 
-    private static bool IsOurs(nint hwnd)
+    /// <summary>Whether the window is of this process: the shell, a dialog of it.</summary>
+    internal static bool IsOurs(nint hwnd)
     {
         uint process;
         return PInvoke.GetWindowThreadProcessId(new HWND(hwnd), &process) != 0 && process == (uint)Environment.ProcessId;
