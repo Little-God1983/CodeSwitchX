@@ -6,6 +6,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 internal sealed class FakeOpenMic : IOpenMicListener
 {
     private readonly object _gate = new();
+    private readonly List<string> _started = [];
     private OpenMicRun? _run;
     private OpenMicRun? _opening;
 
@@ -38,7 +39,17 @@ internal sealed class FakeOpenMic : IOpenMicListener
     /// <summary>A start is under way: it has begun and not returned.</summary>
     public bool Opening => Volatile.Read(ref _opening) is not null;
 
-    public List<string> Started { get; } = [];
+    /// <summary>The devices started on, in order: a copy, as the starts run on the pool, off the panel thread.</summary>
+    public List<string> Started
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _started];
+            }
+        }
+    }
 
     public bool IgnoreSpeech { get; set; }
 
@@ -90,7 +101,7 @@ internal sealed class FakeOpenMic : IOpenMicListener
         lock (_gate)
         {
             _run = run.Failure is null ? run : null; // one that died while it opened has stopped itself
-            Started.Add(deviceId);
+            _started.Add(deviceId);
         }
 
         Volatile.Write(ref _opening, null);

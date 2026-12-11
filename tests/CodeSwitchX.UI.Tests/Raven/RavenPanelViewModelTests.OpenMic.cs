@@ -27,10 +27,9 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// Switches to Open mic and waits until it listens. The start is held until the switch has returned: in the app the
-    /// start goes on on the UI thread, after the switch; here it goes on on the pool, and could set Attending while the
-    /// switch, on the test's thread, still writes the state and caption it worked out before (Idle, "Starting Open mic…"),
-    /// which then stay (#464).
+    /// Switches to Open mic and waits until it listens. The start is held until the switch has returned, so it goes on
+    /// after the switch, as in the app: a start before it would set Attending, and the switch would then write the state and
+    /// caption it worked out before (Idle, "Starting Open mic…"), which would stay (#464).
     /// </summary>
     private async Task<RavenPanelViewModel> InOpenMicAsync(ReplyVoice? voice = null)
     {
@@ -51,10 +50,9 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// Types a question and waits until Raven speaks its answer. The voice is held until the answer's turn has ended: the end
-    /// of the turn and the start of the voice each set State and Caption, here on two threads at once (the app runs both on
-    /// its one UI thread), so one could leave the other's caption, or its state, behind (#464). The caption is read once the
-    /// voice's thread has written it as well as the state, which comes first.
+    /// Types a question and waits until Raven speaks its answer. The voice is held until the answer's turn has ended, the
+    /// order the app has: the end of the turn and the start of the voice each set State and Caption, and the later one's
+    /// stay (#464). The caption is read once the voice has written it as well as the state, which comes first.
     /// </summary>
     private async Task SpeaksAnswerToAsync(RavenPanelViewModel vm, string question)
     {
