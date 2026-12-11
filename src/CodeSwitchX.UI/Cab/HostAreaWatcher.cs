@@ -60,6 +60,7 @@ internal sealed class HostAreaWatcher
     private void OnWindowMoved(object? sender, EventArgs e) => Publish();
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(nint hwnd);
 
     private void Publish()

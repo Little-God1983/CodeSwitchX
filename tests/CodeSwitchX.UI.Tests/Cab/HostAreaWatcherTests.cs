@@ -17,19 +17,24 @@ public class HostAreaWatcherTests
     private const int SwShowNoActivate = 4;
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(nint hwnd);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(nint hwnd, int command);
 
-    /// <summary>Shows a window with a host area in it, off every screen, and runs the body on its thread.</summary>
+    /// <summary>
+    /// Shows a window with a host area in it and runs the body on its thread. Off every screen, and see-through: without
+    /// a taskbar button Windows minimizes it to a title bar at the primary screen's bottom left, which nobody should see.
+    /// </summary>
     private static Task OnWindowAsync(Action<Window, nint, List<(ScreenRect Rect, bool Minimized)>> body) => StaThread.RunAsync(() =>
     {
         var area = new Border();
         var window = new Window
         {
             Content = area, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
-            Left = -20000, Top = -20000, Width = 600, Height = 400,
+            Left = -20000, Top = -20000, Width = 600, Height = 400, WindowStyle = WindowStyle.None, AllowsTransparency = true, Opacity = 0,
         };
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
         var told = new List<(ScreenRect Rect, bool Minimized)>();
@@ -55,13 +60,13 @@ public class HostAreaWatcherTests
     {
         told.Count.ShouldBe(1, "shown, the area is told once");
 
-        // The title bar's button: Windows moves the window off screen and says so before WPF's WindowState follows.
+        // As the title bar's button: Windows moves the window to its minimized place and says so before WPF's WindowState follows.
         StaThread.SendMessage(hwnd, WmSysCommand, ScMinimize, 0);
         Pump();
 
         IsIconic(hwnd).ShouldBeTrue();
         window.WindowState.ShouldBe(WindowState.Minimized);
-        told.Count(t => t.Minimized).ShouldBe(0, "a minimized window stands off screen: VS Code docked there is lost to the user");
+        told.Count(t => t.Minimized).ShouldBe(0, "the shell, minimized, stands off screen: VS Code docked there is lost to the user");
         told.Count.ShouldBe(1);
     });
 

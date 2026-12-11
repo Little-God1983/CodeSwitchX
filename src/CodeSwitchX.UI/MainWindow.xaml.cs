@@ -220,8 +220,19 @@ public partial class MainWindow : Window, IShellWindow
             if (_minimized && !minimized)
             {
                 // Back up: the shell showed the Cab's VS Code without the foreground, which it gets once the restore, still
-                // running here, is done (#462, ShellViewModel.SetShellMinimized).
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, HandForegroundToHostedWindow);
+                // running here, is done (#462, ShellViewModel.SetShellMinimized). Brought back under a held button, by a drag
+                // that hovers over the taskbar button, on the release: as after a click (OnActivated).
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+                {
+                    if (WindowActivation.AnyMouseButtonDown())
+                    {
+                        HandForegroundOnRelease();
+                    }
+                    else
+                    {
+                        HandForegroundToHostedWindow();
+                    }
+                });
             }
 
             _minimized = minimized;
@@ -295,6 +306,17 @@ public partial class MainWindow : Window, IShellWindow
         if (onContent)
         {
             return;
+        }
+
+        HandForegroundOnRelease();
+    }
+
+    /// <summary>Gives the Cab's VS Code the foreground once no mouse button is held any more.</summary>
+    private void HandForegroundOnRelease()
+    {
+        if (_closed)
+        {
+            return; // queued before the window closed: its timer was stopped for good
         }
 
         if (_focusOnRelease is null)

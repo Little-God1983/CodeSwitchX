@@ -904,9 +904,10 @@ public class ShellViewModelTests
     /// <summary>
     /// #462: the window says it is back while its restore is still running. VS Code given the foreground there, the
     /// restore's end left the shell active without it, and the next time it came forward the keyboard stayed in the shell.
+    /// The window hands the foreground over once the restore is done: that part is checked on screen only.
     /// </summary>
     [Fact]
-    public async Task Restoring_the_shell_shows_VS_Code_without_the_foreground_which_the_window_hands_over_after()
+    public async Task Restoring_the_shell_shows_VS_Code_without_the_foreground()
     {
         await _h.Shell.InitializeAsync(CancellationToken.None);
         _h.VsCodeWindowAppears();
