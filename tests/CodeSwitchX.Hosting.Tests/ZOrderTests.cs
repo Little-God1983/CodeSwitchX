@@ -82,6 +82,51 @@ public sealed class ZOrderTests
             .ShouldBeFalse();
     }
 
+    /// <summary>Windows front to back: a handle, whether anybody sees it, whether it covers VS Code.</summary>
+    private static bool IsRightUnder(nint window, nint over, params (nint Hwnd, bool Seen, bool Covers)[] stack) =>
+        ZOrder.IsRightUnder(window, over, AboveIn(stack), h => stack.Single(w => w.Hwnd == h).Seen, h => stack.Single(w => w.Hwnd == h).Covers);
+
+    // #460: the shell that led VS Code up goes under it once VS Code stands right under the shell
+    [Fact]
+    public void VS_Code_right_under_the_shell_is_the_pair_the_wrong_way_round()
+    {
+        IsRightUnder(VsCode, Shell, (Shell, true, true), (VsCode, true, true)).ShouldBeTrue();
+        IsRightUnder(VsCode, Shell, (1, true, true), (Shell, true, true), (VsCode, true, true)).ShouldBeTrue("whatever is over the shell");
+        IsRightUnder(VsCode, Shell, (VsCode, true, true), (Shell, true, true)).ShouldBeFalse("the pair as it should be");
+        IsRightUnder(VsCode, Shell, (VsCode, true, true)).ShouldBeFalse("no shell over it");
+        IsRightUnder(0, Shell, (Shell, true, true)).ShouldBeFalse("no VS Code in the Cab");
+    }
+
+    [Fact]
+    public void A_window_between_the_shell_and_VS_Code_under_it_counts_only_when_it_is_seen_and_covers_VS_Code()
+    {
+        IsRightUnder(VsCode, Shell, (Shell, true, true), (5, true, true), (VsCode, true, true)).ShouldBeFalse("another app's window between them");
+        IsRightUnder(VsCode, Shell, (Shell, true, true), (5, false, true), (VsCode, true, true)).ShouldBeTrue("a hidden window");
+        IsRightUnder(VsCode, Shell, (Shell, true, true), (5, true, false), (VsCode, true, true)).ShouldBeTrue("a window on the other monitor");
+        IsRightUnder(VsCode, Shell, (Shell, false, true), (VsCode, true, true)).ShouldBeFalse("a shell nobody sees is over nothing");
+    }
+
+    [Fact]
+    public void A_dialog_of_VS_Code_between_the_shell_and_VS_Code_does_not_part_them()
+    {
+        // Asked right under the shell, VS Code brings its Save changes? along, which stands over VS Code.
+        const nint dialog = 11;
+        var frames = new Dictionary<nint, ScreenRect?> { [VsCode] = new ScreenRect(0, 0, 1000, 1000), [dialog] = new ScreenRect(400, 400, 600, 600), [5] = new ScreenRect(0, 0, 500, 500) };
+        var covers = ZOrder.CoversOf(VsCode, VsCode, h => frames[h], h => h == dialog ? VsCode : h);
+        nint[] stack = [Shell, dialog, VsCode];
+        nint Above(nint h) => Array.IndexOf(stack, h) is > 0 and var i ? stack[i - 1] : 0;
+
+        ZOrder.IsRightUnder(VsCode, Shell, Above, _ => true, covers).ShouldBeTrue();
+        covers(5).ShouldBeTrue("another app's window over VS Code still parts them");
+    }
+
+    [Fact]
+    public void A_walk_for_the_shell_over_VS_Code_that_runs_out_of_steps_ends()
+    {
+        const nint hidden = 99;
+        ZOrder.IsRightUnder(VsCode, Shell, _ => hidden, h => h != hidden, _ => true).ShouldBeFalse();
+    }
+
     [Fact]
     public void A_walk_that_runs_out_of_steps_proves_no_pair()
     {

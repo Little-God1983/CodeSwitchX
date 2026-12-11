@@ -11,7 +11,9 @@ namespace CodeSwitchX.Hosting.Win32;
 /// <para>
 /// VS Code cannot be raised over the shell once the shell has the foreground: Windows takes a move of another program's
 /// window to the top, asynchronous or not, and leaves it where it was (checked on screen with VS Code and with a plain
-/// window, #213). So the shell is kept under VS Code, or puts itself back under it; it never asks VS Code to rise.
+/// window, #213). So the shell is kept under VS Code, or puts itself back under it; it never asks VS Code to rise over it.
+/// Where the window over the two does not give way, the shell goes to the top itself and asks VS Code right under it,
+/// which Windows grants, and then goes under VS Code (<see cref="LeadUp"/>, #460).
 /// </para>
 /// </summary>
 public static unsafe class ZOrder
@@ -239,8 +241,9 @@ public static unsafe class ZOrder
     /// has the foreground: <paramref name="self"/> goes to the top, and <paramref name="upper"/> is asked to come right
     /// under it. Windows refuses another program's window the top over the foreground window (#213) but puts it under a
     /// window it is given, as it does under a dialog of the shell's (#215); asynchronous, so a VS Code that hangs does not
-    /// hold the shell. Once it has come (<see cref="IsFrontPair(nint, nint)"/> the other way round),
-    /// <see cref="StandUnder"/> swaps the two: neither step asks anything of the window that was over them (#460).
+    /// hold the shell. Once it has come (<see cref="IsRightUnder(nint, nint)"/>), <see cref="StandUnder"/> swaps the two:
+    /// neither step asks anything of the window that was over them (#460). Always the shell first: asked under a shell
+    /// that is not on top, VS Code would go under the window in front for good.
     /// </summary>
     public static void LeadUp(nint self, nint upper)
     {
@@ -251,6 +254,46 @@ public static unsafe class ZOrder
 
         PInvoke.SetWindowPos(new HWND(self), HWND.HWND_TOP, 0, 0, 0, 0, KeepPlace);
         PInvoke.SetWindowPos(new HWND(upper), new HWND(self), 0, 0, 0, 0, KeepPlace | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="window"/> stands right under <paramref name="over"/>, wherever the two are in the z-order:
+    /// VS Code under the shell is the pair the wrong way round. Windows nobody sees do not count, nor windows that do not
+    /// cover <paramref name="window"/>, nor the ones it owns: a dialog VS Code shows comes along with it and stands
+    /// between the two (#460).
+    /// </summary>
+    public static bool IsRightUnder(nint window, nint over) =>
+        IsRightUnder(window, over, Above, Seen, CoversOf(window, window, Frame, RootOwner));
+
+    /// <remarks>One walk up from <paramref name="window"/>, at most <see cref="MaxSteps"/> windows.</remarks>
+    internal static bool IsRightUnder(nint window, nint over, Func<nint, nint> above, Func<nint, bool> seen, Func<nint, bool> covers)
+    {
+        if (window == 0 || over == 0 || window == over)
+        {
+            return false;
+        }
+
+        var next = window;
+        for (var steps = 0; steps < MaxSteps; steps++)
+        {
+            next = above(next);
+            if (next == 0)
+            {
+                return false; // the top of the z-order
+            }
+
+            if (next == over)
+            {
+                return seen(next);
+            }
+
+            if (seen(next) && covers(next))
+            {
+                return false; // a window between them
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
