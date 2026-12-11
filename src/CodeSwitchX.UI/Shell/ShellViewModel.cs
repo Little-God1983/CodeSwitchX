@@ -846,9 +846,9 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// the foreground there, the restore's end activated the shell once more, without the foreground. The shell then
     /// counted as active while VS Code had the keyboard, no activation arrived the next time it came forward, and the
     /// keyboard stayed in the shell (#462). The window hands the foreground over once its restore is done, by
-    /// <see cref="RaiseHostedWindow()"/>. Until then a VS Code that could not be shown here, because the Cab was entered
-    /// while the shell was minimised and has no place yet or its VS Code is not there yet, is shown without the foreground
-    /// as well, by the Cab's place when that comes (<see cref="UpdateCabRect"/>): it can come inside the restore (#464).
+    /// <see cref="RaiseHostedWindow()"/>. Until then a VS Code not shown here (the Cab has no place yet, or its VS Code
+    /// was not running yet) that the Cab's place shows (<see cref="UpdateCabRect"/>) is shown without the foreground as
+    /// well: that place can come inside the restore (#464).
     /// </summary>
     public void SetShellMinimized(bool minimized)
     {

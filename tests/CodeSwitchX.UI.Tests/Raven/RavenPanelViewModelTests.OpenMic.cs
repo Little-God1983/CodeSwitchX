@@ -29,7 +29,8 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>
     /// Switches to Open mic and waits until it listens. The start is held until the switch has returned: in the app the
     /// start goes on on the UI thread, after the switch; here it goes on on the pool, and could set Attending while the
-    /// switch, on the test's thread, still sets the state it read before ("Starting Open mic…"), which then stays (#464).
+    /// switch, on the test's thread, still writes the state and caption it worked out before (Idle, "Starting Open mic…"),
+    /// which then stay (#464).
     /// </summary>
     private async Task<RavenPanelViewModel> InOpenMicAsync(ReplyVoice? voice = null)
     {

@@ -625,8 +625,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     internal Task PendingAnswers => _conversation;
 
     /// <summary>
-    /// The last check of whether a reply written as said was heard to its end (#178), or reached the sound before its line
-    /// (#306): a sound it never played has been handed to the UI thread, to go back in the queue, once this completes (#464).
+    /// The last check of whether a reply written as said was heard to its end (#178), or whether a reply given a sound
+    /// before its line played it (#306): a sound it never played has been handed to the UI thread, to go back in the queue,
+    /// once this completes (#464).
     /// </summary>
     internal Task PendingHeardCheck => Task.WhenAll(_pendingCounts.All, _pendingReads.All, _preludeChecks.All);
 
