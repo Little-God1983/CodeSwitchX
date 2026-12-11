@@ -21,7 +21,7 @@ public sealed partial class RavenPanelViewModelTests
     private async Task<RavenPanelViewModel> NewOpenMicVmAsync(ReplyVoice? voice = null, IUiDispatcher? dispatcher = null)
     {
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, voice ?? _voice, _speech,
-            dispatcher ?? new ImmediateDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic, sounds: _sounds, picks: _picks);
+            dispatcher ?? new PanelThreadDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic, sounds: _sounds, picks: _picks);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         return vm;
     }
@@ -66,7 +66,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.State == RavenState.Speaking && vm.Caption.StartsWith("Speaking…", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_to_Open_mic_listens_on_the_selected_microphone_and_the_orb_waits()
     {
         var vm = await InOpenMicAsync();
@@ -76,7 +76,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Caption.ShouldBe("Open mic");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_back_to_push_to_talk_stops_listening()
     {
         var vm = await InOpenMicAsync();
@@ -88,7 +88,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Missing_models_are_downloaded_first_and_a_failed_download_goes_back_to_push_to_talk()
     {
         _openMic.ModelsPresent = false;
@@ -104,7 +104,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Warning && e.Text.Contains("no network"));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_model_that_will_not_load_goes_back_to_push_to_talk_with_a_warning()
     {
         _openMic.StartFails = new ListeningModelException(ListeningModelStore.SmartTurn, new Exception("bad file"));
@@ -121,7 +121,7 @@ public sealed partial class RavenPanelViewModelTests
         warning.Text.ShouldNotContain("next time", Case.Insensitive, "one retry promise: the fallback's");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_mic_button_and_the_hotkey_pause_and_resume()
     {
         var vm = await InOpenMicAsync();
@@ -142,7 +142,7 @@ public sealed partial class RavenPanelViewModelTests
         _recorder.DidNotReceive().Start(Arg.Any<string>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Speech_hushes_Raven_and_a_finished_turn_is_transcribed_and_asked()
     {
         var vm = await InOpenMicAsync();
@@ -160,7 +160,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #217: the TV was taken for the user
-    [Theory]
+    [WpfTheory]
     [InlineData("At least someone's happy I'm home.")]
     [InlineData("Yes.")]
     [InlineData("Chat three.")]
@@ -180,7 +180,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Soon_after_Ravens_answer_a_turn_needs_no_name_and_later_it_does()
     {
         var said = "Raven, what's waiting on me?";
@@ -211,7 +211,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #217: a turn begun while Raven thinks took the floor from the answer the user waited for
-    [Fact]
+    [WpfFact]
     public async Task While_Raven_thinks_a_turn_needs_the_name()
     {
         var said = "Raven, what's waiting on me?";
@@ -237,7 +237,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text == "One chat waits.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Ravens_name_alone_asks_nothing_and_the_next_words_need_no_name()
     {
         var said = "Hey Raven.";
@@ -257,7 +257,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // On-screen check of #217: "Raven." on its own is too short to start a turn, and comes as a short one
-    [Fact]
+    [WpfFact]
     public async Task Ravens_name_as_a_short_turn_lets_the_next_words_through()
     {
         var said = "Raven.";
@@ -275,7 +275,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // On-screen check of #217: a short word counts only as the name, or as a yes in the follow-up
-    [Theory]
+    [WpfTheory]
     [InlineData("Yes.", true, true)]
     [InlineData("Thank you.", true, false)] // a cough, as Whisper writes it
     [InlineData("Yes.", false, false)]
@@ -298,7 +298,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #219: "Raven, check chat three." (a pause ends the turn) "And then chat five." lost its second half
-    [Theory]
+    [WpfTheory]
     [InlineData(1.5, true)]
     [InlineData(2.3, true)] // it counts once half a second of it is heard: it began 1.8 s after
     [InlineData(3, false)]
@@ -327,7 +327,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Third review of #219: through speakers, Raven's answer begun within the 2 s was taken as the rest, and asked
-    [Fact]
+    [WpfFact]
     public async Task Talk_begun_while_Raven_speaks_is_never_the_rest_of_a_request()
     {
         var player = new HoldingPlayer();
@@ -349,7 +349,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Third review of #219: a throat-clear Whisper wrote as "Thank you." was asked as the rest and took the floor
-    [Fact]
+    [WpfFact]
     public async Task Whispers_noise_right_after_a_question_is_not_asked()
     {
         var said = "Raven, what's waiting on me?";
@@ -371,7 +371,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Second and third reviews of #219: the rest of a request stops the answer on its way, which would be said over it;
     // a cough there leaves that answer written
-    [Fact]
+    [WpfFact]
     public async Task A_cough_right_after_a_question_leaves_its_answer_written()
     {
         var said = "Raven, what's waiting on me?";
@@ -394,7 +394,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #219: the words after the name alone are the turn with the name, and their rest goes with them too
-    [Fact]
+    [WpfFact]
     public async Task The_words_after_Ravens_name_alone_have_their_rest_after_a_pause_too()
     {
         var said = "Raven.";
@@ -417,7 +417,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #219: a turn taken as the rest of one with the name does not open the window again, so the TV cannot chain on
-    [Fact]
+    [WpfFact]
     public async Task Only_a_turn_with_Ravens_name_opens_the_window_for_the_rest()
     {
         var said = "Raven, check chat three.";
@@ -440,7 +440,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #217: the words after the name began before the name was transcribed
-    [Fact]
+    [WpfFact]
     public async Task The_words_after_Ravens_name_alone_need_no_name_though_they_began_before_it_was_transcribed()
     {
         var name = new TaskCompletionSource<WhisperTranscript>();
@@ -461,7 +461,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #217: a typed question's answer opened Open mic to the TV
-    [Fact]
+    [WpfFact]
     public async Task A_typed_questions_answer_opens_no_follow_up()
     {
         _brain.Answer = _ => [new BrainText("One chat waits.")];
@@ -475,7 +475,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#306: Raven hearing its name alone plays its sound at once, past the queue and the floor, and even muted.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Ravens_name_alone_plays_its_sound_at_once_even_muted()
     {
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
@@ -488,7 +488,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe([ShippedSounds.DefaultFor(SoundSlot.HearsName)]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Ravens_name_with_its_sound_picked_none_plays_nothing()
     {
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
@@ -502,7 +502,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #217: the name alone hushed the answer on its way, which was then only written
-    [Fact]
+    [WpfFact]
     public async Task Ravens_name_alone_while_it_thinks_leaves_the_answer_to_be_said()
     {
         var said = "Raven, what's waiting on me?";
@@ -524,7 +524,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second and third reviews of #217: the TV talking, and its words being transcribed, hid that Raven thinks
-    [Fact]
+    [WpfFact]
     public async Task Talk_around_the_room_while_Raven_thinks_leaves_it_thinking()
     {
         var transcript = new TaskCompletionSource<WhisperTranscript>();
@@ -544,7 +544,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task With_no_follow_up_every_turn_needs_the_name_but_the_name_alone_still_lets_the_next_through()
     {
         var said = "Raven, what's waiting on me?";
@@ -592,7 +592,7 @@ public sealed partial class RavenPanelViewModelTests
         }
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_empty_transcript_in_Open_mic_is_not_noted_in_the_log()
     {
         Transcribes(Task.FromResult(Transcript("", TimeSpan.FromSeconds(1))));
@@ -606,7 +606,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Count.ShouldBe(before);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task With_barge_in_off_speech_is_ignored_while_Raven_speaks()
     {
         _brain.Answer = _ => [new BrainText("You have one chat waiting.")];
@@ -621,7 +621,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.IgnoreSpeech.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_sends_nothing_in_Open_mic_is_warned_of_once()
     {
         var vm = await InOpenMicAsync();
@@ -635,11 +635,11 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review focus 1
-    [Fact]
+    [WpfFact]
     public async Task Open_mic_saved_from_last_time_starts_once_the_microphones_are_listed()
     {
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech,
-            new ImmediateDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic);
+            new PanelThreadDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic);
 
         vm.MicMode = MicMode.OpenMic; // the shell sets it from the settings before the list arrives
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -649,7 +649,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review focus 2
-    [Fact]
+    [WpfFact]
     public async Task Picking_another_microphone_moves_Open_mic_to_it()
     {
         var vm = await InOpenMicAsync();
@@ -662,7 +662,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review focus 3
-    [Fact]
+    [WpfFact]
     public async Task Pausing_mid_turn_drops_the_turn()
     {
         var vm = await InOpenMicAsync();
@@ -677,7 +677,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review focus 4
-    [Fact]
+    [WpfFact]
     public async Task A_dead_microphone_warns_once_and_pauses_and_a_press_starts_it_again()
     {
         var vm = await InOpenMicAsync();
@@ -695,7 +695,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review focus 5
-    [Fact]
+    [WpfFact]
     public async Task A_held_push_to_talk_recording_is_finished_when_the_user_switches_to_Open_mic()
     {
         var vm = await NewOpenMicVmAsync();
@@ -715,7 +715,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Fix round 1, review 1
-    [Fact]
+    [WpfFact]
     public async Task A_start_still_opening_when_paused_and_resumed_never_closes_the_newer_run()
     {
         var vm = await NewOpenMicVmAsync();
@@ -732,7 +732,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Fix round 1, review 3
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_picked_while_Open_mic_opens_is_the_one_it_listens_on()
     {
         var vm = await NewOpenMicVmAsync();
@@ -749,7 +749,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Fix round 1, review 5
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_fails_while_Open_mic_opens_pauses_it_with_one_warning()
     {
         var vm = await NewOpenMicVmAsync();
@@ -767,7 +767,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: the silent-mic watch
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_goes_digitally_silent_in_Open_mic_is_warned_of_and_its_return_noted()
     {
         var vm = await InOpenMicAsync();
@@ -782,7 +782,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: Open mic runs for hours, so a second mute is warned of too
-    [Fact]
+    [WpfFact]
     public async Task A_second_mute_in_Open_mic_is_warned_of_again()
     {
         var vm = await InOpenMicAsync();
@@ -798,7 +798,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: the silent-mic watch
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_starts_late_in_Open_mic_replaces_the_No_sound_warning()
     {
         var vm = await InOpenMicAsync();
@@ -811,7 +811,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: each start watches afresh
-    [Fact]
+    [WpfFact]
     public async Task Each_start_of_Open_mic_watches_the_microphone_afresh()
     {
         var vm = await InOpenMicAsync();
@@ -826,7 +826,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: only a bad model file is downloaded again
-    [Fact]
+    [WpfFact]
     public async Task A_listener_that_will_not_start_for_another_reason_goes_back_to_push_to_talk_without_promising_a_download()
     {
         _openMic.StartFails = new DllNotFoundException("onnxruntime.dll was not found");
@@ -844,7 +844,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: Open mic's wording
-    [Fact]
+    [WpfFact]
     public async Task A_failed_speech_model_download_in_Open_mic_says_to_speak_again_not_to_press_the_mic()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -860,7 +860,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: Open mic's wording
-    [Fact]
+    [WpfFact]
     public async Task A_speech_model_that_will_not_load_in_Open_mic_says_what_Whisper_found()
     {
         var load = new WhisperModelLoadException(@"c:\m\ggml.bin", "Vulkan", new InvalidOperationException("out of memory."));
@@ -875,7 +875,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // PR #89 review: runs
-    [Fact]
+    [WpfFact]
     public async Task What_an_old_run_raises_after_Open_mic_moved_on_is_ignored()
     {
         var vm = await InOpenMicAsync();
@@ -904,7 +904,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Final review 1; #217: only the name, or a follow-up, takes the floor
-    [Fact]
+    [WpfFact]
     public async Task Talk_over_Raven_in_Open_mic_stops_it_once_it_is_heard_to_start_with_its_name()
     {
         var player = new HoldingPlayer();
@@ -932,7 +932,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #250: "Raven, stop." silences Raven, and that is all: no brain is asked, nothing is written, nothing said back
-    [Fact]
+    [WpfFact]
     public async Task Raven_stop_in_Open_mic_ends_an_answer_on_its_way_and_says_nothing_back()
     {
         _brain.Answer = q => q.Contains("waiting") ? [new BrainText("You have one chat waiting.")] : [new BrainText("Okay, I stopped.")];
@@ -958,7 +958,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 2 of #250: a lone "Stop." in Open mic's follow-up is let through as a lone "Yes." is, and only silences
-    [Fact]
+    [WpfFact]
     public async Task A_lone_stop_in_the_follow_up_is_taken_and_goes_to_no_brain()
     {
         _brain.Answer = _ => [new BrainText("Hi.")];
@@ -976,7 +976,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #250: a request that names what to stop is a question for the brain
-    [Fact]
+    [WpfFact]
     public async Task Raven_stop_chat_two_still_goes_to_the_brain()
     {
         _brain.Answer = _ => [new BrainText("Stopping chat 2.")];
@@ -992,7 +992,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #217: the TV talking over Raven cut it off, and then got in as a follow-up
-    [Fact]
+    [WpfFact]
     public async Task Talk_over_Raven_without_its_name_leaves_it_speaking_and_is_dropped()
     {
         var player = new HoldingPlayer();
@@ -1012,14 +1012,14 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #219: news began in the pause after "Raven." and was cut off by the words that came
-    [Fact]
+    [WpfFact]
     public async Task After_Ravens_name_alone_news_waits_for_the_words()
     {
         Transcribes(Task.FromResult(Transcript("Raven.", TimeSpan.FromSeconds(1))));
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var news = new ChatNews(_bus, _yard, _time, _ => "All done.");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, _openMic);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.MicMode = MicMode.OpenMic;
@@ -1037,7 +1037,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Final review 1; #217: the name stops it, talk around the room does not, also in the follow-up (third review)
-    [Theory]
+    [WpfTheory]
     [InlineData("Raven.", true, false)]
     [InlineData("At least someone's happy I'm home.", false, false)]
     [InlineData("At least someone's happy I'm home.", false, true)]
@@ -1050,7 +1050,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var news = new ChatNews(_bus, _yard, _time, _ => "All done.");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, _openMic);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.MicMode = MicMode.OpenMic;
@@ -1084,7 +1084,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Final review 3
-    [Fact]
+    [WpfFact]
     public async Task Until_the_microphone_is_open_the_orb_does_not_say_Open_mic()
     {
         _openMic.ModelsPresent = false;
@@ -1107,7 +1107,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Final review 7
-    [Fact]
+    [WpfFact]
     public async Task A_turn_the_listener_lost_mid_way_leaves_Listening_quietly()
     {
         var vm = await InOpenMicAsync();
@@ -1123,7 +1123,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Fourth review of #89: some 20 batches a second are posted without a closure
-    [Fact]
+    [WpfFact]
     public async Task A_heard_batch_is_posted_with_its_state_and_reaches_the_orb()
     {
         var dispatcher = new CountingDispatcher();
@@ -1139,7 +1139,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Final review 2
-    [Fact]
+    [WpfFact]
     public async Task The_orb_level_changes_only_when_it_would_show()
     {
         var vm = await InOpenMicAsync();
@@ -1156,7 +1156,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: a stale start fails into the log only
-    [Fact]
+    [WpfFact]
     public async Task A_start_that_fails_after_the_user_paused_is_only_logged()
     {
         var vm = await NewOpenMicVmAsync();
@@ -1176,7 +1176,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: a stale start fails into the log only
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_fails_to_open_after_the_user_switched_away_is_not_warned_of()
     {
         var vm = await NewOpenMicVmAsync();
@@ -1196,7 +1196,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: a fallback is not the user's choice
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_falls_back_to_push_to_talk_but_the_choice_stays_Open_mic()
     {
         _openMic.ModelsPresent = false;
@@ -1219,7 +1219,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: a fallback is not the user's choice
-    [Fact]
+    [WpfFact]
     public async Task The_user_s_switch_is_their_choice_and_a_stored_choice_sets_the_mode()
     {
         var vm = await NewOpenMicVmAsync();
@@ -1235,7 +1235,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Third review of #89: after a fallback, a click on the Push to talk already shown is the user's choice
-    [Fact]
+    [WpfFact]
     public async Task After_a_fallback_choosing_Push_to_talk_keeps_it_as_the_choice()
     {
         _openMic.StartFails = new DllNotFoundException("onnxruntime.dll was not found");
@@ -1252,7 +1252,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Third review of #89: after a fallback, a click on Open mic tries again
-    [Fact]
+    [WpfFact]
     public async Task After_a_fallback_choosing_Open_mic_starts_it_again()
     {
         _openMic.StartFails = new DllNotFoundException("onnxruntime.dll was not found");
@@ -1269,7 +1269,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: the Speaking caption tells what interrupts
-    [Fact]
+    [WpfFact]
     public async Task While_Raven_speaks_in_push_to_talk_the_caption_says_talk_to_interrupt()
     {
         var player = new HoldingPlayer();
@@ -1283,7 +1283,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: the Speaking caption tells what interrupts
-    [Fact]
+    [WpfFact]
     public async Task While_Raven_speaks_in_Open_mic_the_caption_says_talk_to_interrupt_only_while_talking_does()
     {
         var player = new HoldingPlayer();
@@ -1302,7 +1302,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: the Speaking caption tells what interrupts
-    [Fact]
+    [WpfFact]
     public async Task While_Raven_speaks_with_Open_mic_paused_the_caption_says_type_to_interrupt()
     {
         var player = new HoldingPlayer();
@@ -1318,13 +1318,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: a failed startup listing pauses a waiting Open mic
-    [Fact]
+    [WpfFact]
     public async Task Open_mic_waiting_for_a_listing_that_fails_pauses_and_a_press_tries_again()
     {
         Exception? failure = new System.Runtime.InteropServices.COMException("The audio service is not running.");
         _catalog.List().Returns(_ => failure is null ? [Headset, Desk] : throw failure);
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech,
-            new ImmediateDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic);
+            new PanelThreadDispatcher(), _time, NullLogger<RavenPanelViewModel>.Instance, openMic: _openMic);
 
         vm.MicMode = MicMode.OpenMic; // the stored mode, set before the first listing
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -1342,7 +1342,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Second review of #89: one click in a batch is not 50 ms of sound
-    [Fact]
+    [WpfFact]
     public async Task Digital_zeros_with_a_click_in_every_batch_in_Open_mic_are_still_no_sound()
     {
         var vm = await InOpenMicAsync();
@@ -1356,7 +1356,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Third review of #89: Raven's voice must not end up in the user's turn
-    [Fact]
+    [WpfFact]
     public async Task An_answer_that_arrives_while_the_user_is_talking_in_Open_mic_is_only_written()
     {
         var transcript = new TaskCompletionSource<WhisperTranscript>();

@@ -34,7 +34,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(vm.Traffic.WaitBeforeTelling);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_to_a_chat_with_two_unread_news_lines_speaks_one_short_catch_up()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -51,7 +51,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Chat.Number.ShouldBe(2);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_to_a_chat_with_nothing_new_says_nothing()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -63,7 +63,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task With_the_setting_off_there_is_no_catch_up_only_the_marks()
     {
         var vm = await AwayFromChatTwoAsync(catchUp: false);
@@ -79,7 +79,7 @@ public sealed partial class RavenPanelViewModelTests
     /// #143: the user hears a chat's sound and switches to it inside the cooldown: the switch asks for the catch-up, which is
     /// said once the pause after the sound has passed, not dropped.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_switch_right_after_the_chat_s_sound_is_caught_up_a_pause_later()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -104,7 +104,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#143: a switch right after Raven spoke is caught up too, a pause later.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_switch_right_after_Raven_spoke_is_caught_up_a_pause_later()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -123,7 +123,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>
     /// #306: the catch-up goes before other chats' sounds: a stream of them never holds it back.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task The_catch_up_goes_before_other_chats_sounds()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -147,7 +147,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 1 of #306: the catch-up sums up what happened, so it opens with that sound, not another session's start.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_catch_up_opens_with_what_it_sums_up_not_a_start()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -169,7 +169,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 3 of #306: the catch-up opens with its news's sound; a card caught up keeps its own for its reading.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_catch_up_leaves_a_card_its_own_sound()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -190,7 +190,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#143: the catch-up is a switch of its own: with chat news only written, it is still said.</summary>
-    [Fact]
+    [WpfFact]
     public async Task With_chat_news_only_written_the_catch_up_is_still_said()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -204,7 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldNotBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muted_no_catch_up_is_spoken()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -216,7 +216,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_that_came_while_away_is_read_after_the_catch_up()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -238,7 +238,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.First().ShouldStartWith("Chat ContentAutomatorX finished:", customMessage: "the catch-up comes before the card");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_press_stops_the_catch_up()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -255,7 +255,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A press before the catch-up began stops it too: it is not said once the user is done.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_press_before_the_catch_up_began_drops_it()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -269,7 +269,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_on_before_it_is_said_drops_the_catch_up_of_the_chat_left()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -287,7 +287,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Its words already playing stop too when the user leaves: chat 2's catch-up is not heard in chat 1.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Leaving_while_the_catch_up_plays_hushes_it()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -302,7 +302,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Two quick switches: the second chat still gets its catch-up once the first one's has stopped.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_quick_second_switch_gets_its_own_catch_up()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -325,7 +325,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>An allow waiting for the user's yes holds the floor: no catch-up talks over its read-back.</summary>
-    [Fact]
+    [WpfFact]
     public async Task No_catch_up_while_an_allow_waits_for_the_yes()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -346,7 +346,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldNotContain(q => q.StartsWith("Catch-up", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_typed_question_drops_the_catch_up_waiting_and_rests_the_teller()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -361,7 +361,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Rests.ShouldBeGreaterThan(0, "warmed for the catch-up that was dropped");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_quick_switch_to_a_chat_with_nothing_new_rests_the_teller()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -373,7 +373,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Rests.ShouldBeGreaterThan(rests);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_while_it_waits_drops_the_catch_up()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -385,7 +385,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Turning_the_catch_up_off_drops_the_one_waiting()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -398,7 +398,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #301: each chat is said by the app ("Chat ContentAutomatorX failed."), with or without the teller's summary.
-    [Fact]
+    [WpfFact]
     public async Task A_teller_that_says_nothing_still_says_each_chat_the_most_pressing_first()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -414,7 +414,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldNotBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_tellers_lines_follow_the_apps_start_of_each_chat()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -433,7 +433,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 1 of #303: summaries went to chats by their place, so a line before them gave each chat another's.
-    [Fact]
+    [WpfFact]
     public async Task The_tellers_lines_go_to_their_chats_by_number_past_a_lead_in()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -448,7 +448,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #303: a lead-in with no colon took the first chat's place, and its numbered line was dropped.
-    [Fact]
+    [WpfFact]
     public async Task A_lead_in_sentence_is_no_chats_summary_once_the_lines_are_numbered()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -462,7 +462,7 @@ public sealed partial class RavenPanelViewModelTests
             "Chat ContentAutomatorX failed: the build broke. Chat ContentAutomatorX finished: the tests pass.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Lines_with_no_numbers_still_go_to_the_chats_in_order()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -477,7 +477,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 1 of #303: a chat in two news cards was told twice.
-    [Fact]
+    [WpfFact]
     public async Task A_chat_that_finished_twice_while_away_is_told_once()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -498,7 +498,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("Chat ContentAutomatorX finished.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task More_chats_than_a_reply_says_are_counted_and_stay_unread()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -526,7 +526,7 @@ public sealed partial class RavenPanelViewModelTests
             "Chat ContentAutomatorX finished. Chat ContentAutomatorX finished. And 2 more.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_catch_up_in_the_yard_says_which_window()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -545,7 +545,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("Chat LooseWindow finished: the tests pass.");
     }
 
-    [Fact]
+    [WpfFact]
     public void The_catch_up_tells_news_and_warnings_not_answers_or_cards()
     {
         var at = DateTimeOffset.UnixEpoch;
@@ -562,7 +562,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #188: a warning had no heard mark, so a catch-up worded again said it again.
-    [Fact]
+    [WpfFact]
     public void What_was_heard_already_is_not_in_the_catch_up()
     {
         var at = DateTimeOffset.UnixEpoch;
@@ -580,7 +580,7 @@ public sealed partial class RavenPanelViewModelTests
         warnings.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Turning_the_catch_up_off_also_leaves_the_cards_it_found_unread_out()
     {
         var (vm, asks) = await TrafficVmAsync();

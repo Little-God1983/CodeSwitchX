@@ -26,7 +26,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, openMic ? _openMic : null, asks: asks, yard: _yard, brains: brains,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && news is not null ? new ChatSoundCues(_bus, news, _time) : null);
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -54,7 +54,7 @@ public sealed partial class RavenPanelViewModelTests
 
     private string SpokenSince(int count) => string.Join(" ", _speech.Spoken.Skip(count));
 
-    [Fact]
+    [WpfFact]
     public async Task Next_question_goes_to_the_oldest_open_card_in_any_window_and_reads_it_out()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -72,7 +72,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBeEmpty("the app goes there itself");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Next_question_with_none_open_says_so()
     {
         var (vm, _) = await NextQuestionVmAsync();
@@ -84,7 +84,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _speech.Spoken.Contains("No questions are waiting."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task After_an_answer_the_next_card_is_offered_and_a_yes_goes_there()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -110,7 +110,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>"Next?" is a question: news waits while it stands, as while an allow waits for its yes, and comes once it lapses.</summary>
-    [Fact]
+    [WpfFact]
     public async Task News_waits_while_the_offer_stands_and_comes_once_it_lapsed()
     {
         _teller.Answer = q => [new BrainText("Task a is done.")];
@@ -134,7 +134,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 3 of #306: a chat's sound held while "Next?" stood plays once the offer lapses.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_sound_held_by_the_offer_plays_once_it_lapsed()
     {
         var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => "Done."), sounds: true);
@@ -163,7 +163,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe([.. before, "kalimba-up", "wood-knock"], "chat 3's question and chat 2's start, both held by the offer");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Other_words_after_the_offer_let_it_go()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -184,7 +184,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.Count.ShouldBe(2, "both went to the brain: the offer was let go");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_answered_while_the_offer_stands_offers_again_with_the_new_count()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -206,7 +206,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("One more question is waiting. Next?");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_yes_after_the_offer_lapsed_goes_to_the_brain()
     {
         _brain.Answer = _ => [new BrainText("Yes to what?")];
@@ -227,7 +227,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Words_before_the_offer_is_said_drop_it()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -248,7 +248,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.OffersNext.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_card_the_brain_asked_for_is_read_with_chat_news_only_written()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -261,7 +261,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_left_to_VS_Code_offers_no_next_one()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -277,7 +277,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldNotContain("Next?");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_s_next_question_takes_its_answer_along_to_the_card_s_chat()
     {
         // #289: shown chat 2, the user would not see the answer in chat 1, where they asked.
@@ -301,7 +301,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven && e.Text == "Chat 2, DiffusionNexus.").Chat.ShouldBe(ChatNumbered(vm, 2));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_s_next_question_shows_the_chat_and_its_card_is_read_after_the_answer()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -319,7 +319,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#234: a chat's summary is written in the Raven chat it was asked in.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_summary_is_written_where_it_was_asked()
     {
         var (vm, _) = await NextQuestionVmAsync();
@@ -333,7 +333,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Text == "Summary three").Chat.ShouldBe(ChatNumbered(vm, 1), "the chat the user is in");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_s_next_question_with_none_open_is_null()
     {
         var (vm, _) = await NextQuestionVmAsync();
@@ -365,7 +365,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: the offer is Raven speaking up on its own; the card a yes asks for is read out all the same
-    [Theory]
+    [WpfTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task With_chat_news_only_written_or_the_chat_muted_the_offer_is_only_written_and_a_yes_still_takes_it(bool muted)
@@ -393,7 +393,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: "next question" by its hotkey is asked for: the pause after Raven last spoke does not hold it
-    [Fact]
+    [WpfFact]
     public async Task Next_question_by_its_hotkey_reads_the_card_without_waiting_for_the_pause()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -411,7 +411,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: a long command is read in the teller's words, as when its card came
-    [Fact]
+    [WpfFact]
     public async Task Next_question_reads_a_long_command_in_the_teller_s_words()
     {
         const string command = "$out = Join-Path $PSScriptRoot 'dist'\nRemove-Item $out -Recurse -Force\ndotnet publish -c Release -o $out";
@@ -432,7 +432,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: "next question" while the user talks in Open mic switched to the card but neither said nor wrote it
-    [Fact]
+    [WpfFact]
     public async Task Next_question_while_the_user_talks_in_Open_mic_reads_the_card_once_the_turn_is_over()
     {
         var rest = new TaskCompletionSource<WhisperTranscript>();
@@ -465,7 +465,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: in Open mic, "Next?" takes a bare yes; other talk around the room stays out
-    [Theory]
+    [WpfTheory]
     [InlineData("Yes.", true, true)]
     [InlineData("Sounds good to me.", true, false)]
     [InlineData("Yes.", false, false)] // only written: talk around the room must not read a card aloud
@@ -491,7 +491,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: a new offer stands for its own lifetime, not what was left of the one before it
-    [Fact]
+    [WpfFact]
     public async Task A_new_offer_stands_for_its_own_lifetime()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -516,7 +516,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: a yes to "Next?" goes to the next card's chat, and so does what was said right after it, as after "chat three"
-    [Fact]
+    [WpfFact]
     public async Task A_question_said_right_after_a_yes_to_the_offer_goes_to_the_chat_it_switched_to()
     {
         var yes = new TaskCompletionSource<WhisperTranscript>();
@@ -547,7 +547,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: "next question" ends an allow waiting for its yes: a yes then must not allow it, nor the card wait behind it
-    [Fact]
+    [WpfFact]
     public async Task Next_question_ends_an_allow_waiting_for_its_yes()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -569,7 +569,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: "next question" while news is being worded: the telling ends, unsaid in the chat switched to, and the card follows
-    [Fact]
+    [WpfFact]
     public async Task Next_question_during_a_news_telling_reads_the_card_once_it_ends_and_not_the_news()
     {
         _teller.Answer = _ => [new BrainText("Task a is done.")];
@@ -591,7 +591,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: an offer Raven kept quiet holds no floor: a card that comes meanwhile in the muted chat is read at once
-    [Fact]
+    [WpfFact]
     public async Task An_offer_kept_quiet_holds_no_floor()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -610,7 +610,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #252: "No questions are waiting." while the user talked in Open mic was only written, never said after the turn
-    [Fact]
+    [WpfFact]
     public async Task Next_question_with_none_open_while_the_user_talks_in_Open_mic_says_so_once_the_turn_is_over()
     {
         var rest = new TaskCompletionSource<WhisperTranscript>();
@@ -637,7 +637,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 1 of #252: a card that came while "No questions are waiting." waited for the turn is gone to instead
-    [Fact]
+    [WpfFact]
     public async Task Next_question_with_none_open_goes_to_a_card_that_came_while_the_user_talked()
     {
         var rest = new TaskCompletionSource<WhisperTranscript>();
@@ -664,7 +664,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 2 of #252: a question asked in the same turn drops "No questions are waiting.": after its answer it answers nothing
-    [Fact]
+    [WpfFact]
     public async Task A_question_after_next_question_with_none_open_drops_the_no_questions_line()
     {
         var rest = new TaskCompletionSource<WhisperTranscript>();
@@ -691,7 +691,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 3 of #252: said in Open mic with none open, "No questions are waiting." waits the grace, as a card would
-    [Fact]
+    [WpfFact]
     public async Task Next_question_said_in_Open_mic_with_none_open_says_so_after_the_grace()
     {
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
@@ -713,7 +713,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #252: the Open mic grace is for a user who may go on talking, not for a key pressed in silence
-    [Fact]
+    [WpfFact]
     public async Task Next_question_by_its_hotkey_in_Open_mic_with_the_user_quiet_reads_the_card_at_once()
     {
         var (vm, asks) = await NextQuestionVmAsync(openMic: true);
@@ -729,7 +729,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #252: "next question" stops a telling on its way, so the card asked for is read at once
-    [Fact]
+    [WpfFact]
     public async Task Next_question_during_a_news_telling_stops_it_and_reads_the_card_at_once()
     {
         _teller.Answer = _ => [new BrainText("Task a is done.")];
@@ -749,7 +749,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #252: a card taken by a telling that the floor was taken from before it was read is read later, not lost
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_s_card_cut_off_while_its_words_are_found_is_read_after_the_answer()
     {
         const string command = "$out = Join-Path $PSScriptRoot 'dist'\nRemove-Item $out -Recurse -Force\ndotnet publish -c Release -o $out";
@@ -776,7 +776,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #252 (item 6): muted in Open mic, a written offer takes no bare yes, but "Raven, yes" reads the card aloud (#242)
-    [Fact]
+    [WpfFact]
     public async Task Muted_in_Open_mic_a_yes_with_the_name_to_a_written_offer_reads_the_card_aloud()
     {
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
@@ -798,7 +798,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #254: muted, next_question from a brain's own turn read the card when another brain answered words said aloud
-    [Fact]
+    [WpfFact]
     public async Task Muted_the_card_next_question_finds_is_read_out_only_for_the_brain_answering_words_said_aloud()
     {
         var brains = new FakeChatBrains(_brain);
@@ -827,7 +827,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 2 of #254: a window removed while its brain answers spoken words does not make that chat 0's turn
-    [Fact]
+    [WpfFact]
     public async Task Muted_a_window_s_spoken_question_does_not_count_for_chat_0_once_the_window_is_gone()
     {
         var brains = new FakeChatBrains(_brain);
@@ -870,7 +870,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 3 of #254: with one brain for every chat, the chat that asks still decides, by its key
-    [Fact]
+    [WpfFact]
     public async Task With_one_brain_muted_the_card_is_read_out_only_for_the_chat_whose_words_were_said_aloud()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -884,7 +884,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 3 of #254: chat 0 proposes nothing, so an allow with no window comes from a caller that is no Raven chat
-    [Fact]
+    [WpfFact]
     public async Task Muted_an_allow_proposed_with_no_window_is_only_written_while_a_chat_answers_words_said_aloud()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -906,7 +906,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 1 of #250: a card asked for and not read yet is not read straight after "stop": it waits the pause, as any card
-    [Fact]
+    [WpfFact]
     public async Task A_stop_after_next_question_leaves_the_card_for_after_the_pause()
     {
         var rest = new TaskCompletionSource<WhisperTranscript>();
@@ -936,7 +936,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 1 of #250: after Raven asked something, "stop" may be the answer: the brain hears it
-    [Fact]
+    [WpfFact]
     public async Task A_stop_that_answers_what_Raven_asked_goes_to_the_brain()
     {
         _brain.Answer = q => q.EndsWith("stop", StringComparison.Ordinal) ? [new BrainText("Stopped the build.")]
@@ -954,7 +954,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 2 of #250: Raven still reads out an answer that ends in a question: a stop now cuts it off, it does not answer it
-    [Fact]
+    [WpfFact]
     public async Task A_stop_while_Raven_reads_out_its_question_silences_it()
     {
         _brain.Answer = _ => [new BrainText("The build is running. Should I keep it running or stop it?")];
@@ -972,7 +972,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 3 of #250: typed with nothing to silence, "stop" is about a chat's work: the brain hears it
-    [Fact]
+    [WpfFact]
     public async Task A_typed_stop_with_Raven_quiet_goes_to_the_brain()
     {
         _brain.Answer = _ => [new BrainText("Stopped chat 1.")];
@@ -985,7 +985,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #261 (decided A): "next question" takes the floor like a new question: an answer on its way stops, the card is read at once
-    [Fact]
+    [WpfFact]
     public async Task Next_question_stops_an_answer_on_its_way_and_reads_the_card_at_once()
     {
         _brain.Answer = _ => [new BrainText("The release notes changed a lot."), new BrainText(" And the rest of it.")];

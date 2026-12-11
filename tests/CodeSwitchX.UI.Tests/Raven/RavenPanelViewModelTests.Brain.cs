@@ -24,7 +24,7 @@ public sealed partial class RavenPanelViewModelTests
 
     private static IEnumerable<(RavenLogKind Kind, string Text)> Lines(RavenPanelViewModel vm) => vm.Log.Select(e => (e.Kind, e.Text));
 
-    [Fact]
+    [WpfFact]
     public async Task A_typed_question_is_answered_in_one_entry_that_grows_as_the_reply_streams_in()
     {
         _brain.Answer = _ => [new BrainText("You have"), new BrainText(" one chat waiting.")];
@@ -35,7 +35,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldBe([(RavenLogKind.You, "What's waiting on me?"), (RavenLogKind.Raven, "You have one chat waiting.")]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_spoken_question_is_asked_once_it_is_transcribed()
     {
         var vm = await NewVmAsync();
@@ -47,7 +47,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBe(["Hallo Raven, open Diffusion Nexus"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_it_looked_at_shows_as_a_card_between_the_parts_of_the_reply()
     {
         _brain.Answer = _ => [new BrainText("Let me look."), ListChats(), new BrainToolResult("t1", false), new BrainText("One chat.")];
@@ -64,7 +64,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[2].Failed.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_part_of_the_reply_before_a_card_keeps_no_empty_lines()
     {
         _brain.Answer = _ => [new BrainText("Let me check the Yard."), new BrainText("\n\n"), ListChats(), new BrainText("One chat.\n")];
@@ -74,7 +74,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Where(e => e.Kind == RavenLogKind.Raven).Select(e => e.Text).ShouldBe(["Let me check the Yard.", "One chat."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_tool_call_that_failed_marks_its_card()
     {
         _brain.Answer = _ => [ListChats("a"), new BrainToolCall("b", "list_workspaces", "{}"), new BrainToolResult("a", true), new BrainToolResult("b", false)];
@@ -85,7 +85,7 @@ public sealed partial class RavenPanelViewModelTests
         cards.Select(c => (c.Text, c.Detail, c.Failed)).ShouldBe([("list_chats", "needs_me", true), ("list_workspaces", null, false)]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_reply_loses_the_space_it_starts_and_ends_with()
     {
         _brain.Answer = _ => [new BrainText("  "), new BrainText("\n Hi"), new BrainText(" there.\n")];
@@ -95,7 +95,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[^1].Text.ShouldBe("Hi there.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_reply_of_nothing_adds_no_entry()
     {
         _brain.Answer = _ => [new BrainText("  ")];
@@ -105,7 +105,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldHaveSingleItem().Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_the_brain_says_about_itself_and_why_it_could_not_answer_reach_the_log()
     {
         _brain.Answer = _ =>
@@ -124,7 +124,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_brain_that_throws_is_a_warning_and_the_next_question_is_still_asked()
     {
         var vm = await NewVmAsync();
@@ -141,7 +141,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.State == RavenState.Idle); // once "Two." is said
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_panel_thinks_until_the_answer_is_in()
     {
         var vm = await NewVmAsync();
@@ -158,7 +158,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Caption.ShouldBe(RavenPanelViewModel.IdleCaption);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_asked_while_one_is_answered_interrupts_it_and_only_the_new_one_is_answered()
     {
         var vm = await NewVmAsync();
@@ -178,7 +178,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_still_waiting_its_turn_goes_along_with_the_next_one_instead_of_being_lost()
     {
         var vm = await NewVmAsync();
@@ -196,7 +196,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldNotContain(l => l.Kind == RavenLogKind.Note);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_the_brain_had_not_taken_yet_when_the_next_came_goes_along_with_it()
     {
         var vm = await NewVmAsync();
@@ -212,7 +212,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent.ShouldBe(["start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_whose_turn_failed_is_not_asked_again_with_a_later_one()
     {
         var vm = await NewVmAsync();
@@ -227,7 +227,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent.ShouldBe(["what's running?"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_cut_off_by_a_new_question_ends_with_interrupted()
     {
         var vm = await NewVmAsync();
@@ -248,7 +248,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_mic_listens_while_Raven_thinks()
     {
         var vm = await NewVmAsync();
@@ -263,7 +263,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Pressing_the_mic_gets_the_brain_ready_while_the_user_talks()
     {
         var vm = await NewVmAsync();
@@ -273,7 +273,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.WarmUps.ShouldBe(1);
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("""{"filter":"needs_me","workspace":"Diffusion-Full"}""", "needs_me, Diffusion-Full")]
     [InlineData("""{"id":"bbbbbbbb","limit":3,"all":true}""", "bbbbbbbb, 3, true")]
     [InlineData("""{"workspace":""}""", null)]

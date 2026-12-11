@@ -29,7 +29,7 @@ public sealed partial class RavenPanelViewModelTests
         return vm;
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Raven_mentions_the_other_waiting_chats_after_the_chat_s_line()
     {
         var vm = await OthersWaitThenTheChatFinishesAsync();
@@ -43,7 +43,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Text.ShouldEndWith(Remark, Case.Sensitive, "written as said");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_mentioned_chats_sounds_are_dropped_once_the_remark_is_heard()
     {
         var vm = await OthersWaitThenTheChatFinishesAsync();
@@ -56,7 +56,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe(["marimba-rise"], "chat 1's sound before its line; what Raven said in words is not sounded after");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_whose_news_comes_while_the_remark_is_worded_keeps_its_sound()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -79,7 +79,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise"], "chat 1's, then chat 5's; chat 2's was said");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task With_nothing_else_waiting_raven_says_only_the_chat_s_line()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -93,7 +93,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).Trim().ShouldBe("Chat CodeSwitchX finished: the tests pass.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_muted_chat_is_not_mentioned()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -108,7 +108,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("ContentAutomatorX");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_working_again_is_not_mentioned()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -125,7 +125,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("ContentAutomatorX");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_waiting_chat_is_mentioned_once()
     {
         var vm = await OthersWaitThenTheChatFinishesAsync();
@@ -144,7 +144,7 @@ public sealed partial class RavenPanelViewModelTests
     /// Review round 1 of #308: asked for the remark alone, the teller may leave the mark off, put a lead-in first, number the
     /// line or mark it as a list; and a remark it starts lower case is said as a sentence.
     /// </summary>
-    [Theory]
+    [WpfTheory]
     [InlineData("ContentAutomatorX finished too.", "ContentAutomatorX finished too.")]
     [InlineData("Sure, here it is:\nContentAutomatorX finished too.", "ContentAutomatorX finished too.")]
     [InlineData("1. ContentAutomatorX finished too.", "ContentAutomatorX finished too.")]
@@ -171,7 +171,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 1 of #308: a remark of two sentences is said whole, not cut to its first while both chats count as mentioned.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_remark_of_two_sentences_is_said_whole()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -192,7 +192,7 @@ public sealed partial class RavenPanelViewModelTests
     /// Review round 2 of #308: a remark that does not fit what a reply speaks is not said: cut by the voice, it would leave the
     /// chat's own lines unheard. The chats it would have mentioned keep their sounds.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_remark_past_what_a_reply_speaks_is_left_out()
     {
         _yard.Show("b2", "CodeSwitchX", "Task b2"); // a second chat in the window of chat 1
@@ -212,7 +212,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 2 of #308: a mark alone on its line puts the remark on the next; it is no chat's summary.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_remark_on_the_line_after_its_mark_is_found()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -230,7 +230,7 @@ public sealed partial class RavenPanelViewModelTests
     /// Review round 3 of #308: with no other chat waiting, a stop while the teller ends its turn marks the reply interrupted,
     /// as before #308; only a remark still to come is dropped without that mark.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task With_no_remark_to_come_a_stop_while_the_teller_ends_its_turn_marks_the_reply_interrupted()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -254,7 +254,7 @@ public sealed partial class RavenPanelViewModelTests
     /// Review round 1 of #308: the user talks once the chat's line is heard, while the teller still words the remark: the line
     /// was heard whole, so it is not marked interrupted, and only the remark is dropped.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_press_while_the_remark_is_worded_leaves_the_chat_s_line_heard()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -276,7 +276,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.First(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("Chat CodeSwitchX needs you: Claude needs your input.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_remark_hushed_before_it_is_heard_leaves_the_sounds()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];

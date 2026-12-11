@@ -13,7 +13,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// </summary>
 public sealed partial class RavenPanelViewModelTests
 {
-    [Fact]
+    [WpfFact]
     public async Task A_line_in_another_chat_pulses_its_badge_and_the_badge_steadies_after_the_pulse()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -31,7 +31,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(1, "the badge stays until the chat is opened");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_second_line_while_the_badge_pulses_starts_the_pulse_over()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -57,7 +57,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsNewsPulsing.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Opening_a_chat_stops_its_pulse()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -69,7 +69,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).IsNewsPulsing.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_the_chat_shown_counts_what_comes_and_expanding_clears_it()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -87,7 +87,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWaiting.ShouldBeTrue("the card still waits for its answer");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_number_on_the_strip_opens_raven_on_that_chat_and_leaves_the_others_unread()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -108,7 +108,7 @@ public sealed partial class RavenPanelViewModelTests
         one.IsWaitingUnseen.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_number_of_the_chat_already_shown_opens_raven_and_clears_its_marks()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -123,7 +123,7 @@ public sealed partial class RavenPanelViewModelTests
         (three.Unread, three.IsWaitingUnseen).ShouldBe((0, false));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Activity_on_the_strip_opens_activity_and_leaves_the_chats_unread()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -136,7 +136,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).Unread.ShouldBe(1, "Activity opens no chat: its cards are answered in their own");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_number_on_the_strip_asks_for_its_window_and_0_for_the_yard()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -153,7 +153,7 @@ public sealed partial class RavenPanelViewModelTests
         yard.ShouldBeTrue();
     }
     // Review of #175: a chat switch while collapsed (hotkey, voice, the Cab) cleared marks nobody had seen.
-    [Fact]
+    [WpfFact]
     public async Task A_switch_while_collapsed_keeps_the_chat_s_marks_until_raven_opens()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -169,7 +169,7 @@ public sealed partial class RavenPanelViewModelTests
         (three.Unread, three.IsWaitingUnseen).ShouldBe((0, false));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_raven_s_spoken_answer_in_the_chat_talked_to_is_heard_not_news()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -183,7 +183,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.YardChat.IsNewsPulsing.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_and_muted_raven_s_answer_is_only_written_so_it_counts()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -198,7 +198,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #175: with the strip's amber total gone, a card whose log entry rolled out had no mark anywhere.
-    [Fact]
+    [WpfFact]
     public async Task A_card_still_waiting_keeps_its_ring_after_the_log_drops_its_entry()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -214,7 +214,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).IsWaiting.ShouldBeTrue("the card still waits for its answer");
     }
     // Review round 2 of #175: a collapsed switch cleared the marks at once, though its catch-up could still be dropped.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_catch_up_dropped_by_another_switch_leaves_the_chat_s_marks()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -229,7 +229,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_catch_up_said_counts_the_chat_as_seen()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -246,7 +246,7 @@ public sealed partial class RavenPanelViewModelTests
         two.Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_the_news_of_the_chat_talked_to_said_aloud_is_heard_and_not_told_again()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -269,7 +269,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldHaveSingleItem("no catch-up repeats what the digest said");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_with_no_voice_ready_raven_s_answer_is_only_written_so_it_counts()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -283,7 +283,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.YardChat.Unread.ShouldBe(1);
     }
     // Review round 3 of #175: the failure the digest said aloud kept its red mark on the chat talked to.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_failure_said_aloud_in_the_chat_talked_to_leaves_no_red_mark()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -303,7 +303,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // #178: the read-back is spoken only by a voice that is ready; one that is off counted as speaking, so a read-back only
     // written counted as heard.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_with_the_voice_off_the_read_back_is_only_written_so_it_counts()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -320,7 +320,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_with_the_voice_ready_the_read_back_is_heard()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -336,7 +336,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #178: while the user talks in Open mic, Raven's answer is only written; collapsed it counted as heard.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_an_answer_only_written_while_the_user_talks_in_Open_mic_counts()
     {
         var transcript = new TaskCompletionSource<WhisperTranscript>();
@@ -361,7 +361,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Review of #187: a voice that is off (asleep) starts loading on the first sentence and drops the reply as "still
     // loading": the answer is only written.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_with_the_voice_off_an_answer_is_only_written_so_it_counts()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -376,7 +376,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #187: past three sentences a reply is only written; the line said only in part counts.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_an_answer_cut_at_the_sentence_limit_counts_once_it_has_played()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -391,7 +391,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldNotContain(s => s.Contains("Four", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_an_answer_said_to_its_end_stays_heard()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -406,7 +406,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #187: each line of a reply split by a card counted when the reply was cut at its end.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_reply_split_by_a_card_and_cut_at_its_end_counts_once()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -427,7 +427,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #187: a line read in the open panel counted once the panel was collapsed again and the reply hushed.
-    [Fact]
+    [WpfFact]
     public async Task A_line_read_in_the_open_panel_does_not_count_when_its_reply_is_hushed_later()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -448,7 +448,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #187: a line the log let go of was counted, and nothing could take the count off again.
-    [Fact]
+    [WpfFact]
     public async Task A_line_the_log_let_go_of_is_not_counted_when_its_reply_is_hushed()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -472,7 +472,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Review of #187: a read-back cut off by the user's words was never heard to its end; only a note said so, which counts
     // for nothing.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_read_back_cut_off_counts()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -493,7 +493,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 3 of #187: a reply hushed before its first words settled at once, before its line was tracked.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_an_answer_whose_reply_was_hushed_before_its_first_words_counts()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -514,7 +514,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 3 of #187: begun in the open panel, then collapsed and muted, the rest of the answer is only written.
-    [Fact]
+    [WpfFact]
     public async Task An_answer_begun_open_counts_when_muted_after_collapsing()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -533,7 +533,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // #179: the collapsed catch-up called Seen on the whole chat: an answer only written, which it never mentions, and a
     // card read after it lost their marks.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_catch_up_clears_what_it_said_and_leaves_an_answer_only_written_and_a_card()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -567,7 +567,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #179: the digest marked its whole card heard, though a stale line is shown and never said.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_digest_leaves_its_stale_lines_counted()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -594,7 +594,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 2 of #187: the digest's card was marked heard before a word of it was said; hushed, it lost its marks.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_digest_hushed_midway_leaves_its_card_counted()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -616,7 +616,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #179: the log's drop took the entry's lines off the count but left it marked unread.
-    [Fact]
+    [WpfFact]
     public async Task An_entry_the_log_lets_go_of_is_no_longer_unread()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -634,7 +634,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #179: a removed chat kept its pulse timer.
-    [Fact]
+    [WpfFact]
     public async Task A_removed_chat_s_pulse_timer_goes_with_it()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -677,7 +677,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Review of #188: a card whose fresh line a digest said kept its stale line unread, so a catch-up said the fresh line
     // again and took the stale one off in its place.
-    [Fact]
+    [WpfFact]
     public async Task After_a_digest_a_switch_back_tells_nothing_again_and_the_stale_line_still_counts()
     {
         var vm = await DigestHeardWithAStaleLineAsync("Task a2 finished.");
@@ -696,7 +696,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #188: a failure said aloud kept the red mark while its card still had a stale line.
-    [Fact]
+    [WpfFact]
     public async Task A_failure_heard_in_a_digest_leaves_no_red_mark_beside_a_stale_line()
     {
         var vm = await DigestHeardWithAStaleLineAsync("Task a2 failed.", SessionState.Errored);
@@ -706,7 +706,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #188: a switch away and back while the digest still spoke caught up on the same news after it.
-    [Fact]
+    [WpfFact]
     public async Task A_switch_back_while_the_digest_speaks_does_not_tell_it_again()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -733,7 +733,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #188: opened on another chat while the digest played, the chat it was heard in kept its badge.
-    [Fact]
+    [WpfFact]
     public async Task A_digest_heard_while_raven_opened_on_another_chat_clears_its_own()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -755,7 +755,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #188: the fallback said only how many things came, not what. Since #301 the app says each chat itself.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_catch_up_whose_teller_said_nothing_still_tells_each_chat_and_reads_it()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -774,7 +774,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Review round 3 of #188: a teller that failed after its first words counted as having said everything. Since #301 the
     // app says each chat, and a line the failure cut off is no one's summary.
-    [Fact]
+    [WpfFact]
     public async Task Collapsed_a_catch_up_whose_teller_failed_midway_still_tells_each_chat_without_the_cut_line()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -792,7 +792,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review round 3 of #188: a line counted later in a removed chat started its pulse timer again.
-    [Fact]
+    [WpfFact]
     public async Task A_removed_chat_gets_no_pulse_timer_back_from_a_line_counted_later()
     {
         var (vm, _) = await TrafficVmAsync();

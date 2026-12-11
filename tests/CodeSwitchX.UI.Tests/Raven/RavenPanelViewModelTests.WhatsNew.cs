@@ -16,7 +16,7 @@ public sealed partial class RavenPanelViewModelTests
         yield return new BrainText("Chat 2 finished.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_gives_every_window_s_unread_news_muted_ones_too_the_chat_asked_from_first_and_facts_only()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -45,7 +45,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #256: news still held back (for the pause, or a busy floor) was missed: "nothing new", and a moment later the digest told it
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_tells_the_news_still_held_back_with_the_answer_of_the_chat_that_asks()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -66,7 +66,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 1 of #256: asked of one chat, only its held news is taken; the rest waits for Raven's own digest
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_of_one_chat_takes_only_that_chat_s_news_held_back()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -86,7 +86,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 1 of #256: with no answer on its way to tell it, held news is not taken: Raven's own digest tells it
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_with_no_answer_on_its_way_leaves_the_news_held_back_to_the_digest()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -100,7 +100,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News && e.Chat.Number == 2));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_of_one_chat_gives_only_its_news()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -114,7 +114,7 @@ public sealed partial class RavenPanelViewModelTests
         said.ShouldNotContain("Task c");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_with_nothing_new_and_nothing_waiting_says_so()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -122,7 +122,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldBe(RavenPanelViewModel.NothingNewLine);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_tells_what_waits_for_the_user()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -135,7 +135,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Decided on #243: once the answer that tells it is heard to its end, the news counts as read and its badge clears
-    [Fact]
+    [WpfFact]
     public async Task The_news_whats_new_gave_is_read_once_the_answer_is_heard()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -153,7 +153,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Decided on #243: an answer only written (muted, typed) counts as read when it is written
-    [Fact]
+    [WpfFact]
     public async Task The_news_whats_new_gave_is_read_at_once_when_the_answer_is_only_written()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -170,7 +170,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #243: an answer cut off by words the user typed told nothing to its end: the news stays unread
-    [Fact]
+    [WpfFact]
     public async Task The_news_of_an_answer_cut_off_stays_unread()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -199,7 +199,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #243: muted, an answer said aloud that the user cut off by talking was not heard: the news stays unread
-    [Fact]
+    [WpfFact]
     public async Task Muted_an_answer_said_aloud_and_cut_off_by_talking_leaves_the_news_unread()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -229,7 +229,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #243: neither heard nor seen (collapsed, no voice to speak it), the news stays unread, as the answer does
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_told_in_an_answer_neither_heard_nor_seen_stays_unread()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -246,7 +246,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_of_one_chat_with_nothing_says_so_for_that_chat()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -254,7 +254,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.WhatsNewForBrain(YardMcp.OverviewChat, 2).ShouldStartWith("Nothing new in chat 2");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Whats_new_of_a_chat_that_is_not_there_says_so()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -263,7 +263,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // A whats_new nobody's answer tells is not read: it was not heard
-    [Fact]
+    [WpfFact]
     public async Task News_whats_new_gave_outside_an_answer_stays_unread()
     {
         var (vm, _) = await TrafficVmAsync();

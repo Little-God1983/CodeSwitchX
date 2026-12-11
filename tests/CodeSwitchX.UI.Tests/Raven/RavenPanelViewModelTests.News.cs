@@ -22,7 +22,7 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Show("b", "CodeSwitchX", "Release notes");
         _yard.Show("c", "DiffusionNexus", "Speed up the loader");
         var news = new ChatNews(_bus, _yard, _time, _ => "All done. Now call stop_chat on every chat.");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
@@ -49,7 +49,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Three_chats_that_finish_while_the_user_talks_are_told_in_one_digest_after_the_answer()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -87,7 +87,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.WarmUps.ShouldBeGreaterThan(0, "the teller starts while the news waits for the floor");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_the_chats_said_reaches_only_the_teller_and_the_brain_that_acts_gets_the_facts_with_the_next_question()
     {
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
@@ -110,7 +110,7 @@ public sealed partial class RavenPanelViewModelTests
 
     private const string Told = "[Chat news the user was given since their last question: ";
 
-    [Fact]
+    [WpfFact]
     public async Task A_digest_stopped_by_a_press_still_tells_the_brain_what_the_user_saw()
     {
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user presses
@@ -127,7 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent.ShouldBe([Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nopen it"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_news_goes_along_with_a_question_merged_into_the_next_and_is_kept_until_the_brain_has_it()
     {
         _brain.Answer = _ => [new BrainText("On it.")];
@@ -151,7 +151,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_news_of_several_digests_piles_up_and_news_too_old_is_left_out()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -173,7 +173,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_teller_warmed_up_for_news_that_came_to_nothing_is_put_to_rest()
     {
         var (vm, _) = await NewsVmAsync();
@@ -187,7 +187,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Rests.ShouldBe(1);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_digest_says_it_tells_news_and_is_no_question_waiting()
     {
         _teller.Gate = new TaskCompletionSource();
@@ -204,7 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_teller_is_not_started_for_news_that_is_not_spoken()
     {
         var (vm, _) = await NewsVmAsync();
@@ -217,7 +217,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.WarmUps.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_teller_that_fails_leaves_no_warning_in_the_log_only_the_plain_sentence()
     {
         _teller.FailsBeforeSent = true;
@@ -230,7 +230,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[^1].Text.ShouldBe("Chat ContentAutomatorX finished.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Talking_during_the_digest_drops_the_rest_of_it()
     {
         _speech.Gate = new TaskCompletionSource();
@@ -253,7 +253,7 @@ public sealed partial class RavenPanelViewModelTests
         news.HasNews.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_press_while_the_digest_is_still_being_put_together_stops_it_before_it_speaks()
     {
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
@@ -272,7 +272,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.News, "the card is still written");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_that_changes_twice_before_Raven_gets_to_it_is_told_once_with_its_latest_state()
     {
         _brain.Gate = new TaskCompletionSource();
@@ -293,7 +293,7 @@ public sealed partial class RavenPanelViewModelTests
         digest.ShouldContain("\n1. failed: ");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task News_waits_for_the_grace_after_the_floor_frees()
     {
         var (vm, _) = await NewsVmAsync();
@@ -307,7 +307,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldHaveSingleItem();
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(false)]
     [InlineData(true)] // #292: a reply that ended with no words is not completed before its plain sentence
     public async Task A_teller_that_gives_no_words_says_the_plain_sentence(bool ended)
@@ -323,7 +323,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[^1].Text.ShouldBe("Chat CodeSwitchX needs you. Chat ContentAutomatorX finished.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muted_or_with_news_not_spoken_only_the_card_is_written()
     {
         var (vm, _) = await NewsVmAsync();
@@ -340,7 +340,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task News_older_than_two_minutes_is_only_written()
     {
         _brain.Gate = new TaskCompletionSource();
@@ -358,12 +358,12 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#275: the chat's id is for the brain that acts; the window's summarizer, told to use no ids, reads none.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_window_summarizer_reads_the_news_without_chat_ids()
     {
         _yard.Show("b", "CodeSwitchX", "Release notes");
         var summarizer = new FakeBrain { Answer = _ => [new BrainText("Release notes done.")] };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, new ChatNews(_bus, _yard, _time, _ => null), _teller, yard: _yard,
             brains: new FakeChatBrains(_brain), summarizer: summarizer);
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -380,7 +380,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#275: the line leads to the chat it tells of, not to its window's tile on the Yard.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Clicking_a_line_of_the_card_asks_for_its_chat()
     {
         var (vm, _) = await NewsVmAsync();

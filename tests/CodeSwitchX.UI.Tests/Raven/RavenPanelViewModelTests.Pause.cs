@@ -20,7 +20,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle, "nothing is told inside the pause");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_chat_s_cards_are_read_a_pause_apart()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -40,7 +40,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_that_came_while_away_is_read_a_pause_after_the_catch_up()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -65,7 +65,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldContain("npm test");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task News_of_the_chat_the_user_is_in_waits_a_pause_after_another_chat_s_sound()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -86,7 +86,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A shorter pause set while news waits is the one it waits for: it is not held to the longer one.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_shorter_pause_set_while_news_waits_tells_it_sooner()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -106,7 +106,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("Chat CodeSwitchX finished:"));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_to_the_user_does_not_wait_for_the_pause()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];

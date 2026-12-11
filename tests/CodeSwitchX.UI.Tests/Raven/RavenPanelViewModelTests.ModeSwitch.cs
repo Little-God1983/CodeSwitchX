@@ -13,7 +13,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 public sealed partial class RavenPanelViewModelTests
 {
     // Review of #89: an unavailable Open mic warns once
-    [Fact]
+    [WpfFact]
     public async Task Choosing_Open_mic_without_it_warns_once_and_stays_in_push_to_talk()
     {
         var vm = await NewVmAsync();
@@ -53,7 +53,7 @@ public sealed partial class RavenPanelViewModelTests
     private static void Click(RadioButton half) => half.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
     // Review of #89: UI Automation's Select raises no click
-    [Fact]
+    [WpfFact]
     public async Task Selecting_a_half_of_the_mode_switch_through_UI_Automation_chooses_that_mode()
     {
         var vm = await NewOpenMicVmAsync();
@@ -74,7 +74,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Fourth review of #89: a Select on the half already checked is a choice too
-    [Fact]
+    [WpfFact]
     public async Task Selecting_the_half_already_checked_through_UI_Automation_after_a_fallback_chooses_it()
     {
         var vm = await NewVmAsync(); // no Open mic: choosing it warns, falls back, and keeps the choice
@@ -93,7 +93,7 @@ public sealed partial class RavenPanelViewModelTests
         });
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_panel_changing_its_own_mode_is_no_choice_of_the_user()
     {
         var vm = await NewOpenMicVmAsync();
@@ -108,7 +108,7 @@ public sealed partial class RavenPanelViewModelTests
         });
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_click_is_chosen_once_and_one_on_the_half_already_checked_still_counts()
     {
         var vm = await NewVmAsync(); // no Open mic: choosing it warns, falls back, and keeps the choice

@@ -17,7 +17,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, openMic ? _openMic : null, asks: asks, yard: _yard);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         InContentAutomatorX(vm);
@@ -44,7 +44,7 @@ public sealed partial class RavenPanelViewModelTests
 
     private static ChatAskCard Card(RavenPanelViewModel vm) => vm.Log.Single(e => e.Kind == RavenLogKind.Question).Ask!;
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_s_question_is_shown_read_out_and_answered_by_a_click_on_its_option()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -64,6 +64,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Answers.ShouldBe(["Banana"]);
+        await Until(() => !card.IsOpen);
         card.IsOpen.ShouldBeFalse();
         card.Outcome.ShouldBe("Answered: Banana");
         vm.OpenQuestions.ShouldBe(0);
@@ -71,7 +72,7 @@ public sealed partial class RavenPanelViewModelTests
         card.Questions[0].Options[0].IsChosen.ShouldBeFalse("an answered card takes no more clicks");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Several_questions_are_sent_together_once_each_has_an_option()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -93,7 +94,7 @@ public sealed partial class RavenPanelViewModelTests
         (await held).ShouldNotBeNull().Answers.ShouldBe(["Banana", "Red, Blue"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Send_waits_until_every_question_has_an_option()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -107,7 +108,7 @@ public sealed partial class RavenPanelViewModelTests
         held.IsCompleted.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Answer_in_VS_Code_leaves_the_question_to_the_chat_s_tab()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -124,7 +125,7 @@ public sealed partial class RavenPanelViewModelTests
         card.HandedToVsCode.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_let_go_as_the_Cab_opened_its_chat_says_the_user_answers_it_in_VS_Code()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -140,7 +141,7 @@ public sealed partial class RavenPanelViewModelTests
         card.Outcome.ShouldBe("You opened this chat in VS Code, so you answer it there.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_left_to_VS_Code_and_answered_there_no_longer_says_VS_Code_asks_it()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -158,7 +159,7 @@ public sealed partial class RavenPanelViewModelTests
         card.HandedToVsCode.ShouldBeTrue("its options were answered there: they do not come back greyed out");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_left_to_VS_Code_whose_turn_ends_there_unanswered_says_it_is_done_there()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -172,7 +173,7 @@ public sealed partial class RavenPanelViewModelTests
         (card.AskedInVsCode, card.Outcome).ShouldBe((false, "Done in VS Code."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_answered_here_is_not_asked_in_VS_Code()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -185,7 +186,7 @@ public sealed partial class RavenPanelViewModelTests
         (card.IsOpen, card.AskedInVsCode, card.HandedToVsCode).ShouldBe((false, false, false));
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(ChatAskOutcome.TimedOut, "Not answered within 10 minutes: VS Code asks it now.", true)]
     [InlineData(ChatAskOutcome.OpenedInVsCode, "You opened this chat in VS Code, so you answer it there.", true)]
     [InlineData(ChatAskOutcome.Gone, "The chat stopped waiting for it.", false)]
@@ -197,7 +198,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatAsks.AsksInVsCode(closed.Outcome).ShouldBe(inVsCode);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_that_acts_is_told_the_question_with_the_user_s_words_so_the_first_one_answers_it()
     {
         _brain.Answer = _ => [new BrainText("Answered.")];
@@ -212,7 +213,7 @@ public sealed partial class RavenPanelViewModelTests
             + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\n" + InChatOne + "the first one");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_answered_since_it_was_read_out_is_not_told_to_the_brain_as_waiting()
     {
         _brain.Answer = _ => [new BrainText("Nothing waits.")];
@@ -221,6 +222,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => _speech.Spoken.Count > 0);
         vm.ChooseOptionCommand.Execute(Card(vm).Questions[0].Options[1]);
+        await Until(() => vm.OpenQuestions == 0);
 
         Type(vm, "does anything wait for me?");
         await WithinAsync(vm.PendingAnswers);
@@ -228,7 +230,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldHaveSingleItem().ShouldNotContain("waits for the answer here");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_stopped_while_its_question_waits_says_so_on_the_card()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -240,7 +242,7 @@ public sealed partial class RavenPanelViewModelTests
         Card(vm).Outcome.ShouldBe("The chat was stopped.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_answered_by_voice_shows_its_answer_on_the_card()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -253,7 +255,7 @@ public sealed partial class RavenPanelViewModelTests
         Card(vm).Outcome.ShouldBe("Answered: something of my own");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muted_the_question_is_only_shown()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -266,7 +268,7 @@ public sealed partial class RavenPanelViewModelTests
         Card(vm).IsOpen.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task With_news_not_to_be_spoken_the_question_is_only_shown()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -279,7 +281,7 @@ public sealed partial class RavenPanelViewModelTests
         Card(vm).IsOpen.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_goes_before_the_news_and_its_waiting_is_no_news()
     {
         _teller.Answer = _ => [new BrainText("Release notes is done.")];
@@ -305,14 +307,14 @@ public sealed partial class RavenPanelViewModelTests
     private async Task<(RavenPanelViewModel Vm, ChatAsks Asks)> QuestionsVmAsyncWith(ChatAsks asks, ChatNews news)
     {
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, asks: asks, yard: _yard);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         InContentAutomatorX(vm);
         return (vm, asks);
     }
 
-    [Fact]
+    [WpfFact]
     public void What_Raven_says_of_several_questions_names_each_and_its_options()
     {
         var card = new ChatAskCard(Asking(Fruit, Colours)) { Said = "CodeSwitchX, chat \"Release notes\"", Workspace = "CodeSwitchX" };

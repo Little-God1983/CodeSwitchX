@@ -13,7 +13,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// </summary>
 public sealed partial class RavenPanelViewModelTests
 {
-    [Fact]
+    [WpfFact]
     public async Task A_permission_prompt_in_another_chat_blinks_until_opened_and_waits_until_answered()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -40,7 +40,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWaiting.ShouldBeFalse("answered: the outline goes");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_in_the_chat_the_user_is_in_waits_without_blinking_or_a_count()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -54,7 +54,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_answered_in_vs_code_before_the_user_opens_the_chat_leaves_no_mark()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -69,7 +69,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWaitingUnseen.ShouldBeFalse("nothing waits any more, so nothing blinks");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Three_news_lines_in_another_chat_count_three_and_opening_it_clears_them()
     {
         _teller.Answer = _ => [new BrainText("All three are done.")];
@@ -94,7 +94,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_failed_chat_is_marked_until_its_chat_is_opened()
     {
         _teller.Answer = _ => [new BrainText("It failed.")];
@@ -113,7 +113,7 @@ public sealed partial class RavenPanelViewModelTests
         three.HasFailed.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_finished_chat_counts_without_a_failed_mark()
     {
         _teller.Answer = _ => [new BrainText("Done.")];
@@ -128,7 +128,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).Unread.ShouldBeGreaterThan(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Raven_s_answer_in_a_chat_the_user_left_counts_there_and_the_user_s_own_words_do_not()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -147,7 +147,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 1).Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Activity_takes_words_for_the_yard_so_the_yard_s_lines_count_as_read_there()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -161,7 +161,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A removed window's waiting card goes to VS Code (#135): no mark moves to chat 0.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_waiting_card_of_a_removed_window_leaves_no_mark_in_chat_zero()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -173,7 +173,7 @@ public sealed partial class RavenPanelViewModelTests
         (vm.YardChat.IsWaiting, vm.YardChat.IsWaitingUnseen, vm.YardChat.Unread).ShouldBe((false, false, 0));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Unread_lines_the_log_drops_leave_the_count()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -196,7 +196,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(0, "opening it would show none of them");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_that_goes_on_after_the_user_left_its_chat_counts_once()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -218,7 +218,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_raven_could_not_answer_counts_in_the_chat_the_user_left()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -236,7 +236,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Activity shows every line, so none that comes there is unread; its cards have no buttons, so opening it sees no chat's card.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Activity_reads_every_chat_s_lines_and_opens_no_chat()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -259,10 +259,10 @@ public sealed partial class RavenPanelViewModelTests
         one.Unread.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public void The_badge_says_at_most_nine_plus()
     {
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
         var chat = vm.YardChat;
 
@@ -273,10 +273,10 @@ public sealed partial class RavenPanelViewModelTests
         chat.UnreadText.ShouldBe("9+");
     }
 
-    [Fact]
+    [WpfFact]
     public void The_marks_are_said_in_words_for_the_tooltip_and_screen_readers()
     {
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
         var chat = vm.YardChat;
 
@@ -290,7 +290,7 @@ public sealed partial class RavenPanelViewModelTests
         chat.Status.ShouldBe("waits for you, 3 unread, failed");
     }
 
-    [Fact]
+    [WpfFact]
     public void A_chat_works_while_its_tile_says_a_Claude_chat_does()
     {
         // #182: the tile sums its rows up; the chat follows the tile it has, and lets go of one it had.
@@ -317,7 +317,7 @@ public sealed partial class RavenPanelViewModelTests
         chat.IsWorking.ShouldBeFalse("no tile, no work of a chat's");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_taken_along_by_another_chat_s_leaves_its_chat_at_rest()
     {
         // Asked in chat 3, not yet sent; then asked in chat 0, whose question takes it along: chat 0 works, chat 3 not.
@@ -338,7 +338,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.YardChat.IsWorking.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_works_while_Raven_answers_in_it()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -356,7 +356,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWorking.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_that_fails_before_it_goes_in_leaves_its_chat_at_rest()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -370,7 +370,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWorking.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_interrupted_by_the_next_leaves_its_chat_at_rest()
     {
         // Asked in chat 3 and taken in; the next words, in chat 1, take the floor: chat 3's turn ends, chat 1 works.
@@ -390,7 +390,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 1).IsWorking.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_removed_while_Raven_answers_in_it_works_at_nothing()
     {
         var (vm, _) = await ChatsVmAsync();

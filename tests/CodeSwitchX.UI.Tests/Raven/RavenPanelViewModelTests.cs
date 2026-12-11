@@ -47,7 +47,7 @@ public sealed partial class RavenPanelViewModelTests
 
     private async Task<RavenPanelViewModel> NewVmAsync(IUiDispatcher? dispatcher = null)
     {
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         return vm;
@@ -105,7 +105,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>One block the way WASAPI hands it over on the RØDE Connect input: 10 ms.</summary>
     private void Block(float rms) => _recorder.BlockCaptured += Raise.Event<EventHandler<CapturedBlock>>(_recorder, new CapturedBlock(rms, TimeSpan.FromMilliseconds(10)));
 
-    [Fact]
+    [WpfFact]
     public async Task A_hold_records_and_the_transcript_appears_as_my_turn()
     {
         var vm = await NewVmAsync();
@@ -127,7 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Level.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_quick_tap_latches_and_the_next_press_stops()
     {
         var vm = await NewVmAsync();
@@ -144,7 +144,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Space or Enter on the mic button, and the hotkey over an admin window: a press and its release at once, a tap.
-    [Theory]
+    [WpfTheory]
     [InlineData(TalkInput.MicButton)]
     [InlineData(TalkInput.Hotkey)]
     public async Task A_tap_latches_and_the_next_tap_stops(TalkInput input)
@@ -164,7 +164,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The mouse holds the mic button; the chord pressed and let go meanwhile joins that hold and does not end it.
-    [Fact]
+    [WpfFact]
     public async Task The_hotkey_pressed_and_released_while_the_mouse_holds_the_mic_does_not_stop_the_recording()
     {
         var vm = await NewVmAsync();
@@ -186,7 +186,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_mouse_click_while_the_hotkey_is_held_does_not_stop_the_recording()
     {
         var vm = await NewVmAsync();
@@ -206,7 +206,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_hold_with_both_inputs_stops_once_both_are_released_whichever_goes_first()
     {
         var vm = await NewVmAsync();
@@ -226,7 +226,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The recording reached the limit while the chord was held: that hold is over, so the mouse starts a new one.
-    [Fact]
+    [WpfFact]
     public async Task A_recording_that_ended_on_its_own_forgets_the_inputs_that_held_it()
     {
         var vm = await NewVmAsync();
@@ -242,7 +242,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening, "the chord's late release belongs to the recording that ended");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_clip_shorter_than_half_a_second_is_dropped_and_says_so()
     {
         _recorder.Stop().Returns(new RecordedClip(new float[100], TimeSpan.FromMilliseconds(499)));
@@ -256,7 +256,7 @@ public sealed partial class RavenPanelViewModelTests
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_missing_model_is_downloaded_then_the_clip_is_transcribed()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -275,7 +275,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[^1].Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_download_note_shows_whole_percents_while_it_runs()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -296,7 +296,7 @@ public sealed partial class RavenPanelViewModelTests
         seen.ShouldBe(["Downloading the speech model (1.6 GB)… 0%", "Downloading the speech model (1.6 GB)… 42%"]);
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(WhisperModel.TinyEnglish, "78 MB")]
     [InlineData(WhisperModel.BaseEnglish, "148 MB")]
     [InlineData(WhisperModel.SmallEnglish, "488 MB")]
@@ -318,7 +318,7 @@ public sealed partial class RavenPanelViewModelTests
 
         said.ShouldBe($"Downloading the speech model ({size})… 0%");
     }
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_is_reported_and_retried_next_time()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -339,7 +339,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Three clips were recorded while the first-run download ran, then the network dropped. Each queued clip used to
     // start a download of its own, fail, and warn: one failure is one warning, and the next press tries again.
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_drops_the_clips_queued_behind_it_with_one_warning_and_the_next_press_tries_again()
     {
         var download = new TaskCompletionSource();
@@ -372,7 +372,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // A tap and a silent press queued behind the failed download would never have been transcribed: they are not
     // counted as dropped, and they still say why they were not.
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_counts_only_the_waiting_clips_that_would_have_been_transcribed()
     {
         var download = new TaskCompletionSource();
@@ -402,7 +402,7 @@ public sealed partial class RavenPanelViewModelTests
         await _models.Received(1).DownloadAsync(Arg.Any<WhisperModel>(), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_with_one_clip_waiting_says_so_in_the_singular()
     {
         var download = new TaskCompletionSource();
@@ -418,7 +418,7 @@ public sealed partial class RavenPanelViewModelTests
             "The speech model could not be downloaded: network down. 1 waiting recording was dropped. Press the mic to try again.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_denied_microphone_explains_the_privacy_setting()
     {
         _recorder.When(r => r.Start(Arg.Any<string>())).Do(_ => throw new MicrophoneException(MicrophoneFailureKind.Denied, "denied"));
@@ -432,7 +432,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_unavailable_microphone_names_the_device()
     {
         _recorder.When(r => r.Start(Arg.Any<string>())).Do(_ => throw new MicrophoneException(MicrophoneFailureKind.Unavailable, "busy"));
@@ -444,7 +444,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Text.ShouldBe("Headset could not be opened. Another app may be using it exclusively.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_stopped_windows_audio_service_says_so_rather_than_blaming_another_app()
     {
         _recorder.When(r => r.Start(Arg.Any<string>())).Do(_ => throw new MicrophoneException(MicrophoneFailureKind.AudioServiceDown, "not running"));
@@ -457,7 +457,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Text.ShouldBe("Windows audio is not running. Start the Windows Audio service or restart the PC.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_lost_while_recording_returns_to_idle_and_says_so()
     {
         var vm = await NewVmAsync();
@@ -477,7 +477,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_silent_microphone_is_warned_about_once()
     {
         var vm = await NewVmAsync();
@@ -493,7 +493,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // A Bluetooth headset takes a few seconds to switch to its microphone and hands over nothing until then.
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_starts_sending_late_turns_its_warning_into_a_note()
     {
         var vm = await NewVmAsync();
@@ -513,7 +513,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_silent_microphone_that_never_starts_keeps_its_warning()
     {
         var vm = await NewVmAsync();
@@ -528,7 +528,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // A Bluetooth headset goes to sleep halfway through a latched recording: heard first, then nothing for ten seconds.
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_that_stops_sending_sound_is_warned_about_once_and_its_return_is_noted()
     {
         var vm = await NewVmAsync();
@@ -554,7 +554,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_stopped_sending_sound_warning_is_armed_again_for_the_next_recording()
     {
         var vm = await NewVmAsync();
@@ -574,7 +574,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // The recorder reports how long each block is. Assuming 50 ms blocks, the ten-millisecond ones of the RØDE input made
     // the two seconds of grace pass in 0.4 s.
-    [Fact]
+    [WpfFact]
     public async Task The_silent_microphone_warning_counts_the_real_duration_of_the_blocks()
     {
         var vm = await NewVmAsync();
@@ -590,7 +590,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Text.ShouldBe("No sound from Headset. Check that it isn't muted.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_level_follows_the_microphone_while_listening()
     {
         var vm = await NewVmAsync();
@@ -604,7 +604,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // The user dictates the next sentence while the last one is still being transcribed: nothing is lost, and the log
     // keeps the order they were spoken in, however long each takes.
-    [Fact]
+    [WpfFact]
     public async Task A_second_recording_during_a_pending_transcription_records_and_both_transcripts_appear_in_recording_order()
     {
         var first = new TaskCompletionSource<WhisperTranscript>();
@@ -642,7 +642,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The first-run download of 1.6 GB takes minutes: the user can keep dictating, and the clips wait for the model.
-    [Fact]
+    [WpfFact]
     public async Task A_download_in_progress_does_not_block_recording()
     {
         var download = new TaskCompletionSource();
@@ -683,7 +683,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The recorder holds one capture at a time, so a press during the short stop of the last one cannot start. It says so.
-    [Fact]
+    [WpfFact]
     public async Task A_press_while_the_last_recording_is_still_stopping_says_so_each_time()
     {
         using var hold = new ManualResetEventSlim();
@@ -713,7 +713,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_unplugged_selected_microphone_falls_back_to_the_default_with_a_note()
     {
         var vm = await NewVmAsync();
@@ -730,7 +730,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Plugging in one USB headset raises five to eight notifications (state, added, and the default once per role); an
     // Audiosrv restart raises bursts. Each used to list the devices and refill the list on the UI thread.
-    [Fact]
+    [WpfFact]
     public async Task Eight_device_notifications_within_300_ms_list_the_devices_once()
     {
         var vm = await NewVmAsync();
@@ -751,7 +751,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The enumeration is COM calls and property-store reads: done off the UI thread, only its result is applied there.
-    [Fact]
+    [WpfFact]
     public async Task The_devices_are_listed_outside_the_ui_thread_and_the_result_applied_on_it()
     {
         var dispatcher = new QueueingDispatcher();
@@ -774,7 +774,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // At startup a slow Bluetooth or USB endpoint, after a capture failure a dying audio service: either can hold the
     // enumeration up, and neither may hold up the shell. Listed off the calling thread, applied on the UI thread.
-    [Fact]
+    [WpfFact]
     public async Task Refreshing_the_microphones_lists_them_off_the_calling_thread_and_applies_them_on_the_ui_thread()
     {
         using var hold = new ManualResetEventSlim();
@@ -804,7 +804,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Pressed right after startup, before the first listing reached the UI thread: a microphone exists, it is only not
     // known yet. The press records once the listing arrives, without a "no microphone" warning.
-    [Fact]
+    [WpfFact]
     public async Task A_press_while_the_first_listing_is_pending_records_once_it_arrives()
     {
         var dispatcher = new QueueingDispatcher();
@@ -832,7 +832,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_press_while_a_listing_that_finds_nothing_is_pending_warns_once_it_arrives()
     {
         _catalog.List().Returns([]);
@@ -857,11 +857,11 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Nobody awaits the refresh started by a device change: a failure applying its result must still be reported.
-    [Fact]
+    [WpfFact]
     public async Task A_failure_applying_the_listing_is_logged_and_faults_the_refresh()
     {
         var logger = new CodeSwitchX.Tests.ListLogger<RavenPanelViewModel>();
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time, logger);
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time, logger);
         vm.Microphones.CollectionChanged += (_, _) => throw new InvalidOperationException("binding broke");
 
         await Should.ThrowAsync<InvalidOperationException>(() => vm.RefreshMicrophonesAsync().WaitAsync(TimeSpan.FromSeconds(5),
@@ -871,7 +871,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Two refreshes whose listings finish out of order: the later listing is the one applied.
-    [Fact]
+    [WpfFact]
     public async Task A_listing_that_finishes_after_a_newer_one_is_not_applied_over_it()
     {
         using var hold = new ManualResetEventSlim();
@@ -886,7 +886,7 @@ public sealed partial class RavenPanelViewModelTests
 
             return [Desk];
         });
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
 
         var older = vm.RefreshMicrophonesAsync();
@@ -902,7 +902,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Microphones.ShouldBe([Desk]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_fallback_keeps_the_preferred_microphone_and_selects_it_again_when_it_comes_back()
     {
         var vm = await NewVmAsync();
@@ -921,7 +921,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Select(e => e.Text).ShouldBe(["Desk mic is gone. Using Headset.", "Using Desk mic again."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_list_bound_control_clearing_the_selection_during_a_refresh_changes_neither_choice()
     {
         var vm = await NewVmAsync();
@@ -942,7 +942,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_microphone_with_a_new_id_is_selected_again_without_a_note()
     {
         var vm = await NewVmAsync();
@@ -957,7 +957,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #172: the panel's picker is for trying a mic where you talk; Settings keeps the default Raven starts with.
-    [Fact]
+    [WpfFact]
     public async Task A_pick_on_the_panel_is_heard_but_not_saved()
     {
         var vm = await NewVmAsync();
@@ -973,7 +973,7 @@ public sealed partial class RavenPanelViewModelTests
         _recorder.Received(1).Start(Desk.Id);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Picking_the_default_on_the_panel_ends_the_trial()
     {
         var vm = await NewVmAsync();
@@ -986,7 +986,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PreferredMicrophone.ShouldBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_new_default_picked_in_settings_is_saved_heard_and_ends_the_trial()
     {
         var usb = new MicrophoneDevice("id-usb", "USB mic");
@@ -1002,7 +1002,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.MicTrialNote.ShouldBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_trial_outlives_device_changes_and_ends_when_its_microphone_goes()
     {
         var vm = await NewVmAsync();
@@ -1024,7 +1024,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #174: the default falling back onto the mic being tried ended the trial, and its return switched mics silently.
-    [Fact]
+    [WpfFact]
     public async Task A_trial_of_the_windows_default_outlives_the_stored_default_falling_back_onto_it()
     {
         var vm = await NewVmAsync();
@@ -1043,7 +1043,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task While_windows_audio_is_down_the_trial_note_is_not_shown()
     {
         Exception? failure = null;
@@ -1061,7 +1061,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.MicTrialNote.ShouldNotBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task While_a_trial_is_heard_the_default_going_and_coming_back_says_nothing()
     {
         var usb = new MicrophoneDevice("id-usb", "USB mic");
@@ -1082,7 +1082,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task No_microphone_at_all_warns_on_press()
     {
         _catalog.List().Returns([]);
@@ -1098,7 +1098,7 @@ public sealed partial class RavenPanelViewModelTests
         _recorder.DidNotReceive().Start(Arg.Any<string>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Typed_text_becomes_my_turn_and_the_box_clears()
     {
         var vm = await NewVmAsync();
@@ -1112,7 +1112,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // A panel left open for days of dictation: the log keeps the newest entries and lets the oldest go.
-    [Fact]
+    [WpfFact]
     public async Task The_log_keeps_the_newest_entries_up_to_its_cap()
     {
         var vm = await NewVmAsync();
@@ -1128,7 +1128,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log[^1].Text.ShouldBe($"line {RavenPanelViewModel.MaximumLogEntries + 3}");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Blank_typed_text_is_ignored()
     {
         var vm = await NewVmAsync();
@@ -1139,7 +1139,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Collapsing_the_panel_does_not_stop_a_recording()
     {
         var vm = await NewVmAsync();
@@ -1153,7 +1153,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The recorder owns the length limit and says when it stopped capturing; the panel keeps no clock of its own.
-    [Fact]
+    [WpfFact]
     public async Task The_recorder_reaching_its_limit_ends_the_recording_like_a_release()
     {
         var vm = await NewVmAsync();
@@ -1173,7 +1173,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening, "the held key's gesture was reset, so the next press starts");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_limit_reported_after_the_recording_ended_changes_nothing()
     {
         var vm = await NewVmAsync();
@@ -1187,7 +1187,7 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>#328: Whisper read the file after the failed load, and its message says what it found; the panel adds no
     /// advice of its own (a "delete it" would be wrong for a whole file).</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_load_failure_shows_what_Whisper_found()
     {
         var load = new WhisperModelLoadException(@"c:\m\ggml.bin", "Vulkan", new InvalidOperationException("out of memory."));
@@ -1202,7 +1202,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#328: a damaged file Whisper removed after it would not load is downloaded again, and the same clip goes through.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_model_removed_as_damaged_is_downloaded_again_and_the_clip_transcribed()
     {
         var removed = new WhisperModelMissingException(@"c:\m\ggml.bin", "The file was damaged. It has been removed.");
@@ -1219,7 +1219,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Text.ShouldBe("open it");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_empty_transcript_adds_no_entry()
     {
         Transcribes(Task.FromResult(Transcript("  ", TimeSpan.FromSeconds(2))));
@@ -1231,7 +1231,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_silent_microphone_warning_is_armed_again_for_a_second_recording()
     {
         var vm = await NewVmAsync();
@@ -1252,7 +1252,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Count(l => l.Text.StartsWith("No sound", StringComparison.Ordinal)).ShouldBe(2);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_capture_failure_lists_the_microphones_again_off_the_ui_thread()
     {
         var vm = await NewVmAsync();
@@ -1277,7 +1277,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // The model is warmed at startup only. A warm-up per press loaded a model that would not load twice per press: once
     // for the warm-up, once for the clip queued behind it.
-    [Fact]
+    [WpfFact]
     public async Task A_press_does_not_warm_the_model_up()
     {
         var vm = await NewVmAsync();
@@ -1290,7 +1290,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // The clip that asked for the download is transcribed next and loads the model itself. A warm-up started then took
     // the model first, and the clip waited for its throwaway decode as well.
-    [Fact]
+    [WpfFact]
     public async Task A_downloaded_model_is_not_warmed_up_the_clip_that_asked_for_it_loads_it()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1304,7 +1304,7 @@ public sealed partial class RavenPanelViewModelTests
         await _dictation.DidNotReceive().WarmUpAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_failed_download_warms_nothing_up()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1320,7 +1320,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Loading the model takes seconds. Whatever the warm-up does on the calling thread, the timer that starts it must not
     // wait for it.
-    [Fact]
+    [WpfFact]
     public async Task A_warm_up_that_blocks_does_not_hold_up_its_caller()
     {
         using var hold = new ManualResetEventSlim();
@@ -1343,7 +1343,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The hotkey works while the panel is collapsed, so the first clip after launch must be fast either way.
-    [Theory]
+    [WpfTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task The_model_is_warmed_up_five_seconds_after_startup_open_or_collapsed(bool open)
@@ -1367,7 +1367,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // No model yet: the first press downloads it. A startup warm-up has nothing to load.
-    [Fact]
+    [WpfFact]
     public async Task There_is_no_startup_warm_up_without_a_model()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1381,7 +1381,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Whisper makes up words on a clip with nobody talking ("Oh.", or the vocabulary read back).
-    [Fact]
+    [WpfFact]
     public async Task A_quiet_clip_is_not_transcribed_and_says_so()
     {
         var vm = await NewVmAsync();
@@ -1399,7 +1399,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Caption.ShouldBe(RavenPanelViewModel.IdleCaption);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_clip_with_speech_between_pauses_is_transcribed()
     {
         var vm = await NewVmAsync();
@@ -1416,7 +1416,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // The RØDE Connect Virtual Input delivers normal speech at about 0.007, under the fixed 0.01 the gate used to need.
-    [Fact]
+    [WpfFact]
     public async Task Speech_on_a_quiet_microphone_is_transcribed()
     {
         var vm = await NewVmAsync();
@@ -1431,7 +1431,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_quiet_clip_does_not_start_the_model_download()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1445,7 +1445,7 @@ public sealed partial class RavenPanelViewModelTests
         await _models.DidNotReceive().DownloadAsync(Arg.Any<WhisperModel>(), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_speech_of_one_recording_does_not_count_for_the_next()
     {
         var vm = await NewVmAsync();
@@ -1460,7 +1460,7 @@ public sealed partial class RavenPanelViewModelTests
         await _dictation.Received(1).TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_caption_says_downloading_while_the_model_downloads()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1479,7 +1479,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // A stopped Windows audio service makes the device enumeration throw a COMException. The app must still start.
-    [Fact]
+    [WpfFact]
     public async Task Windows_audio_being_unavailable_warns_and_leaves_no_microphones()
     {
         _catalog.List().Returns(_ => throw new System.Runtime.InteropServices.COMException("The audio service is not running."));
@@ -1492,7 +1492,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Text.ShouldBe("Windows audio is not available: The audio service is not running.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Windows_audio_failing_on_the_default_device_is_caught_too()
     {
         var vm = await NewVmAsync();
@@ -1507,7 +1507,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Text.ShouldBe("Windows audio is not available: gone");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_device_change_with_no_devices_clears_the_selection()
     {
         var vm = await NewVmAsync();
@@ -1521,7 +1521,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Microphones.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_lost_microphone_warning_has_the_exact_text()
     {
         var vm = await NewVmAsync();
@@ -1534,7 +1534,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Audiosrv stopping or restarting raises bursts of device notifications, render devices included; each one lists
     // the devices again and fails the same way.
-    [Fact]
+    [WpfFact]
     public async Task Windows_audio_failing_again_and_again_warns_once_and_says_when_it_is_back()
     {
         Exception? failure = null;
@@ -1562,7 +1562,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Text.ShouldBe("Windows audio is not available: stopped again", "a new failure after a recovery is news");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_only_microphone_unplugged_says_none_is_left_and_its_return_says_so_too()
     {
         var vm = await NewVmAsync();
@@ -1588,7 +1588,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Select(l => l.Text).ShouldBe(["Desk mic is gone. No microphone is connected.", "Using Desk mic again."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_fallback_microphone_unplugged_too_says_none_is_left()
     {
         var vm = await NewVmAsync();
@@ -1605,7 +1605,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Stopping waits for the capture thread (up to 2 s), copies and resamples up to two minutes of audio and disposes
     // the capture: none of that on the UI thread, and the panel says it is transcribing while it happens.
-    [Fact]
+    [WpfFact]
     public async Task A_slow_stop_runs_off_the_calling_thread_while_the_panel_already_says_transcribing()
     {
         using var hold = new ManualResetEventSlim();
@@ -1641,7 +1641,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Kind.ShouldBe(RavenLogKind.You);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_slow_stop_after_a_capture_failure_does_not_hold_up_the_caller_either()
     {
         using var hold = new ManualResetEventSlim();
@@ -1670,7 +1670,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Opening a Bluetooth headset or a waking USB device takes hundreds of milliseconds to seconds: not on the UI thread.
-    [Fact]
+    [WpfFact]
     public async Task A_slow_start_runs_off_the_calling_thread_while_the_panel_already_says_listening()
     {
         using var hold = new ManualResetEventSlim();
@@ -1695,7 +1695,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_release_before_the_start_finished_stops_once_the_start_is_done()
     {
         using var hold = new ManualResetEventSlim();
@@ -1728,7 +1728,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Idle);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_start_that_fails_late_returns_to_idle_with_its_warning_and_the_next_press_starts_again()
     {
         using var hold = new ManualResetEventSlim();
@@ -1758,7 +1758,7 @@ public sealed partial class RavenPanelViewModelTests
         _recorder.Received(2).Start(Headset.Id);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_release_before_a_start_that_fails_ends_with_the_warning_and_nothing_to_transcribe()
     {
         using var hold = new ManualResetEventSlim();
@@ -1784,7 +1784,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // 1.6 GB in 80 KB reads is some twenty thousand reports: only a new whole percent goes to the UI thread.
-    [Fact]
+    [WpfFact]
     public async Task Download_progress_is_posted_to_the_ui_thread_only_when_the_percent_changes()
     {
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(false);
@@ -1812,7 +1812,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Reading every .code-workspace file takes time: it runs while the user talks, not between release and Whisper.
-    [Fact]
+    [WpfFact]
     public async Task The_vocabulary_is_fetched_when_the_recording_starts_not_after_the_release()
     {
         var fetched = new TaskCompletionSource();
@@ -1834,7 +1834,7 @@ public sealed partial class RavenPanelViewModelTests
         await _dictation.Received(1).TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Is<WhisperRequest?>(r => r!.Vocabulary == words), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_vocabulary_that_cannot_be_read_does_not_stop_the_transcription()
     {
         _vocabulary.GetAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<DictationVocabulary>(new IOException("network drive gone")));

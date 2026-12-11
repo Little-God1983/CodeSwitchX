@@ -23,7 +23,7 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry", "contentautomatorx-1a");
         _yard.Show("b", "CodeSwitchX", "Release notes", "codeswitchx-2b");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -36,10 +36,10 @@ public sealed partial class RavenPanelViewModelTests
 
     private static RavenChat ChatNumbered(RavenPanelViewModel vm, int number) => vm.Chats.Single(c => !c.IsActivity && c.Number == number);
 
-    [Fact]
+    [WpfFact]
     public void The_list_is_the_yard_then_each_workspace_by_number_then_activity()
     {
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
 
         vm.SetWorkspaces([(ContentAutomatorX, 3, "ContentAutomatorX"), (CodeSwitchX, 1, "CodeSwitchX")]);
@@ -48,7 +48,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat.ShouldBe(vm.YardChat);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Each_window_s_permission_card_is_in_its_own_chat_only_and_activity_lists_both()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -65,7 +65,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Shown.Select(e => (e.Chat.Number, e.Ask!.Ask.SessionId)).ShouldBe([(3, "a"), (1, "b")]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_lands_in_the_chat_it_was_asked_in_when_the_user_has_switched_meanwhile()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -82,7 +82,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Select(e => (e.Kind, e.Chat.Number)).ShouldBe([(RavenLogKind.You, 3), (RavenLogKind.Raven, 3), (RavenLogKind.Action, 3)]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_user_follows_a_chat_Raven_started_in_another_window_with_their_question()
     {
         // #180: asked in chat 1, Raven started a chat in ContentAutomatorX: the user is moved to chat 3 with the question
@@ -134,7 +134,7 @@ public sealed partial class RavenPanelViewModelTests
         yield return new BrainText(after);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Following_the_work_with_no_question_starting_a_chat_does_nothing()
     {
         // A slow start finished after the question was interrupted and another asked: that one is not moved.
@@ -151,7 +151,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldAllBe(e => e.Chat.Number == 1 && e.Kind != RavenLogKind.Note);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Words_a_moved_question_took_along_move_with_it()
     {
         // Two lines typed before the brain took the first: one question, both lines its own.
@@ -176,7 +176,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Chats_started_in_two_windows_in_one_answer_leave_the_question_where_it_was_asked()
     {
         // "A bug chat in ContentAutomatorX and a docs chat in CodeSwitchX", asked in chat 0: about neither window alone, the
@@ -212,7 +212,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldAllBe(e => e.Kind != RavenLogKind.Note, "no note says it went anywhere");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_user_follows_the_talk_to_a_window_whose_chats_Raven_looks_at()
     {
         // #289: in chat 1, "I meant the ContentAutomatorX one, it has a question": Raven looks its chats up, and the user is
@@ -236,7 +236,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Shown.Select(e => e.Text).ShouldBe(["Continued in chat 3, ContentAutomatorX: it is about that window."]);
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("stop_chat")]
     [InlineData("start_chat")]
     public async Task Looking_at_its_own_window_first_still_follows_the_one_other_window(string tool)
@@ -253,7 +253,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Where(e => e.Kind != RavenLogKind.Note).ShouldAllBe(e => e.Chat.Number == 3);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Looking_at_two_windows_in_one_answer_shows_neither()
     {
         // Review of #289: every chat shown on the way would count as seen, its news read, its cards left untold.
@@ -282,7 +282,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldAllBe(e => e.Chat == vm.YardChat && e.Kind != RavenLogKind.Note);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_going_back_home_while_the_user_is_elsewhere_stays_unread_there()
     {
         // Review of #289: moved to chat 3, the user went to chat 0; the rest written in chat 3 meanwhile is news to them in chat 1.
@@ -316,7 +316,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).Unread.ShouldBe(0);
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("contentautomatorx-1a", 3)]
     [InlineData("someone-else-9", 1)]
     public async Task Telling_another_window_s_chat_something_takes_the_user_there(string to, int lands)
@@ -335,7 +335,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Where(e => e.Kind != RavenLogKind.Note).ShouldAllBe(e => e.Chat.Number == lands);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Back_to_the_Yard_said_in_a_window_s_chat_goes_on_in_chat_0_whatever_the_answer_does_next()
     {
         // #289: the answer comes in chat 0, which the panel shows; looking at a window after that does not take it away.
@@ -359,7 +359,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Shown.Select(e => e.Text).ShouldBe(["Continued in chat 0, the Yard: Raven switched to it."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_s_summary_is_written_where_the_user_followed_the_talk()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -382,7 +382,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Text.StartsWith("The retry chat", StringComparison.Ordinal)).Chat.Number.ShouldBe(3);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_recap_done_after_its_turn_is_written_where_it_was_asked_not_with_a_later_answer()
     {
         // Review of #289: a long recap is written once its turn is over; a question asked since, followed elsewhere, is another.
@@ -406,7 +406,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Text.StartsWith("Your last", StringComparison.Ordinal)).Chat.ShouldBe(ChatNumbered(vm, 1));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_user_who_went_to_another_chat_meanwhile_stays_there_and_the_answer_is_news_where_it_went()
     {
         // Review of #289: as an answer to a chat left (#120), a move does not take the user from where they went themselves.
@@ -425,7 +425,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).Unread.ShouldBeGreaterThan(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_start_heard_of_while_the_question_is_in_another_tool_moves_nothing()
     {
         // Review of #289: a slow start of a question cut off earlier finishes while the one asked since looks something up.
@@ -468,7 +468,7 @@ public sealed partial class RavenPanelViewModelTests
         yield return new BrainText(after);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_started_in_the_window_the_user_is_in_moves_nothing()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -482,7 +482,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_is_told_the_window_chat_the_user_asks_in_and_the_yard_once_they_are_back()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -510,7 +510,7 @@ public sealed partial class RavenPanelViewModelTests
     /// A question still waiting its turn goes along with the next one: asked in another chat, each part says where it was
     /// asked, so "stop it" keeps meaning the window it was said in.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_waiting_question_from_another_chat_goes_along_with_the_chat_it_was_asked_in()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -531,7 +531,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Words of a window's chat taken along into the Yard's: the Yard's part says it is the Yard's, though the brain was never told otherwise.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_waiting_question_from_a_window_s_chat_taken_into_the_yard_s_says_the_user_is_in_the_yard()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -551,7 +551,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>The brain only knows where the user is once a question that said so went in: one it never took told it nothing.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_yard_is_named_again_when_the_question_that_named_it_never_went_in()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -570,7 +570,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent[^1].ShouldBe("[The user is in chat 0, the Yard: no window in particular.]\nwhat needs me\nstop it");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Typing_in_activity_goes_to_the_yard_s_chat()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -583,7 +583,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.TypePrompt.ShouldBe("Type to the Yard…");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Opening_a_window_in_the_cab_shows_its_chat_and_a_removed_window_s_chat_leaves_the_list()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -598,7 +598,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A workspace added again is a new one (a new id), and may take the freed number: its chat starts empty, the old entries stay in Activity.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_window_that_takes_a_removed_one_s_number_starts_an_empty_chat()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -618,7 +618,7 @@ public sealed partial class RavenPanelViewModelTests
     /// A window removed while its chat waits on a card: the card goes to its chat's VS Code tab (#135), never to chat 0,
     /// which answers no card. Its entries stay in Activity.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_removed_window_s_open_card_goes_to_vs_code_not_to_chat_zero()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -641,7 +641,7 @@ public sealed partial class RavenPanelViewModelTests
     /// #148: a card whose window is removed while it is named (the remove asked meanwhile, say) is asked in its VS Code tab:
     /// no card of it is in chat 0, or anywhere in the panel; a note says where it waits.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_whose_window_goes_while_it_is_named_goes_to_vs_code_with_a_note()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -660,7 +660,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#148: a card the naming finds on no tile goes to VS Code with a note where the user is: they learn where it waits.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_found_on_no_tile_goes_to_vs_code_with_a_note()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -676,7 +676,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A card whose entry the log let go of still waits: removing its window leaves it to VS Code too.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_removed_window_s_card_the_log_let_go_of_still_goes_to_vs_code()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -696,7 +696,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>What Raven says of a card in a window's chat goes to that chat, as for chat 0's.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_lines_about_a_window_s_card_go_to_its_chat()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -707,7 +707,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Select(e => (e.Kind, e.Chat.Number)).ShouldBe([(RavenLogKind.Permission, 3), (RavenLogKind.Raven, 3)]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_open_cards_of_a_window_are_counted()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -719,7 +719,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Each window's news card is in its own chat; only the news of the chat the user is in is spoken (#125).</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_window_s_news_card_is_in_its_chat_and_only_the_chat_the_user_is_in_is_told()
     {
         _teller.Answer = _ => [new BrainText("Release notes are done.")];
@@ -739,10 +739,10 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A window's chat carries its tile: its header shows the tile's colour and where its repositories stand, as they change.</summary>
-    [Fact]
+    [WpfFact]
     public void A_window_s_chat_carries_its_tile_for_the_header_s_git_lines()
     {
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance);
         var yard = ShellTestHarness.CreateYardWithoutInit();
         var tile = new CodeSwitchX.UI.Yard.WorkspaceTileViewModel(new CodeSwitchX.Core.Workspaces.Workspace { Id = CodeSwitchX, Name = "CodeSwitchX", Number = 1 }, yard);
@@ -758,7 +758,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A note that turns into a warning (the voice failed to load) is said where the user is by then, not where the note began.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_progress_note_that_turns_into_a_warning_moves_to_the_chat_the_user_is_in()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -772,7 +772,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>The read-back of an allow is said beside its card, in the card's chat, not in the chat the user is in.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_lines_about_a_card_go_to_the_chat_the_card_is_in()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -784,7 +784,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Select(e => (e.Kind, e.Chat.Number)).ShouldBe([(RavenLogKind.Permission, 3), (RavenLogKind.Raven, 3)]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_the_panel_says_about_itself_is_said_in_the_chat_the_user_is_in()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -795,7 +795,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Shown.ShouldHaveSingleItem().Text.ShouldBe("Using the headset again.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Saying_chat_three_switches_at_once_without_a_brain_turn_and_says_where()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -808,7 +808,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken) == "Chat 3, ContentAutomatorX.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Open_chat_three_switches_and_asks_for_its_window_in_the_cab()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -821,7 +821,7 @@ public sealed partial class RavenPanelViewModelTests
         opened.ShouldBe(ContentAutomatorX);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Switching_alone_opens_no_window()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -835,7 +835,7 @@ public sealed partial class RavenPanelViewModelTests
         opened.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_click_on_a_window_s_chat_shows_it_and_asks_for_its_window_in_the_cab()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -848,7 +848,7 @@ public sealed partial class RavenPanelViewModelTests
         opened.ShouldBe(ContentAutomatorX);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_click_on_chat_0_asks_for_the_yard_and_on_activity_for_nothing()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -864,7 +864,7 @@ public sealed partial class RavenPanelViewModelTests
         (opened, yard).ShouldBe((false, 1));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Stepping_through_the_chats_opens_no_window()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -878,7 +878,7 @@ public sealed partial class RavenPanelViewModelTests
         (opened, yard).ShouldBe((false, false));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_number_no_window_has_is_said_and_nothing_switches()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -891,7 +891,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_sentence_about_a_chat_goes_to_the_brain()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -903,7 +903,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBe(["what is chat three doing"]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Stepping_goes_round_the_list_and_skips_activity()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -914,7 +914,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Any switch away from the chat whose allow waits for a yes ends it: a yes said in the next chat is not for it.</summary>
-    [Theory]
+    [WpfTheory]
     [InlineData("hotkey")]
     [InlineData("click")]
     public async Task A_switch_by_hotkey_or_click_ends_an_allow_waiting_for_a_yes(string how)
@@ -935,7 +935,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Proposed.ShouldBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Showing_the_chat_whose_allow_waits_keeps_it()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -947,7 +947,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Proposed.ShouldNotBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task From_activity_next_is_the_yard_and_previous_the_last_chat()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -962,7 +962,7 @@ public sealed partial class RavenPanelViewModelTests
     /// "Chat three" and the question said right after it, before the first was transcribed: the question is asked in
     /// chat 3, where the user asked to be.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_said_right_after_a_spoken_switch_goes_to_the_chat_switched_to()
     {
         var first = new TaskCompletionSource<WhisperTranscript>();
@@ -991,7 +991,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Raven just asked something: "chat three" may be the answer, so it goes to the brain (which can still switch).</summary>
-    [Fact]
+    [WpfFact]
     public async Task Chat_three_right_after_raven_asks_something_answers_the_brain()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -1010,7 +1010,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat.Label.ShouldBe("3 ContentAutomatorX");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Looking_at_activity_keeps_an_allow_waiting_for_a_yes()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -1022,7 +1022,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Proposed.ShouldNotBeNull();
     }
 
-    [Fact]
+    [WpfFact]
     public void What_raven_says_on_a_switch_is_no_switch_itself()
     {
         RavenPanelViewModel.SwitchLine(RavenChat.Activity()).ShouldBe("Activity is shown.");
@@ -1033,7 +1033,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Two spoken switches and a question, all said before the first was heard: the question goes to the last chat.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_after_two_spoken_switches_goes_to_the_last_one()
     {
         var first = new TaskCompletionSource<WhisperTranscript>();
@@ -1063,7 +1063,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Raven asked something, and the user moved to another chat by hotkey: they moved on, "chat five" is a switch again.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_switch_by_hotkey_after_raven_asked_something_makes_chat_n_a_switch_again()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -1078,7 +1078,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A turn that only looked something up asked nothing, whatever an earlier answer asked.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_turn_without_words_asked_nothing()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -1095,7 +1095,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>An answer that ends on a question in a chat the user has left holds back no switch: they moved on.</summary>
-    [Fact]
+    [WpfFact]
     public async Task An_answer_that_asks_something_in_a_chat_the_user_left_holds_back_no_switch()
     {
         var (vm, _) = await ChatsVmAsync();
@@ -1113,7 +1113,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Saying the chat of the prompt keeps its allow, as a click on it does; saying another chat ends it.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Saying_the_chat_of_a_waiting_allow_keeps_it_and_saying_another_ends_it()
     {
         var (vm, asks) = await ChatsVmAsync();
@@ -1132,7 +1132,7 @@ public sealed partial class RavenPanelViewModelTests
     /// "Chat three", "chat one", and a question said once the first was heard but not the second: the question was said
     /// after "chat one", so it is asked in chat 1.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_said_between_two_spoken_switches_being_heard_goes_to_the_second()
     {
         var first = new TaskCompletionSource<WhisperTranscript>();

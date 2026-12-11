@@ -24,7 +24,7 @@ public sealed partial class RavenPanelViewModelTests
         }
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_muted_Raven_answers_aloud_what_was_asked_aloud_and_in_writing_what_was_typed()
     {
         _brain.Answer = q => q.Contains("waiting") ? [new BrainText("You have one chat waiting.")] : [new BrainText("It is noon.")];
@@ -43,7 +43,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Raven, "It is noon."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_stops_what_Raven_says_and_a_question_asked_aloud_after_it_is_answered_aloud()
     {
         _brain.Answer = _ => [new BrainText("You have one chat waiting.")];
@@ -62,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #242: muted, a question typed right behind words said aloud is one question, answered in writing: quiet wins
-    [Fact]
+    [WpfFact]
     public async Task Muted_words_said_and_typed_as_one_question_are_answered_in_writing()
     {
         _brain.Gate = new TaskCompletionSource(); // the first is still on its way when the typed words come
@@ -89,7 +89,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #242: "next question" said aloud reads its card while muted; by its hotkey (a key) the card is only shown
-    [Theory]
+    [WpfTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Muted_next_question_reads_its_card_when_said_aloud_and_only_shows_it_by_its_hotkey(bool aloud)
@@ -123,7 +123,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #242: muted, with the panel collapsed, an answer to words said aloud was heard: it counts as read, not as news
-    [Fact]
+    [WpfFact]
     public async Task Muted_and_collapsed_an_answer_to_words_said_aloud_is_not_unread()
     {
         _brain.Answer = _ => [new BrainText("One chat waits.")];
@@ -140,7 +140,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #242: muted midway through an answer, what it writes after a tool is only written, and new to the user
-    [Fact]
+    [WpfFact]
     public async Task Muted_midway_the_rest_of_an_answer_after_a_tool_is_unread()
     {
         _brain.Answer = _ => [new BrainText("Let me look."), new BrainToolCall("t1", "list_chats", "{}"), new BrainToolResult("t1", false),
@@ -162,7 +162,7 @@ public sealed partial class RavenPanelViewModelTests
 
     // Review of #242: a card asked for aloud and not read yet is only shown once the user mutes: muted is quiet now.
     // Since #261 an answer on its way no longer holds it back: it waits Open mic's grace here.
-    [Fact]
+    [WpfFact]
     public async Task A_card_asked_for_aloud_is_not_read_once_Raven_is_muted()
     {
         Transcribes(Task.FromResult(Transcript("Raven, next question.", TimeSpan.FromSeconds(1))));
@@ -193,7 +193,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Round 2 of #261: a card the brain asked for aloud waits behind its answer: muted meanwhile, it is only shown
-    [Fact]
+    [WpfFact]
     public async Task A_card_the_brain_asked_for_aloud_is_not_read_once_Raven_is_muted_before_its_answer_ends()
     {
         var (vm, asks) = await NextQuestionVmAsync();
@@ -214,7 +214,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // Review of #242: muted midway through an answer to words said aloud, the rest is only written and new to the user
-    [Fact]
+    [WpfFact]
     public async Task Muted_midway_through_an_answer_said_aloud_the_rest_is_unread()
     {
         _brain.Answer = _ => [new BrainText("Let me look. One moment"), new BrainToolCall("t1", "list_chats", "{}"), new BrainToolResult("t1", false),
