@@ -13,6 +13,9 @@ public sealed class FrontPairKeeper
     /// <summary>How many looks the window in front gets to give way before the shell leads VS Code up itself.</summary>
     public const int LeadAfter = 5;
 
+    /// <summary>How often the shell leads VS Code up each time it comes forward.</summary>
+    public const int Leads = 3;
+
     private readonly Func<nint, nint, nint, FrontMove> _keepUnder;
     private readonly Action<nint, nint> _tuckUnder;
     private readonly Action<nint, nint> _standUnder;
@@ -26,6 +29,7 @@ public sealed class FrontPairKeeper
     private int _stepsLeft;
     private bool _keepsForeground;
     private int _looksInFront;
+    private int _leadsLeft;
 
     public FrontPairKeeper()
         : this(ZOrder.KeepUnder, ZOrder.TuckUnder, ZOrder.StandUnder, ZOrder.LeadUp, ZOrder.IsFrontPair, Win32WindowEnumerator.Foreground,
@@ -74,15 +78,21 @@ public sealed class FrontPairKeeper
     /// With each <c>WM_WINDOWPOSCHANGED</c> of the shell: gone over VS Code from behind another window, it puts itself back
     /// under VS Code as soon as the move is done, in the same message rather than a dispatcher pass later (#213).
     /// </summary>
-    public void Moved(nint self, nint upper)
+    /// <returns>
+    /// Whether it did: the shell has come forward then, and the caller sees that the two end at the front
+    /// (<see cref="CameForward"/>). The window's own Activated does not say so every time: the first activation after a
+    /// restore from the minimized state comes without it (#460).
+    /// </returns>
+    public bool Moved(nint self, nint upper)
     {
         if (_movingItself || !_tuckWhenMoved)
         {
-            return;
+            return false;
         }
 
         _tuckWhenMoved = false;
         TuckUnder(self, upper);
+        return true;
     }
 
     /// <summary><see cref="ZOrder.TuckUnder"/>, as a move of the shell's own that <see cref="Moving"/> leaves alone.</summary>
@@ -110,6 +120,7 @@ public sealed class FrontPairKeeper
     {
         _keepsForeground = keepsForeground;
         _looksInFront = 0;
+        _leadsLeft = Leads;
         _stepsLeft = SettleSteps;
     }
 
@@ -126,9 +137,9 @@ public sealed class FrontPairKeeper
     /// </para>
     /// <para>
     /// With the foreground kept, neither came forward until that window answered. The window gets <see cref="LeadAfter"/>
-    /// looks to give way; then the shell leads VS Code up (<see cref="ZOrder.LeadUp"/>), once each time it comes forward:
-    /// a VS Code that does not answer either is left where it is, as asking costs the shell the wait for its answer. Not
-    /// with the foreground given away: VS Code is on its way to the top by itself.
+    /// looks to give way; then the shell leads VS Code up (<see cref="ZOrder.LeadUp"/>), at most <see cref="Leads"/> times
+    /// each time it comes forward and once only for a VS Code that does not answer either. Not with the foreground given
+    /// away: VS Code is on its way to the top by itself.
     /// </para>
     /// <para>
     /// The looks end when the Cab shows no VS Code, when the pair stands, when another program has the foreground (the
@@ -159,9 +170,9 @@ public sealed class FrontPairKeeper
         }
         else if (front == self && _keepsForeground)
         {
-            if (_looksInFront++ == LeadAfter)
+            if (_leadsLeft > 0 && _looksInFront++ == LeadAfter)
             {
-                MoveItself(() => _leadUp(self, upper));
+                LeadUp(self, upper);
             }
         }
         else if (front != 0 && !_isOurs(front))
@@ -170,5 +181,18 @@ public sealed class FrontPairKeeper
         }
 
         return _stepsLeft > 0;
+    }
+
+    /// <summary>
+    /// A lead that moved the two and still did not make the pair is made again after the same wait: the window in front
+    /// may answer the shell's first request right between the lead's moves and come between the two. A VS Code that did
+    /// not answer is not asked again: asking costs the shell the wait for its answer.
+    /// </summary>
+    private void LeadUp(nint self, nint upper)
+    {
+        var led = false;
+        MoveItself(() => led = _leadUp(self, upper));
+        _leadsLeft = led ? _leadsLeft - 1 : 0;
+        _looksInFront = 0;
     }
 }

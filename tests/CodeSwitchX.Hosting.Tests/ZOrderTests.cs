@@ -82,6 +82,37 @@ public sealed class ZOrderTests
             .ShouldBeFalse();
     }
 
+    // #460: the order is what makes it safe: nothing moves for a VS Code that does not answer, and the shell ends under it
+    [Fact]
+    public void Leading_VS_Code_up_asks_it_first_and_ends_with_the_shell_under_it()
+    {
+        var calls = new List<string>();
+
+        ZOrder.LeadUp(Shell, VsCode, h => Said(calls, $"answers {h}?"), h => calls.Add($"{h} to the top"), (w, above) => calls.Add($"{w} under {above}"))
+            .ShouldBeTrue();
+
+        calls.ShouldBe(["answers 10?", "20 to the top", "10 under 20", "20 under 10"]);
+    }
+
+    [Fact]
+    public void A_VS_Code_that_does_not_answer_is_not_led_up_and_the_shell_stays_where_it_is()
+    {
+        var calls = new List<string>();
+
+        ZOrder.LeadUp(Shell, VsCode, h => !Said(calls, $"answers {h}?"), h => calls.Add($"{h} to the top"), (w, above) => calls.Add($"{w} under {above}"))
+            .ShouldBeFalse();
+        ZOrder.LeadUp(Shell, 0, h => Said(calls, $"answers {h}?"), h => calls.Add($"{h} to the top"), (w, above) => calls.Add($"{w} under {above}"))
+            .ShouldBeFalse("no VS Code in the Cab");
+
+        calls.ShouldBe(["answers 10?"]);
+    }
+
+    private static bool Said(List<string> calls, string call)
+    {
+        calls.Add(call);
+        return true;
+    }
+
     [Fact]
     public void A_walk_that_runs_out_of_steps_proves_no_pair()
     {

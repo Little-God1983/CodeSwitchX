@@ -231,9 +231,12 @@ public partial class MainWindow : Window, IShellWindow
         {
             _frontPair.Moving(lParam, hwnd, _host.ShownInCab);
         }
-        else if (msg == WmWindowPosChanged)
+        else if (msg == WmWindowPosChanged && _frontPair.Moved(hwnd, _host.ShownInCab))
         {
-            _frontPair.Moved(hwnd, _host.ShownInCab);
+            // Come forward from behind another window. An activation that follows hands VS Code the foreground or keeps it
+            // (OnActivated) and says so again; the first one after a restore comes without Activated, and without this
+            // look the shell stayed behind a window that did not give way (#460).
+            SettleUnderHostedWindow(keepsForeground: true);
         }
 
         return 0;

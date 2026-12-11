@@ -12,10 +12,13 @@ namespace CodeSwitchX.Hosting.Win32;
 /// </summary>
 public static unsafe class ForegroundLock
 {
-    /// <summary>How long the window in front may take to answer before it is taken for busy (IsHungAppWindow waits 5 s).</summary>
+    /// <summary>How long a window asked may take to answer before it is taken for busy (IsHungAppWindow waits 5 s).</summary>
     private const uint Answer = 200;
 
-    /// <summary>Whether the window is neither hung nor busy: it answers within <see cref="Answer"/> ms.</summary>
+    /// <summary>
+    /// Whether the window is neither hung nor busy: it answers within <see cref="Answer"/> ms. Also asked of the Cab's
+    /// VS Code before the shell waits for a move of it (<see cref="ZOrder.LeadUp(nint, nint)"/>).
+    /// </summary>
     internal static bool Answers(nint hwnd) => new HWND(hwnd) is var window && !PInvoke.IsHungAppWindow(window) && Answers(window);
 
     /// <summary>Whether the window's thread pumps its messages: a WM_NULL comes back within <see cref="Answer"/> ms.</summary>

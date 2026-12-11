@@ -80,7 +80,7 @@ public sealed class FrontPairKeeperTests
         _keeper.Moving(0, Shell, VsCode);
         _tucks.ShouldBe(0, "not before the move is done");
 
-        _keeper.Moved(Shell, VsCode);
+        _keeper.Moved(Shell, VsCode).ShouldBeTrue("the shell came forward: the caller sees that the two end at the front");
 
         _tucks.ShouldBe(1);
     }
@@ -90,11 +90,11 @@ public sealed class FrontPairKeeperTests
     {
         _move = FrontMove.Held;
         _keeper.Moving(0, Shell, VsCode);
-        _keeper.Moved(Shell, VsCode);
+        _keeper.Moved(Shell, VsCode).ShouldBeFalse();
 
         _move = FrontMove.None;
         _keeper.Moving(0, Shell, VsCode);
-        _keeper.Moved(Shell, VsCode);
+        _keeper.Moved(Shell, VsCode).ShouldBeFalse();
 
         _tucks.ShouldBe(0);
     }
@@ -345,9 +345,9 @@ public sealed class FrontPairKeeperTests
     }
 
     [Fact]
-    public void VS_Code_is_led_up_once_each_time_the_shell_comes_forward()
+    public void A_VS_Code_that_does_not_answer_is_asked_once()
     {
-        // Also one that did not answer: asking it costs the shell the wait for its answer.
+        // Asking it costs the shell the wait for its answer.
         _vsCodeAnswers = false;
         _keeper.CameForward(keepsForeground: true);
         _front = Shell;
@@ -355,6 +355,24 @@ public sealed class FrontPairKeeperTests
         Look(FrontPairKeeper.SettleSteps - 1);
 
         _leads.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_lead_that_did_not_make_the_pair_is_made_again_a_few_times()
+    {
+        // The window in front may answer the shell's first request right between the lead's moves and come between the two.
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        Look(FrontPairKeeper.LeadAfter + 1);
+        _leads.ShouldBe(1);
+
+        Look(FrontPairKeeper.LeadAfter);
+        _leads.ShouldBe(1, "that window gets its time again");
+        Look(1);
+        _leads.ShouldBe(2);
+
+        Look(FrontPairKeeper.SettleSteps - 2 * (FrontPairKeeper.LeadAfter + 1) - 1);
+        _leads.ShouldBe(FrontPairKeeper.Leads);
     }
 
     [Fact]
