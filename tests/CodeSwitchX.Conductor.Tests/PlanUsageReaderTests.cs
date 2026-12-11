@@ -76,6 +76,20 @@ public sealed class PlanUsageReaderTests
     }
 
     [Fact]
+    public async Task A_limit_read_without_its_reset_is_logged_once()
+    {
+        // A reset worded anew is a part the reader passes over: the percent stands, and only the log tells that the text changed (#465).
+        _claude.Answer = "Current session: 54% used · renews Nov 3, 10pm (Europe/Berlin)\nCurrent week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)";
+        var reader = Reader();
+
+        var reading = await reader.ReadAsync(Ct);
+        await reader.ReadAsync(Ct);
+
+        reading.Limits!.FiveHour.ShouldBe(new PlanLimit(54, null));
+        _log.Warnings.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_command_that_reached_the_model_is_called_out_though_its_answer_has_the_lines()
     {
         _claude.Answer = Text;

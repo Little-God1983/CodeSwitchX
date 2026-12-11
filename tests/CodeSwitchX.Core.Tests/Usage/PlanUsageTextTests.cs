@@ -2,7 +2,10 @@ using CodeSwitchX.Core.Usage;
 
 namespace CodeSwitchX.Core.Tests.Usage;
 
-/// <summary>Pins the text of <c>claude -p "/usage"</c>, which is written for people and may change (#370). The samples are captured from Claude Code 2.1.316.</summary>
+/// <summary>
+/// Pins the text of <c>claude -p "/usage"</c>, which is written for people and may change (#370). The samples are captured
+/// from Claude Code 2.1.316, and <see cref="WithTimePassed"/> from 2.1.345 with its days moved to fit <see cref="Now"/>.
+/// </summary>
 public class PlanUsageTextTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
@@ -26,6 +29,17 @@ public class PlanUsageTextTests
         Current session: 54% used · resets Nov 3, 10:39pm (Europe/Berlin)
         Current week (all models): 38% used · resets Nov 9, 5:59am (Europe/Berlin)
         Current week (Fable): 11% used · resets Nov 9, 5:59am (Europe/Berlin)
+        """;
+
+    /// <summary>Claude Code 2.1.345 says how far each window is, between the percent and the reset; the line of one model has no such part (#465).</summary>
+    private const string WithTimePassed = """
+        You are currently using your subscription to power your Claude Code usage
+
+        Current session: 10% used · 17m of 5h · resets Nov 5, 12:20am (Europe/Berlin)
+        Current week (all models): 29% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
+        Current week (Fable): 32% used · resets Nov 9, 6am (Europe/Berlin)
+
+        What's contributing to your usage?
         """;
 
     /// <summary>With an API key, and with nobody logged in: captured with a fake key and an empty config folder.</summary>
@@ -55,6 +69,37 @@ public class PlanUsageTextTests
 
         limits.FiveHour.ShouldBe(new PlanLimit(54, Utc(2026, 11, 3, 21, 39)));
         limits.Week.ShouldBe(new PlanLimit(38, Utc(2026, 11, 9, 4, 59)));
+    }
+
+    [Fact]
+    public void Both_limits_are_read_from_lines_that_say_how_far_the_window_is()
+    {
+        var limits = PlanUsageText.Parse(WithTimePassed, Now);
+
+        limits.FiveHour.ShouldBe(new PlanLimit(10, Utc(2026, 11, 4, 23, 20)));
+        limits.Week.ShouldBe(new PlanLimit(29, Utc(2026, 11, 9, 5)));
+    }
+
+    [Theory]
+    [InlineData("Current session: 54% used · 2h 49m of 5h · resets Nov 4, 10pm (Europe/Berlin)")]
+    [InlineData("Current session: 54% used · 2h 49m of 5h · a part not known yet · resets Nov 4, 10pm (Europe/Berlin)")]
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · a part not known yet")]
+    [InlineData("Current session:  54% used  ·  2h 49m of 5h  ·  resets Nov 4, 10pm (Europe/Berlin)")] // more room around the dots
+    [InlineData("Current session: 54% used ·  resets Nov 4, 10pm (Europe/Berlin)")] // two spaces after the dot
+    [InlineData("Current session: 54% used | 2h 49m of 5h | resets Nov 4, 10pm (Europe/Berlin)")] // another sign for the dot
+    public void Parts_the_reader_does_not_know_are_passed_over(string line)
+    {
+        var limits = PlanUsageText.Parse(line, Now);
+
+        limits.FiveHour.ShouldBe(new PlanLimit(54, Utc(2026, 11, 4, 21)));
+    }
+
+    [Fact]
+    public void A_line_with_another_part_and_no_reset_keeps_its_percent()
+    {
+        var limits = PlanUsageText.Parse("Current session: 0% used · 0m of 5h", Now);
+
+        limits.FiveHour.ShouldBe(new PlanLimit(0, null));
     }
 
     [Fact]
@@ -129,9 +174,32 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used · resets Nov 4, 10pm")] // no zone
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Mars/Olympus)")] // a zone it cannot read
     [InlineData("Current session: 54% left · resets Nov 4, 10pm (Europe/Berlin)")] // says something else
+    [InlineData("Current session: 54% used · 2h 49m of 5h · resets soon (Europe/Berlin)")] // another part, and a time it cannot read
+    [InlineData("Current session: 54% used · 2h 49m of 5h · resets Nov 4, 10pm")] // another part, and no zone
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · resets Nov 5, 3am (Europe/Berlin)")] // two resets
+    [InlineData("Current session: 54% used, 2h 49m of 5h")] // more text that is no part of its own
+    [InlineData("Current session: 54% used · Resets Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
+    [InlineData("Current session: 54% used · reset Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
+    [InlineData("Current session: 54% used · resetsNov 4, 10pm (Europe/Berlin)")] // no room after the word
+    [InlineData("Current session: 54% used · 2h 49m of 5h, resets Nov 4, 10pm (Europe/Berlin)")] // a reset inside another part
+    [InlineData("Current session: 54% used · · resets Nov 4, 10pm (Europe/Berlin)")] // a stray dot before the reset
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) (Asia/Tokyo)")] // more after the zone
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin]")] // the zone's bracket is not closed
     public void A_changed_line_gives_no_figure_rather_than_a_wrong_one(string line)
     {
         var limits = PlanUsageText.Parse(line, Now);
+
+        limits.FiveHour.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_long_line_that_cannot_be_read_is_given_up_at_once()
+    {
+        // Guards against one pattern for the whole line: it can cut every dot from its parts in several ways, and tries
+        // them all before it refuses a line of many parts, which takes minutes (#465).
+        var line = "Current session: 54% used" + string.Concat(Enumerable.Repeat("  ·  x", 40)) + " · resets Nov 4, 10pm";
+
+        var limits = await Task.Run(() => PlanUsageText.Parse(line, Now), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         limits.FiveHour.ShouldBeNull();
     }

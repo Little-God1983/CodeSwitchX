@@ -4,14 +4,21 @@ using System.Text.RegularExpressions;
 namespace CodeSwitchX.Core.Usage;
 
 /// <summary>
-/// What <c>claude -p "/usage"</c> prints, made into figures (#370). The text is meant for people, so anything that does not
-/// read exactly as expected gives no figure instead of a wrong one:
+/// What <c>claude -p "/usage"</c> prints, made into figures (#370). The text is meant for people, so a percent or a reset
+/// that does not read as expected gives no figure instead of a wrong one:
 /// <code>
 /// Current session: 54% used · resets Nov 3, 10:39pm (Europe/Berlin)
-/// Current week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)
+/// Current week (all models): 38% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
 /// </code>
 /// The minutes are left out on the hour. The text has no year, and its zone is an IANA name in brackets. Its time can be a
 /// minute before the real reset, so it says about when, not exactly when.
+/// <para>
+/// A line is parts set apart by a dot, and only the percent and the reset are read. Claude Code adds parts for people as
+/// it sees fit (2.1.345 says how far the window is: "64% used · 2h 49m of 5h · resets …", "… · day 5 of 7 · resets …"),
+/// so any other part is passed over, before the reset or after it (#465). The reset is the part with "reset" in it, in
+/// any case: one that cannot be read gives no figure, and so do two of them. A line with no such part keeps its percent,
+/// without a time.
+/// </para>
 /// </summary>
 public static partial class PlanUsageText
 {
@@ -49,12 +56,38 @@ public static partial class PlanUsageText
             return null;
         }
 
-        if (!match.Groups["when"].Success)
+        var parts = Dot().Split(match.Groups["rest"].Value);
+        if (parts[0].Length > 0)
         {
-            return new PlanLimit(percent, null);
+            return null; // more text after "used" that is no part of its own
         }
 
-        return ResetOf(match.Groups["when"].Value, match.Groups["zone"].Value, now) is { } resetsAt ? new PlanLimit(percent, resetsAt) : null;
+        DateTimeOffset? resetsAt = null;
+        foreach (var part in parts.Skip(1).Where(p => p.Contains("reset", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (resetsAt is not null || ResetOfPart(part, now) is not { } at)
+            {
+                return null;
+            }
+
+            resetsAt = at;
+        }
+
+        return new PlanLimit(percent, resetsAt);
+    }
+
+    /// <summary>The reset of a part that reads "resets Nov 3, 10:39pm (Europe/Berlin)", and of no other.</summary>
+    private static DateTimeOffset? ResetOfPart(string part, DateTimeOffset now)
+    {
+        const string Word = "resets";
+        var open = part.IndexOf('(');
+        if (!part.StartsWith(Word, StringComparison.Ordinal) || open <= Word.Length || !char.IsWhiteSpace(part[Word.Length])
+            || part.IndexOf(')') != part.Length - 1)
+        {
+            return null;
+        }
+
+        return ResetOf(part[Word.Length..open].Trim(), part[(open + 1)..^1], now);
     }
 
     /// <summary>The text has no year: of the years it can be in, the one that puts it nearest to now, so a reset across New Year lands in the next year and one just passed stays in the old one.</summary>
@@ -87,6 +120,14 @@ public static partial class PlanUsageText
         return nearest?.ToUniversalTime();
     }
 
-    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used(?:\s+\S\s+resets\s+(?<when>.+?)\s*\((?<zone>[^()]+)\))?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used(?<rest>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Limit();
+
+    /// <summary>
+    /// The dot between two parts, taken as any one sign that is no word character or space, with room on both sides: the
+    /// "5" of "day 5 of 7" is none. The line is cut here and its parts are read one by one: one pattern for the whole line
+    /// backtracks exponentially on a line of many parts (#465).
+    /// </summary>
+    [GeneratedRegex(@"\s+[^\w\s]\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Dot();
 }
