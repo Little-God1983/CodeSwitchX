@@ -106,16 +106,20 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>One block the way WASAPI hands it over on the RØDE Connect input: 10 ms.</summary>
     private void Block(float rms) => _recorder.BlockCaptured += Raise.Event<EventHandler<CapturedBlock>>(_recorder, new CapturedBlock(rms, TimeSpan.FromMilliseconds(10)));
 
-    // A plain [Fact] here runs the panel on several threads at once, and fails now and then, a different test each time (#468).
+    // A plain [Fact] here runs the panel on several threads at once, and fails now and then, a different test each time
+    // (#468). Static tests and those of a class nested in this one count as well: xUnit runs them too.
     [WpfFact]
     public void Every_test_of_the_panel_runs_on_the_panel_s_thread()
     {
-        var offThread = typeof(RavenPanelViewModelTests)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+        var offThread = AndNested(typeof(RavenPanelViewModelTests))
+            .SelectMany(t => t.GetMethods(Any | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttributes<FactAttribute>().Any())
             .Where(m => !m.GetCustomAttributes<FactAttribute>().Any(a => a is WpfFactAttribute or WpfTheoryAttribute))
             .Select(m => m.Name)
             .ToList();
+
+        static IEnumerable<Type> AndNested(Type type) => type.GetNestedTypes(Any).SelectMany(AndNested).Prepend(type);
 
         offThread.ShouldBeEmpty("these tests need [WpfFact] or [WpfTheory]: " + string.Join(", ", offThread));
     }

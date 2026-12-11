@@ -595,7 +595,8 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Fails = new TextToSpeechNotReadyException(none); // as the engines answer with none picked
         // The voice is quiet a moment before it raises BusyEnded for the line it could not say, and only that event frees
         // the floor for the sounds: the panel starts their grace then. This handler runs after the panel's, so once it has
-        // run the grace has begun, and advancing the clock ends it (#468).
+        // run the grace has begun, and advancing the clock ends it (#468). The wait takes it that the line still goes to
+        // the voice, which fails it: a panel that kept the line from a voice it knows is missing would time out here.
         var voiceEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _voice.BusyEnded += (_, _) => voiceEnded.TrySetResult();
 

@@ -13,6 +13,8 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// it. The app's own dispatcher only queues such a post, but the tests' fake voice speaks in no time on a pool thread:
 /// queued, the voice would be done before the panel reacts, and tests miss the states in between. In the app speech
 /// lasts seconds and the panel reacts in milliseconds; "the poster waits" models that (#468).</para>
+/// <para>Such a post takes its turn behind what the panel thread has queued already (the rest of the panel's code after
+/// an <c>await</c>), in the order the app's dispatcher keeps: it is not let in ahead.</para>
 /// </summary>
 internal sealed class PanelThreadDispatcher : IUiDispatcher
 {
@@ -25,6 +27,7 @@ internal sealed class PanelThreadDispatcher : IUiDispatcher
             throw new InvalidOperationException(
                 "The Raven panel runs on one thread in its tests: the test must carry [WpfFact] or [WpfTheory] (#468).");
         }
+
         _dispatcher = Dispatcher.CurrentDispatcher;
     }
 
@@ -36,7 +39,7 @@ internal sealed class PanelThreadDispatcher : IUiDispatcher
         }
         else
         {
-            _dispatcher.Invoke(action);   // the poster waits; an exception of the action reaches it
+            _dispatcher.Invoke(action, DispatcherPriority.Normal); // the poster waits; an exception of the action reaches it
         }
     }
 
@@ -48,7 +51,7 @@ internal sealed class PanelThreadDispatcher : IUiDispatcher
         }
         else
         {
-            _dispatcher.Invoke(() => action(state));
+            _dispatcher.Invoke(() => action(state), DispatcherPriority.Normal);
         }
     }
 }
