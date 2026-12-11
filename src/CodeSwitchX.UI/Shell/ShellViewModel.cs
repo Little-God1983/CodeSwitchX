@@ -40,7 +40,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     /// <summary>
     /// The shell is back from minimised and its window has not handed the foreground over yet: its restore may still be
-    /// under way, and until that hand-over nothing shown takes the foreground (#464, <see cref="SetShellMinimized"/>).
+    /// under way. Until that hand-over, or another raise with the foreground, a VS Code first shown by the Cab's place
+    /// leaves the foreground alone (#464, <see cref="SetShellMinimized"/>).
     /// </summary>
     private bool _restoring;
 

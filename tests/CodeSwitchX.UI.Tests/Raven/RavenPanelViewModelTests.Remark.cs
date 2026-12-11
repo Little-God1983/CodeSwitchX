@@ -294,7 +294,8 @@ public sealed partial class RavenPanelViewModelTests
 
         ui.Run(() => vm.PressMic(TalkInput.MicButton)); // the user talks over it
         _speech.Gate.SetResult();
-        // Both sounds are back in the queue before the grace begins: one given back after it would wait a grace of its own (#464).
+        // Both sounds are back in the queue before the grace is advanced: one given back once the other's run has ended
+        // would wait a grace of its own (#464).
         await WithinAsync(vm.PendingHeardCheck);
         Speak();
         _time.Advance(Hold);

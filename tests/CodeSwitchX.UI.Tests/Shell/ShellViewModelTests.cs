@@ -969,21 +969,26 @@ public class ShellViewModelTests
         _h.Docker.Received(1).BringToFront(500);
     }
 
-    /// <summary>#464: the hand-over ends the restore; a Cab entered later shows its VS Code with the foreground, as ever.</summary>
+    /// <summary>
+    /// #464: the window's hand-over ends the restore, also when it had nothing to raise (the Cab still without a place): the
+    /// place that comes after it shows VS Code with the foreground, as ever.
+    /// </summary>
     [Fact]
     public async Task After_the_restore_s_hand_over_the_Cab_s_first_place_shows_VS_Code_with_the_foreground_again()
     {
         await _h.Shell.InitializeAsync(CancellationToken.None);
         _h.VsCodeWindowAppears();
         _h.Shell.SetShellMinimized(true);
+        await _h.Shell.EnterCabAsync(_h.App.Id); // by its jump hotkey: the Cab has no place yet
         _h.Shell.SetShellMinimized(false);
-        _h.Shell.RaiseHostedWindow(); // the window's hand-over: in the Yard there is nothing to raise
-        await _h.Shell.EnterCabAsync(_h.App.Id);
         _h.Docker.ClearReceivedCalls();
 
+        _h.Shell.RaiseHostedWindow(); // the window's hand-over: with no place there is nothing to raise
+        _h.Docker.DidNotReceive().BringToFront(500);
         _h.Shell.UpdateCabRect(ScreenRect.FromSize(0, 28, 1600, 900));
 
         _h.Docker.Received(1).BringToFront(500);
+        _h.Docker.DidNotReceive().PlaceOnTop(500);
     }
 
     [Fact]

@@ -36,8 +36,15 @@ public sealed partial class RavenPanelViewModelTests
         var vm = await NewOpenMicVmAsync(voice);
         var switched = new TaskCompletionSource();
         _openMic.StartGate = switched;
-        vm.MicMode = MicMode.OpenMic;
-        switched.SetResult();
+        try
+        {
+            vm.MicMode = MicMode.OpenMic;
+        }
+        finally
+        {
+            switched.SetResult(); // or a switch that throws would leave a pool thread waiting at the start for the whole run
+        }
+
         await WithinAsync(vm.PendingOpenMic);
         return vm;
     }

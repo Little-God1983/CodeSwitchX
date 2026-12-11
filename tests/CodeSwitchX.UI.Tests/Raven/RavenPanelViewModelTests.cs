@@ -1848,8 +1848,9 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// Runs each post at once on the thread that posts it, as <see cref="ImmediateDispatcher"/> does, but one at a time, as
-    /// the app's one UI thread does; <see cref="Run"/> runs the test's own call into the panel in turn with them. Posts from
-    /// two pool threads at once would change the panel's lists (the sound queue) together (#464).
+    /// the app's one UI thread does; <see cref="Run"/> runs a call of the test's own into the panel in turn with them, for
+    /// the calls that posts can meet (the test's other calls stay outside). Posts from two pool threads at once would
+    /// change the panel's lists (the sound queue) together (#464).
     /// </summary>
     private sealed class OneAtATimeDispatcher : IUiDispatcher
     {
