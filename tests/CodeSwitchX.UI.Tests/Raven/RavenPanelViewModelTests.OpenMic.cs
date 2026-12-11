@@ -26,12 +26,44 @@ public sealed partial class RavenPanelViewModelTests
         return vm;
     }
 
+    /// <summary>
+    /// Switches to Open mic and waits until it listens. The start is held until the switch has returned: in the app the
+    /// start goes on on the UI thread, after the switch; here it goes on on the pool, and could set Attending while the
+    /// switch, on the test's thread, still writes the state and caption it worked out before (Idle, "Starting Open mic…"),
+    /// which then stay (#464).
+    /// </summary>
     private async Task<RavenPanelViewModel> InOpenMicAsync(ReplyVoice? voice = null)
     {
         var vm = await NewOpenMicVmAsync(voice);
-        vm.MicMode = MicMode.OpenMic;
+        var switched = new TaskCompletionSource();
+        _openMic.StartGate = switched;
+        try
+        {
+            vm.MicMode = MicMode.OpenMic;
+        }
+        finally
+        {
+            switched.SetResult(); // or a switch that throws would leave a pool thread waiting at the start for the whole run
+        }
+
         await WithinAsync(vm.PendingOpenMic);
         return vm;
+    }
+
+    /// <summary>
+    /// Types a question and waits until Raven speaks its answer. The voice is held until the answer's turn has ended: the end
+    /// of the turn and the start of the voice each set State and Caption, here on two threads at once (the app runs both on
+    /// its one UI thread), so one could leave the other's caption, or its state, behind (#464). The caption is read once the
+    /// voice's thread has written it as well as the state, which comes first.
+    /// </summary>
+    private async Task SpeaksAnswerToAsync(RavenPanelViewModel vm, string question)
+    {
+        var turnEnded = new TaskCompletionSource();
+        _speech.Gate = turnEnded;
+        Type(vm, question);
+        await WithinAsync(vm.PendingAnswers);
+        turnEnded.SetResult();
+        await Until(() => vm.State == RavenState.Speaking && vm.Caption.StartsWith("Speaking…", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1245,8 +1277,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => [new BrainText("You have one chat waiting.")];
         var vm = await NewOpenMicVmAsync(voice);
 
-        Type(vm, "What's waiting on me?");
-        await Until(() => vm.State == RavenState.Speaking);
+        await SpeaksAnswerToAsync(vm, "What's waiting on me?");
 
         vm.Caption.ShouldBe("Speaking… Talk to interrupt.");
     }
@@ -1260,8 +1291,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => [new BrainText("You have one chat waiting.")];
         var vm = await InOpenMicAsync(voice);
 
-        Type(vm, "What's waiting on me?");
-        await Until(() => vm.State == RavenState.Speaking);
+        await SpeaksAnswerToAsync(vm, "What's waiting on me?");
         vm.Caption.ShouldBe("Speaking… Say \"Raven\" to interrupt.");
 
         vm.BargeIn = false; // speech is ignored while Raven speaks
@@ -1282,8 +1312,7 @@ public sealed partial class RavenPanelViewModelTests
         await vm.TapMic(TalkInput.MicButton); // pause: a press only pauses or resumes
         await WithinAsync(vm.PendingOpenMic);
 
-        Type(vm, "What's waiting on me?");
-        await Until(() => vm.State == RavenState.Speaking);
+        await SpeaksAnswerToAsync(vm, "What's waiting on me?");
 
         vm.Caption.ShouldBe("Speaking… Type to interrupt.");
     }

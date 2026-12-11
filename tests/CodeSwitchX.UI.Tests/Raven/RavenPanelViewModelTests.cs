@@ -1846,6 +1846,29 @@ public sealed partial class RavenPanelViewModelTests
         await _dictation.Received(1).TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Is<WhisperRequest?>(r => r!.Vocabulary == DictationVocabulary.Empty), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Runs each post at once on the thread that posts it, as <see cref="ImmediateDispatcher"/> does, but one at a time, as
+    /// the app's one UI thread does; <see cref="Run"/> runs a call of the test's own into the panel in turn with them, for
+    /// the calls that posts can meet (the test's other calls stay outside). Posts from two pool threads at once would
+    /// change the panel's lists (the sound queue) together (#464).
+    /// </summary>
+    private sealed class OneAtATimeDispatcher : IUiDispatcher
+    {
+        private readonly object _turn = new();
+
+        public void Post<T>(Action<T> action, T state) => Post(() => action(state));
+
+        public void Post(Action action)
+        {
+            lock (_turn)
+            {
+                action();
+            }
+        }
+
+        public void Run(Action action) => Post(action);
+    }
+
     /// <summary>Keeps posts until the test runs them, the way the UI thread runs them later.</summary>
     private sealed class QueueingDispatcher : IUiDispatcher
     {

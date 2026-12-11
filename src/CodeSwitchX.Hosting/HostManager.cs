@@ -538,8 +538,9 @@ public sealed class HostManager : IDisposable
     /// dragging the shell never pulls VS Code over other windows or steals focus. A window that is not visible, or that
     /// was never docked (adopted as it was on the desktop, so visible but behind the shell), is shown as by <see cref="ShowInCab"/>.
     /// </summary>
+    /// <param name="focus">Whether a window not shown yet takes the foreground, as by <see cref="ShowInCab"/>; a move never does, and under a dialog given as <paramref name="under"/> the window takes none.</param>
     /// <param name="under">A dialog of the shell's that is up: a window not shown yet goes right under it, as by <see cref="ShowInCab"/>.</param>
-    public void Dock(Guid workspaceId, ScreenRect rect, nint under = 0)
+    public void Dock(Guid workspaceId, ScreenRect rect, bool focus = true, nint under = 0)
     {
         lock (_gate)
         {
@@ -550,7 +551,7 @@ public sealed class HostManager : IDisposable
 
             if (!target.Visible || target.TargetRect is null)
             {
-                ShowInCabLocked(target, rect, under: under);
+                ShowInCabLocked(target, rect, focus, under);
                 return;
             }
 
