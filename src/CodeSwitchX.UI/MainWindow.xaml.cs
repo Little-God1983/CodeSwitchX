@@ -244,7 +244,8 @@ public partial class MainWindow : Window, IShellWindow
     /// activated the shell must keep the foreground until it is released: VS Code, given the foreground while the button
     /// was still down, took the mouse from the shell's button, which then never clicked (← Yard did nothing while VS Code
     /// had the focus). So the shell goes back under VS Code at once and keeps the foreground (VS Code itself cannot be
-    /// raised over it then, #213). A click on the shell's content keeps the foreground in the shell: the Raven panel's
+    /// raised over it then, #213), and sees that the two end at the front although a window over them does not give way
+    /// (#460, <see cref="SettleUnderHostedWindow"/>). A click on the shell's content keeps the foreground in the shell: the Raven panel's
     /// controls need the keyboard, and a list opened by the click would close again as the shell lost it (#82). A click on
     /// the title bar, a drag of it included, hands it to VS Code on the release, unless the click left the Cab.
     /// </summary>
@@ -273,6 +274,7 @@ public partial class MainWindow : Window, IShellWindow
             if (_host.ShownInCab is var shown and not 0)
             {
                 _frontPair.TuckUnder(_hwnd, shown);
+                SettleUnderHostedWindow(keepsForeground: true);
             }
         });
         if (onContent)
@@ -304,17 +306,24 @@ public partial class MainWindow : Window, IShellWindow
         HandForegroundToHostedWindow();
     }
 
-    /// <summary>
-    /// Gives the Cab's VS Code the foreground and sees that the shell ends right under it. From behind another program's
-    /// window the shell went under a VS Code that was still under that window, and a window whose program is busy does not
-    /// go below when asked: VS Code then came to the front alone, and the shell only at a second click on its taskbar
-    /// button (#460, <see cref="FrontPairKeeper.Settle"/>). VS Code takes the foreground on its own thread, so the shell
-    /// looks again every 30 ms until the two stand together, for two seconds at most.
-    /// </summary>
+    /// <summary>Gives the Cab's VS Code the foreground and sees that the shell ends right under it.</summary>
     private void HandForegroundToHostedWindow()
     {
         _shell.RaiseHostedWindow();
-        _frontPair.HandedOver();
+        SettleUnderHostedWindow(keepsForeground: false);
+    }
+
+    /// <summary>
+    /// Sees that the shell, come forward, ends right under the Cab's VS Code with the two at the front. From behind another
+    /// program's window the shell went under a VS Code that was still under that window, and a window whose program is busy
+    /// does not go below when asked: VS Code then came to the front alone, and the shell only at a second click on its
+    /// taskbar button; after a click on the shell neither came (#460, <see cref="FrontPairKeeper.Settle"/>). VS Code moves
+    /// on its own thread, so the shell looks again every 30 ms until the two stand together, for two seconds at most.
+    /// </summary>
+    /// <param name="keepsForeground">Whether the shell keeps the foreground: a click on it; false once VS Code was given it.</param>
+    private void SettleUnderHostedWindow(bool keepsForeground)
+    {
+        _frontPair.CameForward(keepsForeground);
         if (!_frontPair.Settle(_hwnd, _host.ShownInCab, ((IShellWindow)this).Dialog))
         {
             _settleUnderHosted?.Stop();

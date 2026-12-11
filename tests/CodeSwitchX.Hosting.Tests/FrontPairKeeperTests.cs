@@ -13,9 +13,11 @@ public sealed class FrontPairKeeperTests
     private readonly FrontPairKeeper _keeper;
     private FrontMove _move = FrontMove.Lifted;
     private bool _pair;
+    private bool _shellOverVsCode; // the shell at the front with VS Code right under it
     private nint _front;
     private int _tucks;
     private int _stands;
+    private int _leads;
     private Action? _duringTuck;
 
     public FrontPairKeeperTests()
@@ -38,10 +40,16 @@ public sealed class FrontPairKeeperTests
                 _stands++;
                 _duringTuck?.Invoke();
             },
+            (self, upper) =>
+            {
+                (self, upper).ShouldBe((Shell, VsCode));
+                _leads++;
+                _duringTuck?.Invoke();
+            },
             (upper, lower) =>
             {
-                (upper, lower).ShouldBe((VsCode, Shell));
-                return _pair;
+                (upper, lower).ShouldBeOneOf((VsCode, Shell), (Shell, VsCode));
+                return upper == VsCode ? _pair : _shellOverVsCode;
             },
             () => _front,
             (hwnd, window) => hwnd == window || (hwnd == VsCodeDialog && window == VsCode),
@@ -130,7 +138,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void Once_VS_Code_has_the_foreground_with_a_window_still_between_them_the_shell_goes_right_under_it()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCode;
 
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue("it looks again whether that made the pair");
@@ -146,7 +154,7 @@ public sealed class FrontPairKeeperTests
     public void With_a_dialog_of_the_shell_up_the_shell_stays_where_the_dialog_is()
     {
         // Put under VS Code, the shell would take the dialog along and hide it there.
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCode;
 
         _keeper.Settle(Shell, VsCode, ShellDialog).ShouldBeFalse();
@@ -172,7 +180,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void A_dialog_of_VS_Code_in_front_counts_as_VS_Code()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCodeDialog;
 
         _keeper.Settle(Shell, VsCode, dialog: 0);
@@ -183,7 +191,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void While_the_foreground_is_on_its_way_to_VS_Code_the_shell_waits()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
 
         _front = Shell; // VS Code has not taken it yet
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
@@ -198,7 +206,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void The_pair_at_the_front_ends_it()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _pair = true;
         _front = VsCode;
 
@@ -210,7 +218,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void Another_app_in_front_ends_it_and_nothing_is_moved()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = OtherApp; // the user went on
 
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
@@ -223,7 +231,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void No_VS_Code_in_the_Cab_ends_it()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCode;
 
         _keeper.Settle(Shell, upper: 0, dialog: 0).ShouldBeFalse();
@@ -234,7 +242,7 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void It_gives_up_after_its_steps()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = Shell; // VS Code never takes the foreground
         for (var step = 1; step < FrontPairKeeper.SettleSteps; step++)
         {
@@ -261,11 +269,11 @@ public sealed class FrontPairKeeperTests
     [Fact]
     public void Handing_over_again_starts_the_steps_anew()
     {
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = OtherApp;
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
 
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCode;
 
         _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
@@ -276,11 +284,130 @@ public sealed class FrontPairKeeperTests
     public void The_move_that_settles_is_not_taken_for_a_move_over_VS_Code()
     {
         WindowsReportsTheTuckAsAMove();
-        _keeper.HandedOver();
+        _keeper.CameForward(keepsForeground: false);
         _front = VsCode;
 
         _keeper.Settle(Shell, VsCode, dialog: 0);
 
         (_stands, _tucks).ShouldBe((1, 0));
+    }
+
+    // #460: a click on the shell's content keeps the foreground in the shell; behind a busy window neither came forward
+    [Fact]
+    public void Keeping_the_foreground_behind_a_window_that_does_not_give_way_the_shell_leads_VS_Code_up_and_goes_under_it()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        for (var look = 1; look <= FrontPairKeeper.LeadAfter; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue($"look {look}");
+        }
+
+        _leads.ShouldBe(0, "the window in front gets its time to give way");
+
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+        _leads.ShouldBe(1);
+
+        _shellOverVsCode = true; // VS Code has come right under the shell
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+        _stands.ShouldBe(1);
+
+        _shellOverVsCode = false;
+        _pair = true;
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
+        (_leads, _stands, _tucks).ShouldBe((1, 1, 0));
+    }
+
+    [Fact]
+    public void A_window_in_front_that_gives_way_in_time_is_all_it_takes()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+
+        _pair = true;
+
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeFalse();
+        (_leads, _stands).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public void Having_given_VS_Code_the_foreground_the_shell_does_not_lead_it_up()
+    {
+        // VS Code takes the foreground first and would then go under the shell, as it was asked.
+        _keeper.CameForward(keepsForeground: false);
+        _front = Shell;
+
+        for (var look = 1; look <= FrontPairKeeper.LeadAfter + FrontPairKeeper.LeadEvery + 2; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue($"look {look}");
+        }
+
+        _leads.ShouldBe(0);
+    }
+
+    [Fact]
+    public void VS_Code_is_asked_up_again_only_now_and_then()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        for (var look = 1; look <= FrontPairKeeper.LeadAfter + 1; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0);
+        }
+
+        _leads.ShouldBe(1);
+        for (var look = 1; look < FrontPairKeeper.LeadEvery; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0);
+        }
+
+        _leads.ShouldBe(1, "VS Code has not come yet: it is not asked with every look");
+
+        _keeper.Settle(Shell, VsCode, dialog: 0);
+
+        _leads.ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_shell_under_which_VS_Code_stands_goes_under_it_at_once()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+        _shellOverVsCode = true;
+
+        _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue();
+
+        (_leads, _stands).ShouldBe((0, 1));
+    }
+
+    [Fact]
+    public void Another_window_of_the_shells_program_in_front_leads_nothing_up()
+    {
+        _keeper.CameForward(keepsForeground: true);
+        _front = ShellDialog;
+
+        for (var look = 1; look <= FrontPairKeeper.LeadAfter + 2; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0).ShouldBeTrue($"look {look}");
+        }
+
+        (_leads, _stands).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public void Leading_VS_Code_up_is_not_taken_for_a_move_over_it()
+    {
+        WindowsReportsTheTuckAsAMove();
+        _keeper.CameForward(keepsForeground: true);
+        _front = Shell;
+
+        for (var look = 1; look <= FrontPairKeeper.LeadAfter + 1; look++)
+        {
+            _keeper.Settle(Shell, VsCode, dialog: 0);
+        }
+
+        (_leads, _tucks).ShouldBe((1, 0));
     }
 }

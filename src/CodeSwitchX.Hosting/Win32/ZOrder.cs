@@ -235,6 +235,25 @@ public static unsafe class ZOrder
     }
 
     /// <summary>
+    /// The other way to the front for the two, for when a window over them does not give way and <paramref name="self"/>
+    /// has the foreground: <paramref name="self"/> goes to the top, and <paramref name="upper"/> is asked to come right
+    /// under it. Windows refuses another program's window the top over the foreground window (#213) but puts it under a
+    /// window it is given, as it does under a dialog of the shell's (#215); asynchronous, so a VS Code that hangs does not
+    /// hold the shell. Once it has come (<see cref="IsFrontPair(nint, nint)"/> the other way round),
+    /// <see cref="StandUnder"/> swaps the two: neither step asks anything of the window that was over them (#460).
+    /// </summary>
+    public static void LeadUp(nint self, nint upper)
+    {
+        if (upper == 0 || self == upper)
+        {
+            return;
+        }
+
+        PInvoke.SetWindowPos(new HWND(self), HWND.HWND_TOP, 0, 0, 0, 0, KeepPlace);
+        PInvoke.SetWindowPos(new HWND(upper), new HWND(self), 0, 0, 0, 0, KeepPlace | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+    }
+
+    /// <summary>
     /// The windows of other programs above <paramref name="upper"/> that anybody sees, that cover <paramref name="self"/>
     /// and do not stay on top of everything: the ones <see cref="TuckUnder"/> lowers, nearest <paramref name="upper"/> first.
     /// The shell's own windows are left alone: those it owns go where it goes.
