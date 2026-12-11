@@ -593,6 +593,11 @@ public sealed partial class RavenPanelViewModelTests
         var none = new TextToSpeechStatus(state);
         _speech.Report(none);
         _speech.Fails = new TextToSpeechNotReadyException(none); // as the engines answer with none picked
+        // The voice is quiet a moment before it raises BusyEnded for the line it could not say, and only that event frees
+        // the floor for the sounds: the panel starts their grace then. This handler runs after the panel's, so once it has
+        // run the grace has begun, and advancing the clock ends it (#468).
+        var voiceEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _voice.BusyEnded += (_, _) => voiceEnded.TrySetResult();
 
         Changes("b", SessionState.Working, SessionState.Idle);
         Changes("a", SessionState.Working, SessionState.Idle);
@@ -600,6 +605,7 @@ public sealed partial class RavenPanelViewModelTests
         // #256: the log is read once the telling and the voice are done with it; read while they wrote, it failed once.
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
+        await WithinAsync(voiceEnded.Task);
         await SoundGraceAsync(vm);
         Gap();
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise"], "chat 1's sound waits for no line that is never said");
