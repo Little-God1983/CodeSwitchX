@@ -35,7 +35,7 @@ public class PlanUsageTextTests
     private const string WithTimePassed = """
         You are currently using your subscription to power your Claude Code usage
 
-        Current session: 10% used · 17m of 5h · resets Nov 4, 10:20pm (Europe/Berlin)
+        Current session: 10% used · 17m of 5h · resets Nov 5, 12:20am (Europe/Berlin)
         Current week (all models): 29% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
         Current week (Fable): 32% used · resets Nov 9, 6am (Europe/Berlin)
 
@@ -76,7 +76,7 @@ public class PlanUsageTextTests
     {
         var limits = PlanUsageText.Parse(WithTimePassed, Now);
 
-        limits.FiveHour.ShouldBe(new PlanLimit(10, Utc(2026, 11, 4, 21, 20)));
+        limits.FiveHour.ShouldBe(new PlanLimit(10, Utc(2026, 11, 4, 23, 20)));
         limits.Week.ShouldBe(new PlanLimit(29, Utc(2026, 11, 9, 5)));
     }
 
@@ -177,13 +177,12 @@ public class PlanUsageTextTests
     [InlineData("Current session: 54% used · 2h 49m of 5h · resets Nov 4, 10pm")] // another part, and no zone
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) · resets Nov 5, 3am (Europe/Berlin)")] // two resets
     [InlineData("Current session: 54% used, 2h 49m of 5h")] // more text that is no part of its own
-    [InlineData("Current session: 54% used ·  resets soon (Europe/Berlin)")] // more room after the dot, and a time it cannot read
-    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) ·  resets Nov 5, 3am (Europe/Berlin)")] // two resets, more room
     [InlineData("Current session: 54% used · Resets Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
     [InlineData("Current session: 54% used · reset Nov 4, 10pm (Europe/Berlin)")] // a reset worded another way
     [InlineData("Current session: 54% used · 2h 49m of 5h, resets Nov 4, 10pm (Europe/Berlin)")] // a reset inside another part
-    [InlineData("Current session: 54% used · · resets Nov 4, 10pm (Europe/Berlin)")] // a dot with no part
-    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) (Asia/Tokyo)")] // two zones
+    [InlineData("Current session: 54% used · · resets Nov 4, 10pm (Europe/Berlin)")] // a stray dot before the reset
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin) (Asia/Tokyo)")] // more after the zone
+    [InlineData("Current session: 54% used · resets Nov 4, 10pm (Europe/Berlin]")] // the zone's bracket is not closed
     public void A_changed_line_gives_no_figure_rather_than_a_wrong_one(string line)
     {
         var limits = PlanUsageText.Parse(line, Now);

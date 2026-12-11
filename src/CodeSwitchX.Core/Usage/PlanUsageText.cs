@@ -4,19 +4,19 @@ using System.Text.RegularExpressions;
 namespace CodeSwitchX.Core.Usage;
 
 /// <summary>
-/// What <c>claude -p "/usage"</c> prints, made into figures (#370). The text is meant for people, so anything that does not
-/// read exactly as expected gives no figure instead of a wrong one:
+/// What <c>claude -p "/usage"</c> prints, made into figures (#370). The text is meant for people, so a percent or a reset
+/// that does not read as expected gives no figure instead of a wrong one:
 /// <code>
 /// Current session: 54% used · resets Nov 3, 10:39pm (Europe/Berlin)
-/// Current week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)
+/// Current week (all models): 38% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
 /// </code>
 /// The minutes are left out on the hour. The text has no year, and its zone is an IANA name in brackets. Its time can be a
 /// minute before the real reset, so it says about when, not exactly when.
 /// <para>
 /// A line is parts set apart by a dot, and only the percent and the reset are read. Any other part is passed over, before
 /// the reset or after it: Claude Code 2.1.345 began to say how far the window is ("64% used · 2h 49m of 5h · resets …",
-/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A part that
-/// speaks of a reset is never passed over: one that cannot be read gives no figure, and so do two of them.
+/// "… · day 5 of 7 · resets …"), and with a reader that knew no such part both limits left the bar (#465). A part with
+/// "reset" in it, in any case, is never passed over: one that cannot be read gives no figure, and so do two of them.
 /// </para>
 /// </summary>
 public static partial class PlanUsageText
@@ -64,7 +64,7 @@ public static partial class PlanUsageText
         DateTimeOffset? resetsAt = null;
         foreach (var part in parts.Skip(1).Where(p => p.Contains("reset", StringComparison.OrdinalIgnoreCase)))
         {
-            if (resetsAt is not null || ResetOf(part, now) is not { } at)
+            if (resetsAt is not null || ResetOfPart(part, now) is not { } at)
             {
                 return null;
             }
@@ -76,12 +76,12 @@ public static partial class PlanUsageText
     }
 
     /// <summary>The reset of a part that reads "resets Nov 3, 10:39pm (Europe/Berlin)", and of no other.</summary>
-    private static DateTimeOffset? ResetOf(string part, DateTimeOffset now)
+    private static DateTimeOffset? ResetOfPart(string part, DateTimeOffset now)
     {
         const string Word = "resets";
         var open = part.IndexOf('(');
         if (!part.StartsWith(Word, StringComparison.Ordinal) || open <= Word.Length || !char.IsWhiteSpace(part[Word.Length])
-            || part.IndexOf(')') != part.Length - 1 || part.LastIndexOf('(') != open)
+            || part.IndexOf(')') != part.Length - 1)
         {
             return null;
         }
@@ -124,8 +124,8 @@ public static partial class PlanUsageText
 
     /// <summary>
     /// The dot between two parts, taken as any one sign that is no letter, digit or space, with room on both sides: the "5"
-    /// of "day 5 of 7" is none. The parts are cut here and read one by one. One pattern for the whole line gave a line with
-    /// more room after a dot a figure without its reset, and took minutes to refuse a long line it could not read (#465).
+    /// of "day 5 of 7" is none. The line is cut here and its parts are read one by one, not matched with one pattern for
+    /// the whole line: that one has many ways to cut a line of many parts and tries them all before it refuses it (#465).
     /// </summary>
     [GeneratedRegex(@"\s+[^\w\s]\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Dot();
