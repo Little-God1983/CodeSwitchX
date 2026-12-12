@@ -390,6 +390,22 @@ public partial class GitHubListViewModelTests
     }
 
     [Fact]
+    public async Task A_merge_GitHubs_server_failed_on_is_read_again_and_names_no_request_id()
+    {
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z. Please include `0A00:00B000:0000C:0000D:00000000` when reporting this issue.\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 236, "main", null, () => false);
+
+        ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the Yard reads GitHub again: it may have merged (#469)");
+        ended[0].Message.ShouldBe("Can't merge #236: GitHub had a problem on its side. If the pull request is still listed, merge again.");
+        ended[0].Merged.ShouldBeNull();
+        ended[0].Reread.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_refused_merge_changed_nothing_on_GitHub()
     {
         _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 is not mergeable: the merge commit cannot be cleanly created.\n");

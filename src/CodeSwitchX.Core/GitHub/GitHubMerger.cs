@@ -6,7 +6,7 @@ namespace CodeSwitchX.Core.GitHub;
 /// <summary>What a merge came to.</summary>
 /// <param name="Text">Why it was not merged, in short ("it has conflicts with main."); empty when it was.</param>
 /// <param name="AlreadyMerged">GitHub says it was merged before: merged all the same, so the row leaves and a pull may follow (review of #408).</param>
-/// <param name="Unknown">gh ran out of time: it may have merged or not.</param>
+/// <param name="Unknown">gh ran out of time, or GitHub's server failed on it (#469): it may have merged or not.</param>
 /// <param name="Queued">GitHub put it in the merge queue, or had it there already (#414): not merged yet, so nothing is pulled and the row stays. <paramref name="Text"/> says which.</param>
 /// <param name="Moved">The branch moved since the row was read (#414): GitHub refused, and the list is read again before another try.</param>
 public sealed record MergeOutcome(bool Merged, string Text = "", bool AlreadyMerged = false, bool Unknown = false, bool Queued = false, bool Moved = false);
@@ -67,6 +67,14 @@ public sealed class GitHubMerger
         if (headSha is { Length: > 0 } && printed.Contains("Head branch was modified", StringComparison.OrdinalIgnoreCase))
         {
             return new MergeOutcome(false, "it changed since the panel read it. Look at it, then merge again.", Moved: true);
+        }
+
+        // GitHub's own server failed partway through the write: "GraphQL: Something went wrong while executing your query on <time>. Please
+        // include `<request id>` when reporting this issue." It is no refusal, and like the timeout it may have merged or not, so GitHub is
+        // read again; the time and the id are of no use in the panel (#469).
+        if (printed.Contains("Something went wrong while executing your query", StringComparison.OrdinalIgnoreCase))
+        {
+            return new MergeOutcome(false, "GitHub had a problem on its side. If the pull request is still listed, merge again.", Unknown: true);
         }
 
         // Each on its own: an empty stderr must not hide the reason gh printed to stdout (review of #408).
