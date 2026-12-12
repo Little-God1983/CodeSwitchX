@@ -443,6 +443,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
         model.OpenMergeCommand.Execute(Row(model));
         model.MergeOnlyCommand.Execute(null);
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
         await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
 
         _gh.PullRequestList.SetResult(null); // gh gives no list
