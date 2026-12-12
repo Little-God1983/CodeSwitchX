@@ -55,6 +55,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
@@ -75,6 +76,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("a", "p2"), CancellationToken.None); // chat 2's: the chat waits on it
         await Until(() => vm.OpenQuestions == 2);
         await SoundGraceAsync(vm);
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
@@ -101,6 +103,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _speech.Spoken.ShouldBeEmpty();
     }
@@ -114,6 +117,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 2).ToggleMuteCommand.Execute(null);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
@@ -132,6 +136,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -223,6 +228,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).IsMuted.ShouldBeTrue();
         vm.SetWorkspaces([.. vm.Chats.Where(c => c.WorkspaceId is not null).Select(c => (c.WorkspaceId!.Value, c.Number, c.Name)), (later, 9, "Later")]);
         ChatNumbered(vm, 9).IsMuted.ShouldBeTrue("a window listed after the load gets its mute too");
+        await SettleAsync();
         told.ShouldBe(0, "what was stored is not stored again");
 
         vm.MuteChat(3, false);

@@ -32,6 +32,7 @@ public sealed partial class RavenPanelViewModelTests
         three.Unread.ShouldBe(0);
 
         vm.SelectedChat = ChatNumbered(vm, 1);
+        await SettleAsync();
         three.IsWaitingUnseen.ShouldBeFalse("seen once is seen: leaving it does not start the blinking again");
 
         vm.SelectedChat = three;
@@ -50,6 +51,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("a", "p1"), CancellationToken.None);
 
         three.IsWaiting.ShouldBeTrue();
+        await SettleAsync();
         three.IsWaitingUnseen.ShouldBeFalse();
         three.Unread.ShouldBe(0);
     }
@@ -88,6 +90,7 @@ public sealed partial class RavenPanelViewModelTests
         var three = ChatNumbered(vm, 3);
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines!.Count.ShouldBe(3);
         three.Unread.ShouldBe(3, "three news lines, and nothing said of them: chat 3 is not the one the user is in");
+        await SettleAsync();
         ChatNumbered(vm, 1).Unread.ShouldBe(0);
 
         vm.SelectedChat = three;
@@ -107,6 +110,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var three = ChatNumbered(vm, 3);
         three.HasFailed.ShouldBeTrue();
+        await SettleAsync();
         ChatNumbered(vm, 1).HasFailed.ShouldBeFalse();
 
         vm.SelectedChat = three;
@@ -124,6 +128,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News));
 
+        await SettleAsync();
         ChatNumbered(vm, 3).HasFailed.ShouldBeFalse();
         ChatNumbered(vm, 3).Unread.ShouldBeGreaterThan(0);
     }
@@ -139,11 +144,13 @@ public sealed partial class RavenPanelViewModelTests
 
         Type(vm, "Is the retry test green?");
         vm.SelectedChat = ChatNumbered(vm, 1);
+        await SettleAsync();
         three.Unread.ShouldBe(0, "the user's own words are read");
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
         three.Unread.ShouldBe(1);
+        await SettleAsync();
         ChatNumbered(vm, 1).Unread.ShouldBe(0);
     }
 
@@ -157,6 +164,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "How many chats run?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.YardChat.Unread.ShouldBe(0);
     }
 
@@ -170,6 +178,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX")]);
 
+        await SettleAsync();
         (vm.YardChat.IsWaiting, vm.YardChat.IsWaitingUnseen, vm.YardChat.Unread).ShouldBe((false, false, 0));
     }
 
@@ -207,6 +216,7 @@ public sealed partial class RavenPanelViewModelTests
 
         Type(vm, "Is the retry test green?");
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Raven));
+        await SettleAsync();
         three.Unread.ShouldBe(0, "its beginning came before the user's eyes");
         vm.SelectedChat = ChatNumbered(vm, 1);
         _brain.Pause.SetResult();
@@ -246,12 +256,14 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => one.IsWaitingUnseen);
 
         vm.SelectedChat = vm.ActivityChat;
+        await SettleAsync();
         one.IsWaitingUnseen.ShouldBeTrue("Activity is not chat 1: the card cannot be answered there");
         one.Unread.ShouldBe(1);
 
         _ = asks.HoldAsync(PermittingIn("a", "p1"), CancellationToken.None);
         var three = ChatNumbered(vm, 3);
         three.IsWaitingUnseen.ShouldBeTrue();
+        await SettleAsync();
         three.Unread.ShouldBe(0, "the card came before the user's eyes, in Activity");
 
         vm.SelectedChat = one;
@@ -331,10 +343,12 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = vm.YardChat;
         Type(vm, "and what's waiting on me?");
 
+        await SettleAsync();
         three.IsWorking.ShouldBeFalse();
         vm.YardChat.IsWorking.ShouldBeTrue();
         _brain.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         vm.YardChat.IsWorking.ShouldBeFalse();
     }
 
@@ -350,9 +364,11 @@ public sealed partial class RavenPanelViewModelTests
 
         three.IsWorking.ShouldBeTrue();
         three.Status.ShouldBe("working");
+        await SettleAsync();
         ChatNumbered(vm, 1).IsWorking.ShouldBeFalse();
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         three.IsWorking.ShouldBeFalse();
     }
 
@@ -367,6 +383,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Is the retry test green?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         three.IsWorking.ShouldBeFalse();
     }
 
@@ -386,6 +403,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         three.IsWorking.ShouldBeFalse();
         ChatNumbered(vm, 1).IsWorking.ShouldBeFalse();
     }
@@ -404,6 +422,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsWorking.ShouldBeFalse();
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         three.IsWorking.ShouldBeFalse();
     }
 }

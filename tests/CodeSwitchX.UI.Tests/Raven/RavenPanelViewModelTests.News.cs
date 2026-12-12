@@ -64,6 +64,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.MicButton);
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("not while Raven answers");
 
         await GraceAsync(vm);
@@ -183,6 +184,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         _teller.WarmUps.ShouldBe(1);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _teller.Rests.ShouldBe(1);
     }
@@ -214,6 +216,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SpeakNews = false;
         Changes("b", SessionState.Working, SessionState.Idle);
 
+        await SettleAsync();
         _teller.WarmUps.ShouldBe(0);
     }
 
@@ -300,6 +303,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("a", SessionState.Working, SessionState.Idle);
 
         _time.Advance(TrafficWatcher.NewsGrace - TimeSpan.FromMilliseconds(100));
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _time.Advance(TimeSpan.FromMilliseconds(100));
         await WithinAsync(vm.PendingAnswers);

@@ -153,6 +153,7 @@ public sealed partial class RavenPanelViewModelTests
         _bus.Publish(new SessionChanged(ChatNewsTests.Chat("c", SessionState.Idle, turn) with { WorkspaceId = workspace },
             ChatNewsTests.Chat("c", SessionState.Working, turn) with { WorkspaceId = workspace, TurnStartedAt = turn })); // chat 2 starts
         _time.Advance(TrafficWatcher.NewsGrace);
+        await SettleAsync();
         _sounds.Ids.ShouldBe(before, "the offer stands");
 
         _time.Advance(RavenPanelViewModel.NextOfferLifetime);
@@ -244,6 +245,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain("Next?", "the user moved on");
         vm.OffersNext.ShouldBeFalse();
     }
@@ -274,6 +276,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain("Next?");
     }
 
@@ -356,6 +359,7 @@ public sealed partial class RavenPanelViewModelTests
         if (quiet)
         {
             await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Next?", StringComparison.Ordinal)));
+            await SettleAsync();
             vm.OffersNext.ShouldBeFalse("only written: it holds no floor");
         }
         else
@@ -486,6 +490,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
 
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, taken ? 3 : 1));
+        await SettleAsync();
         _brain.Asked.ShouldBeEmpty();
         vm.OffersNext.ShouldBe(!taken && speakNews);
     }
@@ -660,6 +665,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
+        await SettleAsync();
         SpokenSince(before).ShouldNotContain(RavenPanelViewModel.NoQuestionsLine);
     }
 
@@ -899,6 +905,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p_a"); // no chat header: no window
 
         await WithinAsync(_voice.WhenQuietAsync());
+        await SettleAsync();
         SpokenSince(before).ShouldNotContain("Say yes.");
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Say yes.", StringComparison.Ordinal));
         _brain.Gate!.SetResult();
@@ -968,6 +975,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem("the stop went to no brain");
     }
 
@@ -1002,6 +1010,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal)); // not after the answer
         await WithinAsync(vm.PendingAnswers);
         vm.Log.ShouldContain(e => e.Text.StartsWith("The release notes changed", StringComparison.Ordinal) && e.Text.Contains("(interrupted)"));
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Text.Contains("the rest of it"), "the answer stopped");
         SpokenSince(before).ShouldBe("Chat RawCutX wants to know: Which fruit? Apple or Banana.");
     }
