@@ -1012,6 +1012,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldEndWith("stop chat 2.");
     }
 

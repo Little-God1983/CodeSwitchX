@@ -546,6 +546,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(questionRelease);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         vm.Log.Single(e => e.Kind == RavenLogKind.You && e.Text == "what is it doing").Chat.ShouldBe(ChatNumbered(vm, 3));
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("[The user is in chat 3, RawCutX");

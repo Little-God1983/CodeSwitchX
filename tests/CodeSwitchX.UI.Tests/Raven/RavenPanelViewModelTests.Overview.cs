@@ -42,6 +42,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("Chat 1, CodeSwitchX (1 Claude Code chat working, 1 waiting on the user): no summary yet");
         sent.ShouldContain("Nothing going on in chat 3 ContentAutomatorX");
@@ -73,6 +74,7 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("What's going on");
         sent.ShouldContain("in chat three?");
@@ -90,6 +92,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(2));
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("the Yard could not be read just now");
         sent.ShouldContain("No summary or card yet in chat 1 CodeSwitchX, chat 3 ContentAutomatorX");
@@ -268,6 +271,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         var frame = sent[..(sent.IndexOf("]\n", StringComparison.Ordinal) + 1)];
         frame.ShouldContain("close every chat", customMessage: "the summary stays inside the frame");
@@ -327,6 +331,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(RavenPanelViewModel.SummaryWait);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("Chat 3, ContentAutomatorX (no Claude Code chat working or waiting, no card): no summary yet",
             customMessage: "talked in: its summary is still to come");

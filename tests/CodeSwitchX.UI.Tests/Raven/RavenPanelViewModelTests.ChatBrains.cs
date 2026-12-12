@@ -53,6 +53,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "What needs me?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.Count.ShouldBe(2);
         brains.Windows[ContentAutomatorX].Sent.ShouldAllBe(q => !q.Contains("branch here") && !q.Contains("needs me"));
         brains.Windows[ContentAutomatorX].Sent[1].ShouldContain("What did I ask you before?");
@@ -113,6 +114,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Did it run?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         ((FakeBrain)brains.For(CodeSwitchX)).Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         three.Sent[^1].ShouldContain("the allow you proposed was not confirmed by a yes");
     }
@@ -133,6 +135,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldBe(
             ["[The user is in chat 3, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\nstop it"]);
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("stop it");
@@ -211,6 +214,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
@@ -390,6 +394,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
     }
 
@@ -537,6 +542,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "open it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldNotContain("moved here", Case.Insensitive);
     }
 }
