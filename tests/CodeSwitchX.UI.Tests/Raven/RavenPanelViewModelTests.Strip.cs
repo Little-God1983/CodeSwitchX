@@ -249,6 +249,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         _teller.Asked.ShouldHaveSingleItem().ShouldStartWith("Catch-up:");
         two.Unread.ShouldBe(0);
     }

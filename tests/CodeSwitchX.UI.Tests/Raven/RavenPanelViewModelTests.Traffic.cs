@@ -493,6 +493,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldBeEmpty();
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
@@ -596,6 +597,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "deny both");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var asked = _brain.Asked.ShouldHaveSingleItem();
         asked.ShouldContain("(ask id p1)");
         asked.ShouldContain("(ask id p2)");
@@ -652,6 +654,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }

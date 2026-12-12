@@ -127,6 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
             + "answer here: permission to run a command: npm test (ask id p1). answer_permission denies it on the user's word, or proposes an allow "
             + "that only the user's next yes, checked by the app, makes real.]\n" + InChatOne + "allow it");
@@ -220,6 +221,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what's next");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the user said yes to the "
             + "allow you proposed, and it was allowed.]\n" + InChatOne + "what's next");
     }
@@ -326,6 +328,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         // The card was read out too, once the proposal no longer held the floor (round 3): that fact goes along.
         var asked = _brain.Asked.ShouldHaveSingleItem();
         asked.ShouldContain("ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the allow you proposed got no "
