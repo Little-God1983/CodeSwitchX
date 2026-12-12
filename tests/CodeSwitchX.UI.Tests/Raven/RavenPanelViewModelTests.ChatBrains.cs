@@ -448,7 +448,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p1", Guid.NewGuid()); // from a window no longer on the Yard
 
         await WithinAsync(_voice.WhenQuietAsync());
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("Say yes."), "muted, and no turn of the user's answers there");
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Say yes.", StringComparison.Ordinal));
         _brain.Gate.SetResult();

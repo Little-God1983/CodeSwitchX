@@ -103,7 +103,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await GraceAsync(vm);
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _teller.Asked.ShouldBeEmpty();
         _speech.Spoken.ShouldBeEmpty();
     }
@@ -136,7 +136,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
