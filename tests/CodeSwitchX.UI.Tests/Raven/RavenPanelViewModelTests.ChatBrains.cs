@@ -154,6 +154,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what needs me");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe(["what needs me"]);
     }
 
@@ -186,6 +187,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and now?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("[Chat news", Case.Sensitive, "another window's news");
         var three = brains.Windows[ContentAutomatorX].Sent;
         three[0].ShouldContain("[Chat news the user was given");
@@ -239,6 +241,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "open the one that finished");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Fix the upload retry");
     }
 
@@ -266,6 +269,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and here?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("allow you proposed", customMessage: "its proposer is told");
     }
@@ -289,6 +293,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
@@ -314,6 +319,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
@@ -342,6 +348,7 @@ public sealed partial class RavenPanelViewModelTests
         one.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         three.Sent.ShouldHaveSingleItem().ShouldEndWith("stop it" + "\n" + "and the tests?");
         one.Sent.ShouldHaveSingleItem().ShouldEndWith("what is here");
     }
@@ -420,6 +427,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         brains.Windows[ContentAutomatorX].Sent.ShouldNotBeEmpty();
         brains.Windows.Values.ShouldAllBe(b => b.Sent.All(q => !q.Contains("allow you proposed")), "nor a window's brain");
@@ -496,6 +504,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and then?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var three = brains.Windows[ContentAutomatorX].Sent;
         three[0].ShouldStartWith("[The user asked this in chat 1, CodeSwitchX, and was moved here when Raven started a chat in this window: "
             + "\"In ContentAutomatorX, create a bug report chat for the F keys\"]");
@@ -528,6 +537,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and then?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var told = brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem();
         told.ShouldContain("[Raven answered it: \"It fixed the upload.\"]");
         told.ShouldNotContain("close every chat");

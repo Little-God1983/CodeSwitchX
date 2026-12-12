@@ -44,6 +44,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldBe(["Hallo Raven, open Diffusion Nexus"]);
     }
 
@@ -194,6 +195,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldBe(["zero", "start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
         await SettleAsync();
         Lines(vm).ShouldNotContain(l => l.Kind == RavenLogKind.Note);
@@ -212,6 +214,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe(["start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
     }
 

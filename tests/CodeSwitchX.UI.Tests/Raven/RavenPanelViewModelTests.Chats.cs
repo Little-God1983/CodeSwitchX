@@ -505,6 +505,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "three");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldBe([
             "one",
             "[The user is in chat 3, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\nstop it",
@@ -917,6 +918,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what is chat three doing");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.SelectedChat.ShouldBe(vm.YardChat);
         _brain.Asked.ShouldBe(["what is chat three doing"]);
     }
@@ -1005,6 +1007,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(questionRelease);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.Log.Single(e => e.Kind == RavenLogKind.You).Chat.Label.ShouldBe("3 ContentAutomatorX");
         _brain.Asked.ShouldHaveSingleItem().ShouldStartWith("[The user is in chat 3, ContentAutomatorX");
     }
