@@ -40,6 +40,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = await AwayFromChatTwoAsync();
 
         vm.SelectedChat = ChatNumbered(vm, 2);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("it waits for the floor, as news does");
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
@@ -59,6 +60,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 3);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _speech.Spoken.ShouldBeEmpty();
     }
@@ -71,6 +73,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _speech.Spoken.ShouldBeEmpty();
     }
@@ -94,6 +97,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await Until(() => vm.State == RavenState.Idle);
         _time.Advance(TrafficWatcher.NewsGrace); // 2.5 s after the sound
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("the grace has passed, the pause after the sound has not");
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await WithinAsync(vm.PendingAnswers);
@@ -113,6 +117,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await Until(() => vm.State == RavenState.Idle);
         _time.Advance(TrafficWatcher.NewsGrace);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("the pause after Raven spoke has not passed");
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
@@ -213,6 +218,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
@@ -251,6 +257,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Gate.SetResult();
         await Until(() => vm.State == RavenState.Listening);
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -266,6 +273,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
@@ -283,6 +291,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -343,6 +352,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TrafficWatcher.NewsGrace);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _teller.Asked.ShouldNotContain(q => q.StartsWith("Catch-up", StringComparison.Ordinal));
     }
 
@@ -357,6 +367,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
         _teller.Rests.ShouldBeGreaterThan(0, "warmed for the catch-up that was dropped");
     }
@@ -382,6 +393,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.IsMuted = true;
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
@@ -394,6 +406,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.CatchUp = false;
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
@@ -596,6 +609,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 }

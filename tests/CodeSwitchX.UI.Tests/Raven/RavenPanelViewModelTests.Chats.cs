@@ -56,6 +56,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("a", "p1"), CancellationToken.None);
         _ = asks.HoldAsync(PermittingIn("b", "p2"), CancellationToken.None);
 
+        await SettleAsync();
         vm.Shown.ShouldBeEmpty("the Yard's chat has neither");
         vm.SelectedChat = ChatNumbered(vm, 3);
         vm.Shown.ShouldHaveSingleItem().Ask!.Ask.SessionId.ShouldBe("a");
@@ -78,6 +79,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.Shown.ShouldBeEmpty("nothing of it is in chat 1");
         vm.Log.Select(e => (e.Kind, e.Chat.Number)).ShouldBe([(RavenLogKind.You, 3), (RavenLogKind.Raven, 3), (RavenLogKind.Action, 3)]);
     }
@@ -109,6 +111,7 @@ public sealed partial class RavenPanelViewModelTests
         ]);
         vm.SelectedChat = ChatNumbered(vm, 1);
         vm.Shown.Select(e => (e.Kind, e.Text)).ShouldBe([(RavenLogKind.Note, "Continued in chat 3, ContentAutomatorX: Raven started a chat there.")]);
+        await SettleAsync();
         ChatNumbered(vm, 1).Unread.ShouldBe(0, "nothing of it is left unread there");
 
         // One brain for every chat here: it answered the question itself, and is not told of it again.
@@ -147,6 +150,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         vm.Log.ShouldAllBe(e => e.Chat.Number == 1 && e.Kind != RavenLogKind.Note);
     }
@@ -313,6 +317,7 @@ public sealed partial class RavenPanelViewModelTests
         var first = vm.Log.Single(e => e.Text.StartsWith("Looking.", StringComparison.Ordinal));
         first.Chat.ShouldBe(ChatNumbered(vm, 1));
         first.IsUnread.ShouldBeTrue();
+        await SettleAsync();
         ChatNumbered(vm, 3).Unread.ShouldBe(0);
     }
 
@@ -446,6 +451,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
+        await SettleAsync();
         vm.Log.ShouldAllBe(e => e.Chat.Number == 1 && e.Kind != RavenLogKind.Note);
     }
 
@@ -478,6 +484,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Create a bug report chat");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.Log.ShouldAllBe(e => e.Kind != RavenLogKind.Note);
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
     }
@@ -610,6 +617,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (Guid.NewGuid(), 3, "RawCutX")]);
         vm.SelectedChat = ChatNumbered(vm, 3);
 
+        await SettleAsync();
         vm.Shown.ShouldBeEmpty();
         vm.Log.ShouldHaveSingleItem().Text.ShouldBe("hello");
     }
@@ -653,6 +661,7 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Gate.SetResult();
 
         await WithinAsync(held);
+        await SettleAsync();
         asks.IsHeld("p1").ShouldBeFalse("its tab asks it");
         vm.Log.ShouldHaveSingleItem().Text.ShouldBe("A permission prompt from ContentAutomatorX · Fix the upload retry went to its VS Code tab: "
             + "Raven found no window's chat for it.");
@@ -669,6 +678,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(PermittingIn("zz", "p1"), CancellationToken.None);
 
         await WithinAsync(held);
+        await SettleAsync();
         asks.IsHeld("p1").ShouldBeFalse();
         vm.Log.ShouldNotContain(e => e.Ask != null);
         vm.Shown.ShouldHaveSingleItem().Text.ShouldBe("A permission prompt from a chat went to its VS Code tab: Raven found no window's chat for it.");
@@ -686,12 +696,14 @@ public sealed partial class RavenPanelViewModelTests
             vm.Note("A note.");
         }
 
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Ask != null);
         vm.OpenCardsOf(ContentAutomatorX).ShouldBe(1, "it still waits");
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX")]);
 
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Outcome.ShouldBe(ChatAskOutcome.ToVsCode);
+        await SettleAsync();
         vm.YardChat.IsWaiting.ShouldBeFalse();
     }
 
@@ -767,6 +779,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Failed, "CUDA out of memory"));
 
+        await SettleAsync();
         vm.Shown.ShouldHaveSingleItem().Text.ShouldBe("Raven cannot speak: CUDA out of memory");
         vm.Log.ShouldHaveSingleItem("the installing note gave way to it");
     }
@@ -803,6 +816,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Chat drei");
 
         vm.SelectedChat.Label.ShouldBe("3 ContentAutomatorX");
+        await SettleAsync();
         _brain.Asked.ShouldBeEmpty();
         vm.Log.ShouldBeEmpty("a switch is navigation, not a question");
         await Until(() => string.Join(" ", _speech.Spoken) == "Chat 3, ContentAutomatorX.");
@@ -832,6 +846,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "activity");
 
         vm.SelectedChat.ShouldBe(vm.ActivityChat);
+        await SettleAsync();
         opened.ShouldBeFalse();
     }
 
@@ -861,6 +876,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PickChat(vm.ActivityChat);
 
         vm.SelectedChat.ShouldBe(vm.ActivityChat);
+        await SettleAsync();
         (opened, yard).ShouldBe((false, 1));
     }
 
@@ -875,6 +891,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.StepChat(1);
         vm.StepChat(-1);
 
+        await SettleAsync();
         (opened, yard).ShouldBe((false, false));
     }
 
@@ -887,6 +904,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "chat nine");
 
         vm.SelectedChat.Label.ShouldBe("1 CodeSwitchX");
+        await SettleAsync();
         vm.Shown.ShouldHaveSingleItem().Text.ShouldBe("There is no chat 9.");
         _brain.Asked.ShouldBeEmpty();
     }
@@ -944,6 +962,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SelectedChat = ChatNumbered(vm, 3);
 
+        await SettleAsync();
         asks.Proposed.ShouldNotBeNull();
     }
 
@@ -1019,6 +1038,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SelectedChat = vm.ActivityChat;
 
+        await SettleAsync();
         asks.Proposed.ShouldNotBeNull();
     }
 
@@ -1122,6 +1142,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p1");
 
         Type(vm, "chat three");
+        await SettleAsync();
         asks.Proposed.ShouldNotBeNull();
 
         Type(vm, "chat one");

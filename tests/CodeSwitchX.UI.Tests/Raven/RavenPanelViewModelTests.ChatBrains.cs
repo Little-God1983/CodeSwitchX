@@ -75,6 +75,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Chat.ShouldBe(ChatNumbered(vm, 3));
+        await SettleAsync();
         brains.Windows.ContainsKey(CodeSwitchX).ShouldBeFalse("chat 1 was not asked anything");
     }
 
@@ -367,6 +368,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows.ContainsKey(ContentAutomatorX).ShouldBeFalse("a brain for a window gone would act on nothing and stay");
         _brain.Sent[^1].ShouldEndWith("hello");
     }
@@ -446,6 +448,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p1", Guid.NewGuid()); // from a window no longer on the Yard
 
         await WithinAsync(_voice.WhenQuietAsync());
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("Say yes."), "muted, and no turn of the user's answers there");
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Say yes.", StringComparison.Ordinal));
         _brain.Gate.SetResult();
@@ -461,6 +464,7 @@ public sealed partial class RavenPanelViewModelTests
         await HoldAsync(vm);
 
         ((FakeBrain)brains.For(ContentAutomatorX)).WarmUps.ShouldBe(1);
+        await SettleAsync();
         _brain.WarmUps.ShouldBe(0);
     }
 

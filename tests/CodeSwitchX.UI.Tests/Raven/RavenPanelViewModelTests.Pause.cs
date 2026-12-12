@@ -17,6 +17,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.State == RavenState.Idle);
         vm.Traffic.PauseLeft.ShouldBeGreaterThan(TrafficWatcher.NewsGrace, "Raven just spoke or made a sound");
         _time.Advance(TrafficWatcher.NewsGrace);
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Idle, "nothing is told inside the pause");
     }
 
