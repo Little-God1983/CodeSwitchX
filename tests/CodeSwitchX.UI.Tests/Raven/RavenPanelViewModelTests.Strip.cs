@@ -325,7 +325,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.Log.Last().Text.ShouldBe("Run npm test in ContentAutomatorX? Say yes.");
         chat.Unread.ShouldBe(1, "written, not said");
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -364,7 +364,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         var answer = vm.Log.Single(e => e.Kind == RavenLogKind.Raven && e.Text == "You have one chat waiting.");
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("one chat waiting"), "the user is talking");
         answer.Chat.Unread.ShouldBe(1, "written, not said");
     }
@@ -398,7 +398,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         await Until(() => vm.YardChat.Unread == 1);
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("Four", StringComparison.Ordinal));
     }
 
@@ -521,7 +521,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
         vm.YardChat.Unread.ShouldBe(1);
     }

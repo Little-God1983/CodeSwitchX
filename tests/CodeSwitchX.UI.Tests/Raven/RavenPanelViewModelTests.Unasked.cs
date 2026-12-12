@@ -29,7 +29,7 @@ public sealed partial class RavenPanelViewModelTests
         entry.Kind.ShouldBe(RavenLogKind.Raven);
         entry.Text.ShouldBe("The bug report chat asks which F keys fail.");
         entry.Chat.ShouldBe(ChatNumbered(vm, 3));
-        await SettleAsync();
+        await SettleVoiceAsync();
         entry.Said.ShouldBeFalse("it comes unasked: only written");
         ChatNumbered(vm, 3).Unread.ShouldBe(1, "the user is in chat 1 and has not seen it");
         _speech.Spoken.ShouldBeEmpty();

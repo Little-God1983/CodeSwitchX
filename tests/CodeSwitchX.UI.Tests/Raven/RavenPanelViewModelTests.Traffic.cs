@@ -169,7 +169,7 @@ public sealed partial class RavenPanelViewModelTests
         Gap();
 
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise", "marimba-fall"]);
-        await SettleAsync();
+        await SettleVoiceAsync();
         _teller.Asked.ShouldBeEmpty("other chats are never spoken");
         _speech.Spoken.ShouldBeEmpty();
         ChatNumbered(vm, 4).HasFailed.ShouldBeTrue("the list carries it");
@@ -424,7 +424,7 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
 
         _sounds.Ids.ShouldBe(["marimba-rise"]);
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -489,7 +489,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         _sounds.Ids.ShouldBe(["bell-pair"]);
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
@@ -550,7 +550,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBe(["Okay."]);
     }
 }

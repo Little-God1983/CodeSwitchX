@@ -62,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 2).Unread.ShouldBe(0, "its card was written, and read with the answer that told it");
         var before = _speech.Spoken.Count;
         await GraceAsync(vm);
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.Count.ShouldBe(before, "Raven's own digest has nothing left to say");
     }
 
