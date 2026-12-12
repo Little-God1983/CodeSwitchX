@@ -91,6 +91,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _) = await TrafficVmAsync();
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's
+        await SettleAsync();
 
         (await vm.WhatsNewWithHeldAsync(KeyOfSelected(vm), null)).ShouldBe(RavenPanelViewModel.NothingNewLine);
         (await vm.WhatsNewWithHeldAsync(null, null)).ShouldBe(RavenPanelViewModel.NothingNewLine, "a caller that is no Raven chat");

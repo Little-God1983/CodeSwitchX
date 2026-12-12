@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Windows.Threading;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Listening;
@@ -95,6 +96,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     private static async Task WithinAsync(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(5));
+
+    /// <summary>
+    /// The panel thread runs what is queued for it (the panel's code after an <c>await</c>, the posts of other threads),
+    /// as the app's UI thread has long done before anyone looks. A check that nothing happened comes after it: right
+    /// after a synchronous action, what the panel would do wrongly one <c>await</c> later has not run yet (#468).
+    /// </summary>
+    private static async Task SettleAsync() => await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
 
     /// <summary>A device notification, and the settle time after which the panel lists the devices again.</summary>
     private void DevicesChange()

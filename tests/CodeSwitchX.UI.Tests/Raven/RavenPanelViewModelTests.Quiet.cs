@@ -180,6 +180,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.IsMuted = true;
         _time.Advance(TrafficWatcher.NewsGrace);
         await GraceAsync(vm);
+        await SettleAsync();
 
         SpokenSince(before).ShouldBeEmpty("muted before it was read: only shown");
     }
