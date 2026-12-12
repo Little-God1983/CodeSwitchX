@@ -109,6 +109,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.DenyCommand.Execute(cards[1]);
 
         await WithinAsync(sub);
+        await SettleAsync();
         main.IsCompleted.ShouldBeFalse();
         cards[0].IsOpen.ShouldBeTrue();
         vm.AllowCommand.Execute(cards[0]);
@@ -200,6 +201,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var proposal = asks.Propose("p1", ContentAutomatorX); // as answer_permission does on "allow it"
         card.AwaitsYes.ShouldBeTrue();
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         // The app, not the brain, reads it back and asks for the yes (review of #112).
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Run npm test in ContentAutomatorX? Say yes."));
@@ -212,6 +214,7 @@ public sealed partial class RavenPanelViewModelTests
         (card.IsOpen, card.Outcome, card.AwaitsYes).ShouldBe((false, "Allowed.", false));
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Allowed. The chat carries on."));
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Allowed. The chat carries on.", StringComparison.Ordinal));
+        await SettleAsync();
         _brain.Asked.ShouldBeEmpty("the yes is the app's, not a question");
 
         Type(vm, "what's next");
@@ -253,6 +256,7 @@ public sealed partial class RavenPanelViewModelTests
         }
         else
         {
+            await SettleAsync();
             held.IsCompleted.ShouldBeFalse();
             asks.Proposed.ShouldBe(proposal, "dropped unheard: the proposal still waits");
         }
@@ -271,6 +275,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what time is it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
         asks.Proposed.ShouldBeNull();
@@ -283,6 +288,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("a yes after the proposal lapsed is only words to the brain");
         _brain.Asked.Last().ShouldBe(InChatOne + "yes");
     }
@@ -300,6 +306,7 @@ public sealed partial class RavenPanelViewModelTests
 
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
         Lines(vm).ShouldContain((RavenLogKind.Note, "No yes within 30 seconds: nothing ran. The card stays open for a click."));
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         vm.AllowCommand.Execute(card);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
@@ -347,6 +354,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(released);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("the okay was said before Raven asked for a yes");
         // Round 3: they take the floor from it all the same; left standing, a yes to the brain's answer to them would allow it.
         asks.Proposed.ShouldBeNull();
@@ -395,6 +403,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         asks.IsHeard(proposal).ShouldBeFalse("the yes took the floor from it, so it was never heard to its end");
         asks.Proposed.ShouldBeNull("cut off, it can be answered by no yes any more");
@@ -450,6 +459,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -471,6 +481,7 @@ public sealed partial class RavenPanelViewModelTests
 
         asks.IsHeard(proposal).ShouldBeTrue("its whole line is in the log");
         asks.Proposed.ShouldBeSameAs(proposal);
+        await SettleAsync();
         Lines(vm).ShouldNotContain((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine));
         Type(vm, "yes");
         await WithinAsync(held);
@@ -491,6 +502,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(Asking(new ChatQuestion("Should I also update the docs?", null, [], false)), CancellationToken.None);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _speech.Spoken.Count.ShouldBe(said, "nothing is said between the read-back and the user's answer");
         Type(vm, "Yes.");
         await WithinAsync(held);
@@ -514,10 +526,12 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => asks.Proposed is null);
         await Until(() => Lines(vm).Contains((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine)));
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
+        await SettleAsync();
         asks.IsHeard(proposal).ShouldBeFalse();
         _speech.Fails = null;
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("a yes after it is only words to the brain");
         _brain.Asked.Last().ShouldEndWith("not confirmed by a yes, so nothing ran, and its card stays open.]\n" + InChatOne + "yes");
     }
@@ -543,6 +557,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingFollowUp);
         await Until(() => vm.State == RavenState.Attending); // quiet: a follow-up opened would show now
 
+        await SettleAsync();
         asks.IsHeard(proposal).ShouldBeFalse();
         vm.TakesTurnsWithoutName.ShouldBeFalse();
     }
@@ -733,6 +748,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeFalse();
         card.AwaitsYes.ShouldBeFalse();
         _brain.Asked.ShouldBe([InChatOne + "yes"], "with nothing proposed, a yes is only words to the brain");
@@ -750,6 +766,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldBe(
             "Chat ContentAutomatorX wants to run rm -rf dist, then git push. It deletes files and pushes to a remote.");
         PermissionCards(vm).Single().RiskLine.ShouldBe("Risky: deletes files and pushes to a remote");
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("a short command needs no wording");
     }
 
@@ -798,11 +815,13 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(Permitting("p2", subject: LongCommand + "\nexit 0"), CancellationToken.None);
         _teller.WarmUps.ShouldBe(2);
         vm.DenyCommand.Execute(PermissionCards(vm)[1]);
+        await SettleAsync();
         _teller.Rests.ShouldBe(0, "the teller is busy with the first card");
         _teller.Gate.SetResult();
 
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("It's on the card.", StringComparison.Ordinal));
         await Until(() => _teller.Rests == 1);
+        await SettleAsync();
         _teller.Asked.Count.ShouldBe(1, "the second card was answered before it was read out");
     }
 
@@ -873,6 +892,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         await Until(() => _teller.Rests == 1);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 

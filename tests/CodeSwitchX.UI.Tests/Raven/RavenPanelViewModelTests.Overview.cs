@@ -225,6 +225,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         summarizer.Asked.ShouldBeEmpty();
     }
 
@@ -253,6 +254,7 @@ public sealed partial class RavenPanelViewModelTests
         await TalkInAsync(vm, 0, "What's going on?");
 
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Retry fix waits on a test run.");
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Text.Contains("overloaded"), "the summarizer works out of sight");
     }
 
@@ -286,6 +288,7 @@ public sealed partial class RavenPanelViewModelTests
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldNotContain("Chat 0 itself");
         sent.ShouldNotContain("npm test");
+        await SettleAsync();
         vm.YardChat.IsWaiting.ShouldBeFalse();
     }
 
