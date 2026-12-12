@@ -632,6 +632,99 @@ public partial class GitHubListViewModelTests
         await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData(true)] // the first load's list comes in while the read again is on its way, which then fails
+    [InlineData(false)] // the read again fails, and the first load's list comes in after it
+    public async Task A_first_load_overtaken_by_a_read_again_that_failed_is_shown_after_all(bool firstLoadAnswersFirst)
+    {
+        // A large repository's first read is still on its way when a merge with an unknown outcome reads the list again, and GitHub, which
+        // just failed on the merge, fails on that read too (#472).
+        var firstLoad = new TaskCompletionSource<string?>();
+        var readAgain = new TaskCompletionSource<string?>();
+        _gh.PullRequestAnswers.AddRange([firstLoad, readAgain]);
+        var model = await OpenForMerge("b");
+        var first = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+
+        if (firstLoadAnswersFirst)
+        {
+            firstLoad.SetResult(PullRequestsOf(7));
+            await first;
+            Row(model).Item.Number.ShouldBe(9, "a newer read is on its way: the older list waits for what that one says");
+            model.PullRequests.IsRereading.ShouldBeTrue();
+            readAgain.SetResult(null);
+            await again;
+        }
+        else
+        {
+            readAgain.SetResult(null);
+            await again;
+            Row(model).Item.Number.ShouldBe(9, "nothing but the tile's preview has been read yet");
+            firstLoad.SetResult(PullRequestsOf(7));
+            await first;
+        }
+
+        await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
+        model.PullRequests.Rows.Select(r => r.Item.Number).ShouldBe([1, 2, 3, 4, 5, 6, 7], "the full list the first load read, not the tile's preview");
+        model.PullRequests.Count.ShouldBe(7);
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+    }
+
+    [Fact]
+    public async Task A_list_older_than_the_one_shown_stays_out_when_the_newest_read_failed()
+    {
+        var firstLoad = new TaskCompletionSource<string?>();
+        var readAgain = new TaskCompletionSource<string?>();
+        var readOnceMore = new TaskCompletionSource<string?>();
+        _gh.PullRequestAnswers.AddRange([firstLoad, readAgain, readOnceMore]);
+        var model = await OpenForMerge("b");
+        var first = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+        readAgain.SetResult(PullRequestsOf(3));
+        await again;
+        model.PullRequests.Rows.Count.ShouldBe(3);
+        var onceMore = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 3);
+        readOnceMore.SetResult(null);
+        await onceMore;
+
+        firstLoad.SetResult(PullRequestsOf(7)); // read before the three that are shown
+        await first;
+
+        model.PullRequests.Rows.Count.ShouldBe(3, "the rows are from a later read than this list");
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+    }
+
+    [Fact]
+    public async Task A_first_load_overtaken_by_a_read_again_that_came_through_stays_out()
+    {
+        var firstLoad = new TaskCompletionSource<string?>();
+        var readAgain = new TaskCompletionSource<string?>();
+        var readOnceMore = new TaskCompletionSource<string?>();
+        _gh.PullRequestAnswers.AddRange([firstLoad, readAgain, readOnceMore]);
+        var model = await OpenForMerge("b");
+        var first = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+        firstLoad.SetResult(PullRequestsOf(7)); // kept: the read again is still on its way
+        await first;
+        readAgain.SetResult(PullRequestsOf(3));
+        await again;
+        var onceMore = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 3);
+
+        readOnceMore.SetResult(null);
+        await onceMore;
+
+        model.PullRequests.Rows.Count.ShouldBe(3, "the first load's list was given up when a newer one came through");
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+    }
+
     [Fact]
     public async Task A_pull_closes_an_open_strip()
     {

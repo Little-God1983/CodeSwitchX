@@ -55,6 +55,12 @@ public partial class GitHubListViewModelTests
         /// <summary>The same for the pull request list, which stays unanswered unless a test answers it.</summary>
         public TaskCompletionSource<string?> PullRequestList { get; } = new();
 
+        /// <summary>
+        /// An answer of its own for each pull request list read, in the order the reads reach gh: the first read gets the first one. A read
+        /// beyond these gets <see cref="PullRequestList"/>, as every read does while this is empty.
+        /// </summary>
+        public List<TaskCompletionSource<string?>> PullRequestAnswers { get; } = [];
+
         public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["me"]));
 
         /// <summary>Set when a list read reaches gh, after <see cref="ListThread"/>.</summary>
@@ -81,15 +87,22 @@ public partial class GitHubListViewModelTests
                 return Task.FromResult<string?>(Graphql);
             }
 
+            int asked;
             lock (Asked)
             {
                 Asked.Add(arguments[0]);
+                asked = Asked.Count(a => a == arguments[0]);
             }
 
             ListThread = Environment.CurrentManagedThreadId;
             ListToken = ct;
             ListAsked.Set();
-            return arguments[0] == "pr" ? PullRequestList.Task : List.Task;
+            if (arguments[0] != "pr")
+            {
+                return List.Task;
+            }
+
+            return asked <= PullRequestAnswers.Count ? PullRequestAnswers[asked - 1].Task : PullRequestList.Task;
         }
     }
 

@@ -24,8 +24,14 @@ public sealed partial class GitHubListViewModel : ObservableObject
     private readonly CancellationTokenSource _stop = new();
     // 1 once a read has started: a tab is read once, however often it is shown.
     private int _started;
-    // Counts the reads started: only the newest one shows its rows and ends the loading (review of #414).
+    // Counts the reads started: only the newest one ends the loading, and an older one shows its rows only where the newest failed (review of #414, #472).
     private int _generation;
+    // The read the rows are from; 0 while they are the tile's preview. UI thread, as the two below.
+    private int _shown;
+    // The newest read, once it has failed: an older read's list that comes in after it is the last one read (#472).
+    private int _failed;
+    // The newest list that came in while a newer read was on its way, with the read it is from: shown if that newer read fails (#472).
+    private (GitHubList List, int? Stored, int Generation)? _kept;
     // The pull requests merged from the panel (#408); UI thread. A full list read before the merge still holds them.
     private readonly HashSet<int> _dropped = [];
 
@@ -64,6 +70,8 @@ public sealed partial class GitHubListViewModel : ObservableObject
     private bool _isLoading = true;
 
     public string? LoadingMessage => IsLoading ? "Loading the full list..." : null;
+
+    private const string FailedMessage = "Couldn't load the latest list. Showing what was last read.";
 
     public GitHubListViewModel(GitHubPill pill, GitHubReader reader, GitHubActivity activity, IUiDispatcher ui, TimeProvider time, ILogger logger)
     {
@@ -146,7 +154,8 @@ public sealed partial class GitHubListViewModel : ObservableObject
 
     /// <summary>
     /// The one read path: a first load and a read again both come here. A read started later wins: an older one that ends after it shows
-    /// nothing and leaves the loading line alone. <see cref="Loaded"/> completes when the first read ends, however it ended.
+    /// nothing and leaves the loading line alone, unless the later one fails (see <see cref="Show"/>). <see cref="Loaded"/> completes when
+    /// the first read ends, however it ended.
     /// </summary>
     /// <param name="mine">This read's number, taken where it was asked for.</param>
     private async Task ReadNewestAsync(int mine, CancellationToken ct)
@@ -215,18 +224,57 @@ public sealed partial class GitHubListViewModel : ObservableObject
 
     private void Show(GitHubList? all, int? stored, int generation)
     {
-        // A newer read is on its way: an older answer, which may hold a head from before a push, does not replace it.
-        if (_stop.IsCancellationRequested || generation != Volatile.Read(ref _generation))
+        if (_stop.IsCancellationRequested)
         {
             return;
         }
 
+        var newest = Volatile.Read(ref _generation);
+        if (generation != newest)
+        {
+            // A newer read was started: an older answer, which may hold a head from before a push, does not replace it. Its list is the
+            // last one read all the same if that newer read fails (#472): shown now where it has failed already, kept for it otherwise.
+            // An older read that failed says nothing, and neither does a list older than the rows.
+            if (all is null || generation <= _shown)
+            {
+                return;
+            }
+
+            if (_failed == newest)
+            {
+                Apply(all, stored, generation);
+                LoadMessage = FailedMessage;
+            }
+            else if (_kept is not { } kept || generation > kept.Generation)
+            {
+                _kept = (all, stored, generation);
+            }
+
+            return;
+        }
+
+        var older = _kept;
+        _kept = null;
         if (all is null)
         {
-            LoadMessage = "Couldn't load the latest list. Showing what was last read.";
+            _failed = generation;
+            if (older is { } last)
+            {
+                Apply(last.List, last.Stored, last.Generation);
+            }
+
+            LoadMessage = FailedMessage;
             return;
         }
 
+        Apply(all, stored, generation);
+    }
+
+    /// <summary>The rows, the count and the lines under them become the list's.</summary>
+    /// <param name="generation">The read the list is from.</param>
+    private void Apply(GitHubList all, int? stored, int generation)
+    {
+        _shown = generation;
         // A list at the limit keeps the count GraphQL gave (see TotalGiven). A pull request merged from the panel while the list was read
         // stays out of it (review of #408).
         var gone = all.Items.Count(item => _dropped.Contains(item.Number));
