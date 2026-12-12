@@ -98,6 +98,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _openMic.Downloads.ShouldBe(1);
         vm.MicMode.ShouldBe(MicMode.PushToTalk);
+        await SettleAsync();
         _openMic.Listening.ShouldBeNull();
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Warning && e.Text.Contains("no network"));
     }
@@ -203,6 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(6)); // past the second's too
         await TurnAsync(vm);
 
+        await SettleAsync();
         _brain.Asked.Count.ShouldBe(2);
         _brain.Asked[1].ShouldContain("And in chat seven?");
         vm.Log.ShouldNotContain(e => e.Text.Contains("Wohnzimmer"));
@@ -231,6 +233,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem();
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text == "One chat waits.");
     }
@@ -245,6 +248,7 @@ public sealed partial class RavenPanelViewModelTests
         var before = vm.Log.Count;
 
         await TurnAsync(vm);
+        await SettleAsync();
         vm.Log.Count.ShouldBe(before);
         _brain.Asked.ShouldBeEmpty();
 
@@ -269,6 +273,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(1)); // begun after the name ended
         await TurnAsync(vm);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("What's waiting on me?");
     }
 
@@ -292,6 +297,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.Count.ShouldBe(asked ? 2 : 1);
     }
 
@@ -342,6 +348,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(1));
         await TurnAsync(vm, answered: false);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem();
         voice.IsSpeaking.ShouldBeTrue();
     }
@@ -364,6 +371,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem();
     }
 
@@ -388,6 +396,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text == "One chat waits.");
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain(t => t.Contains("One chat waits."), "hushed as the rest began, so it is not said over it");
     }
 
@@ -434,6 +443,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldNotContain(q => q.Contains("agree with me"));
     }
 
@@ -455,6 +465,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("What's waiting on me?");
     }
 
@@ -496,6 +507,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TurnAsync(vm, answered: false);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
@@ -557,6 +569,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(RavenPanelViewModel.ContinueWindow + TimeSpan.FromSeconds(1)); // past the rest of the turn with the name (#219)
         said = "Yes.";
         await TurnAsync(vm);
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem();
 
         said = "Raven.";
@@ -601,6 +614,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions);
 
+        await SettleAsync();
         vm.Log.Count.ShouldBe(before);
     }
 
@@ -629,6 +643,7 @@ public sealed partial class RavenPanelViewModelTests
             _openMic.Hear(0f);
         }
 
+        await SettleAsync();
         vm.Log.Count(e => e.Kind == RavenLogKind.Warning && e.Text.StartsWith("No sound from")).ShouldBe(1);
     }
 
@@ -671,6 +686,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.State.ShouldBe(RavenState.AttendingPaused);
         vm.Caption.ShouldBe("Open mic paused");
+        await SettleAsync();
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
     }
 
@@ -685,6 +701,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.MicMode.ShouldBe(MicMode.OpenMic);
         vm.State.ShouldBe(RavenState.AttendingPaused);
+        await SettleAsync();
         vm.Log.Count(e => e.Kind == RavenLogKind.Warning).ShouldBe(1);
 
         await vm.TapMic(TalkInput.MicButton);
@@ -707,6 +724,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await vm.ReleaseMicAsync(TalkInput.Hotkey);
 
+        await SettleAsync();
         _recorder.Received(1).Stop();
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.You);
         _openMic.Listening.ShouldBe(Headset.Id, "the late release must not pause Open mic");
@@ -761,6 +779,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(opening);
 
         vm.State.ShouldBe(RavenState.AttendingPaused);
+        await SettleAsync();
         vm.Log.Count(e => e.Kind == RavenLogKind.Warning).ShouldBe(1);
     }
 
@@ -772,6 +791,7 @@ public sealed partial class RavenPanelViewModelTests
 
         HearFor(0.02f, seconds: 1); // heard
         HearFor(0f, seconds: 11); // a mute key: exact zeros
+        await SettleAsync();
         vm.Log.Count(e => e.Kind == RavenLogKind.Warning && e.Text == $"{Headset.Name} stopped sending sound. Check that it isn't muted or gone to sleep.")
             .ShouldBe(1);
 
@@ -804,6 +824,7 @@ public sealed partial class RavenPanelViewModelTests
         HearFor(0f, seconds: 3);
         HearFor(0.02f, seconds: 1); // the Bluetooth headset has switched to its microphone
 
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Text.StartsWith("No sound from"));
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Note && e.Text.StartsWith($"{Headset.Name} took a moment to start sending sound."));
     }
@@ -886,6 +907,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.EndTurn(old);
         _openMic.Fail(old);
 
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Attending);
         vm.Log.Count.ShouldBe(before);
         _openMic.Listening.ShouldBe(Desk.Id);
@@ -916,6 +938,7 @@ public sealed partial class RavenPanelViewModelTests
         var stops = player.Stops;
 
         _openMic.Speak(); // the TV, as far as anyone knows yet
+        await SettleAsync();
         voice.IsSpeaking.ShouldBeTrue();
         vm.State.ShouldBe(RavenState.Speaking);
         _openMic.EndTurn();
@@ -925,6 +948,7 @@ public sealed partial class RavenPanelViewModelTests
         voice.IsSpeaking.ShouldBeFalse();
         await Until(() => player.Stops > stops);
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         _brain.Sent.ShouldNotContain(q => q.Contains("stop", StringComparison.OrdinalIgnoreCase), "a stop is the app's: it goes to no brain (#250)");
         await WithinAsync(vm.PendingFollowUp);
     }
@@ -949,6 +973,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem("the stop went to no brain");
         _speech.Spoken.Count.ShouldBe(said, "nothing is said after a stop");
         vm.Log.Skip(lines).ShouldNotContain(e => e.Kind == RavenLogKind.You, "nothing is written for it");
@@ -969,6 +994,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem("the stop went to no brain");
         vm.TakesTurnsWithoutName.ShouldBeFalse("after a stop the room's next words need the name");
     }
@@ -1004,6 +1030,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TurnAsync(vm);
 
+        await SettleAsync();
         voice.IsSpeaking.ShouldBeTrue();
         player.Stops.ShouldBe(stops);
         _brain.Asked.ShouldHaveSingleItem();
@@ -1062,6 +1089,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("a", SessionState.Working, SessionState.Idle);
         _time.Advance(TrafficWatcher.NewsGrace);
         await Until(() => _teller.Asked.Count == 1);
+        await SettleAsync();
         vm.TakesTurnsWithoutName.ShouldBeFalse();
 
         _openMic.Speak();
@@ -1091,11 +1119,13 @@ public sealed partial class RavenPanelViewModelTests
         var vm = await NewOpenMicVmAsync();
 
         vm.MicMode = MicMode.OpenMic;
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Idle);
         vm.Caption.ShouldBe("Downloading Open mic's models…");
 
         _openMic.DownloadGate.SetResult();
         await Until(() => vm.Caption == "Starting Open mic…");
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Idle);
 
         _openMic.StartGate.SetResult();
@@ -1115,6 +1145,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.LoseTurn();
         await WithinAsync(vm.PendingTranscriptions);
 
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Attending);
         vm.Log.Count.ShouldBe(before);
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
@@ -1132,6 +1163,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _openMic.Hear(0.2f);
 
+        await SettleAsync();
         dispatcher.StatePosts.ShouldBe(before + 1);
         vm.Level.ShouldBeGreaterThan(0);
     }
@@ -1150,6 +1182,7 @@ public sealed partial class RavenPanelViewModelTests
             _openMic.Hear(0.05f + (i % 2 * 0.00001f)); // an idle room: the same level, give or take nothing
         }
 
+        await SettleAsync();
         changes.ShouldBe(1);
     }
 
@@ -1246,6 +1279,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.PreferredMicMode.ShouldBe(MicMode.PushToTalk);
         vm.MicMode.ShouldBe(MicMode.PushToTalk);
+        await SettleAsync();
         _openMic.Started.ShouldBeEmpty();
     }
 
