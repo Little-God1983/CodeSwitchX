@@ -502,7 +502,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(Asking(new ChatQuestion("Should I also update the docs?", null, [], false)), CancellationToken.None);
         await GraceAsync(vm);
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.Count.ShouldBe(said, "nothing is said between the read-back and the user's answer");
         Type(vm, "Yes.");
         await WithinAsync(held);

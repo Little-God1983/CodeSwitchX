@@ -98,11 +98,26 @@ public sealed partial class RavenPanelViewModelTests
     private static async Task WithinAsync(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(5));
 
     /// <summary>
-    /// The panel thread runs what is queued for it (the panel's code after an <c>await</c>, the posts of other threads),
-    /// as the app's UI thread has long done before anyone looks. A check that nothing happened comes after it: right
-    /// after a synchronous action, what the panel would do wrongly one <c>await</c> later has not run yet (#468).
+    /// The panel thread runs what is already queued for it (the panel's code after an <c>await</c>, what was posted to it
+    /// before), as the app's UI thread has long done before anyone looks. A check that nothing happened comes after it:
+    /// right after a synchronous action, what the panel would do wrongly one <c>await</c> later has not run yet (#468).
+    /// Work still on a pool thread (the voice's loop, a <c>Task.Run</c>) is not waited for; a check of what was, or was
+    /// not, said uses <see cref="SettleVoiceAsync"/>.
     /// </summary>
     private static async Task SettleAsync() => await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+    /// <summary>
+    /// For a check of what was, or was not, said: the panel thread runs what is queued, so a text the panel would say is
+    /// handed to the voice; the voice says on its pool thread what it was given; and the panel thread takes what the voice
+    /// posted back on its way (#468). Not for a test that holds the voice (<see cref="FakeSpeech.Gate"/> set): it would
+    /// wait for the gate.
+    /// </summary>
+    private async Task SettleVoiceAsync()
+    {
+        await SettleAsync();
+        await WithinAsync(_voice.WhenQuietAsync());
+        await SettleAsync();
+    }
 
     /// <summary>A device notification, and the settle time after which the panel lists the devices again.</summary>
     private void DevicesChange()
