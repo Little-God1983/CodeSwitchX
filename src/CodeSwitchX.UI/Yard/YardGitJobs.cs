@@ -132,7 +132,7 @@ public sealed class YardGitJobs
             var pull = await _puller.PullAsync(checkout, branch, name, CancellationToken.None, _ => StillFreeAsync(chatIsWorking)).ConfigureAwait(false);
             return new GitJobOutcome(checkout, name, pull.Succeeded, pull.Succeeded ? pull.Text : $"Pull stopped: {pull.Text}",
                 PulledBranch: pull.Succeeded ? branch : null);
-        }, "Pull stopped: something went wrong. See the log.");
+        }, () => "Pull stopped: something went wrong. See the log.");
 
     /// <summary>
     /// Merges pull request <paramref name="number"/> on GitHub (#408) and, given <paramref name="pullBranch"/>, then switches the checkout to it
@@ -149,6 +149,11 @@ public sealed class YardGitJobs
             return Task.CompletedTask;
         }
 
+        // Merge and pull whose merge may have gone through pulls nothing, as nobody knows whether there is anything to pull, and says so:
+        // a row that then leaves the list would look like the whole of it was done (#472). A refusal merged nothing, so no pull is missing.
+        var notPulled = pullBranch is null ? string.Empty : " Nothing was pulled.";
+        // A job that threw inside the pull may have switched or pulled: only one that threw before it says that nothing was.
+        var pulling = false;
         return Run(checkout, key, tree, name, $"Merging #{number}…", "A merge", async () =>
         {
             var merge = await _merger.MergeAsync(repo, account, number, baseBranch, headSha, CancellationToken.None).ConfigureAwait(false);
@@ -162,8 +167,8 @@ public sealed class YardGitJobs
             {
                 // One that may have merged is read again in the open panel too: "if the pull request is still listed" is said of that list, and
                 // the Yard's own read reaches only the pills (#469).
-                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}", ChangedGitHub: merge.Unknown || merge.Moved,
-                    Reread: merge.Unknown || merge.Moved);
+                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}{(merge.Unknown ? notPulled : string.Empty)}",
+                    ChangedGitHub: merge.Unknown || merge.Moved, Reread: merge.Unknown || merge.Moved);
             }
 
             var merged = merge.AlreadyMerged ? $"#{number} was merged already" : $"Merged #{number}";
@@ -172,18 +177,20 @@ public sealed class YardGitJobs
                 return new GitJobOutcome(checkout, name, true, $"{merged}.", number, ChangedGitHub: true);
             }
 
+            Volatile.Write(ref pulling, true);
             var pull = await _puller.PullAsync(checkout, pullBranch, name, CancellationToken.None, _ => StillFreeAsync(chatIsWorking), leavePushedOnly: true)
                 .ConfigureAwait(false);
             return pull.Succeeded
                 ? new GitJobOutcome(checkout, name, true, $"{merged}. {pull.Text}", number, ChangedGitHub: true, PulledBranch: pullBranch)
                 : new GitJobOutcome(checkout, name, false, $"{merged}, but didn't {(onPullBranch ? "pull" : "switch")}: {pull.Text}", number, ChangedGitHub: true);
-        }, $"#{number} may or may not be merged: something went wrong. See the log and GitHub.", fromMerge: true);
+        }, () => $"#{number} may or may not be merged: something went wrong. See the log and GitHub.{(Volatile.Read(ref pulling) ? string.Empty : notPulled)}",
+            fromMerge: true);
     }
 
     /// <param name="what">"A pull", "A merge": for the log, which names no repository.</param>
-    /// <param name="failed">What the panel says when the job threw.</param>
+    /// <param name="failed">What the panel says when the job threw, asked for then.</param>
     /// <param name="fromMerge">A merge job: one that threw may have merged.</param>
-    private Task Run(string checkout, string? checkoutKey, string? checkoutTree, string name, string running, string what, Func<Task<GitJobOutcome>> work, string failed, bool fromMerge = false)
+    private Task Run(string checkout, string? checkoutKey, string? checkoutTree, string name, string running, string what, Func<Task<GitJobOutcome>> work, Func<string> failed, bool fromMerge = false)
     {
         var key = Key(checkoutKey ?? checkout);
         var tree = Key(checkoutTree ?? checkout);
@@ -207,7 +214,7 @@ public sealed class YardGitJobs
             {
                 // The type only: a message could carry a path, a branch or a repository's name.
                 _logger.LogWarning("{Job} from the Yard failed: {ExceptionType}", what, ex.GetType().Name);
-                outcome = new GitJobOutcome(checkout, name, false, failed, ChangedGitHub: fromMerge, Key: key, Tree: tree, Reread: fromMerge);
+                outcome = new GitJobOutcome(checkout, name, false, failed(), ChangedGitHub: fromMerge, Key: key, Tree: tree, Reread: fromMerge);
             }
 
             _logger.LogInformation("{Job} from the Yard ended: {Succeeded}", what, outcome.Succeeded);
