@@ -24,7 +24,8 @@ public sealed partial class GitHubListViewModel : ObservableObject
     private readonly CancellationTokenSource _stop = new();
     // 1 once a read has started: a tab is read once, however often it is shown.
     private int _started;
-    // Counts the reads started: only the newest one ends the loading, and an older one shows its rows only where the newest failed (review of #414, #472).
+    // Counts the reads started: the newest one shows its rows and ends the loading. Where it failed, an older one shows its rows instead, and
+    // ends the loading if it is still on its way then (review of #414, #472).
     private int _generation;
     // The read the rows are from; 0 while they are the tile's preview. UI thread, as the two below.
     private int _shown;
@@ -187,12 +188,12 @@ public sealed partial class GitHubListViewModel : ObservableObject
         {
             _ui.Post(() =>
             {
-                // An older read still on its way whose list would be shown: one newer than the rows.
-                bool olderToCome;
+                // Another read still on its way whose list would be shown: one newer than the rows.
+                bool moreToCome;
                 lock (_reading)
                 {
                     _reading.Remove(mine);
-                    olderToCome = _reading.Any(read => read > _shown);
+                    moreToCome = _reading.Any(read => read > _shown);
                 }
 
                 var newest = Volatile.Read(ref _generation);
@@ -200,10 +201,10 @@ public sealed partial class GitHubListViewModel : ObservableObject
                 {
                     // Where it failed and an older read is still on its way, that one's list is shown when it comes (#472): the loading
                     // line stays until then, so the rows do not change without a word.
-                    IsLoading = _failed == mine && olderToCome;
+                    IsLoading = _failed == mine && moreToCome;
                     IsRereading = false;
                 }
-                else if (_failed == newest && !olderToCome)
+                else if (_failed == newest && !moreToCome)
                 {
                     IsLoading = false;
                 }
