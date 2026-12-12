@@ -53,6 +53,7 @@ public sealed partial class RavenPanelViewModelTests
         Gap();
         Gap();
 
+        await SettleAsync();
         _sounds.Ids.ShouldBe(["marimba-rise"], "chat 1's sound before its line; what Raven said in words is not sounded after");
     }
 
@@ -76,6 +77,7 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
         Gap();
         Gap();
+        await SettleAsync();
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise"], "chat 1's, then chat 5's; chat 2's was said");
     }
 

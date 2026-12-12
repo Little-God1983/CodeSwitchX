@@ -84,6 +84,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
         Lines(vm).ShouldContain((RavenLogKind.Raven, "One chat waits."));
     }
@@ -118,6 +119,7 @@ public sealed partial class RavenPanelViewModelTests
         else
         {
             await GraceAsync(vm);
+            await SettleAsync();
             SpokenSince(before).ShouldBeEmpty("a key, muted: the card is only shown");
         }
     }
@@ -136,6 +138,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         vm.CurrentChat.Unread.ShouldBe(0);
     }
 
@@ -155,6 +158,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Pause.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var rest = vm.Log.Single(e => e.Text.StartsWith("There are two chats.", StringComparison.Ordinal));
         rest.Said.ShouldBeFalse("the voice was muted: it only wrote it");
         rest.IsUnread.ShouldBeTrue();
@@ -211,6 +215,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await GraceAsync(vm);
 
+        await SettleAsync();
         SpokenSince(before).ShouldNotContain("Which fruit", Case.Sensitive, "muted before it was read: only shown");
     }
 
@@ -237,6 +242,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Pause.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var rest = vm.Log.Single(e => e.Text.StartsWith("There are two chats.", StringComparison.Ordinal));
         rest.Said.ShouldBeFalse("the answer was hushed by muting: it only wrote it");
         rest.IsUnread.ShouldBeTrue();

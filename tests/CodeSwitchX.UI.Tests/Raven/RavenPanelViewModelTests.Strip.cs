@@ -84,6 +84,7 @@ public sealed partial class RavenPanelViewModelTests
         three.IsNewsPulsing.ShouldBeTrue();
         vm.TogglePanelCommand.Execute(null);
         (three.Unread, three.IsWaitingUnseen, three.IsNewsPulsing).ShouldBe((0, false, false));
+        await SettleAsync();
         three.IsWaiting.ShouldBeTrue("the card still waits for its answer");
     }
 
@@ -133,6 +134,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.OpenChatCommand.Execute(vm.ActivityChat);
 
         vm.SelectedChat.ShouldBe(vm.ActivityChat);
+        await SettleAsync();
         ChatNumbered(vm, 3).Unread.ShouldBe(1, "Activity opens no chat: its cards are answered in their own");
     }
 
@@ -164,6 +166,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SelectedChat = three; // as the chat hotkey does, which leaves Raven collapsed
 
+        await SettleAsync();
         (three.Unread, three.IsWaitingUnseen).ShouldBe((1, true), "collapsed, nothing shows the chat");
         vm.IsOpen = true;
         (three.Unread, three.IsWaitingUnseen).ShouldBe((0, false));
@@ -179,6 +182,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "How many chats run?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.YardChat.Unread.ShouldBe(0);
         vm.YardChat.IsNewsPulsing.ShouldBeFalse();
     }
@@ -211,6 +215,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         vm.Log.ShouldNotContain(e => e.Chat == ChatNumbered(vm, 3));
+        await SettleAsync();
         ChatNumbered(vm, 3).IsWaiting.ShouldBeTrue("the card still waits for its answer");
     }
     // Review round 2 of #175: a collapsed switch cleared the marks at once, though its catch-up could still be dropped.
@@ -222,9 +227,11 @@ public sealed partial class RavenPanelViewModelTests
         var two = ChatNumbered(vm, 2);
 
         vm.SelectedChat = two;
+        await SettleAsync();
         two.Unread.ShouldBe(2, "the catch-up waits for the floor; nothing is said yet");
         vm.SelectedChat = ChatNumbered(vm, 3);
 
+        await SettleAsync();
         two.Unread.ShouldBe(2);
         _teller.Asked.ShouldBeEmpty();
     }
@@ -266,6 +273,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 3);
         vm.SelectedChat = two;
         await GraceAsync(vm);
+        await SettleAsync();
         _teller.Asked.ShouldHaveSingleItem("no catch-up repeats what the digest said");
     }
 
@@ -317,6 +325,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.Log.Last().Text.ShouldBe("Run npm test in ContentAutomatorX? Say yes.");
         chat.Unread.ShouldBe(1, "written, not said");
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -355,6 +364,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         var answer = vm.Log.Single(e => e.Kind == RavenLogKind.Raven && e.Text == "You have one chat waiting.");
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("one chat waiting"), "the user is talking");
         answer.Chat.Unread.ShouldBe(1, "written, not said");
     }
@@ -388,6 +398,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         await Until(() => vm.YardChat.Unread == 1);
+        await SettleAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("Four", StringComparison.Ordinal));
     }
 
@@ -488,6 +499,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         asks.IsHeard(proposal).ShouldBeFalse();
         await Until(() => chat.Unread == 1);
     }
@@ -509,6 +521,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
         vm.YardChat.Unread.ShouldBe(1);
     }
@@ -562,6 +575,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingHeardCheck);
 
         _teller.Asked.ShouldContain(q => q.StartsWith("Catch-up:", StringComparison.Ordinal));
+        await SettleAsync();
         two.Unread.ShouldBe(2, "the answer only written and the card are still to be read");
         two.IsWaitingUnseen.ShouldBeTrue("the card blinks until it is read");
     }
@@ -612,6 +626,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         two.Unread.ShouldBe(2, "the news line, and the digest's own line, neither heard to its end");
     }
 
@@ -691,6 +706,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         _teller.Asked.ShouldNotContain(q => q.StartsWith("Catch-up:", StringComparison.Ordinal), "the stale line is never said, the fresh one was");
         two.Unread.ShouldBe(1);
     }
@@ -728,6 +744,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         _teller.Asked.ShouldNotContain(q => q.StartsWith("Catch-up:", StringComparison.Ordinal));
         two.Unread.ShouldBe(0);
     }
@@ -811,6 +828,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         vm.PulseTimers.ShouldBe(before);
     }
 }

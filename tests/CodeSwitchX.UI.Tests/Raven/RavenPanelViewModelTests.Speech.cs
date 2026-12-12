@@ -54,6 +54,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => _speech.Spoken.Count == 1);
         _speech.Spoken.ShouldBe(["Two chats wait."]);
+        await SettleAsync();
         vm.PendingAnswers.IsCompleted.ShouldBeFalse("the turn has not ended");
         _brain.Ending.SetResult();
         await WithinAsync(vm.PendingAnswers);
@@ -185,6 +186,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldBe([(RavenLogKind.Note, "Raven's voice stopped getting ready.")]);
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Loading, "loading the model"));
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Ready));
+        await SettleAsync();
         Lines(vm).ShouldBe([(RavenLogKind.Note, "Raven's voice stopped getting ready.")], "a later load of a voice on disk is quiet");
     }
     [WpfFact]
@@ -206,6 +208,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Loading, "loading the model"));
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Ready));
+        await SettleAsync();
         Lines(vm).ShouldBeEmpty();
 
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Failed, "CUDA is not available"));

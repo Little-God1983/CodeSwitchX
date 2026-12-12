@@ -68,6 +68,7 @@ public sealed partial class RavenPanelViewModelTests
         card.Outcome.ShouldBe("Answered: Banana");
         vm.OpenQuestions.ShouldBe(0);
         vm.ChooseOptionCommand.Execute(card.Questions[0].Options[0]);
+        await SettleAsync();
         card.Questions[0].Options[0].IsChosen.ShouldBeFalse("an answered card takes no more clicks");
     }
 
@@ -82,6 +83,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.ChooseOptionCommand.Execute(card.Questions[0].Options[0]);
         vm.ChooseOptionCommand.Execute(card.Questions[1].Options[0]);
         vm.ChooseOptionCommand.Execute(card.Questions[1].Options[1]);
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("nothing goes before Send");
         vm.ChooseOptionCommand.Execute(card.Questions[0].Options[1]);
         card.Questions[0].Options.Select(o => o.IsChosen).ShouldBe([false, true], "a question that takes one option keeps the last one clicked");
@@ -104,6 +106,7 @@ public sealed partial class RavenPanelViewModelTests
         card.CanSend.ShouldBeFalse();
         vm.SendAnswersCommand.Execute(card);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
     }
 
@@ -262,6 +265,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await GraceAsync(vm);
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
         Card(vm).IsOpen.ShouldBeTrue();
     }
@@ -275,6 +279,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await GraceAsync(vm);
 
+        await SettleAsync();
         _speech.Spoken.ShouldBeEmpty();
         Card(vm).IsOpen.ShouldBeTrue();
     }
@@ -299,6 +304,7 @@ public sealed partial class RavenPanelViewModelTests
 
         string.Join(" ", _speech.Spoken).ShouldStartWith("Chat ContentAutomatorX wants to know: Which fruit?");
         _speech.Spoken[^1].ShouldBe("Chat ContentAutomatorX finished.");
+        await SettleAsync();
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines!.Select(l => l.SessionId).ShouldBe(["b"], "the card tells that the chat needs the user");
     }
 
