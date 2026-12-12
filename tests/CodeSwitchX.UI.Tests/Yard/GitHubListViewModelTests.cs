@@ -71,6 +71,15 @@ public partial class GitHubListViewModelTests
         /// <summary>The kind of each list read, in the order they reached gh: "issue" or "pr".</summary>
         public List<string> Asked { get; } = [];
 
+        /// <summary>How many list reads of the kind have reached gh. Under the lock the reads add with: a test polls this while a read is on its way.</summary>
+        public int AskedCount(string kind)
+        {
+            lock (Asked)
+            {
+                return Asked.Count(a => a == kind);
+            }
+        }
+
         /// <summary>The token the last list read was given.</summary>
         public CancellationToken ListToken { get; private set; }
 
