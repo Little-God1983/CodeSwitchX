@@ -181,6 +181,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         _brain.Asked.Count.ShouldBe(2, "both went to the brain: the offer was let go");
     }
@@ -224,6 +225,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         _brain.Asked.ShouldHaveSingleItem();
     }
@@ -957,6 +959,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "stop");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.Count.ShouldBe(2);
         _brain.Sent[^1].ShouldEndWith("stop");
     }
@@ -990,6 +993,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "stop");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldEndWith("stop");
     }
 

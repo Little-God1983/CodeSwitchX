@@ -102,6 +102,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Thanks");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldBe([
             Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nOpen it",
             "Thanks",
@@ -125,6 +126,7 @@ public sealed partial class RavenPanelViewModelTests
         await HoldAsync(vm);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe([Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nopen it"]);
     }
 
@@ -146,6 +148,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "thanks");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe([
             Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you.]\nopen the one that needs me\nin the Cab",
             "thanks",
@@ -169,6 +172,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe([
             Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you; DiffusionNexus, chat \"Speed up the loader\" (chat id c): finished.]\nwhat now?",
         ]);
@@ -308,6 +312,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromMilliseconds(100));
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _teller.Asked.ShouldHaveSingleItem();
     }
 

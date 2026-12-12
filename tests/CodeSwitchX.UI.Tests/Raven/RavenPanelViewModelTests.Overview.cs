@@ -313,6 +313,7 @@ public sealed partial class RavenPanelViewModelTests
         summarizer.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Retry fix waits on a test run.");
     }
 

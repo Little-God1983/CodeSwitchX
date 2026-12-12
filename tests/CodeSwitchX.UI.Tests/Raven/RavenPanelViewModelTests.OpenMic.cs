@@ -174,6 +174,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions);
 
+        await SettleAsync();
         vm.Log.Count.ShouldBe(before);
         vm.CurrentChat.ShouldBe(chat);
         _brain.Asked.ShouldBeEmpty();
