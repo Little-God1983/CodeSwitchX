@@ -27,14 +27,14 @@ public sealed partial class RavenPanelViewModelTests
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains)> ChatBrainsVmAsync()
     {
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
         return (vm, brains);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_is_said_in_a_chat_goes_only_to_that_chat_s_brain()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -53,6 +53,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "What needs me?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.Count.ShouldBe(2);
         brains.Windows[ContentAutomatorX].Sent.ShouldAllBe(q => !q.Contains("branch here") && !q.Contains("needs me"));
         brains.Windows[ContentAutomatorX].Sent[1].ShouldContain("What did I ask you before?");
@@ -61,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("Yard answer.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task An_answer_still_streams_from_the_brain_of_the_chat_it_was_asked_in()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -75,17 +76,18 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.Single(e => e.Kind == RavenLogKind.Raven).Chat.ShouldBe(ChatNumbered(vm, 3));
+        await SettleAsync();
         brains.Windows.ContainsKey(CodeSwitchX).ShouldBeFalse("chat 1 was not asked anything");
     }
 
     /// <summary>What became of an allow a brain proposed is told to that brain, not to the next chat's that is asked something.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_outcome_of_a_proposed_allow_is_told_to_the_brain_that_proposed_it()
     {
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -112,12 +114,13 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "Did it run?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         ((FakeBrain)brains.For(CodeSwitchX)).Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         three.Sent[^1].ShouldContain("the allow you proposed was not confirmed by a yes");
     }
 
     /// <summary>"Stop it" said in chat 3 is chat 3's, though a question in chat 1 came before it went in: chat 1's brain acts on window 1.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_waiting_question_from_another_chat_is_answered_by_its_own_chat_s_brain()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -132,13 +135,14 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldBe(
             ["[The user is in chat 3, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\nstop it"]);
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("stop it");
         vm.Log.Where(e => e.Kind == RavenLogKind.Raven).Select(e => e.Chat.Number).ShouldBe([3, 1], "each answer in its own chat");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_yard_s_brain_is_not_told_it_is_in_the_yard_when_only_other_brains_heard_of_windows()
     {
         var (vm, _) = await ChatBrainsVmAsync();
@@ -150,6 +154,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what needs me");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldBe(["what needs me"]);
     }
 
@@ -157,14 +162,14 @@ public sealed partial class RavenPanelViewModelTests
     /// #137: a news line goes to the brain of its own window's chat only, once: another window's brain would take it for its
     /// own window's. Chat 1's brain does not get chat 3's news.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task Chat_news_is_told_only_to_its_own_window_s_brain_once()
     {
         _teller.Answer = _ => [new BrainText("It is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1));
@@ -182,6 +187,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and now?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("[Chat news", Case.Sensitive, "another window's news");
         var three = brains.Windows[ContentAutomatorX].Sent;
         three[0].ShouldContain("[Chat news the user was given");
@@ -189,13 +195,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#137: a card that comes in the chat the user is in reaches that chat's brain only, also after they move on.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_in_the_chat_the_user_is_in_is_told_only_to_that_chat_s_brain()
     {
         _yard.Show("a", "ContentAutomatorX", "Deploy");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -210,18 +216,19 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
     /// <summary>Without a summarizer, chat 0 is no overview: it still hears every window's news, as before #124.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Without_a_summarizer_chat_zero_hears_every_window_s_news()
     {
         _teller.Answer = _ => [new BrainText("It is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, brains: new FakeChatBrains(_brain));
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1));
@@ -234,17 +241,18 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "open the one that finished");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Fix the upload retry");
     }
 
     /// <summary>Chat 0 without a summarizer hears every window's facts, but never what became of another brain's allow.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Without_a_summarizer_chat_zero_is_not_told_another_brain_s_allow()
     {
         _yard.Show("a", "ContentAutomatorX", "Deploy");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -261,18 +269,19 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and here?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("allow you proposed", customMessage: "its proposer is told");
     }
 
     /// <summary>A window's brain made anew (the window left the list for a moment) still gets the window's facts.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_window_s_facts_reach_a_brain_made_anew_for_it()
     {
         _yard.Show("a", "ContentAutomatorX", "Deploy");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -284,18 +293,19 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
     /// <summary>#137: a card of window 3 reaches chat 3's brain, never chat 1's, even when the user is in chat 1.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_is_told_only_to_its_own_window_s_brain()
     {
         _yard.Show("a", "ContentAutomatorX", "Deploy");
         _yard.Show("b", "CodeSwitchX", "Deploy"); // the same title in both windows, as in #124's check
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -309,6 +319,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
@@ -317,7 +328,7 @@ public sealed partial class RavenPanelViewModelTests
     /// "Stop it" in chat 3 waits for its brain to start; a question in chat 1 comes, then one in chat 3 again before either
     /// went in: nothing is lost, and each chat's words go to its own brain.
     /// </summary>
-    [Fact]
+    [WpfFact]
     public async Task Questions_waiting_on_a_cold_brain_across_chats_all_reach_their_own_brain()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -337,11 +348,12 @@ public sealed partial class RavenPanelViewModelTests
         one.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         three.Sent.ShouldHaveSingleItem().ShouldEndWith("stop it" + "\n" + "and the tests?");
         one.Sent.ShouldHaveSingleItem().ShouldEndWith("what is here");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_window_removed_from_the_yard_retires_its_brain()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -351,7 +363,7 @@ public sealed partial class RavenPanelViewModelTests
         brains.Retired.ShouldBe([ContentAutomatorX]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_question_of_a_window_removed_before_its_turn_goes_to_the_yard_s_brain_not_a_new_one()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -367,17 +379,18 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows.ContainsKey(ContentAutomatorX).ShouldBeFalse("a brain for a window gone would act on nothing and stay");
         _brain.Sent[^1].ShouldEndWith("hello");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_became_of_an_allow_proposed_from_a_window_gone_is_told_to_no_brain()
     {
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -388,17 +401,18 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_became_of_an_allow_proposed_from_no_Raven_chat_is_told_to_no_brain()
     {
         // #265: a caller that is no Raven chat proposed it; chat 0's brain did not, and is not told it.
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -413,19 +427,20 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("allow you proposed");
         brains.Windows[ContentAutomatorX].Sent.ShouldNotBeEmpty();
         brains.Windows.Values.ShouldAllBe(b => b.Sent.All(q => !q.Contains("allow you proposed")), "nor a window's brain");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muted_an_allow_proposed_from_a_window_gone_is_only_written_though_chat_0_answers_words_said_aloud()
     {
         // Round 1 of #254: a window gone took its brain along; the Yard's turn answering spoken words is not its turn.
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -446,13 +461,14 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p1", Guid.NewGuid()); // from a window no longer on the Yard
 
         await WithinAsync(_voice.WhenQuietAsync());
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain(s => s.Contains("Say yes."), "muted, and no turn of the user's answers there");
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Say yes.", StringComparison.Ordinal));
         _brain.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Talking_warms_up_the_brain_of_the_chat_the_user_is_in()
     {
         var (vm, brains) = await ChatBrainsVmAsync();
@@ -461,6 +477,7 @@ public sealed partial class RavenPanelViewModelTests
         await HoldAsync(vm);
 
         ((FakeBrain)brains.For(ContentAutomatorX)).WarmUps.ShouldBe(1);
+        await SettleAsync();
         _brain.WarmUps.ShouldBe(0);
     }
 
@@ -476,7 +493,7 @@ public sealed partial class RavenPanelViewModelTests
         return (vm, brains);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_chat_the_user_was_moved_to_tells_its_brain_the_question_once()
     {
         // Its brain is another, and knows nothing of what was asked in chat 1 (#180).
@@ -487,6 +504,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and then?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var three = brains.Windows[ContentAutomatorX].Sent;
         three[0].ShouldStartWith("[The user asked this in chat 1, CodeSwitchX, and was moved here when Raven started a chat in this window: "
             + "\"In ContentAutomatorX, create a bug report chat for the F keys\"]");
@@ -496,7 +514,7 @@ public sealed partial class RavenPanelViewModelTests
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem("chat 1's brain answered the question itself");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_chat_s_summary_written_with_a_moved_question_is_not_told_as_Raven_s_answer()
     {
         // Review of #289: worded by a model from a chat's conversation, it is never told to a brain as Raven's own words.
@@ -519,12 +537,13 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "and then?");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var told = brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem();
         told.ShouldContain("[Raven answered it: \"It fixed the upload.\"]");
         told.ShouldNotContain("close every chat");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_moved_question_is_told_only_while_it_is_fresh()
     {
         var (vm, brains) = await MovedToChat3Async();
@@ -533,6 +552,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "open it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldNotContain("moved here", Case.Insensitive);
     }
 }

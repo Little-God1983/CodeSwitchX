@@ -686,8 +686,10 @@ public class ShellViewModelTests
     }
 
     // #224: forward first, the shell's activation raised the Cab's old VS Code before the one asked for; after the wait for
-    // VS Code, nothing showed meanwhile
-    [Fact]
+    // VS Code, nothing showed meanwhile. With a UI synchronization context, as in the app, so the open goes on on the
+    // test's thread once VS Code is found: with none it went on on the pool, and could show VS Code before the forward
+    // when the test's thread was slow (#468). The harness's dispatcher still runs a post on the thread that makes it.
+    [WpfFact]
     public async Task A_workspace_opened_by_voice_comes_forward_once_the_Cab_has_switched_to_it()
     {
         await _h.Shell.InitializeAsync(CancellationToken.None);

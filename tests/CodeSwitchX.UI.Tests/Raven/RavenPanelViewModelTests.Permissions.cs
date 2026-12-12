@@ -23,7 +23,7 @@ public sealed partial class RavenPanelViewModelTests
     private static List<ChatAskCard> PermissionCards(RavenPanelViewModel vm) =>
         vm.Log.Where(e => e.Kind == RavenLogKind.Permission).Select(e => e.Ask!).ToList();
 
-    [Fact]
+    [WpfFact]
     public async Task A_permission_prompt_is_shown_said_in_a_line_and_allowed_by_a_click()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -47,7 +47,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.OpenQuestions.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Deny_tells_the_chat_and_lets_it_carry_on()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -61,7 +61,7 @@ public sealed partial class RavenPanelViewModelTests
         card.Outcome.ShouldBe("Denied. The chat carries on without it.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_prompt_answered_in_VS_Code_closes_its_card()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -80,7 +80,7 @@ public sealed partial class RavenPanelViewModelTests
         (await held).ShouldNotBeNull().Outcome.ShouldBe(ChatAskOutcome.AnsweredInVsCode, "a closed card takes no more clicks");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Answer_in_VS_Code_leaves_the_prompt_to_the_chat_s_tab()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -95,7 +95,7 @@ public sealed partial class RavenPanelViewModelTests
         card.AskedInVsCode.ShouldBeTrue("a permission card says it in its box too");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_main_agent_and_a_sub_agent_asking_at_once_get_a_card_each_answered_apart()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -109,13 +109,14 @@ public sealed partial class RavenPanelViewModelTests
         vm.DenyCommand.Execute(cards[1]);
 
         await WithinAsync(sub);
+        await SettleAsync();
         main.IsCompleted.ShouldBeFalse();
         cards[0].IsOpen.ShouldBeTrue();
         vm.AllowCommand.Execute(cards[0]);
         (await main).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_brain_that_acts_is_told_it_cannot_answer_a_permission_prompt()
     {
         _brain.Answer = _ => [new BrainText("Only you can allow that.")];
@@ -126,6 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
             + "answer here: permission to run a command: npm test (ask id p1). answer_permission denies it on the user's word, or proposes an allow "
             + "that only the user's next yes, checked by the app, makes real.]\n" + InChatOne + "allow it");
@@ -135,7 +137,7 @@ public sealed partial class RavenPanelViewModelTests
         """{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"localSettings"}""",
         "Always allow npm test", "in this folder, just you", "Claude Code keeps the rule and does not ask for this again.");
 
-    [Fact]
+    [WpfFact]
     public async Task A_prompt_with_a_suggestion_has_an_always_allow_button_and_its_click_allows_for_good()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -152,7 +154,7 @@ public sealed partial class RavenPanelViewModelTests
         (card.IsOpen, card.Outcome).ShouldBe((false, "Allowed, and kept as a rule: Always allow npm test in this folder, just you."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_prompt_without_suggestions_has_no_such_button_and_a_closed_card_takes_no_click()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -168,7 +170,7 @@ public sealed partial class RavenPanelViewModelTests
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeFalse("it was denied, and stays so");
     }
 
-    [Fact]
+    [WpfFact]
     public void A_long_rule_is_cut_on_its_button_but_where_it_is_kept_is_not_and_the_tooltip_has_all_of_it()
     {
         var rule = "Always allow " + string.Join(" && ", Enumerable.Range(1, 6).Select(i => $"dotnet test tests/Project{i}"));
@@ -180,7 +182,7 @@ public sealed partial class RavenPanelViewModelTests
         button.ToolTip.ShouldStartWith(rule + " in this folder, just you.");
     }
 
-    [Fact]
+    [WpfFact]
     public void A_long_prefix_rule_still_says_it_is_a_prefix_on_its_button()
     {
         // Round 3: "… and anything after it" at the end was cut away, and the rule looked like one exact command.
@@ -190,7 +192,7 @@ public sealed partial class RavenPanelViewModelTests
         card.Suggestions.ShouldHaveSingleItem().Text.ShouldStartWith("Always allow commands starting with dotnet test");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_yes_after_a_proposed_allow_is_the_app_s_to_find_it_allows_and_goes_to_no_brain()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -200,6 +202,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var proposal = asks.Propose("p1", ContentAutomatorX); // as answer_permission does on "allow it"
         card.AwaitsYes.ShouldBeTrue();
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         // The app, not the brain, reads it back and asks for the yes (review of #112).
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Run npm test in ContentAutomatorX? Say yes."));
@@ -212,17 +215,19 @@ public sealed partial class RavenPanelViewModelTests
         (card.IsOpen, card.Outcome, card.AwaitsYes).ShouldBe((false, "Allowed.", false));
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Allowed. The chat carries on."));
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Allowed. The chat carries on.", StringComparison.Ordinal));
+        await SettleAsync();
         _brain.Asked.ShouldBeEmpty("the yes is the app's, not a question");
 
         Type(vm, "what's next");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the user said yes to the "
             + "allow you proposed, and it was allowed.]\n" + InChatOne + "what's next");
     }
 
     // Reviews of #217: the read-back opens the follow-up; after it, the TV's "yes" must not allow, so a yes needs the name
-    [Theory]
+    [WpfTheory]
     [InlineData(-2, "Yes.", true)]
     [InlineData(2, "Yes.", false)]
     [InlineData(2, "Raven, yes.", true)]
@@ -253,12 +258,13 @@ public sealed partial class RavenPanelViewModelTests
         }
         else
         {
+            await SettleAsync();
             held.IsCompleted.ShouldBeFalse();
             asks.Proposed.ShouldBe(proposal, "dropped unheard: the proposal still waits");
         }
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Other_words_after_a_proposed_allow_run_nothing_and_go_to_the_brain_which_is_told()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -271,6 +277,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what time is it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
         asks.Proposed.ShouldBeNull();
@@ -283,11 +290,12 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("a yes after the proposal lapsed is only words to the brain");
         _brain.Asked.Last().ShouldBe(InChatOne + "yes");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Silence_after_a_proposed_allow_lapses_it_and_the_card_stays_open_for_a_click()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -300,12 +308,13 @@ public sealed partial class RavenPanelViewModelTests
 
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
         Lines(vm).ShouldContain((RavenLogKind.Note, "No yes within 30 seconds: nothing ran. The card stays open for a click."));
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         vm.AllowCommand.Execute(card);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_lapsed_proposal_is_told_to_the_brain_with_the_next_question()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -319,6 +328,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "what now");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         // The card was read out too, once the proposal no longer held the floor (round 3): that fact goes along.
         var asked = _brain.Asked.ShouldHaveSingleItem();
         asked.ShouldContain("ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the allow you proposed got no "
@@ -326,7 +336,7 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldEndWith("]\nwhat now");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Words_said_before_the_proposal_and_transcribed_after_it_answer_something_else()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -347,6 +357,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(released);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("the okay was said before Raven asked for a yes");
         // Round 3: they take the floor from it all the same; left standing, a yes to the brain's answer to them would allow it.
         asks.Proposed.ShouldBeNull();
@@ -354,7 +365,7 @@ public sealed partial class RavenPanelViewModelTests
             + InChatOne + "Okay.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_yes_with_a_question_still_waiting_for_the_brain_allows_and_the_question_is_still_asked()
     {
         _brain.BeforeSent = new TaskCompletionSource(); // the brain has not taken the question in yet
@@ -380,7 +391,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Two."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_yes_said_before_the_read_back_has_played_to_its_end_allows_nothing()
     {
         // Round 2: the yes window opens when the user has heard the read-back, not when the brain called the tool.
@@ -395,6 +406,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
         asks.IsHeard(proposal).ShouldBeFalse("the yes took the floor from it, so it was never heard to its end");
         asks.Proposed.ShouldBeNull("cut off, it can be answered by no yes any more");
@@ -411,7 +423,7 @@ public sealed partial class RavenPanelViewModelTests
         yield return new BrainText("Shall I read you the summary? Say yes.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task What_the_brain_says_after_proposing_is_neither_spoken_nor_written()
     {
         // Round 2: not spoken; round 3: not written either, where muted the log is all the user reads.
@@ -433,7 +445,7 @@ public sealed partial class RavenPanelViewModelTests
         held.IsCompleted.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muted_the_read_back_is_only_written_and_a_yes_after_it_allows()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -450,10 +462,11 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_during_the_read_back_counts_it_as_heard_and_a_yes_after_it_allows()
     {
         // Round 4: muting to read the line gave the opposite of being muted already.
@@ -471,13 +484,14 @@ public sealed partial class RavenPanelViewModelTests
 
         asks.IsHeard(proposal).ShouldBeTrue("its whole line is in the log");
         asks.Proposed.ShouldBeSameAs(proposal);
+        await SettleAsync();
         Lines(vm).ShouldNotContain((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine));
         Type(vm, "yes");
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Another_chat_s_question_waits_while_an_allow_awaits_the_yes()
     {
         // Round 3: a yes to another chat's question, read out after the read-back, would allow the first chat's prompt.
@@ -491,6 +505,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(Asking(new ChatQuestion("Should I also update the docs?", null, [], false)), CancellationToken.None);
         await GraceAsync(vm);
 
+        await SettleVoiceAsync();
         _speech.Spoken.Count.ShouldBe(said, "nothing is said between the read-back and the user's answer");
         Type(vm, "Yes.");
         await WithinAsync(held);
@@ -499,7 +514,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken).Contains("update the docs", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_read_back_the_voice_could_not_say_ends_its_proposal_and_says_so()
     {
         // Round 3: it asked for a yes, but only a heard read-back takes one.
@@ -514,15 +529,17 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => asks.Proposed is null);
         await Until(() => Lines(vm).Contains((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine)));
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
+        await SettleAsync();
         asks.IsHeard(proposal).ShouldBeFalse();
         _speech.Fails = null;
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         held.IsCompleted.ShouldBeFalse("a yes after it is only words to the brain");
         _brain.Asked.Last().ShouldEndWith("not confirmed by a yes, so nothing ran, and its card stays open.]\n" + InChatOne + "yes");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_read_back_heard_after_its_prompt_was_answered_by_a_click_opens_no_follow_up()
     {
         // #246: its proposal was over, so a bare yes in the seconds after it would have nothing to answer.
@@ -543,11 +560,12 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingFollowUp);
         await Until(() => vm.State == RavenState.Attending); // quiet: a follow-up opened would show now
 
+        await SettleAsync();
         asks.IsHeard(proposal).ShouldBeFalse();
         vm.TakesTurnsWithoutName.ShouldBeFalse();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_during_the_read_back_opens_the_follow_up_as_one_written_muted_does()
     {
         // #246: a bare yes right after the read-back worked when it was written muted, not when the mute cut it off.
@@ -574,7 +592,7 @@ public sealed partial class RavenPanelViewModelTests
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_wait_for_a_read_back_covers_its_not_heard_note()
     {
         // #246: the note was posted with nothing waiting for it to run.
@@ -593,7 +611,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_read_back_note_the_UI_thread_is_slow_to_take_holds_no_wait_and_still_runs()
     {
         // #246: a dispatcher that never runs the post (the app closing) left the wait pending for good. Round 1: a UI
@@ -619,7 +637,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).Count(l => l == (RavenLogKind.Note, RavenPanelViewModel.NotHeardLine)).ShouldBe(1, "run late, not lost");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_a_read_back_only_written_while_the_user_talks_does_not_count_it_heard()
     {
         // Round 1 of #246: it was never heard, so muting cuts nothing off.
@@ -645,7 +663,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Proposed.ShouldBeNull("not heard, it ends");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_after_a_read_back_was_cut_off_does_not_count_it_heard()
     {
         // Round 2 of #246: it ended unheard, and the UI thread had not yet ended its proposal when the mute came.
@@ -669,19 +687,20 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine));
     }
 
-    /// <summary>
-    /// Runs what the UI thread holds, on the test thread, until <paramref name="done"/>. The hold is never let go: a post
-    /// from another thread would then run there, beside the test reading the log.
-    /// </summary>
+    /// <summary>Runs what the UI thread holds, on the panel thread, until <paramref name="done"/>.</summary>
     private static async Task RunHeldUntil(HoldingDispatcher ui, Func<bool> done) => await Until(() =>
     {
         ui.RunHeld();
         return done();
     });
 
-    /// <summary>Runs posts inline, like <see cref="ImmediateDispatcher"/>, except while <see cref="Holding"/>: then they wait for <see cref="RunHeld"/>.</summary>
+    /// <summary>
+    /// Runs posts on the panel thread, like <see cref="PanelThreadDispatcher"/>, except while <see cref="Holding"/>: then
+    /// they wait for <see cref="RunHeld"/>, which the test calls on the panel thread.
+    /// </summary>
     private sealed class HoldingDispatcher : IUiDispatcher
     {
+        private readonly PanelThreadDispatcher _panel = new();
         private readonly Queue<Action> _held = new();
 
         public volatile bool Holding;
@@ -699,7 +718,7 @@ public sealed partial class RavenPanelViewModelTests
                 }
             }
 
-            action();
+            _panel.Post(action);
         }
 
         /// <summary>Runs the posts held so far; those they post while still holding wait for the next call.</summary>
@@ -719,7 +738,7 @@ public sealed partial class RavenPanelViewModelTests
         }
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_prompt_answered_on_its_card_while_an_allow_is_proposed_takes_the_proposal_with_it()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -732,12 +751,13 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeFalse();
         card.AwaitsYes.ShouldBeFalse();
         _brain.Asked.ShouldBe([InChatOne + "yes"], "with nothing proposed, a yes is only words to the brain");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_short_risky_command_is_read_out_whole_with_what_is_risky_in_it()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -749,10 +769,11 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldBe(
             "Chat ContentAutomatorX wants to run rm -rf dist, then git push. It deletes files and pushes to a remote.");
         PermissionCards(vm).Single().RiskLine.ShouldBe("Risky: deletes files and pushes to a remote");
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty("a short command needs no wording");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_is_said_in_the_teller_s_words_and_the_app_adds_its_risks()
     {
         _teller.Answer = _ => [new BrainText("Chat ContentAutomatorX wants to run a script that "), new BrainText("builds the installer")];
@@ -770,7 +791,7 @@ public sealed partial class RavenPanelViewModelTests
         question.ShouldEndWith(LongCommand);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_teller_that_fails_midway_is_not_heard_cut_off_the_fallback_is_said()
     {
         _teller.Answer = _ => [new BrainText("a script that"), new BrainFailed("Raven's teller stopped in the middle of an answer.")];
@@ -783,7 +804,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run a long command that deletes files. It's on the card.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_s_card_that_comes_while_another_is_read_keeps_its_warm_up_and_rests_it_once_answered()
     {
         _teller.Gate = new TaskCompletionSource();
@@ -797,21 +818,23 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(Permitting("p2", subject: LongCommand + "\nexit 0"), CancellationToken.None);
         _teller.WarmUps.ShouldBe(2);
         vm.DenyCommand.Execute(PermissionCards(vm)[1]);
+        await SettleAsync();
         _teller.Rests.ShouldBe(0, "the teller is busy with the first card");
         _teller.Gate.SetResult();
 
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("It's on the card.", StringComparison.Ordinal));
         await Until(() => _teller.Rests == 1);
+        await SettleAsync();
         _teller.Asked.Count.ShouldBe(1, "the second card was answered before it was read out");
     }
 
-    [Fact]
+    [WpfFact]
     public void A_PowerShell_command_s_quotes_and_escapes_are_read_as_PowerShell_s()
     {
         PermissionLine.CommandSaid("Write-Host \"a`\"|b\" | Out-Null", ShellDialect.PowerShell).ShouldBe("Write-Host \"a`\"|b\" piped to Out-Null");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_s_card_answered_while_news_is_told_rests_the_teller_it_warmed_up()
     {
         _teller.Gate = new TaskCompletionSource();
@@ -835,7 +858,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.Count.ShouldBe(1, "the card was answered before it was read out");
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("npm ci && npm test", "npm ci, then npm test")]
     [InlineData("cd src; make || echo failed", "cd src, then make, or else echo failed")]
     [InlineData("git log | head -5", "git log piped to head -5")]
@@ -850,7 +873,7 @@ public sealed partial class RavenPanelViewModelTests
         PermissionLine.CommandSaid(command).ShouldBe(said);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_the_teller_gives_no_words_for_is_said_as_a_long_command_with_its_risks()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -862,7 +885,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run a long command that deletes files. It's on the card.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_teller_warmed_up_for_a_long_command_answered_before_it_was_read_rests()
     {
         var (vm, asks) = await QuestionsVmAsync();
@@ -872,10 +895,11 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         await Until(() => _teller.Rests == 1);
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("Edit", "edit a file", @"E:\Repos\App\App.xaml.cs", new[] { PermissionRisk.WritesOutsideItsFolder }, "Chat CodeSwitchX wants to edit App.xaml.cs. It writes outside its folder.")]
     [InlineData("Write", "write a file", "src/notes.md", new[] { PermissionRisk.EmptiesAFile }, "Chat CodeSwitchX wants to write notes.md. It empties a file.")]
     [InlineData("NotebookEdit", "edit a notebook", "/home/me/a.ipynb", new PermissionRisk[0], "Chat CodeSwitchX wants to edit the notebook a.ipynb.")]
@@ -891,7 +915,7 @@ public sealed partial class RavenPanelViewModelTests
         PermissionLine.Said(card).ShouldBe(said);
     }
 
-    [Fact]
+    [WpfFact]
     public void A_sub_agent_s_permission_prompt_is_said_as_its_own()
     {
         var card = new ChatAskCard(Permitting(agent: "a1", subject: "git fetch; git push --force | tee log", risks: [PermissionRisk.Pushes, PermissionRisk.RewritesHistory]))
@@ -903,7 +927,7 @@ public sealed partial class RavenPanelViewModelTests
         PermissionLine.Said(card).ShouldBe("Chat CodeSwitchX's Explore sub-agent wants to run git fetch, then git push --force piped to tee log. It pushes to a remote and rewrites history.");
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData("", null)]
     [InlineData("  \n ", null)]
     [InlineData("a script that `builds` the **installer**\n\nand tests it", "Chat CodeSwitchX wants to run a script that builds the installer and tests it.")]
@@ -926,7 +950,7 @@ public sealed partial class RavenPanelViewModelTests
             .ShouldBeNull("that is no few words to say");
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(ChatAskOutcome.TimedOut, null, "Not answered within 10 minutes: answer it in the chat's tab.")]
     [InlineData(ChatAskOutcome.OpenedInVsCode, null, "You opened this chat in VS Code, so you answer it in its tab.")]
     [InlineData(ChatAskOutcome.Gone, null, "Answered in VS Code, or the chat's turn ended.")]

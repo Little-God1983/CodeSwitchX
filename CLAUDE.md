@@ -58,7 +58,8 @@ Load it before writing C#/XAML here.
   (`<yard:YardView DataContext="{Binding Yard}"/>`); items use implicit `DataTemplate DataType=…`. Dialog windows
   take their ViewModel in the constructor. XAML declares `d:DataContext="{d:DesignInstance …}"`. No ViewModel locator.
 - UI thread: ViewModels and services never touch `Dispatcher` directly; they take `IUiDispatcher` and `Post`
-  (tests substitute `ImmediateDispatcher`). `UiDispatcherExtensions.InvokeAsync/RunAsync` for reads with a timeout.
+  (tests substitute `ImmediateDispatcher`; the Raven panel tests run on one thread with `[WpfFact]`/`[WpfTheory]` and
+  `PanelThreadDispatcher`, #468). `UiDispatcherExtensions.InvokeAsync/RunAsync` for reads with a timeout.
 - Time: inject `TimeProvider` (tests use `FakeTimeProvider`); never `DateTime.Now` or `Task.Delay` without it.
 - Code-behind is allowed for view-only work (dialogs, Win32, drawing, focus, hotkeys); business logic goes in the
   ViewModel or a service.

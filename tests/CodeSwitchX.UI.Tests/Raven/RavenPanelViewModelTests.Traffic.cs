@@ -42,7 +42,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, asks: asks, yard: _yard, brains: brains, sounds: _sounds, picks: _picks,
             cues: new ChatSoundCues(_bus, news, _time));
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -53,7 +53,7 @@ public sealed partial class RavenPanelViewModelTests
         return (vm, asks);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Five_chats_returning_at_once_speak_only_the_chat_the_user_is_in()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -77,12 +77,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#139: another window's news is never spoken, so it starts no teller; the chat the user is in has it warm.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Only_news_of_the_chat_the_user_is_in_warms_the_teller()
     {
         await TrafficVmAsync();
 
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's: the dispatcher runs the arrival at once
+        await SettleAsync();
         _teller.WarmUps.ShouldBe(0);
 
         Changes("b", SessionState.Working, SessionState.Idle); // chat 1's, where the user is
@@ -90,7 +91,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Switched away before the chat's news is told, the teller warmed for it rests: nothing waits for it there.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Switching_away_before_the_news_is_told_rests_the_teller()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -104,11 +105,12 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Switched to the news's chat before it is told, the teller is warmed there: its first word is not slower.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Switching_to_the_chat_whose_news_waits_warms_the_teller()
     {
         var (vm, _) = await TrafficVmAsync();
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's, not told yet
+        await SettleAsync();
         _teller.WarmUps.ShouldBe(0);
 
         vm.SelectedChat = ChatNumbered(vm, 2);
@@ -117,7 +119,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>News of a chat on no workspace is on no tile, so never told: it warms the teller nowhere, chat 0 included.</summary>
-    [Theory]
+    [WpfTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task News_of_a_chat_on_no_workspace_warms_no_teller(bool inChatZero)
@@ -131,11 +133,12 @@ public sealed partial class RavenPanelViewModelTests
         _bus.Publish(new CodeSwitchX.Core.Messaging.SessionChanged(ChatNewsTests.Chat("loose", SessionState.Working, _time.GetUtcNow()),
             ChatNewsTests.Chat("loose", SessionState.Idle, _time.GetUtcNow())));
 
+        await SettleAsync();
         _teller.WarmUps.ShouldBe(0);
     }
 
     /// <summary>Other windows' news, while the chat's own waits, warms the teller no more than the chat's own did.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Other_windows_news_does_not_warm_the_teller_again()
     {
         await TrafficVmAsync();
@@ -145,10 +148,11 @@ public sealed partial class RavenPanelViewModelTests
         Changes("a", SessionState.Working, SessionState.Idle);
         Changes("c", SessionState.Working, SessionState.Idle);
 
+        await SettleAsync();
         _teller.WarmUps.ShouldBe(warm);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Other_chats_returning_while_the_user_s_chat_is_quiet_each_sound_in_turn()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -159,18 +163,20 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => vm.Log.Count(e => e.Kind == RavenLogKind.News) == 3);
         await SoundGraceAsync(vm);
+        await SettleAsync();
         _sounds.Ids.ShouldBe(["marimba-rise"]);
         Gap();
         Gap();
 
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise", "marimba-fall"]);
+        await SettleVoiceAsync();
         _teller.Asked.ShouldBeEmpty("other chats are never spoken");
         _speech.Spoken.ShouldBeEmpty();
         ChatNumbered(vm, 4).HasFailed.ShouldBeTrue("the list carries it");
     }
 
     /// <summary>#306: a sound holds what Raven says on its own for the pause, but the next sound follows after the gap.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_sound_restarts_the_pause_for_raven_s_own_speech_but_not_for_the_next_sound()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -179,6 +185,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(1);
         vm.Traffic.PauseLeft.ShouldBe(TrafficWatcher.DefaultPause);
         Gap();
@@ -186,7 +193,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#292: an answer sent to the voice holds the floor before its first audio: no chime lands just before it.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Another_chat_s_news_waits_for_an_answer_sent_but_not_heard_yet()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -200,6 +207,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.News, "told once the answer was heard");
 
@@ -209,7 +217,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#292: an answer that never got its first audio gives the floor back.</summary>
-    [Fact]
+    [WpfFact]
     public async Task An_answer_the_voice_could_not_say_gives_the_floor_back()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
@@ -228,7 +236,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Plays.ShouldBe(1);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_slot_picked_none_plays_nothing_and_the_chat_is_still_marked()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -239,11 +247,12 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News));
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
         ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_panel_mute_clears_the_queue_and_queues_nothing()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -251,6 +260,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("c", SessionState.Working, SessionState.Idle);
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
+        await SettleAsync();
         _sounds.Plays.ShouldBe(1);
 
         vm.IsMuted = true;
@@ -259,11 +269,12 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(1, "chat 3's sound was dropped, chat 4's never queued");
     }
 
     /// <summary>Review of #306: a chat on no Yard workspace (a terminal claude, a script) is in no Raven chat: it makes no sound.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_chat_on_no_workspace_makes_no_sound()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -277,11 +288,12 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
         Gap();
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
     /// <summary>Review round 4 of #306: switching away from a chat whose card waited to be read lets the sounds come a grace later.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Leaving_a_chat_whose_card_waited_lets_the_sounds_come_a_grace_later()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -296,7 +308,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 3 of #306: a line stopped before its first audio gives its sound back, which then plays on its own.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_line_hushed_before_its_audio_gives_its_sound_back()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -320,7 +332,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 2 of #306: a card put back because the floor was taken while its line was worded keeps its sound.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_put_back_before_its_line_keeps_its_sound()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -346,7 +358,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 2 of #306: a card answered in VS Code before it was read frees the floor for other chats' sounds.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_closed_before_it_is_read_lets_other_sounds_play()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -364,11 +376,12 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Ids.ShouldBe(["wood-knock"]);
     }
 
     /// <summary>Review round 2 of #306: what Raven says on its own waits the pause after a sound has ended, as after speech.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_pause_runs_from_the_end_of_a_sound()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -385,7 +398,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 1 of #306: a window the list does not number is on the Yard all the same: its sounds play.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_window_the_list_does_not_number_still_sounds()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -400,7 +413,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#306: the sounds are how to follow chats without speech: chat news only written still plays them.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Speak_chat_news_off_still_plays_the_chat_s_sounds()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -411,11 +424,12 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
 
         _sounds.Ids.ShouldBe(["marimba-rise"]);
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
     /// <summary>#306: the chat the user is in plays its sound as its line's prelude, never from the queue as well.</summary>
-    [Fact]
+    [WpfFact]
     public async Task The_chat_i_am_in_plays_its_sound_right_before_its_news_line()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -430,7 +444,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#306 review focus: switched away before its line, the chat's sound plays as another chat's, once.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Switching_away_releases_a_sound_held_for_its_line()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -441,12 +455,13 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
         Gap();
 
+        await SettleAsync();
         _sounds.Ids.ShouldBe(["marimba-rise"]);
         _teller.Asked.ShouldBeEmpty("chat 1's news is another chat's now: only written");
     }
 
     /// <summary>#306 review focus: a question answered in VS Code before its sound's turn is not sounded late.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_answered_in_vs_code_drops_its_waiting_sound()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -459,10 +474,11 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Another_chat_s_card_is_not_read_out_makes_the_sound_and_the_brain_knows_it()
     {
         _brain.Answer = _ => [new BrainText("Which one?")];
@@ -473,13 +489,15 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         _sounds.Ids.ShouldBe(["bell-pair"]);
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_chat_s_own_cards_are_read_out_one_at_a_time()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -497,7 +515,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe(["bell-pair"], "one sound for the chat's prompts, right before the first is read");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_that_comes_while_the_user_talks_sounds_once_the_floor_is_free()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -516,7 +534,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Ids.ShouldBe(["bell-pair"], "the queue keeps it while the floor is busy (#306)");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_chat_s_own_card_is_not_read_out_once_the_user_left_the_chat()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -533,6 +551,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBe(["Okay."]);
     }
 }
@@ -546,7 +565,7 @@ public sealed partial class RavenPanelViewModelTests
             "for f in $(git ls-files '*.cs'); do dotnet format --include \"$f\" --verify-no-changes || echo \"$f\" >> unformatted.txt; done && sort -u unformatted.txt",
             null));
 
-    [Fact]
+    [WpfFact]
     public async Task A_long_command_s_card_waiting_behind_another_rests_the_teller_when_it_ends_unread()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -564,7 +583,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _teller.Rests == 1);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Every_card_of_the_chat_reaches_the_brain_before_each_is_read()
     {
         _brain.Answer = _ => [new BrainText("Denied.")];
@@ -578,12 +597,13 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "deny both");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var asked = _brain.Asked.ShouldHaveSingleItem();
         asked.ShouldContain("(ask id p1)");
         asked.ShouldContain("(ask id p2)");
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(TextToSpeechState.NoEngine)]
     [InlineData(TextToSpeechState.Loading)]
     [InlineData(TextToSpeechState.Installing)]
@@ -593,6 +613,12 @@ public sealed partial class RavenPanelViewModelTests
         var none = new TextToSpeechStatus(state);
         _speech.Report(none);
         _speech.Fails = new TextToSpeechNotReadyException(none); // as the engines answer with none picked
+        // The voice is quiet a moment before it raises BusyEnded for the line it could not say, and only that event frees
+        // the floor for the sounds: the panel starts their grace then. This handler runs after the panel's, so once it has
+        // run the grace has begun, and advancing the clock ends it (#468). The wait takes it that the line still goes to
+        // the voice, which fails it: a panel that kept the line from a voice it knows is missing would time out here.
+        var voiceEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _voice.BusyEnded += (_, _) => voiceEnded.TrySetResult();
 
         Changes("b", SessionState.Working, SessionState.Idle);
         Changes("a", SessionState.Working, SessionState.Idle);
@@ -600,6 +626,7 @@ public sealed partial class RavenPanelViewModelTests
         // #256: the log is read once the telling and the voice are done with it; read while they wrote, it failed once.
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
+        await WithinAsync(voiceEnded.Task);
         await SoundGraceAsync(vm);
         Gap();
         _sounds.Ids.ShouldBe(["marimba-rise", "marimba-rise"], "chat 1's sound waits for no line that is never said");
@@ -613,7 +640,7 @@ public sealed partial class RavenPanelViewModelTests
 public sealed partial class RavenPanelViewModelTests
 {
     /// <summary>A card the user was not read out goes to its own window's brain only: chat 1's "allow it" is not about it.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Another_chat_s_card_is_told_only_to_its_own_window_s_brain()
     {
         var brains = new FakeChatBrains(_brain);
@@ -627,12 +654,13 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("(ask id p1)");
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
     /// <summary>Muted, nothing is read out: the cards waiting in the chat hold up the news no longer than one telling.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Muted_the_chat_s_cards_do_not_hold_up_its_news_one_by_one()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -651,7 +679,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A card of the chat the user left is not read out, and does not hold up the news of the chat they went to.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_card_of_the_chat_the_user_left_does_not_hold_up_the_news_of_the_one_they_went_to()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];

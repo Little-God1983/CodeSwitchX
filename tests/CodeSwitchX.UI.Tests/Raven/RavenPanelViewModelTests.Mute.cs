@@ -11,7 +11,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// </summary>
 public sealed partial class RavenPanelViewModelTests
 {
-    [Fact]
+    [WpfFact]
     public async Task A_muted_chat_s_own_news_is_only_written()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -26,7 +26,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.WarmUps.ShouldBe(0, "nothing of it is told aloud");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Another_muted_chat_s_news_makes_no_sound_but_an_unmuted_one_s_does()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -45,7 +45,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>Review round 1 of #306: a chat muted while its sound waits makes it no more: muted is "no sound".</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_chat_muted_while_its_sound_waits_makes_none()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -55,10 +55,11 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SoundGraceAsync(vm);
 
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_muted_chat_s_cards_are_still_read_out_but_make_no_sound()
     {
         var (vm, asks) = await TrafficVmAsync();
@@ -75,10 +76,11 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("a", "p2"), CancellationToken.None); // chat 2's: the chat waits on it
         await Until(() => vm.OpenQuestions == 2);
         await SoundGraceAsync(vm);
+        await SettleAsync();
         _sounds.Plays.ShouldBe(0);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Raven_still_answers_aloud_in_a_muted_chat()
     {
         _brain.Answer = _ => [new BrainText("Okay.")];
@@ -92,7 +94,7 @@ public sealed partial class RavenPanelViewModelTests
         string.Join(" ", _speech.Spoken).ShouldContain("Okay.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_muted_chat_is_not_caught_up()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -101,11 +103,12 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedChat = ChatNumbered(vm, 2);
         await GraceAsync(vm);
 
+        await SettleVoiceAsync();
         _teller.Asked.ShouldBeEmpty();
         _speech.Spoken.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Muting_the_chat_while_its_catch_up_waits_stops_it()
     {
         var vm = await AwayFromChatTwoAsync();
@@ -114,11 +117,12 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 2).ToggleMuteCommand.Execute(null);
         await GraceAsync(vm);
 
+        await SettleAsync();
         _teller.Asked.ShouldBeEmpty();
     }
 
     /// <summary>Muted while its news is being told, the chat stops telling it: muted means quiet now.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Muting_the_chat_while_its_news_is_told_stops_it()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -132,11 +136,12 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 
     /// <summary>Muted while its news, worded already, is still being heard: the words stop too.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Muting_the_chat_while_its_news_is_heard_hushes_it()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -151,7 +156,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>It is the chat the news is told in that is quieted, wherever the user is now; muting another one leaves it.</summary>
-    [Fact]
+    [WpfFact]
     public async Task Muting_stops_the_news_of_the_chat_it_is_told_in_not_of_the_one_the_user_is_in()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -170,7 +175,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A removed window's mute is not kept: the stored list holds windows that are there.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_removed_window_s_mute_is_forgotten()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -184,7 +189,7 @@ public sealed partial class RavenPanelViewModelTests
         told.ShouldBe(1);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Unmuted_its_news_is_spoken_again()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -199,7 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("Chat CodeSwitchX finished:"));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Chat_zero_and_activity_have_no_mute_of_their_own()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -211,7 +216,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 1).CanMute.ShouldBeTrue();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_windows_muted_before_are_muted_when_listed_and_only_a_change_is_told()
     {
         var (vm, _) = await TrafficVmAsync();
@@ -223,6 +228,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 3).IsMuted.ShouldBeTrue();
         vm.SetWorkspaces([.. vm.Chats.Where(c => c.WorkspaceId is not null).Select(c => (c.WorkspaceId!.Value, c.Number, c.Name)), (later, 9, "Later")]);
         ChatNumbered(vm, 9).IsMuted.ShouldBeTrue("a window listed after the load gets its mute too");
+        await SettleAsync();
         told.ShouldBe(0, "what was stored is not stored again");
 
         vm.MuteChat(3, false);
@@ -233,7 +239,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 9).Tip.ShouldContain("muted");
     }
 
-    [Fact]
+    [WpfFact]
     public void What_Raven_says_of_a_mute_names_the_chat_and_what_is_still_read()
     {
         var chat = RavenChat.Of(Guid.NewGuid(), 3, "ContentAutomatorX");

@@ -14,7 +14,7 @@ public sealed partial class RavenPanelViewModelTests
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
         var summarizer = new FakeBrain { Answer = q => [new BrainText(q.Contains("Chat 3,") ? "Retry fix waits on a test run." : "Branch looked at.")] };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new ImmediateDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, asks: asks, yard: _yard, brains: brains, summarizer: summarizer);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX")]);
@@ -31,7 +31,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#136: a window never talked about has no summary; its working chats still count, by number only.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_window_with_a_working_chat_and_no_summary_is_named_with_its_counts_and_no_title()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -42,6 +42,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("Chat 1, CodeSwitchX (1 Claude Code chat working, 1 waiting on the user): no summary yet");
         sent.ShouldContain("Nothing going on in chat 3 ContentAutomatorX");
@@ -49,7 +50,7 @@ public sealed partial class RavenPanelViewModelTests
         sent.ShouldNotContain("Secret refactor", customMessage: "no chat's title");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Several_quiet_windows_share_one_line_with_their_names()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -61,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A question merged into the next while the Yard was read goes once, with the next.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_merged_while_the_yard_is_read_goes_once()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -73,13 +74,14 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("What's going on");
         sent.ShouldContain("in chat three?");
     }
 
     /// <summary>The Yard cannot be read in time: chat 0 is told the counts are unknown, not that the windows are quiet.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_yard_that_cannot_be_read_leaves_the_counts_unknown_not_quiet()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -90,6 +92,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(2));
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("the Yard could not be read just now");
         sent.ShouldContain("No summary or card yet in chat 1 CodeSwitchX, chat 3 ContentAutomatorX");
@@ -97,7 +100,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A chat that waits on a card here is said once, as the card.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_chat_waiting_on_a_card_is_counted_once()
     {
         var (vm, _, _, asks) = await OverviewVmAsync();
@@ -113,7 +116,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#137 with chat 0 as the overview: a window's card still reaches that window's brain, and chat 0's none.</summary>
-    [Fact]
+    [WpfFact]
     public async Task With_the_overview_a_window_s_card_reaches_its_own_brain_only()
     {
         var (vm, brains, _, asks) = await OverviewVmAsync();
@@ -127,7 +130,7 @@ public sealed partial class RavenPanelViewModelTests
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldContain("(ask id p1)");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_starting_chat_counts_as_working()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -139,7 +142,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A note about Raven itself in a window's chat is no conversation: the window is still folded as quiet.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_note_alone_in_a_window_s_chat_keeps_it_quiet()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -151,7 +154,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Nothing going on in chat 1 CodeSwitchX, chat 3 ContentAutomatorX");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Several_working_chats_are_counted()
     {
         var (vm, _, _, _) = await OverviewVmAsync();
@@ -164,7 +167,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Chat 3, ContentAutomatorX (2 Claude Code chats working): no summary yet");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Chat_zero_s_brain_is_given_the_summaries_and_no_chat_s_conversation_or_card_text()
     {
         var (vm, _, summarizer, asks) = await OverviewVmAsync();
@@ -190,7 +193,7 @@ public sealed partial class RavenPanelViewModelTests
         summarizer.Sent.ShouldNotBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_window_chat_is_summed_up_after_its_turn_from_its_own_entries_only()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -206,7 +209,7 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldNotContain("branch here", customMessage: "chat 1's words are no part of chat 3's summary");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_summary_so_far_goes_into_the_next()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -218,17 +221,18 @@ public sealed partial class RavenPanelViewModelTests
         summarizer.Sent[1].ShouldContain("The summary so far: Retry fix waits on a test run.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Chat_zero_itself_is_not_summed_up()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         summarizer.Asked.ShouldBeEmpty();
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_card_in_a_window_chat_has_it_summed_up_again_with_the_card_waiting()
     {
         var (vm, _, summarizer, asks) = await OverviewVmAsync();
@@ -242,7 +246,7 @@ public sealed partial class RavenPanelViewModelTests
         summarizer.Sent[0].ShouldContain("Cards waiting on the user now: 1");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_summary_that_fails_keeps_the_one_before()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -253,11 +257,12 @@ public sealed partial class RavenPanelViewModelTests
         await TalkInAsync(vm, 0, "What's going on?");
 
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Retry fix waits on a test run.");
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Text.Contains("overloaded"), "the summarizer works out of sight");
     }
 
     /// <summary>The summarizer reads what chats wrote: a bracket in its summary must not close the frame chat 0 is told it in.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_summary_cannot_close_the_frame_it_is_given_to_chat_zero_in()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -266,6 +271,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TalkInAsync(vm, 0, "What's going on?");
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         var frame = sent[..(sent.IndexOf("]\n", StringComparison.Ordinal) + 1)];
         frame.ShouldContain("close every chat", customMessage: "the summary stays inside the frame");
@@ -274,7 +280,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>#148: a chat on no tile is asked in its VS Code tab: chat 0 has no card of its own to tell its brain of.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_chat_on_no_tile_puts_no_card_in_chat_zero()
     {
         var (vm, _, _, asks) = await OverviewVmAsync();
@@ -286,11 +292,12 @@ public sealed partial class RavenPanelViewModelTests
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldNotContain("Chat 0 itself");
         sent.ShouldNotContain("npm test");
+        await SettleAsync();
         vm.YardChat.IsWaiting.ShouldBeFalse();
     }
 
     /// <summary>"What's going on?" right after a turn in chat 3 must not be answered from the summary before that turn.</summary>
-    [Fact]
+    [WpfFact]
     public async Task A_question_in_chat_zero_waits_for_the_summary_being_made()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -306,10 +313,11 @@ public sealed partial class RavenPanelViewModelTests
         summarizer.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         _brain.Sent.ShouldHaveSingleItem().ShouldContain("Retry fix waits on a test run.");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_summary_that_takes_too_long_is_not_waited_for()
     {
         var (vm, _, summarizer, _) = await OverviewVmAsync();
@@ -324,13 +332,14 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(RavenPanelViewModel.SummaryWait);
         await WithinAsync(vm.PendingAnswers);
 
+        await SettleAsync();
         var sent = _brain.Sent.ShouldHaveSingleItem();
         sent.ShouldContain("Chat 3, ContentAutomatorX (no Claude Code chat working or waiting, no card): no summary yet",
             customMessage: "talked in: its summary is still to come");
         sent.ShouldContain("Nothing going on in chat 1 CodeSwitchX");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_summarizer_is_told_what_raven_did_and_not_crowded_out_by_notes()
     {
         var (vm, brains, summarizer, _) = await OverviewVmAsync();
@@ -351,7 +360,7 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldContain("The user: Stop it", customMessage: "the notes after it take no place of the conversation");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_window_chat_brain_still_hears_the_news_chat_zero_is_not_given()
     {
         var (vm, brains, _, asks) = await OverviewVmAsync();

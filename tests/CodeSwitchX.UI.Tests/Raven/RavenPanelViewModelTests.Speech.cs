@@ -11,76 +11,14 @@ public sealed partial class RavenPanelViewModelTests
     private static async Task Until(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (!Holds(condition))
+        while (!condition())
         {
             DateTime.UtcNow.ShouldBeLessThan(deadline, "the condition never came true");
             await Task.Delay(5);
         }
     }
 
-    /// <summary>
-    /// Whether the condition holds now. The tests' dispatcher runs the panel's UI work on the thread that asks for it, so a
-    /// list the condition reads (the log) may change under the read: that is not yet, not a failure (#321). Not when the
-    /// panel's own code was reading: that is the panel's bug, and fails the test.
-    /// </summary>
-    private static bool Holds(Func<bool> condition)
-    {
-        try
-        {
-            return condition();
-        }
-        catch (InvalidOperationException ex) when (ex.Message.StartsWith("Collection was modified", StringComparison.Ordinal) && !ReadByThePanel(ex))
-        {
-            return false;
-        }
-    }
-
-    /// <summary>The panel's own code is on the way to the read that failed.</summary>
-    private static bool ReadByThePanel(Exception ex) =>
-        new System.Diagnostics.StackTrace(ex).GetFrames().Any(f => f.GetMethod()?.DeclaringType?.Assembly == typeof(RavenPanelViewModel).Assembly);
-
-    /// <summary>
-    /// #321: the tests' dispatcher runs the panel's UI work on the thread that asks for it, so the panel can add to its log
-    /// while a test reads it: a list changed under the read is not there yet, and is looked at again.
-    /// </summary>
-    [Fact]
-    public async Task Until_looks_again_at_a_list_that_changed_while_it_was_read()
-    {
-        var reads = 0;
-
-        await Until(() => ++reads == 1 ? throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.") : true);
-
-        reads.ShouldBe(2);
-    }
-
-    /// <summary>
-    /// The panel's own code changing a list it reads is a bug of the panel's, not a test reading while the panel writes: it
-    /// is not looked at again, it fails the test (review of #321).
-    /// </summary>
-    [Fact]
-    public async Task Until_lets_a_list_changed_under_the_panel_s_own_read_fail_the_test()
-    {
-        var thrown = await Should.ThrowAsync<InvalidOperationException>(() => Until(() => RavenPanelViewModel.Pressing(new ChangedWhileRead()).Count > 0));
-
-        thrown.Message.ShouldStartWith("Collection was modified");
-    }
-
-    /// <summary>A list that changes as soon as it is read, as one the panel changed while it read it would.</summary>
-    private sealed class ChangedWhileRead : IEnumerable<ChatNewsLine>
-    {
-        public IEnumerator<ChatNewsLine> GetEnumerator()
-        {
-            var list = new List<ChatNewsLine>();
-            using var reading = list.GetEnumerator();
-            list.Add(null!);
-            reading.MoveNext(); // throws: the list changed under the read
-            yield break;
-        }
-
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    [Fact]
+    [WpfFact]
     public async Task An_answer_is_spoken_and_the_panel_shows_it_speaking_until_it_has_played_out()
     {
         _brain.Answer = _ => [new BrainText("You have"), new BrainText(" one chat waiting. It is the API one.")];
@@ -90,26 +28,22 @@ public sealed partial class RavenPanelViewModelTests
         {
             if (e.PropertyName == nameof(RavenPanelViewModel.State))
             {
-                lock (states)
-                {
-                    states.Add(vm.State);
-                }
+                states.Add(vm.State);
             }
         };
 
         Type(vm, "What's waiting on me?");
         await WithinAsync(vm.PendingAnswers);
-        await Until(() => vm.State == RavenState.Idle && _speech.Spoken.Count == 1);
+        // Idle comes before the voice begins too: first the speaking, then the idle after it (#468).
+        await Until(() => states.Contains(RavenState.Speaking));
+        await Until(() => vm.State == RavenState.Idle);
 
         _speech.Spoken.ShouldBe(["You have one chat waiting. It is the API one."]);
-        lock (states)
-        {
-            states.ShouldContain(RavenState.Speaking);
-        }
+        states.SkipWhile(s => s != RavenState.Speaking).ShouldContain(RavenState.Idle, "idle once it has played out");
     }
 
     /// <summary>#292: what the CLI does between the brain's last word and the end of its turn does not hold up the answer.</summary>
-    [Fact]
+    [WpfFact]
     public async Task An_answer_is_spoken_once_its_text_ended_before_the_turn_does()
     {
         _brain.Answer = _ => [new BrainText("Two chats wait."), new BrainTextEnded()];
@@ -120,12 +54,13 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => _speech.Spoken.Count == 1);
         _speech.Spoken.ShouldBe(["Two chats wait."]);
+        await SettleAsync();
         vm.PendingAnswers.IsCompleted.ShouldBeFalse("the turn has not ended");
         _brain.Ending.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_words_before_a_card_are_a_sentence_of_their_own()
     {
         _brain.Answer = _ => [new BrainText("Let me look"), ListChats(), new BrainToolResult("t1", false), new BrainText("One chat.")];
@@ -136,7 +71,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldBe(["Let me look.", "One chat."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Talking_while_Raven_speaks_stops_it_and_the_rest_of_the_answer_is_not_said()
     {
         _speech.Gate = new TaskCompletionSource();
@@ -152,7 +87,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.State.ShouldBe(RavenState.Listening);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_press_that_brings_no_question_silences_Raven_but_leaves_the_answer_to_be_written()
     {
         _brain.Gate = new TaskCompletionSource();
@@ -170,7 +105,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Raven, "Answer to one."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_typed_question_silences_Raven_and_nothing_of_the_cut_off_answer_is_said()
     {
         _brain.Pause = new TaskCompletionSource();
@@ -190,7 +125,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldBe(["Sure."]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task A_muted_Raven_only_writes_its_answer()
     {
         _brain.Answer = _ => [new BrainText("You have one chat waiting.")];
@@ -205,7 +140,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldContain((RavenLogKind.Raven, "You have one chat waiting."));
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_mute_button_toggles_and_unmuting_gets_the_voice_ready()
     {
         var vm = await NewVmAsync();
@@ -219,7 +154,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Prepares.ShouldBe(prepares + 1);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_install_of_the_voice_is_told_in_one_note_that_follows_it()
     {
         var vm = await NewVmAsync();
@@ -237,7 +172,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldBe([(RavenLogKind.Note, "Raven's voice is ready.")]);
     }
 
-    [Theory]
+    [WpfTheory]
     [InlineData(TextToSpeechState.Off)]
     [InlineData(TextToSpeechState.NotInstalled)]
     [InlineData(TextToSpeechState.NoEngine)]
@@ -251,9 +186,10 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldBe([(RavenLogKind.Note, "Raven's voice stopped getting ready.")]);
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Loading, "loading the model"));
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Ready));
+        await SettleAsync();
         Lines(vm).ShouldBe([(RavenLogKind.Note, "Raven's voice stopped getting ready.")], "a later load of a voice on disk is quiet");
     }
-    [Fact]
+    [WpfFact]
     public async Task A_load_that_fails_after_the_install_turns_its_note_into_the_warning()
     {
         var vm = await NewVmAsync();
@@ -265,20 +201,21 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldBe([(RavenLogKind.Warning, "Raven cannot speak: CUDA out of memory")], "not \"Loading…\" above the warning");
     }
 
-    [Fact]
+    [WpfFact]
     public async Task Loading_a_voice_installed_before_is_quiet_and_a_failure_is_a_warning()
     {
         var vm = await NewVmAsync();
 
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Loading, "loading the model"));
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Ready));
+        await SettleAsync();
         Lines(vm).ShouldBeEmpty();
 
         _speech.Report(new TextToSpeechStatus(TextToSpeechState.Failed, "CUDA is not available"));
         Lines(vm).ShouldBe([(RavenLogKind.Warning, "Raven cannot speak: CUDA is not available")]);
     }
 
-    [Fact]
+    [WpfFact]
     public async Task The_startup_warm_up_gets_the_voice_ready_muted_too()
     {
         var vm = await NewVmAsync();
