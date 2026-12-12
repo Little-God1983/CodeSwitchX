@@ -433,6 +433,44 @@ public partial class GitHubListViewModelTests
     }
 
     [Fact]
+    public async Task A_list_that_cannot_be_read_again_keeps_the_row_and_the_line_and_merge_can_be_pressed_again()
+    {
+        // GitHub's server just failed (#469): the read that follows is the likeliest of all to fail too.
+        const string Line = "Can't merge #9: GitHub had a problem on its side. If the pull request is still listed, merge again.";
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z.\n");
+        var model = await OpenForMerge("b");
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+        model.MergeOnlyCommand.Execute(null);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+
+        _gh.PullRequestList.SetResult(null); // gh gives no list
+
+        await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+        Row(model).Item.Number.ShouldBe(9, "nothing says it merged: it stays listed");
+        model.ActionMessage.ShouldBe(Line);
+        model.OpenMergeCommand.Execute(Row(model));
+        model.MergeStrip.ShouldNotBeNull("Merge is not held back for good");
+    }
+
+    [Fact]
+    public async Task A_merge_job_that_threw_may_have_merged_so_the_panel_reads_its_list_again()
+    {
+        _merge.Throws = new InvalidOperationException("boom");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false);
+
+        ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub.");
+        ended[0].ChangedGitHub.ShouldBeTrue();
+        ended[0].Reread.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_refused_merge_changed_nothing_on_GitHub()
     {
         _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 is not mergeable: the merge commit cannot be cleanly created.\n");
@@ -575,6 +613,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
         await model.PullRequests.Loaded.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+        model.ActionMessage.ShouldBeNull("the read the line spoke of has ended (#469)");
         Row(model).Item.HeadSha.ShouldBe("new");
         model.OpenMergeCommand.Execute(Row(model));
         model.MergeStrip.ShouldNotBeNull();

@@ -197,7 +197,17 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         {
             CopyAllLinksCommand.NotifyCanExecuteChanged();
         }
+
+        // The read it spoke of has ended, with a list or without: the line must not stand on, least of all beside "Couldn't load the latest
+        // list", which is likelier after a merge GitHub's server failed on (#469).
+        if (e.PropertyName == nameof(GitHubListViewModel.IsRereading) && ReferenceEquals(sender, PullRequests) && !PullRequests.IsRereading
+            && ActionMessage == ReadingAgainText)
+        {
+            ActionMessage = null;
+        }
     }
+
+    private const string ReadingAgainText = "Reading the pull requests again. Merge when the list is there.";
 
     [RelayCommand]
     private void Show(GitHubItemKind kind)
@@ -396,7 +406,7 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         // While the list is read again after a refused move, the rows still hold the old head: a Merge now would be refused again (review of #414).
         if (PullRequests.IsRereading)
         {
-            ShowAction("Reading the pull requests again. Merge when the list is there.", failed: false);
+            ShowAction(ReadingAgainText, failed: false);
             return;
         }
 

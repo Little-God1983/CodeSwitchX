@@ -207,7 +207,7 @@ public sealed class YardGitJobs
             {
                 // The type only: a message could carry a path, a branch or a repository's name.
                 _logger.LogWarning("{Job} from the Yard failed: {ExceptionType}", what, ex.GetType().Name);
-                outcome = new GitJobOutcome(checkout, name, false, failed, ChangedGitHub: fromMerge, Key: key, Tree: tree);
+                outcome = new GitJobOutcome(checkout, name, false, failed, ChangedGitHub: fromMerge, Key: key, Tree: tree, Reread: fromMerge);
             }
 
             _logger.LogInformation("{Job} from the Yard ended: {Succeeded}", what, outcome.Succeeded);
