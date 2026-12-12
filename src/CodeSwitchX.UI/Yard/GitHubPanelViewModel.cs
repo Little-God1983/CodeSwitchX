@@ -502,7 +502,8 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
                 Branch = pulled;
             }
 
-            // A pull request that moved since it was read: the list is read again, so the next Merge goes for its new head (#414).
+            // A pull request that moved since it was read: the list is read again, so the next Merge goes for its new head (#414). One
+            // whose merge may have gone through (gh out of time, GitHub's server failed) too: merged, its row leaves (#469).
             // Only in a panel that was open for it, and only a tab read before: a panel opened later, and a tab shown for the first time, read
             // their lists afresh anyway, and a tab not looked at costs no read (#406).
             if (outcome.Reread && !opening && PullRequests.HasStarted)
