@@ -728,6 +728,8 @@ public partial class GitHubListViewModelTests
             readAgain.SetResult(null);
             await again;
             Row(model).Item.Number.ShouldBe(9, "nothing but the tile's preview has been read yet");
+            model.PullRequests.IsRereading.ShouldBeFalse("Merge is not held back by a read that has ended");
+            model.PullRequests.LoadingMessage.ShouldBe("Loading the full list...", "the first load is still on its way, and its list will replace the rows");
             firstLoad.SetResult(PullRequestsOf(7));
             await first;
         }
@@ -735,6 +737,29 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
         model.PullRequests.Rows.Select(r => r.Item.Number).ShouldBe([1, 2, 3, 4, 5, 6, 7], "the full list the first load read, not the tile's preview");
         model.PullRequests.Count.ShouldBe(7);
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+    }
+
+    [Fact]
+    public async Task A_first_load_that_fails_after_the_read_again_failed_ends_the_loading_on_the_preview()
+    {
+        var firstLoad = new TaskCompletionSource<string?>();
+        var readAgain = new TaskCompletionSource<string?>();
+        _gh.PullRequestAnswers.AddRange([firstLoad, readAgain]);
+        var model = await OpenForMerge("b");
+        var first = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.AskedCount("pr") == 1);
+        var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
+        await Eventually(() => _gh.AskedCount("pr") == 2);
+        readAgain.SetResult(null);
+        await again;
+        model.PullRequests.IsLoading.ShouldBeTrue("the first load may still bring the list");
+
+        firstLoad.SetResult(null);
+        await first;
+
+        await Eventually(() => !model.PullRequests.IsLoading);
+        Row(model).Item.Number.ShouldBe(9, "nothing was read: the tile's preview stays");
         model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
     }
 
@@ -757,6 +782,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => _gh.AskedCount("pr") == 3);
         readOnceMore.SetResult(null);
         await onceMore;
+        model.PullRequests.IsLoading.ShouldBeFalse("the first load is older than the rows: nothing it brings will be shown");
 
         firstLoad.SetResult(PullRequestsOf(7)); // read before the three that are shown
         await first;

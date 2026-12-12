@@ -28,10 +28,13 @@ public sealed partial class GitHubListViewModel : ObservableObject
     private int _generation;
     // The read the rows are from; 0 while they are the tile's preview. UI thread, as the two below.
     private int _shown;
-    // The newest read, once it has failed: an older read's list that comes in after it is the last one read (#472).
+    // The read that was the newest when it failed; it counts only while it still is the newest. An older read's list that comes in
+    // after it is the last one read (#472).
     private int _failed;
     // The newest list that came in while a newer read was on its way, with the read it is from: shown if that newer read fails (#472).
     private (GitHubList List, int? Stored, int Generation)? _kept;
+    // The reads that have not ended, under its own lock: one is added where it is asked for, which need not be the UI thread.
+    private readonly HashSet<int> _reading = [];
     // The pull requests merged from the panel (#408); UI thread. A full list read before the merge still holds them.
     private readonly HashSet<int> _dropped = [];
 
@@ -133,7 +136,19 @@ public sealed partial class GitHubListViewModel : ObservableObject
     /// found reaches the panel or the tile.
     /// </summary>
     public Task LoadAsync(CancellationToken ct) =>
-        Interlocked.Exchange(ref _started, 1) == 1 ? Loaded : ReadNewestAsync(Interlocked.Increment(ref _generation), ct);
+        Interlocked.Exchange(ref _started, 1) == 1 ? Loaded : ReadNewestAsync(Begin(), ct);
+
+    /// <summary>A read is asked for: its number, which makes every read before it an older one.</summary>
+    private int Begin()
+    {
+        var mine = Interlocked.Increment(ref _generation);
+        lock (_reading)
+        {
+            _reading.Add(mine);
+        }
+
+        return mine;
+    }
 
     /// <summary>
     /// Reads the full list again (#414): a pull request moved since it was read, and the next Merge must go for its new head. On the UI thread;
@@ -143,7 +158,7 @@ public sealed partial class GitHubListViewModel : ObservableObject
     {
         Interlocked.Exchange(ref _started, 1);
         // Taken here, on the UI thread, before any older read's answer can be shown: that one is older from now on (review of #414).
-        var mine = Interlocked.Increment(ref _generation);
+        var mine = Begin();
         IsLoading = true;
         IsRereading = true;
         return Task.Run(() => ReadNewestAsync(mine, ct));
@@ -154,8 +169,8 @@ public sealed partial class GitHubListViewModel : ObservableObject
 
     /// <summary>
     /// The one read path: a first load and a read again both come here. A read started later wins: an older one that ends after it shows
-    /// nothing and leaves the loading line alone, unless the later one fails (see <see cref="Show"/>). <see cref="Loaded"/> completes when
-    /// the first read ends, however it ended.
+    /// nothing and leaves the loading line alone, unless the later one fails: then the older one's list is shown (see <see cref="Show"/>),
+    /// and the loading line waits for it. <see cref="Loaded"/> completes when the first read ends, however it ended.
     /// </summary>
     /// <param name="mine">This read's number, taken where it was asked for.</param>
     private async Task ReadNewestAsync(int mine, CancellationToken ct)
@@ -172,10 +187,25 @@ public sealed partial class GitHubListViewModel : ObservableObject
         {
             _ui.Post(() =>
             {
-                if (mine == Volatile.Read(ref _generation))
+                // An older read still on its way whose list would be shown: one newer than the rows.
+                bool olderToCome;
+                lock (_reading)
+                {
+                    _reading.Remove(mine);
+                    olderToCome = _reading.Any(read => read > _shown);
+                }
+
+                var newest = Volatile.Read(ref _generation);
+                if (mine == newest)
+                {
+                    // Where it failed and an older read is still on its way, that one's list is shown when it comes (#472): the loading
+                    // line stays until then, so the rows do not change without a word.
+                    IsLoading = _failed == mine && olderToCome;
+                    IsRereading = false;
+                }
+                else if (_failed == newest && !olderToCome)
                 {
                     IsLoading = false;
-                    IsRereading = false;
                 }
             });
             _loaded.TrySetResult();
@@ -247,6 +277,7 @@ public sealed partial class GitHubListViewModel : ObservableObject
             }
             else if (_kept is not { } kept || generation > kept.Generation)
             {
+                // The newest of them, should two older reads ever be on their way at once; today a read again waits for the one before it.
                 _kept = (all, stored, generation);
             }
 
@@ -270,7 +301,7 @@ public sealed partial class GitHubListViewModel : ObservableObject
         Apply(all, stored, generation);
     }
 
-    /// <summary>The rows, the count and the lines under them become the list's.</summary>
+    /// <summary>The rows, the count and the lines above the rows become the list's; the loading line is left to the read's end.</summary>
     /// <param name="generation">The read the list is from.</param>
     private void Apply(GitHubList all, int? stored, int generation)
     {
