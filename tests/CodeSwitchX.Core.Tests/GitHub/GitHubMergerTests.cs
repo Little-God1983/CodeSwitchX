@@ -122,6 +122,31 @@ public class GitHubMergerTests
     }
 
     [Theory]
+    // GitHub's answer when its own server fails, with a time and a request id nobody here reports (#469); gh prints it to either stream
+    [InlineData(true, "abc123", "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z. Please include `0A00:00B000:0000C:0000D:00000000` when reporting this issue.\n")]
+    [InlineData(false, null, "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z. Please include `0A00:00B000:0000C:0000D:00000000` when reporting this issue.\n")]
+    [InlineData(true, null, "graphql: something went wrong while executing your query\n")]
+    public async Task A_failure_on_GitHubs_side_may_have_merged_and_says_to_try_again(bool onStderr, string? headSha, string printed)
+    {
+        var gh = new FakeGh(onStderr ? new GhAnswer(null, ErrorOutput: printed) : new GhAnswer(null, FailureOutput: printed, ErrorOutput: string.Empty));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 236, "main", headSha, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "GitHub had a problem on its side. If the pull request is still listed, merge again.", Unknown: true));
+    }
+
+    [Fact]
+    public async Task What_GitHub_says_of_the_pull_request_counts_before_a_failure_on_its_side()
+    {
+        const string Failed = "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z.\n";
+        var merged = new FakeGh(new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#9 was already merged\n" + Failed));
+        var moved = new FakeGh(new GhAnswer(null, ErrorOutput: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n" + Failed));
+
+        (await new GitHubMerger(merged).MergeAsync(Repo, "reader", 9, "main", null, CancellationToken.None)).ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
+        (await new GitHubMerger(moved).MergeAsync(Repo, "reader", 9, "main", "abc123", CancellationToken.None)).Moved.ShouldBeTrue();
+    }
+
+    [Theory]
     [InlineData("X Pull request acme/tool#9 is not mergeable: the base branch policy prohibits the merge.\n", "the base branch policy prohibits the merge.")]
     [InlineData("GraphQL: Resource not accessible by integration (mergePullRequest)\n", "GraphQL: Resource not accessible by integration (mergePullRequest)")]
     [InlineData("X some other failure\nhint: more\n", "some other failure")]

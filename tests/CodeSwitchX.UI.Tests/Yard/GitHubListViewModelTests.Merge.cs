@@ -387,6 +387,88 @@ public partial class GitHubListViewModelTests
 
         ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the Yard reads GitHub again: it may have merged");
         ended[0].Merged.ShouldBeNull();
+        ended[0].Reread.ShouldBeTrue("and so does the open panel (#469)");
+    }
+
+    [Fact]
+    public async Task A_merge_GitHubs_server_failed_on_is_read_again_and_names_no_request_id()
+    {
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z. Please include `0A00:00B000:0000C:0000D:00000000` when reporting this issue.\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 236, "main", null, () => false);
+
+        ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the Yard reads GitHub again: it may have merged (#469)");
+        ended[0].Message.ShouldBe("Can't merge #236: GitHub had a problem on its side. If the pull request is still listed, merge again.");
+        ended[0].Merged.ShouldBeNull();
+        ended[0].Reread.ShouldBeTrue("the open panel reads its list again: \"still listed\" is said of that list");
+    }
+
+    [Theory]
+    // either may have merged: GitHub's server failed on it (#469), or gh ran out of time
+    [InlineData(false, "Can't merge #9: GitHub had a problem on its side. If the pull request is still listed, merge again.")]
+    [InlineData(true, "Can't merge #9: gh took too long. Check the pull request on GitHub.")]
+    public async Task A_merge_that_may_have_gone_through_reads_the_list_again_and_a_merged_row_leaves(bool timedOut, string line)
+    {
+        _merge.Answer = timedOut
+            ? new GhAnswer(null, TimedOut: true)
+            : new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z. Please include `0A00:00B000:0000C:0000D:00000000` when reporting this issue.\n");
+        var model = await OpenForMerge("b");
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe(line);
+        model.IsActionFailed.ShouldBeTrue();
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+        model.PullRequests.IsRereading.ShouldBeTrue("Merge waits for the list");
+        _gh.PullRequestList.SetResult("[]"); // it did go through: GitHub lists it no more
+        await Eventually(() => !model.PullRequests.IsLoading);
+        model.PullRequests.Rows.ShouldBeEmpty("merged after all, so the row leaves");
+    }
+
+    [Fact]
+    public async Task A_list_that_cannot_be_read_again_keeps_the_row_and_the_line_and_merge_can_be_pressed_again()
+    {
+        // GitHub's server just failed (#469): the read that follows is the likeliest of all to fail too.
+        const string Line = "Can't merge #9: GitHub had a problem on its side. If the pull request is still listed, merge again.";
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z.\n");
+        var model = await OpenForMerge("b");
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+        model.MergeOnlyCommand.Execute(null);
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        await Eventually(() => _gh.Asked.Count(a => a == "pr") == 2);
+
+        _gh.PullRequestList.SetResult(null); // gh gives no list
+
+        await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
+        model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
+        Row(model).Item.Number.ShouldBe(9, "nothing says it merged: it stays listed");
+        model.ActionMessage.ShouldBe(Line);
+        model.OpenMergeCommand.Execute(Row(model));
+        model.MergeStrip.ShouldNotBeNull("Merge is not held back for good");
+    }
+
+    [Fact]
+    public async Task A_merge_job_that_threw_may_have_merged_so_the_panel_reads_its_list_again()
+    {
+        _merge.Throws = new InvalidOperationException("boom");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false);
+
+        ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub.");
+        ended[0].ChangedGitHub.ShouldBeTrue();
+        ended[0].Reread.ShouldBeTrue();
     }
 
     [Fact]
@@ -532,6 +614,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
         await model.PullRequests.Loaded.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+        model.ActionMessage.ShouldBeNull("the read the line spoke of has ended (#469)");
         Row(model).Item.HeadSha.ShouldBe("new");
         model.OpenMergeCommand.Execute(Row(model));
         model.MergeStrip.ShouldNotBeNull();

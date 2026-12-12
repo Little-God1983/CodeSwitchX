@@ -11,9 +11,12 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="Checkout">The checkout's folder, as the job was given it.</param>
 /// <param name="Name">The repository's name, for a line that is not in its panel.</param>
 /// <param name="Merged">The pull request a merge job merged (#408), whatever the pull after it came to; null when nothing was merged.</param>
-/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, the job threw): the Yard reads GitHub again. A refusal changed nothing.</param>
+/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, GitHub's server failed on it, the job threw): the Yard reads GitHub again. A refusal changed nothing.</param>
 /// <param name="Key">The checkout's key the job ran under (<see cref="YardGitJobs.Key"/>).</param>
-/// <param name="Reread">The pull request moved since the panel read it (#414): the panel reads its list again before another try.</param>
+/// <param name="Reread">
+/// The pull request moved since the panel read it (#414), or the merge may have gone through (#469): the panel reads its list again before
+/// another try.
+/// </param>
 /// <param name="Tree">The working tree the job ran in, by its own git directory: a subfolder's line shares it, a linked worktree has one of its own.</param>
 /// <param name="PulledBranch">
 /// A pull, or the pull after a merge, went through: the branch it left the checkout on, up to date, the default one or the one a merge
@@ -157,7 +160,10 @@ public sealed class YardGitJobs
 
             if (!merge.Merged)
             {
-                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}", ChangedGitHub: merge.Unknown || merge.Moved, Reread: merge.Moved);
+                // One that may have merged is read again in the open panel too: "if the pull request is still listed" is said of that list, and
+                // the Yard's own read reaches only the pills (#469).
+                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}", ChangedGitHub: merge.Unknown || merge.Moved,
+                    Reread: merge.Unknown || merge.Moved);
             }
 
             var merged = merge.AlreadyMerged ? $"#{number} was merged already" : $"Merged #{number}";
@@ -201,7 +207,7 @@ public sealed class YardGitJobs
             {
                 // The type only: a message could carry a path, a branch or a repository's name.
                 _logger.LogWarning("{Job} from the Yard failed: {ExceptionType}", what, ex.GetType().Name);
-                outcome = new GitJobOutcome(checkout, name, false, failed, ChangedGitHub: fromMerge, Key: key, Tree: tree);
+                outcome = new GitJobOutcome(checkout, name, false, failed, ChangedGitHub: fromMerge, Key: key, Tree: tree, Reread: fromMerge);
             }
 
             _logger.LogInformation("{Job} from the Yard ended: {Succeeded}", what, outcome.Succeeded);

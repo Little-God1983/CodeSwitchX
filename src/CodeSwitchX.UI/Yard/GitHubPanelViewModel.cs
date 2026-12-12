@@ -197,7 +197,17 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         {
             CopyAllLinksCommand.NotifyCanExecuteChanged();
         }
+
+        // The read it spoke of has ended, with a list or without: the line must not stand on, least of all beside "Couldn't load the latest
+        // list", which is likelier after a merge GitHub's server failed on (#469).
+        if (e.PropertyName == nameof(GitHubListViewModel.IsRereading) && ReferenceEquals(sender, PullRequests) && !PullRequests.IsRereading
+            && ActionMessage == ReadingAgainText)
+        {
+            ActionMessage = null;
+        }
     }
+
+    private const string ReadingAgainText = "Reading the pull requests again. Merge when the list is there.";
 
     [RelayCommand]
     private void Show(GitHubItemKind kind)
@@ -396,7 +406,7 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         // While the list is read again after a refused move, the rows still hold the old head: a Merge now would be refused again (review of #414).
         if (PullRequests.IsRereading)
         {
-            ShowAction("Reading the pull requests again. Merge when the list is there.", failed: false);
+            ShowAction(ReadingAgainText, failed: false);
             return;
         }
 
@@ -502,7 +512,8 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
                 Branch = pulled;
             }
 
-            // A pull request that moved since it was read: the list is read again, so the next Merge goes for its new head (#414).
+            // A pull request that moved since it was read: the list is read again, so the next Merge goes for its new head (#414). One
+            // whose merge may have gone through (gh out of time, GitHub's server failed) too: merged, its row leaves (#469).
             // Only in a panel that was open for it, and only a tab read before: a panel opened later, and a tab shown for the first time, read
             // their lists afresh anyway, and a tab not looked at costs no read (#406).
             if (outcome.Reread && !opening && PullRequests.HasStarted)

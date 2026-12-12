@@ -7,6 +7,9 @@ internal sealed class FakeMergeGh : IGhCli
 {
     public GhAnswer Answer { get; set; } = new(string.Empty);
 
+    /// <summary>Set to make every merge throw instead of answering.</summary>
+    public Exception? Throws { get; set; }
+
     /// <summary>The login and arguments of each merge run.</summary>
     public List<(string Login, IReadOnlyList<string> Arguments)> Runs { get; } = [];
 
@@ -19,7 +22,7 @@ internal sealed class FakeMergeGh : IGhCli
             Runs.Add((login, arguments));
         }
 
-        return Task.FromResult(Answer);
+        return Throws is null ? Task.FromResult(Answer) : Task.FromException<GhAnswer>(Throws);
     }
 
     public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => ListAsAsync(login, arguments, ct);
