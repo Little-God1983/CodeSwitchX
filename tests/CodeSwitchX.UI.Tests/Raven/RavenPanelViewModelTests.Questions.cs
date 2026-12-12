@@ -265,7 +265,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await GraceAsync(vm);
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
         Card(vm).IsOpen.ShouldBeTrue();
     }
@@ -279,7 +279,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await GraceAsync(vm);
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
         Card(vm).IsOpen.ShouldBeTrue();
     }

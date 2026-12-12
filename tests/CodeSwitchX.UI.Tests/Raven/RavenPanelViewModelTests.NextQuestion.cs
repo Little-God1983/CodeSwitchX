@@ -245,7 +245,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain("Next?", "the user moved on");
         vm.OffersNext.ShouldBeFalse();
     }
@@ -276,7 +276,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain("Next?");
     }
 
@@ -665,7 +665,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
-        await SettleAsync();
+        await SettleVoiceAsync();
         SpokenSince(before).ShouldNotContain(RavenPanelViewModel.NoQuestionsLine);
     }
 
@@ -905,7 +905,7 @@ public sealed partial class RavenPanelViewModelTests
         asks.Propose("p_a"); // no chat header: no window
 
         await WithinAsync(_voice.WhenQuietAsync());
-        await SettleAsync();
+        await SettleVoiceAsync();
         SpokenSince(before).ShouldNotContain("Say yes.");
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.EndsWith("Say yes.", StringComparison.Ordinal));
         _brain.Gate!.SetResult();
@@ -1010,7 +1010,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal)); // not after the answer
         await WithinAsync(vm.PendingAnswers);
         vm.Log.ShouldContain(e => e.Text.StartsWith("The release notes changed", StringComparison.Ordinal) && e.Text.Contains("(interrupted)"));
-        await SettleAsync();
+        await SettleVoiceAsync();
         vm.Log.ShouldNotContain(e => e.Text.Contains("the rest of it"), "the answer stopped");
         SpokenSince(before).ShouldBe("Chat RawCutX wants to know: Which fruit? Apple or Banana.");
     }

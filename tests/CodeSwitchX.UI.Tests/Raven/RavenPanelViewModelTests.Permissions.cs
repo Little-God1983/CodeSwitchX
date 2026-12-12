@@ -459,7 +459,7 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
     }
 

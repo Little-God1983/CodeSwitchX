@@ -396,7 +396,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text == "One chat waits.");
-        await SettleAsync();
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotContain(t => t.Contains("One chat waits."), "hushed as the rest began, so it is not said over it");
     }
 
@@ -973,7 +973,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        await SettleAsync();
+        await SettleVoiceAsync();
         _brain.Sent.ShouldHaveSingleItem("the stop went to no brain");
         _speech.Spoken.Count.ShouldBe(said, "nothing is said after a stop");
         vm.Log.Skip(lines).ShouldNotContain(e => e.Kind == RavenLogKind.You, "nothing is written for it");
