@@ -179,6 +179,7 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions); // said aloud: the card waits the grace
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
+        _voice.IsBusy.ShouldBeFalse("the card has not begun to be read");
         var before = _speech.Spoken.Count;
 
         vm.IsMuted = true;
