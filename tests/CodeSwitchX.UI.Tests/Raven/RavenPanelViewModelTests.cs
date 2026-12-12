@@ -203,6 +203,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.Hotkey);
 
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening, "the mouse still holds the mic");
         _recorder.DidNotReceive().Stop();
 
@@ -224,6 +225,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening, "the chord is still held");
         _recorder.DidNotReceive().Stop();
 
@@ -243,10 +245,12 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
 
         await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening, "the chord is still held");
 
         await vm.ReleaseMicAsync(TalkInput.Hotkey);
 
+        await SettleAsync();
         _recorder.Received(1).Stop();
         vm.State.ShouldBe(RavenState.Idle);
         _recorder.Received(1).Start(Headset.Id);
@@ -266,6 +270,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.State.ShouldBe(RavenState.Listening);
         await vm.ReleaseMicAsync(TalkInput.Hotkey);
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening, "the chord's late release belongs to the recording that ended");
     }
 
@@ -280,6 +285,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.Note);
         vm.Log.Single().Text.ShouldBe("That was too short. Hold the keys or the mic button while you talk.");
         vm.State.ShouldBe(RavenState.Idle);
+        await SettleAsync();
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
     }
 
@@ -384,6 +390,7 @@ public sealed partial class RavenPanelViewModelTests
         download.SetException(new IOException("network down"));
         await WithinAsync(Task.WhenAll(releases));
 
+        await SettleAsync();
         await _models.Received(1).DownloadAsync(Arg.Any<WhisperModel>(), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>());
         vm.Log.Where(l => l.Kind == RavenLogKind.Warning).Select(l => l.Text).ShouldBe(
             ["The speech model could not be downloaded: network down. 2 waiting recordings were dropped. Press the mic to try again."]);
@@ -422,6 +429,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(downloading.Task);
         download.SetException(new IOException("network down"));
         await WithinAsync(Task.WhenAll(releases));
+        await SettleAsync();
 
         vm.Log.Single(l => l.Kind == RavenLogKind.Warning).Text.ShouldBe(
             "The speech model could not be downloaded: network down. 1 waiting recording was dropped. Press the mic to try again.");
@@ -441,6 +449,7 @@ public sealed partial class RavenPanelViewModelTests
         download.SetException(new IOException("network down"));
         await WithinAsync(Task.WhenAll(releases));
 
+        await SettleAsync();
         vm.Log.Single(l => l.Kind == RavenLogKind.Warning).Text.ShouldBe(
             "The speech model could not be downloaded: network down. 1 waiting recording was dropped. Press the mic to try again.");
     }
@@ -497,6 +506,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last().Text.ShouldContain("Headset");
         vm.State.ShouldBe(RavenState.Idle);
         await WithinAsync(vm.PendingStop);
+        await SettleAsync();
         _recorder.Received(1).Stop();
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
 
@@ -515,6 +525,7 @@ public sealed partial class RavenPanelViewModelTests
             Block(0f);
         }
 
+        await SettleAsync();
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.Warning);
         vm.Log.Single().Text.ShouldBe("No sound from Headset. Check that it isn't muted.");
     }
@@ -536,6 +547,7 @@ public sealed partial class RavenPanelViewModelTests
         Blocks(0f, 3);
         Speak();
 
+        await SettleAsync();
         vm.Log.Count.ShouldBe(1, "a pause after the late start is no new warning");
         vm.State.ShouldBe(RavenState.Listening);
     }
@@ -550,6 +562,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
+        await SettleAsync();
         vm.Log[0].Kind.ShouldBe(RavenLogKind.Warning);
         vm.Log[0].Text.ShouldBe("No sound from Headset. Check that it isn't muted.");
     }
@@ -563,6 +576,7 @@ public sealed partial class RavenPanelViewModelTests
         Speak();
 
         Blocks(0f, 9.99);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty("under ten seconds of nothing after sound is a pause");
         Block(0f);
 
@@ -577,6 +591,7 @@ public sealed partial class RavenPanelViewModelTests
         Blocks(0f, 10);
         Speak();
 
+        await SettleAsync();
         vm.Log.Count.ShouldBe(2, "once per recording");
         vm.State.ShouldBe(RavenState.Listening);
     }
@@ -596,6 +611,7 @@ public sealed partial class RavenPanelViewModelTests
         Blocks(0f, 10);
 
         vm.Log.Count(l => l.Text == "Headset stopped sending sound. Check that it isn't muted or gone to sleep.").ShouldBe(2);
+        await SettleAsync();
         vm.Log.ShouldNotContain(l => l.Text == "Headset is sending sound again.", "the sound never came back");
     }
 
@@ -612,6 +628,7 @@ public sealed partial class RavenPanelViewModelTests
             Block(0f);
         }
 
+        await SettleAsync();
         vm.Log.ShouldBeEmpty("1.99 s of nothing is still inside the grace period");
         Block(0f);
         vm.Log.Single().Text.ShouldBe("No sound from Headset. Check that it isn't muted.");
@@ -705,6 +722,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(secondRelease);
 
         vm.Log.Count(l => l.Kind == RavenLogKind.You).ShouldBe(2);
+        await SettleAsync();
         await _models.Received(1).DownloadAsync(Arg.Any<WhisperModel>(), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>());
         vm.State.ShouldBe(RavenState.Idle);
     }
@@ -733,6 +751,7 @@ public sealed partial class RavenPanelViewModelTests
             .ShouldBe(["Still stopping the last recording. Press again.", "Still stopping the last recording. Press again."]);
         // The microphone opens on the thread pool: in a busy run, the first press's start may not have run yet.
         await Until(() => _recorder.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IMicrophoneRecorder.Start)));
+        await SettleAsync();
         _recorder.Received(1).Start(Arg.Any<string>());
         hold.Set();
         await WithinAsync(release);
@@ -769,9 +788,11 @@ public sealed partial class RavenPanelViewModelTests
             _time.Advance(TimeSpan.FromMilliseconds(30));
         }
 
+        await SettleAsync();
         _catalog.DidNotReceive().List();
         _time.Advance(RavenPanelViewModel.DeviceChangeSettle);
 
+        await SettleAsync();
         _catalog.Received(1).List();
         _catalog.Received(1).Default();
         vm.Microphones.ShouldBe([Headset, Desk]);
@@ -794,6 +815,7 @@ public sealed partial class RavenPanelViewModelTests
         DevicesChange();
 
         _catalog.Received(1).List();
+        await SettleAsync();
         vm.Microphones.ShouldBe([Headset, Desk], "nothing is applied until the UI thread runs the post");
         dispatcher.RunAll();
         vm.Microphones.ShouldBe([Desk]);
@@ -843,6 +865,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
 
         vm.State.ShouldBe(RavenState.Listening);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
         _recorder.DidNotReceive().Start(Arg.Any<string>());
         dispatcher.RunAll();
@@ -850,6 +873,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingStart);
 
         _recorder.Received(1).Start(Headset.Id);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
         vm.State.ShouldBe(RavenState.Listening);
         Speak();
@@ -871,6 +895,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(dispatcher.Posted);
 
         vm.PressMic(TalkInput.MicButton);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty("the listing has not arrived yet");
         dispatcher.RunAll();
         await WithinAsync(refresh);
@@ -878,6 +903,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.Log.Single().Text.ShouldBe("No microphone found. Plug one in or check Windows sound settings.");
         vm.State.ShouldBe(RavenState.Idle);
+        await SettleAsync();
         _recorder.DidNotReceive().Start(Arg.Any<string>());
         vm.PressMic(TalkInput.MicButton);
         vm.Log.Count.ShouldBe(2, "the gesture was reset: the next press tries again and warns again");
@@ -966,6 +992,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.SelectedMicrophone.ShouldBe(Desk);
         vm.DefaultMicrophone.ShouldBe(Desk);
         vm.PreferredMicrophone.ShouldBe(Desk);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
     }
 
@@ -980,6 +1007,7 @@ public sealed partial class RavenPanelViewModelTests
         await vm.RefreshMicrophonesAsync();
 
         vm.SelectedMicrophone.ShouldBe(moved);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
     }
 
@@ -991,6 +1019,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SelectedMicrophone = Desk;
 
+        await SettleAsync();
         vm.DefaultMicrophone.ShouldBe(Headset);
         vm.PreferredMicrophone.ShouldBeNull("a trial is not the user's choice of default");
         vm.TrialMicrophone.ShouldBe(Desk);
@@ -1010,6 +1039,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.TrialMicrophone.ShouldBeNull();
         vm.MicTrialNote.ShouldBeNull();
+        await SettleAsync();
         vm.PreferredMicrophone.ShouldBeNull();
     }
 
@@ -1047,6 +1077,7 @@ public sealed partial class RavenPanelViewModelTests
         _catalog.List().Returns([Headset, Desk]);
         DevicesChange();
         vm.SelectedMicrophone.ShouldBe(Headset, "the trial is over: the default stays");
+        await SettleAsync();
         vm.Log.Count.ShouldBe(1);
     }
 
@@ -1067,6 +1098,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SelectedMicrophone.ShouldBe(Headset, "only the user, or its mic going, ends a trial");
         vm.DefaultMicrophone.ShouldBe(Desk);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
     }
 
@@ -1106,6 +1138,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.DefaultMicrophone.ShouldBe(Desk);
         vm.SelectedMicrophone.ShouldBe(usb);
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
     }
 
@@ -1122,6 +1155,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.Warning);
         vm.Log.Single().Text.ShouldBe("No microphone found. Plug one in or check Windows sound settings.");
         vm.State.ShouldBe(RavenState.Idle);
+        await SettleAsync();
         _recorder.DidNotReceive().Start(Arg.Any<string>());
     }
 
@@ -1163,6 +1197,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SubmitTypedCommand.Execute(null);
 
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
     }
 
@@ -1175,6 +1210,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.TogglePanelCommand.Execute(null);
 
         vm.IsOpen.ShouldBeFalse();
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening);
         _recorder.DidNotReceive().Stop();
     }
@@ -1187,6 +1223,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         Speak();
         _time.Advance(TimeSpan.FromMinutes(10));
+        await SettleAsync();
         vm.State.ShouldBe(RavenState.Listening, "the panel has no timer of its own");
 
         _recorder.LimitReached += Raise.Event<EventHandler>(_recorder, EventArgs.Empty);
@@ -1208,6 +1245,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _recorder.LimitReached += Raise.Event<EventHandler>(_recorder, EventArgs.Empty);
 
+        await SettleAsync();
         _recorder.Received(1).Stop();
         vm.State.ShouldBe(RavenState.Idle);
     }
@@ -1254,6 +1292,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await HoldAsync(vm);
 
+        await SettleAsync();
         vm.Log.ShouldBeEmpty();
         vm.State.ShouldBe(RavenState.Idle);
     }
@@ -1419,6 +1458,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
+        await SettleAsync();
         await _dictation.DidNotReceive().TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.Note);
         vm.Log.Single().Text.ShouldBe("I didn't hear anything.");
@@ -1469,6 +1509,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
+        await SettleAsync();
         await _models.DidNotReceive().DownloadAsync(Arg.Any<WhisperModel>(), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>());
     }
 
@@ -1484,6 +1525,7 @@ public sealed partial class RavenPanelViewModelTests
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
         vm.Log.Last().Text.ShouldBe("I didn't hear anything.");
+        await SettleAsync();
         await _dictation.Received(1).TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>());
     }
 
@@ -1574,6 +1616,7 @@ public sealed partial class RavenPanelViewModelTests
             DevicesChange();
         }
 
+        await SettleAsync();
         vm.Log.Count(l => l.Kind == RavenLogKind.Warning).ShouldBe(1);
         vm.Log.Single().Text.ShouldBe("Windows audio is not available: The audio service is not running.");
 
@@ -1605,6 +1648,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single().Text.ShouldBe("Desk mic is gone. No microphone is connected.");
 
         DevicesChange(); // still nothing
+        await SettleAsync();
         vm.Log.Count.ShouldBe(1);
 
         _catalog.List().Returns([Desk]);
@@ -1655,6 +1699,7 @@ public sealed partial class RavenPanelViewModelTests
         var release = vm.ReleaseMicAsync(TalkInput.MicButton);
 
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        await SettleAsync();
         release.IsCompleted.ShouldBeFalse();
         vm.State.ShouldBe(RavenState.Transcribing);
         vm.Caption.ShouldBe("Transcribing…");
@@ -1687,6 +1732,7 @@ public sealed partial class RavenPanelViewModelTests
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
         vm.State.ShouldBe(RavenState.Idle);
         vm.PressMic(TalkInput.MicButton);
+        await SettleAsync();
         _recorder.Received(1).Start(Arg.Any<string>()); // a press while the old capture is still stopping is ignored
         vm.Log.Last().Text.ShouldBe("Still stopping the last recording. Press again.");
 
@@ -1857,6 +1903,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.MicButton);
 
+        await SettleAsync();
         await _vocabulary.Received(1).GetAsync(Arg.Any<CancellationToken>());
         await _dictation.Received(1).TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Is<WhisperRequest?>(r => r!.Vocabulary == words), Arg.Any<CancellationToken>());
     }

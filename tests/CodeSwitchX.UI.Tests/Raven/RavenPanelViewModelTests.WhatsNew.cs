@@ -62,6 +62,7 @@ public sealed partial class RavenPanelViewModelTests
         ChatNumbered(vm, 2).Unread.ShouldBe(0, "its card was written, and read with the answer that told it");
         var before = _speech.Spoken.Count;
         await GraceAsync(vm);
+        await SettleAsync();
         _speech.Spoken.Count.ShouldBe(before, "Raven's own digest has nothing left to say");
     }
 
@@ -78,6 +79,7 @@ public sealed partial class RavenPanelViewModelTests
 
         said.ShouldContain("Task c");
         said.ShouldNotContain("Task a");
+        await SettleAsync();
         vm.Log.Where(e => e.Kind == RavenLogKind.News).Select(e => e.Chat.Number).ShouldBe([3]);
         _brain.Gate!.SetResult();
         await WithinAsync(vm.PendingAnswers);
@@ -96,6 +98,7 @@ public sealed partial class RavenPanelViewModelTests
         (await vm.WhatsNewWithHeldAsync(KeyOfSelected(vm), null)).ShouldBe(RavenPanelViewModel.NothingNewLine);
         (await vm.WhatsNewWithHeldAsync(null, null)).ShouldBe(RavenPanelViewModel.NothingNewLine, "a caller that is no Raven chat");
 
+        await SettleAsync();
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.News);
         await GraceAsync(vm);
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News && e.Chat.Number == 2));
@@ -188,6 +191,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
     }
 
@@ -225,6 +229,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
         await vm.ReleaseMicAsync(TalkInput.MicButton);
     }
@@ -244,6 +249,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
+        await SettleAsync();
         ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
     }
 
