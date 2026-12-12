@@ -471,6 +471,57 @@ public partial class GitHubListViewModelTests
         ended[0].Reread.ShouldBeTrue();
     }
 
+    [Theory]
+    // nobody knows whether there is anything to pull, so nothing is: the line says so, the row may leave the list all the same (#472)
+    [InlineData(false, "Can't merge #9: GitHub had a problem on its side. If the pull request is still listed, merge again. Nothing was pulled.")]
+    [InlineData(true, "Can't merge #9: gh took too long. Check the pull request on GitHub. Nothing was pulled.")]
+    public async Task Merge_and_pull_that_may_have_merged_says_that_nothing_was_pulled(bool timedOut, string line)
+    {
+        _merge.Answer = timedOut
+            ? new GhAnswer(null, TimedOut: true)
+            : new GhAnswer(null, ErrorOutput: "GraphQL: Something went wrong while executing your query on 2026-12-11T21:56:05Z.\n");
+        var model = await OpenForMerge("b");
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeAndPullCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe(line);
+        model.IsActionFailed.ShouldBeTrue();
+        _git.Ran.ShouldBeEmpty("neither switched nor pulled");
+    }
+
+    [Fact]
+    public async Task Merge_and_pull_whose_job_threw_before_the_pull_says_that_nothing_was_pulled()
+    {
+        _merge.Throws = new InvalidOperationException("boom");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false);
+
+        ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub. Nothing was pulled.");
+        _git.Ran.ShouldBeEmpty();
+    }
+
+    [Theory]
+    // a refusal is no unknown outcome: nothing merged, so no pull is missing
+    [InlineData("X Pull request acme/app#9 is not mergeable: the merge commit cannot be cleanly created.\n")]
+    [InlineData("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n")]
+    public async Task Merge_and_pull_that_GitHub_refused_says_nothing_of_a_pull(string refusal)
+    {
+        _merge.Answer = new GhAnswer(null, ErrorOutput: refusal);
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false, headSha: "old");
+
+        ended.ShouldHaveSingleItem().Message.ShouldStartWith("Can't merge #9: ");
+        ended[0].Message.ShouldNotContain("pulled");
+    }
+
     [Fact]
     public async Task A_refused_merge_changed_nothing_on_GitHub()
     {
