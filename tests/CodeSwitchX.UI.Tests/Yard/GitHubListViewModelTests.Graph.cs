@@ -144,14 +144,18 @@ public partial class GitHubListViewModelTests
 
         await StaThread.RunAsync(() =>
         {
-            var panel = PanelView(model);
-            panel.Width = 343; // the smallest window with Raven open
-            panel.Measure(new Size(343, 600));
-            panel.Arrange(new Rect(0, 0, 343, 600));
-            panel.UpdateLayout();
+            var view = PanelView(model);
+            // The smallest window with Raven open. In the app the Yard's width caps the panel through a binding this markup has no Yard for.
+            var panel = view.Children.OfType<Border>().Single();
+            panel.MaxWidth = 343;
+            view.UpdateLayout();
+            panel.ActualWidth.ShouldBe(343);
 
-            var tab = Descendants(panel).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Graph, shown");
-            tab.TranslatePoint(new Point(tab.ActualWidth, 0), panel).X.ShouldBeLessThanOrEqualTo(343);
+            var tabs = Descendants(panel).OfType<Button>().Where(b => b.Style?.BasedOn is not null && AutomationProperties.GetName(b).EndsWith("shown", StringComparison.Ordinal)).ToList();
+            tabs.Select(AutomationProperties.GetName).ShouldContain("Graph, shown");
+            tabs.Count.ShouldBe(4);
+            tabs.ShouldAllBe(t => t.TranslatePoint(new Point(0, 0), panel).X >= 0 && t.TranslatePoint(new Point(t.ActualWidth, 0), panel).X <= 343);
+            tabs[^1].TranslatePoint(new Point(0, 0), panel).Y.ShouldBeGreaterThan(tabs[0].TranslatePoint(new Point(0, 0), panel).Y, "the last tab is on a second line");
         });
     }
 

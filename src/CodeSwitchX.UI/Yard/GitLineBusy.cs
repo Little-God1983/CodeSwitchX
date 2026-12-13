@@ -37,7 +37,7 @@ internal sealed class YardBusyLines
     private readonly Dictionary<string, Entry> _byFolder = new(StringComparer.Ordinal);
     private readonly List<Read> _reads = [];
     // The folders no round had looked at whose read was shown: git may never tell the origin of one, and each git round asks again.
-    private readonly HashSet<string> _shownUnknown = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _shownUnknown = new(StringComparer.OrdinalIgnoreCase);
 
     public YardBusyLines(YardGitJobs jobs, GitHubActivity? gitHub)
     {
@@ -103,20 +103,14 @@ internal sealed class YardBusyLines
             var repos = new HashSet<GitHubRepo>();
             foreach (var path in folders)
             {
-                var folder = YardGitJobs.Key(path);
-                if (_gitHub?.Knows(path) == true)
+                if (_gitHub?.RepoOf(path) is { } repo)
                 {
-                    // Known now: one that leaves the tiles and comes back is unknown afresh, and its first read shows again.
-                    _shownUnknown.Remove(folder);
-                    if (_gitHub.RepoOf(path) is { } repo)
-                    {
-                        covered.Add(folder);
-                        repos.Add(repo);
-                    }
+                    covered.Add(YardGitJobs.Key(path));
+                    repos.Add(repo);
                 }
-                else if (_gitHub is not null && _shownUnknown.Add(folder))
+                else if (_gitHub?.Knows(path) == false && _shownUnknown.Add(path))
                 {
-                    covered.Add(folder);
+                    covered.Add(YardGitJobs.Key(path));
                 }
             }
 
@@ -132,6 +126,8 @@ internal sealed class YardBusyLines
         lock (_gate)
         {
             _reads.Remove(read);
+            // Known now: one that leaves the tiles and comes back is unknown afresh, and its first read shows again.
+            _shownUnknown.RemoveWhere(path => _gitHub?.Knows(path) == true);
             UpdateAll();
         }
     }

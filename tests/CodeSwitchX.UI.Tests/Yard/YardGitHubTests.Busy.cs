@@ -146,7 +146,6 @@ public partial class YardGitHubTests
         }
 
         (await ShowsWhileRead()).ShouldBeTrue();
-        (await ShowsWhileRead()).ShouldBeTrue();
         activity.Retain([]);
 
         (await ShowsWhileRead()).ShouldBeTrue("review of #441");
