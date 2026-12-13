@@ -549,6 +549,13 @@ public sealed partial class GitInspector
     /// <summary>Runs git through the configured runner (a real process by default, a fake in tests).</summary>
     public Task<string?> RunAsync(string workingDirectory, string arguments, CancellationToken ct) => _runGit(workingDirectory, arguments, ct);
 
+    /// <summary>
+    /// The newest commits of every branch and tag (#441), newest first and each above its parents. As of the last fetch: this reads the disk
+    /// alone. Null when git gave no answer; empty for a repository without commits.
+    /// </summary>
+    public async Task<IReadOnlyList<GraphCommit>?> HistoryAsync(string root, CancellationToken ct) =>
+        await _runGit(root, GitHistory.Arguments, ct).ConfigureAwait(false) is { } output ? GitHistory.Parse(output) : null;
+
     public static async Task<string?> RunGitAsync(string workingDirectory, string arguments, CancellationToken ct)
     {
         var result = await RunProcessAsync(GitStartInfo(workingDirectory, arguments), DefaultTimeout, ct).ConfigureAwait(false);
@@ -561,7 +568,8 @@ public sealed partial class GitInspector
     /// </summary>
     internal static ProcessStartInfo GitStartInfo(string workingDirectory, string arguments)
     {
-        var info = new ProcessStartInfo("git", arguments) { WorkingDirectory = workingDirectory };
+        // Git writes UTF-8, whatever code page the app's process has: an author's name shows as it is (#441).
+        var info = new ProcessStartInfo("git", arguments) { WorkingDirectory = workingDirectory, StandardOutputEncoding = Encoding.UTF8 };
         Unattended(info);
         // These are reads of what is on the disk. In a partial clone git would fetch an object it lacks from the remote, the commit
         // BehindAsync asks about for one (#426): never from here.

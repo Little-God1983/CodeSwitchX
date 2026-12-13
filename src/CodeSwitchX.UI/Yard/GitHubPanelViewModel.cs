@@ -12,10 +12,24 @@ using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Yard;
 
+/// <summary>The kind of tab in front in the GitHub panel.</summary>
+public enum PanelTab
+{
+    /// <summary>One of the two GitHub lists, <see cref="GitHubPanelViewModel.Shown"/>.</summary>
+    List,
+
+    /// <summary>The line's changed files (#444).</summary>
+    Changes,
+
+    /// <summary>The checkout's commit graph (#441).</summary>
+    Graph,
+}
+
 /// <summary>
 /// The panel a click on a repository line or a pill opens (#335, #406): the repository's open pull requests and open issues in two
 /// tabs. The heading opens the repository's main page (#382), each tab's arrow its <c>/pulls</c> or <c>/issues</c> page, a row its
-/// item, all in the account's browser; the panel stays open.
+/// item, all in the account's browser; the panel stays open. Opened from a line it has two more tabs on that line's checkout: the changed
+/// files (#444) and the commit graph (#441).
 /// </summary>
 public sealed partial class GitHubPanelViewModel : ObservableObject
 {
@@ -28,8 +42,8 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     private readonly PanelCheckout? _checkout;
     // Opens Explorer for the Changes tab (#444); a test notes what was asked instead.
     private readonly Func<ProcessStartInfo, bool> _start;
-    // Opened from the line's "N changed" pill (#444): the GitHub list in front is read only when it is first shown.
-    private readonly bool _openedOnChanges;
+    // Where it is not a GitHub list, the one behind it is read only when it is first shown (#444).
+    private readonly PanelTab _openedOn;
     // Ends a read a tab starts later, when the panel has closed by then. No timer and no wait handle is taken from it.
     private readonly CancellationTokenSource _stop = new();
     // The tab the panel opened on, read by LoadAsync; the other is read when it is first shown.
@@ -37,7 +51,7 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     private ITimer? _copyMessageTimer;
     private int _copies;
 
-    /// <summary>The tab in front.</summary>
+    /// <summary>The GitHub list in front, or the one that was while another kind of tab is (<see cref="Front"/>).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CopyAllLinksCommand))]
     private GitHubListViewModel _shown;
@@ -82,16 +96,18 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     /// <summary><see cref="ActionMessage"/> is a refusal or a failure, not progress or success.</summary>
     [ObservableProperty] private bool _isActionFailed;
 
-    /// <param name="showChanges">Opens on the Changes tab (#444), the line's changed files; with no <paramref name="checkout"/> there is none to open on.</param>
+    /// <param name="front">The tab it opens on; the list of <paramref name="shown"/> where the panel has no such tab, as without a <paramref name="checkout"/>.</param>
     /// <param name="start">Starts Explorer for a changed file's folder; <see cref="ShellStart.TryStart"/> when null.</param>
     public GitHubPanelViewModel(RepoActivity repo, GitHubItemKind shown, GitHubReader reader, GitHubActivity activity, GitHubBrowsers browsers,
         ITextClipboard clipboard, IUiDispatcher ui, TimeProvider time, ILogger logger, Action<GitHubPanelViewModel> closed, PanelCheckout? checkout = null,
-        bool showChanges = false, Func<ProcessStartInfo, bool>? start = null)
+        PanelTab front = PanelTab.List, Func<ProcessStartInfo, bool>? start = null)
     {
         _checkout = checkout;
         _start = start ?? ShellStart.TryStart;
         Changes = checkout is null ? null : new ChangesTabViewModel(checkout.Files);
-        _openedOnChanges = showChanges && Changes is not null;
+        Graph = checkout?.History is { } history ? new GraphTabViewModel(history, ui, time, logger) : null;
+        _openedOn = (front == PanelTab.Changes && Changes is null) || (front == PanelTab.Graph && Graph is null) ? PanelTab.List : front;
+        _graphOf = (checkout?.Branch, checkout?.Head);
         _branch = checkout?.Branch;
         _changedFiles = checkout?.ChangedFiles;
         _repo = repo;
@@ -104,9 +120,8 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         Issues = new GitHubListViewModel(new GitHubPill(repo, GitHubItemKind.Issue), reader, activity, ui, time, logger);
         _first = ListOf(shown);
         _shown = _first;
-        _first.IsShown = !_openedOnChanges;
-        _isChangesShown = _openedOnChanges;
-        Changes?.IsShown = _openedOnChanges;
+        _front = _openedOn;
+        ShowTabs();
         Tabs = [PullRequests, Issues];
         PullRequests.PropertyChanged += OnListChanged;
         Issues.PropertyChanged += OnListChanged;
@@ -144,19 +159,34 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     /// <summary>The Changes tab (#444): the line's changed files. Null when the panel has no checkout, so no line to list them for.</summary>
     public ChangesTabViewModel? Changes { get; }
 
-    /// <summary>The Changes tab is in front (#444); <see cref="Shown"/> then keeps the GitHub list that was, and shows it again when picked.</summary>
-    [ObservableProperty] private bool _isChangesShown;
+    /// <summary>The Graph tab (#441): the checkout's last commits. Null when the panel has no checkout to read them of.</summary>
+    public GraphTabViewModel? Graph { get; }
+
+    /// <summary>The kind of tab in front. While it is not a list, <see cref="Shown"/> keeps the GitHub list that was, and shows it again when picked.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsListShown), nameof(IsChangesShown), nameof(IsGraphShown))]
+    private PanelTab _front;
+
+    /// <summary>One of the two GitHub lists is in front.</summary>
+    public bool IsListShown => Front == PanelTab.List;
+
+    /// <summary>The Changes tab is in front (#444).</summary>
+    public bool IsChangesShown => Front == PanelTab.Changes;
+
+    /// <summary>The Graph tab is in front (#441).</summary>
+    public bool IsGraphShown => Front == PanelTab.Graph;
 
     partial void OnShownChanged(GitHubListViewModel value) => ShowTabs();
 
-    partial void OnIsChangesShownChanged(bool value) => ShowTabs();
+    partial void OnFrontChanged(PanelTab value) => ShowTabs();
 
-    /// <summary>Exactly one tab is in front: Changes, or the GitHub list <see cref="Shown"/>.</summary>
+    /// <summary>Exactly one tab is in front: Changes, Graph, or the GitHub list <see cref="Shown"/>.</summary>
     private void ShowTabs()
     {
-        PullRequests.IsShown = !IsChangesShown && ReferenceEquals(Shown, PullRequests);
-        Issues.IsShown = !IsChangesShown && ReferenceEquals(Shown, Issues);
+        PullRequests.IsShown = IsListShown && ReferenceEquals(Shown, PullRequests);
+        Issues.IsShown = IsListShown && ReferenceEquals(Shown, Issues);
         Changes?.IsShown = IsChangesShown;
+        Graph?.IsShown = IsGraphShown;
     }
 
     /// <summary>The repository's name; the tabs carry the counts.</summary>
@@ -170,7 +200,10 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     /// <summary>The tab a click on the repository line opens: pull requests when any are open, they are what gets acted on (#406).</summary>
     public static GitHubItemKind DefaultKind(RepoActivity repo) => repo.OpenPullRequests > 0 ? GitHubItemKind.PullRequest : GitHubItemKind.Issue;
 
-    /// <summary>Completes when the read of the tab the panel opened on has ended, however it ended.</summary>
+    /// <summary>The kind of tab a click on the repository line opens (#441): the graph when neither list has anything to show.</summary>
+    public static PanelTab DefaultTab(RepoActivity repo) => repo is { OpenPullRequests: 0, OpenIssues: 0 } ? PanelTab.Graph : PanelTab.List;
+
+    /// <summary>Completes when the read of the GitHub list the panel opened on has ended, however it ended; opened on another tab, once that list was first shown.</summary>
     internal Task Loaded => _first.Loaded;
 
     /// <summary>
@@ -179,13 +212,19 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     /// </summary>
     public async Task LoadAsync(CancellationToken ct)
     {
-        if (_openedOnChanges)
+        if (_openedOn == PanelTab.Changes)
         {
             // A tab that is not looked at costs no read (#406); Show reads it when it is.
             return;
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
+        if (_openedOn == PanelTab.Graph)
+        {
+            await Graph!.ReadAsync(linked.Token).ConfigureAwait(false);
+            return;
+        }
+
         await _first.LoadAsync(linked.Token).ConfigureAwait(false);
     }
 
@@ -212,10 +251,10 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
     [RelayCommand]
     private void Show(GitHubItemKind kind)
     {
-        var comesForward = IsChangesShown || !ReferenceEquals(Shown, ListOf(kind));
+        var comesForward = !IsListShown || !ReferenceEquals(Shown, ListOf(kind));
         Shown = ListOf(kind);
-        // Picking the list that was in front before Changes sets no new Shown: this is what brings it back to the front.
-        IsChangesShown = false;
+        // Picking the list that was in front before Changes or Graph sets no new Shown: this is what brings it back to the front.
+        Front = PanelTab.List;
         if (comesForward)
         {
             // A failure line belongs to the tab it happened on (#446); the tab already in front keeps it (review of #446).
@@ -244,11 +283,57 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         if (!IsChangesShown)
         {
             // A failure line belongs to the tab it happened on (#446); the tab already in front keeps it (review of #446).
-            IsChangesShown = true;
+            Front = PanelTab.Changes;
             Say(null);
         }
 
         _checkout?.ReadGit?.Invoke();
+    }
+
+    /// <summary>The Graph tab to the front (#441), with its commits read now: a short read of the disk, so it is made each time.</summary>
+    [RelayCommand]
+    private void ShowGraph()
+    {
+        if (Graph is null)
+        {
+            return;
+        }
+
+        if (!IsGraphShown)
+        {
+            // A failure line belongs to the tab it happened on (#446); the tab already in front keeps it.
+            Front = PanelTab.Graph;
+            Say(null);
+        }
+
+        ReadGraph();
+    }
+
+    /// <summary>Reads the graph again while it is in front; one that is not is read when it comes there.</summary>
+    private void ReadGraph()
+    {
+        if (IsGraphShown)
+        {
+            _ = Graph?.ReadAsync(_stop.Token);
+        }
+    }
+
+    /// <summary>The branch and the commit the checkout is at as last read (#441).</summary>
+    private (string? Branch, string? Head) _graphOf;
+
+    /// <summary>
+    /// The line was read again (#441): a commit or a switch made outside the panel shows in the graph, also a switch to a new branch at the
+    /// same commit. A git that could not tell the commit moved nothing.
+    /// </summary>
+    public void FollowGraph(string? branch, string? head)
+    {
+        if (head is null || (branch, head) == _graphOf)
+        {
+            return;
+        }
+
+        _graphOf = (branch, head);
+        ReadGraph();
     }
 
     /// <summary>The line was read again (#444): the Changes tab lists its files as git has them now; null when git could not tell.</summary>
@@ -529,6 +614,11 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         }
 
         IsBusy = busy;
+        if (!busy && !opening)
+        {
+            // A pull moves the remote branches (#441), also one that stopped after its fetch; the checkout's own commit need not move.
+            ReadGraph();
+        }
     }
 
     private void ShowAction(string message, bool failed)

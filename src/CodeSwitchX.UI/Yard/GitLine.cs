@@ -23,9 +23,10 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="TrackedChanges">Of <paramref name="DirtyCount"/>, the files git tracks: what a pull stops at (#429). Null when git could not tell.</param>
 /// <param name="ChangedFiles">The files <paramref name="DirtyCount"/> counts, for the panel's Changes tab (#444). Null when git could not tell.</param>
 /// <param name="Stable">The installed stable build of <paramref name="StableBuild"/>'s app and whether it is behind GitHub's default branch (#452); null without scripts or a marker path.</param>
+/// <param name="Busy">What runs for the line right now (#441), kept up to date by the Yard; the same object for every line of the folder. Null outside a repository.</param>
 public sealed record GitLine(string? Folder, string? Branch, int? DirtyCount, string? Path = null, GitHubPill? Issues = null, GitHubPill? PullRequests = null, bool IsRepository = false, RepoActivity? GitHub = null, string? GitDir = null,
     StableBuildRepo? StableBuild = null, string? Head = null, GitBehind? Behind = null, string? BehindAgainst = null, int? TrackedChanges = null, ChangedFileList? ChangedFiles = null,
-    StableBuildStatus? Stable = null)
+    StableBuildStatus? Stable = null, GitLineBusy? Busy = null)
 {
     /// <summary>
     /// <see cref="Stable"/> was worked out against another head of GitHub's default branch than GitHub has now, or not at all (#452): git
@@ -131,7 +132,9 @@ public sealed record GitLine(string? Folder, string? Branch, int? DirtyCount, st
     };
 
     /// <summary>What a click on the line does, for a screen reader; null when the line is not on GitHub.</summary>
-    public string? OpenGitHubText => GitHub is { } activity ? $"Open issues and pull requests of {activity.Repo.Name}" : null;
+    public string? OpenGitHubText => GitHub is not { } activity ? null
+        : GitHubPanelViewModel.DefaultTab(activity) == PanelTab.Graph ? $"Open the commit graph of {activity.Repo.Name}"
+        : $"Open issues and pull requests of {activity.Repo.Name}";
 
     /// <summary>
     /// "clean", or how many files have uncommitted changes (edited, staged or new). Null when git could not tell, so no

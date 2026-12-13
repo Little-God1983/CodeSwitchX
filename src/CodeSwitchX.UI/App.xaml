@@ -27,6 +27,10 @@
     <SolidColorBrush x:Key="AmberPillText" Color="#F59E0B" />
     <SolidColorBrush x:Key="AmberPillBack" Color="#26F59E0B" />
     <SolidColorBrush x:Key="AmberPillBorder" Color="#80F59E0B" />
+    <!-- the blue of what runs right now: a pull, a merge, a read of GitHub (#441) -->
+    <SolidColorBrush x:Key="RunningPillText" Color="#7DB7FF" />
+    <SolidColorBrush x:Key="RunningPillBack" Color="#264C9AFF" />
+    <SolidColorBrush x:Key="RunningPillBorder" Color="#804C9AFF" />
     <SolidColorBrush x:Key="PullRequestPillText" Color="#A6E3E9" />
     <SolidColorBrush x:Key="PullRequestPillBack" Color="#2D464B" />
     <SolidColorBrush x:Key="PullRequestPillBorder" Color="#4B6F76" />
@@ -104,7 +108,22 @@
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="&#xE9F5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Margin="0,0,4,0" VerticalAlignment="Center" Opacity="0.75" ToolTip="{Binding ToolTipText}" />
+        <!-- A ring turns in the branch icon's place while GitHub is read for the repository (#441): the icon is hidden, not collapsed, and the
+             ring takes the icon's own room, so nothing on the line moves. -->
+        <TextBlock Grid.Column="0" Text="&#xE9F5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Margin="0,0,4,0" VerticalAlignment="Center" Opacity="0.75" ToolTip="{Binding ToolTipText}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Busy.IsReadingGitHub, FallbackValue=False}" Value="True">
+                  <Setter Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <infra:BusyRing x:Name="GitHubRing" Grid.Column="0" Width="11" Height="11" Margin="0,0,4,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Stroke="{StaticResource RunningPillText}" ToolTip="Reading this repository on GitHub"
+                        Visibility="{Binding Busy.IsReadingGitHub, Converter={StaticResource BoolVisible}, FallbackValue=Collapsed}" />
         <DockPanel Grid.Column="1" ToolTip="{Binding ToolTipText}">
           <TextBlock DockPanel.Dock="Left" Text="{Binding Folder}" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Opacity="0.75" />
           <TextBlock DockPanel.Dock="Left" Text="{Binding Separator}" VerticalAlignment="Center" Opacity="0.75" />
@@ -140,8 +159,27 @@
             </StackPanel>
           </Button>
         </StackPanel>
+        <!-- What the checkout's job does (#441), in the place of the state and behind pills while it runs: they are about to change. -->
+        <Border x:Name="JobPill" Grid.Column="3" CornerRadius="8" Padding="6,0,7,1" Margin="8,0,0,0" VerticalAlignment="Center" BorderThickness="1"
+                Background="{StaticResource RunningPillBack}" BorderBrush="{StaticResource RunningPillBorder}"
+                Visibility="{Binding Busy.JobText, Converter={StaticResource NullToCollapsed}, FallbackValue=Collapsed}">
+          <StackPanel Orientation="Horizontal">
+            <infra:BusyRing Width="9" Height="9" Margin="0,1,5,0" VerticalAlignment="Center" Stroke="{StaticResource RunningPillText}" />
+            <TextBlock Text="{Binding Busy.JobText, FallbackValue={x:Null}}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource RunningPillText}" />
+          </StackPanel>
+        </Border>
         <!-- the state pill, and beside it the behind pill (#426): a line that lacks commits GitHub has says so in amber, and is not "clean" -->
         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+        <StackPanel.Style>
+          <Style TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Busy.JobText, FallbackValue={x:Null}}" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </StackPanel.Style>
         <Border CornerRadius="8" Padding="7,0,7,1" Margin="8,0,0,0" VerticalAlignment="Center" BorderThickness="1" ToolTip="{Binding ToolTipText}">
           <Border.Style>
             <Style TargetType="Border">
@@ -229,7 +267,7 @@
     <DataTemplate x:Key="GitLineButton" DataType="{x:Type yard:GitLine}">
       <Button Content="{Binding}" ContentTemplate="{StaticResource GitLineContent}" Cursor="Hand" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
               Command="{Binding DataContext.OpenGitHubLineCommand, RelativeSource={RelativeSource AncestorType=yard:YardView}}" CommandParameter="{Binding}"
-              AutomationProperties.Name="{Binding OpenGitHubText}">
+              AutomationProperties.Name="{Binding OpenGitHubText}" AutomationProperties.ItemStatus="{Binding Busy.StatusText, FallbackValue=''}">
         <Button.Template>
           <ControlTemplate TargetType="Button">
             <Border x:Name="Back" Margin="-4,-1" Padding="3,0" BorderThickness="1" CornerRadius="5" Background="Transparent" BorderBrush="Transparent">

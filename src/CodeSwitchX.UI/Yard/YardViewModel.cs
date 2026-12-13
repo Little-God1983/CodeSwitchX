@@ -44,6 +44,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     private ITimer? _gitTimer;
     private ITimer? _gitHubTimer;
     private readonly GitHubActivity? _gitHub;
+
+    /// <summary>What runs for each line (#441): the Yard's jobs and its reads of GitHub.</summary>
+    private readonly YardBusyLines _busyLines;
     private readonly GitHubReader? _gitHubReader;
     private readonly GitHubBrowsers? _gitHubBrowsers;
     private readonly ITextClipboard _clipboard;
@@ -306,6 +309,8 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         Dialogs = dialogs ?? new YardDialogs();
         GitJobs = new YardGitJobs(puller ?? new GitPuller(), ui, time, logger, merger);
         GitJobs.Ended += OnGitJobEnded;
+        _busyLines = new YardBusyLines(GitJobs, gitHub);
+        GitJobs.Changed += _busyLines.JobChanged;
         _gitHub = gitHub;
         _gitHubReader = gitHubReader;
         _gitHubBrowsers = gitHubBrowsers;
@@ -977,7 +982,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         // The pills are taken from the GitHub side when the tile shows the lines, not before: a result stored meanwhile is not overwritten by an older one.
         _ui.Post(() =>
         {
-            var shown = lines.Select(WithGitHub).ToList();
+            var shown = lines.Select(AsShown).ToList();
             if (tile.ShowGit(shown, read, compared) is { } applied)
             {
                 FollowPanelBranch();
@@ -1015,7 +1020,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         return lines;
     }
 
-    /// <summary>The line with the pills of the issues and pull requests last read for its repository (a count of zero has none), and what was read, which opens the panel (#406).</summary>
+    /// <summary>
+    /// The line with the pills of the issues and pull requests last read for its repository (a count of zero has none), and what was read,
+    /// which opens the panel (#406).
+    /// </summary>
     private GitLine WithGitHub(GitLine line)
     {
         var activity = HasRepository(line) && line.Path is { } path ? _gitHub?.ForFolder(path) : null;
@@ -1026,6 +1034,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             GitHub = activity,
         };
     }
+
+    /// <summary>The line as a tile shows it: <see cref="WithGitHub"/>, and with what runs for it (#441). UI thread: the jobs are read there only.</summary>
+    private GitLine AsShown(GitLine line) =>
+        WithGitHub(line) with { Busy = HasRepository(line) && line.Path is { } path ? _busyLines.Of(path, line.GitDir) : null };
 
     /// <summary>
     /// Each line with how far it is behind GitHub (#426): a line is compared with the commit GitHub was last read to have on its branch (the
@@ -1165,9 +1177,34 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             : $"Couldn't read {round.Unread} of {round.Repositories} repositories. Any pills show what was last read.";
     }
 
+    /// <summary>
+    /// Every read of GitHub the Yard makes comes through here, and the lines it reads for say so (#441): from now on, also while it waits behind
+    /// another round, until its result is on the tiles. The round posts the tiles' new lines before it ends, so they are there first.
+    /// </summary>
+    /// <returns>As <see cref="ReadGitHubAsync"/>.</returns>
+    private async Task<GitHubRoundResult> RefreshGitHubAsync(IReadOnlyCollection<string> folders, object? asked = null)
+    {
+        YardBusyLines.Read? shown = null;
+        _ui.Post(() => shown = _busyLines.Started(folders));
+        try
+        {
+            return await ReadGitHubAsync(folders, asked).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                if (shown is not null)
+                {
+                    _busyLines.Ended(shown);
+                }
+            });
+        }
+    }
+
     /// <summary>Off the caller's thread from the start: up to its first await a round starts one git per folder, and starting one for a folder on an offline share blocks for about 20 s.</summary>
     /// <returns>What the round came to; nothing unread when the Yard closed first, since there is then nothing to say, and everything unread when the round ended early.</returns>
-    private Task<GitHubRoundResult> RefreshGitHubAsync(IReadOnlyCollection<string> folders, object? asked = null) => Task.Run(async () =>
+    private Task<GitHubRoundResult> ReadGitHubAsync(IReadOnlyCollection<string> folders, object? asked) => Task.Run(async () =>
     {
         try
         {
@@ -1259,7 +1296,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         var moved = false;
         foreach (var tile in Tiles)
         {
-            var lines = tile.GitLines.Select(WithGitHub).ToList();
+            var lines = tile.GitLines.Select(AsShown).ToList();
             moved |= lines.Any(l => l.BehindIsOutOfDate || l.StableIsOutOfDate);
             tile.ShowGit(lines);
         }
@@ -1290,6 +1327,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         {
             GitHubPanel.FollowBranch(line.Branch, line.TrackedChanges);
             GitHubPanel.FollowChanges(line.ChangedFiles);
+            GitHubPanel.FollowGraph(line.Branch, line.Head);
         }
     }
 
@@ -1571,7 +1609,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// A click on a tile's repository line opens its panel (#406), on pull requests when any are open; a line with nothing open opens
-    /// it too. Always enabled: the line's pills sit inside its button, and a button turned off would turn them off with it. The line
+    /// it too, on the graph rather than an empty list (#441). Always enabled: the line's pills sit inside its button, and a button turned off would turn them off with it. The line
     /// is a button only when it is on GitHub, and without the readers there is nothing on GitHub.
     /// </summary>
     [RelayCommand]
@@ -1579,7 +1617,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     {
         if (line?.GitHub is { } activity)
         {
-            OpenPanel(activity, GitHubPanelViewModel.DefaultKind(activity), line);
+            OpenPanel(activity, GitHubPanelViewModel.DefaultKind(activity), line, GitHubPanelViewModel.DefaultTab(activity));
         }
     }
 
@@ -1590,16 +1628,16 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void OpenChanges(GitLine? line)
     {
-        if (line?.GitHub is { } activity && OpenPanel(activity, GitHubPanelViewModel.DefaultKind(activity), line, showChanges: true) && line.Path is { } path)
+        if (line?.GitHub is { } activity && OpenPanel(activity, GitHubPanelViewModel.DefaultKind(activity), line, PanelTab.Changes) && line.Path is { } path)
         {
             ReadGitOfCheckout(path);
         }
     }
 
     /// <param name="line">The line the panel was opened from: where its Pull acts (#407). Null when it is gone; then the panel has no Pull.</param>
-    /// <param name="showChanges">Opens on the Changes tab (#444) rather than on <paramref name="kind"/>.</param>
+    /// <param name="front">The tab it opens on: the list of <paramref name="kind"/>, or the Changes (#444) or Graph tab (#441), which need the line's checkout.</param>
     /// <returns>Whether a panel opened: without the readers there is none.</returns>
-    private bool OpenPanel(RepoActivity activity, GitHubItemKind kind, GitLine? line, bool showChanges = false)
+    private bool OpenPanel(RepoActivity activity, GitHubItemKind kind, GitLine? line, PanelTab front = PanelTab.List)
     {
         if (_gitHub is null || _gitHubReader is null || _gitHubBrowsers is null)
         {
@@ -1609,10 +1647,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         GitHubPanel?.CloseCommand.Execute(null);
         var checkout = line?.Path is { } path
             ? new PanelCheckout(path, line.Branch, () => ChatIsWorkingIn(line, activity.Repo), GitJobs, line.GitDir, line.TrackedChanges, () => ReadGitOfCheckout(path),
-                line.ChangedFiles)
+                line.ChangedFiles, line.Head, ct => _git.HistoryAsync(path, ct))
             : null;
         var panel = new GitHubPanelViewModel(activity, kind, _gitHubReader, _gitHub, _gitHubBrowsers, _clipboard, _ui, _time, _logger,
-            closed => { if (ReferenceEquals(GitHubPanel, closed)) { GitHubPanel = null; } }, checkout, showChanges);
+            closed => { if (ReferenceEquals(GitHubPanel, closed)) { GitHubPanel = null; } }, checkout, front);
         GitHubPanel = panel;
         // Not on the UI thread: the load starts its first gh before its first await.
         _ = Task.Run(() => panel.LoadAsync(_gitHubStop.Token));
@@ -1941,6 +1979,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
 
         GitJobs.Ended -= OnGitJobEnded;
+        GitJobs.Changed -= _busyLines.JobChanged;
 
         // Not disposed: the source has no timer or registration that needs it, and Dispose may run twice.
         _gitHubStop.Cancel();

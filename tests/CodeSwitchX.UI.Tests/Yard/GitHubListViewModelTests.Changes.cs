@@ -33,7 +33,7 @@ public partial class GitHubListViewModelTests
         var browsers = Browsers();
         browsers.SetChoice("me", "firefox|alpha");
         return new GitHubPanelViewModel(pill.Activity, GitHubItemKind.Issue, new GitHubReader(_gh), activity, browsers, _clipboard, new ImmediateDispatcher(), _time,
-            NullLogger.Instance, _closedLists.Add, new PanelCheckout(path, "main", () => false, NewJobs(), ReadGit: readGit, Files: files), showChanges, start);
+            NullLogger.Instance, _closedLists.Add, new PanelCheckout(path, "main", () => false, NewJobs(), ReadGit: readGit, Files: files), showChanges ? PanelTab.Changes : PanelTab.List, start);
     }
 
     [Fact]

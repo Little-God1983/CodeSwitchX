@@ -4,6 +4,7 @@
              xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
              xmlns:infra="clr-namespace:CodeSwitchX.UI.Infrastructure"
              xmlns:github="clr-namespace:CodeSwitchX.Core.GitHub;assembly=CodeSwitchX.Core"
+             xmlns:workspaces="clr-namespace:CodeSwitchX.Core.Workspaces;assembly=CodeSwitchX.Core"
              AllowDrop="True" Background="Transparent" DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop">
   <UserControl.InputBindings>
     <!-- Closes the GitHub panel, wherever in the Yard the keyboard is. With no panel the command is null, so the binding does not match and the key goes on. -->
@@ -729,7 +730,8 @@
              The tab in front has its pill's colours; a screen reader hears its count and whether it is in front. The count keeps a width of
              its own, so the tab beside it does not move when it gains a digit. -->
         <Border DockPanel.Dock="Top" Margin="16,0,16,8" BorderThickness="0,0,0,1" BorderBrush="#40FFFFFF">
-          <StackPanel Orientation="Horizontal">
+          <!-- wraps where the panel is narrower than its tabs: a small window with Raven open (review of #441) -->
+          <WrapPanel>
           <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -832,22 +834,49 @@
               </StackPanel>
             </Button>
           </Border>
-          </StackPanel>
+          <!-- The Graph tab (#441): the checkout's last commits. Like Changes, only where the panel has the line's checkout, and no arrow. -->
+          <Border CornerRadius="6,6,0,0" Margin="0,0,4,0" Visibility="{Binding Graph, Converter={StaticResource NullToCollapsed}}">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="Background" Value="Transparent" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsGraphShown}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource RunningPillBack}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+            <Button Content="{Binding Graph.TabName}" Command="{Binding ShowGraphCommand}" AutomationProperties.Name="{Binding Graph.TabAutomationName}">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource GitHubTabButton}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsGraphShown}" Value="True">
+                      <Setter Property="Foreground" Value="{StaticResource RunningPillText}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+            </Button>
+          </Border>
+          </WrapPanel>
         </Border>
-        <!-- Always there, so a copy line does not move the rows under the pointer. The Changes tab copies paths, the GitHub tabs links. -->
+        <!-- Always there, so a copy line does not move the rows under the pointer. The Changes tab copies paths, the GitHub tabs links; the
+             Graph tab copies nothing, and says in this place what its rows are (#441). -->
         <DockPanel DockPanel.Dock="Top" Margin="16,0,16,8">
           <Button DockPanel.Dock="Left" Content="Copy all links" Command="{Binding CopyAllLinksCommand}" Padding="8,2" VerticalAlignment="Top"
                   AutomationProperties.Name="Copy all links" ToolTip="Puts the link of every row on the clipboard, one to a line"
-                  Visibility="{Binding IsChangesShown, Converter={StaticResource BoolCollapsed}}" />
+                  Visibility="{Binding IsListShown, Converter={StaticResource BoolVisible}}" />
           <Button DockPanel.Dock="Left" Content="Copy all paths" Command="{Binding CopyAllPathsCommand}" Padding="8,2" VerticalAlignment="Top"
                   AutomationProperties.Name="Copy all paths" ToolTip="Puts the full path of every changed file on the clipboard, one to a line"
                   Visibility="{Binding IsChangesShown, Converter={StaticResource BoolVisible}}" />
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Graph.NoteText}" Foreground="#B0B0B0" TextWrapping="Wrap"
+                     Visibility="{Binding IsGraphShown, Converter={StaticResource BoolVisible}}" />
           <!-- One line: a second would push the rows down, and back when it goes. -->
           <TextBlock Text="{Binding CopyMessage}" ToolTip="{Binding CopyMessage}" Margin="8,0,0,0" Opacity="0.7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <TextBlock Style="{StaticResource GitHubFailureLine}" Text="{Binding OpenMessage}" />
         <!-- the GitHub list's lines, while a GitHub tab is in front -->
-        <StackPanel DockPanel.Dock="Top" Visibility="{Binding IsChangesShown, Converter={StaticResource BoolCollapsed}}">
+        <StackPanel DockPanel.Dock="Top" Visibility="{Binding IsListShown, Converter={StaticResource BoolVisible}}">
           <TextBlock Style="{StaticResource GitHubFailureLine}" Text="{Binding Shown.LoadMessage}" />
           <TextBlock Style="{StaticResource GitHubFailureLine}" Text="{Binding Shown.CutShortMessage}" />
           <TextBlock Style="{StaticResource GitHubFailureLine}" Text="{Binding Shown.SkippedMessage}" />
@@ -857,6 +886,11 @@
         <!-- in a panel of its own, so the line's style still collapses it while the tab has rows (review of #444) -->
         <StackPanel DockPanel.Dock="Top" Visibility="{Binding IsChangesShown, Converter={StaticResource BoolVisible}}">
           <TextBlock Style="{StaticResource GitHubDimLine}" Text="{Binding Changes.EmptyText}" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Top" Visibility="{Binding IsGraphShown, Converter={StaticResource BoolVisible}}">
+          <TextBlock Style="{StaticResource GitHubFailureLine}" Text="{Binding Graph.FailureMessage}" />
+          <TextBlock Style="{StaticResource GitHubDimLine}" Text="{Binding Graph.LoadingMessage}" />
+          <TextBlock Style="{StaticResource GitHubDimLine}" Text="{Binding Graph.EmptyText}" />
         </StackPanel>
         <!-- the tab in front shows its rows; the other keeps its list, scrolled where it was -->
         <Grid>
@@ -880,6 +914,83 @@
                         <TextBlock DockPanel.Dock="Left" Text="{Binding StateText}" Width="64" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
                                    Foreground="{StaticResource AmberPillText}" />
                         <TextBlock Text="{Binding DisplayPath}" ToolTip="{Binding FullPath}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ItemsControl.Style>
+          </ItemsControl>
+          <!-- The Graph tab's rows (#441), each of one height and with nothing between them, so the lines of one meet the next one's. Nothing in
+               a row takes the keyboard, so the list itself does: the arrows and Page Down scroll it. -->
+          <ItemsControl ItemsSource="{Binding Graph.Rows}" Tag="{Binding Graph}" AutomationProperties.Name="Commits">
+            <ItemsControl.Style>
+              <Style TargetType="ItemsControl" BasedOn="{StaticResource GitHubRows}">
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ItemsControl">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="True" IsTabStop="True" CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                                    FocusVisualStyle="{DynamicResource DefaultControlFocusVisualStyle}">
+                        <ItemsPresenter Margin="16,0,16,8" />
+                      </ScrollViewer>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+                <Setter Property="ItemTemplate">
+                  <Setter.Value>
+                    <DataTemplate DataType="{x:Type yard:GraphCommitRow}">
+                      <DockPanel Height="24" Background="Transparent">
+                        <DockPanel.ToolTip>
+                          <StackPanel MaxWidth="480">
+                            <TextBlock Text="{Binding Subject}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding DetailsText}" Opacity="0.75" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LabelsText}" Opacity="0.75" TextWrapping="Wrap" Visibility="{Binding LabelsText, Converter={StaticResource NullToCollapsed}}" />
+                          </StackPanel>
+                        </DockPanel.ToolTip>
+                        <yard:CommitGraphLines DockPanel.Dock="Left" Row="{Binding Graph}" LaneCount="{Binding LaneCount}" Surface="#262626" Margin="0,0,8,0" />
+                        <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Labels}" Focusable="False" VerticalAlignment="Center">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <!-- the branch that is checked out green and bold, local ones blue, remote ones grey, tags amber -->
+                            <DataTemplate DataType="{x:Type yard:GraphLabel}">
+                              <Border x:Name="Label" CornerRadius="4" Padding="5,0,5,1" Margin="0,0,4,0" BorderThickness="1" MaxWidth="150"
+                                      Background="{StaticResource RunningPillBack}" BorderBrush="{StaticResource RunningPillBorder}">
+                                <TextBlock x:Name="LabelText" Text="{Binding Text}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{StaticResource RunningPillText}" />
+                              </Border>
+                              <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Kind}" Value="{x:Static workspaces:GraphRefKind.CurrentBranch}">
+                                  <Setter TargetName="Label" Property="Background" Value="#2622C55E" />
+                                  <Setter TargetName="Label" Property="BorderBrush" Value="#8022C55E" />
+                                  <Setter TargetName="LabelText" Property="Foreground" Value="#22C55E" />
+                                  <Setter TargetName="LabelText" Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind}" Value="{x:Static workspaces:GraphRefKind.DetachedHead}">
+                                  <Setter TargetName="Label" Property="Background" Value="#2622C55E" />
+                                  <Setter TargetName="Label" Property="BorderBrush" Value="#8022C55E" />
+                                  <Setter TargetName="LabelText" Property="Foreground" Value="#22C55E" />
+                                  <Setter TargetName="LabelText" Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind}" Value="{x:Static workspaces:GraphRefKind.RemoteBranch}">
+                                  <Setter TargetName="Label" Property="Background" Value="#14FFFFFF" />
+                                  <Setter TargetName="Label" Property="BorderBrush" Value="#40FFFFFF" />
+                                  <Setter TargetName="LabelText" Property="Foreground" Value="#C8C8C8" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind}" Value="{x:Static workspaces:GraphRefKind.Tag}">
+                                  <Setter TargetName="Label" Property="Background" Value="{StaticResource AmberPillBack}" />
+                                  <Setter TargetName="Label" Property="BorderBrush" Value="{StaticResource AmberPillBorder}" />
+                                  <Setter TargetName="LabelText" Property="Foreground" Value="{StaticResource AmberPillText}" />
+                                </DataTrigger>
+                              </DataTemplate.Triggers>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding MoreLabelsText}" FontSize="11" Opacity="0.7" Margin="0,0,6,0" VerticalAlignment="Center"
+                                   Visibility="{Binding MoreLabelsText, Converter={StaticResource NullToCollapsed}}" />
+                        <TextBlock Text="{Binding Subject}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,0,0" />
                       </DockPanel>
                     </DataTemplate>
                   </Setter.Value>
