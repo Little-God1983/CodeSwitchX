@@ -26,7 +26,8 @@ public sealed partial class GitLineBusy : ObservableObject
 
 /// <summary>
 /// Keeps the <see cref="GitLineBusy"/> of every line the Yard shows (#441), one per folder however many tiles show it, up to date with the
-/// Yard's jobs and its reads of GitHub. On the UI thread in the app; under a lock, as a build's read makes a line off it.
+/// Yard's jobs and its reads of GitHub. On the UI thread, as <see cref="YardGitJobs"/> is; the lock is for tests, whose dispatcher runs a
+/// post on the thread that made it.
 /// </summary>
 internal sealed class YardBusyLines
 {
@@ -35,6 +36,8 @@ internal sealed class YardBusyLines
     private readonly GitHubActivity? _gitHub;
     private readonly Dictionary<string, Entry> _byFolder = new(StringComparer.Ordinal);
     private readonly List<Read> _reads = [];
+    // The folders no round had looked at whose read was shown: git may never tell the origin of one, and each git round asks again.
+    private readonly HashSet<string> _shownUnknown = new(StringComparer.Ordinal);
 
     public YardBusyLines(YardGitJobs jobs, GitHubActivity? gitHub)
     {
@@ -42,14 +45,14 @@ internal sealed class YardBusyLines
         _gitHub = gitHub;
     }
 
-    /// <summary>A line's folder: what its checkout's jobs run under and the repository it was last shown with.</summary>
+    /// <summary>A line's folder: the object its lines refer to, what its checkout's jobs run under, and the folder as the line has it.</summary>
     private sealed class Entry
     {
         public GitLineBusy Busy { get; } = new();
 
-        public string JobKey { get; set; } = string.Empty;
+        public required string Path { get; init; }
 
-        public GitHubRepo? Repo { get; set; }
+        public string JobKey { get; set; } = string.Empty;
     }
 
     /// <summary>A read of GitHub that has not ended: the folders it was asked for, and the repositories those belong to as far as is known.</summary>
@@ -60,18 +63,17 @@ internal sealed class YardBusyLines
 
     /// <summary>What runs for the line in the folder <paramref name="path"/>: the same object each time, so a line read again stays equal to the one shown.</summary>
     /// <param name="gitDir">The checkout's git directory; null when git could not tell.</param>
-    public GitLineBusy Of(string path, string? gitDir, GitHubRepo? repo)
+    public GitLineBusy Of(string path, string? gitDir)
     {
         lock (_gate)
         {
             var folder = YardGitJobs.Key(path);
             if (!_byFolder.TryGetValue(folder, out var entry))
             {
-                _byFolder[folder] = entry = new Entry();
+                _byFolder[folder] = entry = new Entry { Path = path };
             }
 
             entry.JobKey = PanelCheckout.KeyOf(path, gitDir);
-            entry.Repo = repo;
             Update(folder, entry);
             return entry.Busy;
         }
@@ -91,19 +93,32 @@ internal sealed class YardBusyLines
 
     /// <summary>
     /// A read of GitHub for <paramref name="folders"/> is asked for; <see cref="Ended"/> once its result is in. A folder known to be in no
-    /// repository on GitHub takes no part: there is nothing to read for it. One no read has looked at yet does.
+    /// repository on GitHub takes no part: there is nothing to read for it. One no round has looked at yet does, the first time.
     /// </summary>
     public Read Started(IEnumerable<string> folders)
     {
-        var read = folders.Where(f => _gitHub is not null && (_gitHub.ForFolder(f) is not null || !_gitHub.Knows(f))).ToList();
-        var started = new Read(read.Select(YardGitJobs.Key).ToHashSet(StringComparer.Ordinal), read.Select(f => _gitHub!.ForFolder(f)?.Repo).OfType<GitHubRepo>().ToHashSet());
         lock (_gate)
         {
+            var covered = new HashSet<string>(StringComparer.Ordinal);
+            var repos = new HashSet<GitHubRepo>();
+            foreach (var path in folders)
+            {
+                if (_gitHub?.RepoOf(path) is { } repo)
+                {
+                    covered.Add(YardGitJobs.Key(path));
+                    repos.Add(repo);
+                }
+                else if (_gitHub?.Knows(path) == false && _shownUnknown.Add(YardGitJobs.Key(path)))
+                {
+                    covered.Add(YardGitJobs.Key(path));
+                }
+            }
+
+            var started = new Read(covered, repos);
             _reads.Add(started);
             UpdateAll();
+            return started;
         }
-
-        return started;
     }
 
     public void Ended(Read read)
@@ -126,6 +141,6 @@ internal sealed class YardBusyLines
     private void Update(string folder, Entry entry)
     {
         entry.Busy.JobText = _jobs.RunningText(entry.JobKey);
-        entry.Busy.IsReadingGitHub = _reads.Any(r => r.Covers(folder, entry.Repo));
+        entry.Busy.IsReadingGitHub = _reads.Count > 0 && _gitHub?.RepoOf(entry.Path) is var repo && _reads.Any(r => r.Covers(folder, repo));
     }
 }

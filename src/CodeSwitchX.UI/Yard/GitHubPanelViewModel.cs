@@ -107,7 +107,7 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         Changes = checkout is null ? null : new ChangesTabViewModel(checkout.Files);
         Graph = checkout?.History is { } history ? new GraphTabViewModel(history, ui, time, logger) : null;
         _openedOn = (front == PanelTab.Changes && Changes is null) || (front == PanelTab.Graph && Graph is null) ? PanelTab.List : front;
-        _head = checkout?.Head;
+        _graphOf = (checkout?.Branch, checkout?.Head);
         _branch = checkout?.Branch;
         _changedFiles = checkout?.ChangedFiles;
         _repo = repo;
@@ -318,18 +318,21 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         }
     }
 
-    /// <summary>The commit the checkout is at as last read (#441); null when git could not tell.</summary>
-    private string? _head;
+    /// <summary>The branch and the commit the checkout is at as last read (#441).</summary>
+    private (string? Branch, string? Head) _graphOf;
 
-    /// <summary>The line was read again (#441): a commit or a switch made outside the panel shows in the graph.</summary>
-    public void FollowHead(string? head)
+    /// <summary>
+    /// The line was read again (#441): a commit or a switch made outside the panel shows in the graph, also a switch to a new branch at the
+    /// same commit. A git that could not tell the commit moved nothing.
+    /// </summary>
+    public void FollowGraph(string? branch, string? head)
     {
-        if (head is null || head == _head)
+        if (head is null || (branch, head) == _graphOf)
         {
             return;
         }
 
-        _head = head;
+        _graphOf = (branch, head);
         ReadGraph();
     }
 

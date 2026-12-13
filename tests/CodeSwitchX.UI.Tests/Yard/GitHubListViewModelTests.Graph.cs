@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
@@ -109,16 +110,19 @@ public partial class GitHubListViewModelTests
         var model = await OpenWithGraph();
         await model.LoadAsync(TestContext.Current.CancellationToken);
 
-        model.FollowHead("c2");
-        model.FollowHead(null);
+        model.FollowGraph("main", "c2");
+        model.FollowGraph(null, null);
         _historyReads.ShouldBe(1, "the checkout has not moved, or git could not tell");
 
-        model.FollowHead("c3");
+        model.FollowGraph("main", "c3");
         await Reads(2);
 
+        model.FollowGraph("feature/x", "c3");
+        await Reads(3); // a new branch at the same commit: the labels move (review of #441)
+
         model.ShowCommand.Execute(GitHubItemKind.Issue);
-        model.FollowHead("c4");
-        _historyReads.ShouldBe(2);
+        model.FollowGraph("main", "c4");
+        _historyReads.ShouldBe(3);
     }
 
     [Fact]
@@ -152,6 +156,9 @@ public partial class GitHubListViewModelTests
             TabStops(panel).OfType<Button>().Select(AutomationProperties.GetName).ShouldContain("Graph, shown");
             TabStops(panel).OfType<Button>().Select(AutomationProperties.GetName).ShouldNotContain("Copy all links");
             TabStops(panel).OfType<ScrollViewer>().ShouldHaveSingleItem("the keyboard scrolls the commits");
+            var list = Descendants(panel).OfType<ItemsControl>().Single(l => ReferenceEquals(l.ItemsSource, model.Graph!.Rows));
+            UIElementAutomationPeer.CreatePeerForElement(list).GetChildren().Select(c => c.GetName())
+                .ShouldContain(model.Graph!.Rows[0].ToString(), "a screen reader hears the commit, not a type's name");
         });
     }
 }

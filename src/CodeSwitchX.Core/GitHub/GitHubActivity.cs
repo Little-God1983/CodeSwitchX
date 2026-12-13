@@ -52,6 +52,18 @@ public sealed class GitHubActivity(IGhCli gh, GitHubReader reader, Func<string, 
         }
     }
 
+    /// <summary>
+    /// The repository on GitHub the folder belongs to, read or not (#441): unlike <see cref="ForFolder"/> also where every read failed so far
+    /// or no account can see it. Null before a round has looked at the folder, and when its origin is not on GitHub.
+    /// </summary>
+    public GitHubRepo? RepoOf(string path)
+    {
+        lock (_gate)
+        {
+            return _repoOfFolder.GetValueOrDefault(Key(path));
+        }
+    }
+
     /// <summary>Whether a round has looked at the folder's origin, whatever it found.</summary>
     public bool Knows(string path)
     {

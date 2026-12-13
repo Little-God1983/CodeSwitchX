@@ -40,6 +40,7 @@ public sealed class GitPillsXamlTests
         var button = Descendants<Button>(Render(line, tile: true)).Single(IsLineButton);
 
         System.Windows.Automation.AutomationProperties.GetName(button).ShouldBe("Open issues and pull requests of SomeRepo");
+        new GitLine(null, "main", 0, GitHub: Read(0, 0)).OpenGitHubText.ShouldBe("Open the commit graph of SomeRepo", "where the click goes with nothing open (#441)");
         PillButtons(button).Count(IsShown).ShouldBe(2, "the pills stay, inside the line");
         button.ToolTip.ShouldBeNull("no tooltip above the pills (#335)");
     });

@@ -938,7 +938,7 @@
                 <Setter Property="ItemTemplate">
                   <Setter.Value>
                     <DataTemplate DataType="{x:Type yard:GraphCommitRow}">
-                      <DockPanel Height="24" Background="Transparent" AutomationProperties.Name="{Binding AutomationName}">
+                      <DockPanel Height="24" Background="Transparent">
                         <DockPanel.ToolTip>
                           <StackPanel MaxWidth="480">
                             <TextBlock Text="{Binding Subject}" FontWeight="SemiBold" TextWrapping="Wrap" />

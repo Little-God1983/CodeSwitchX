@@ -48,7 +48,7 @@ rebuilds every line of the tile: the open tooltip closes, the keyboard falls off
   left out: it repeats the default branch. "HEAD" shows only when no branch is checked out. At most three labels, then "+2".
 - A line above the rows: "The last 50 commits. Remote branches are as of the last fetch or pull."
 - Read when the tab comes to the front, each time (it is a short local read); while it is in front also when a job of
-  the checkout ends and when the checkout's commit moves. The rows stay while they are read again.
+  the checkout ends and when the checkout's commit or branch changes. The rows stay while they are read again.
 - A read that fails says so in a line: alone when there are no rows, "showing what was last read" when there are. A
   repository without commits says "No commits yet."
 
@@ -56,7 +56,8 @@ rebuilds every line of the tile: the open tooltip closes, the keyboard falls off
 
 - The job pill shows on every line of the checkout the job runs on, the same ones whose panel names the job (`PanelCheckout.Key`).
 - The ring turns from the moment a GitHub read is asked for until its result is in, on every line of the repositories it
-  reads, and on a folder no read has looked at yet. Never on a folder known not to be on GitHub.
+  reads, also one no read has succeeded for yet, and on a folder no read has looked at yet, the first time. Never on a
+  folder known not to be on GitHub.
 - The local git round every 30 s shows nothing: the Yard would flicker twice a minute.
 - With animations turned off in Windows the ring stands still.
 - A screen reader hears it as the line button's item status.

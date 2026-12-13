@@ -184,7 +184,7 @@ public class GraphTabViewModelTests
 
         row.DetailsText.ShouldBe("0123456 · Jürgen · 2026-12-13 11:05");
         row.LabelsText.ShouldBeNull();
-        row.AutomationName.ShouldBe("Commit 0123456789, 0123456 · Jürgen · 2026-12-13 11:05");
+        row.ToString().ShouldBe("Commit 0123456789, 0123456 · Jürgen · 2026-12-13 11:05", "what a screen reader says for the row");
     }
 
     [Fact]

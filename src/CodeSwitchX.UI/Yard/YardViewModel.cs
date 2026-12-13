@@ -982,7 +982,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         // The pills are taken from the GitHub side when the tile shows the lines, not before: a result stored meanwhile is not overwritten by an older one.
         _ui.Post(() =>
         {
-            var shown = lines.Select(WithGitHub).ToList();
+            var shown = lines.Select(AsShown).ToList();
             if (tile.ShowGit(shown, read, compared) is { } applied)
             {
                 FollowPanelBranch();
@@ -1022,20 +1022,22 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The line with the pills of the issues and pull requests last read for its repository (a count of zero has none), and what was read,
-    /// which opens the panel (#406). And with what runs for it (#441), which its repository decides too.
+    /// which opens the panel (#406).
     /// </summary>
     private GitLine WithGitHub(GitLine line)
     {
-        var path = HasRepository(line) ? line.Path : null;
-        var activity = path is null ? null : _gitHub?.ForFolder(path);
+        var activity = HasRepository(line) && line.Path is { } path ? _gitHub?.ForFolder(path) : null;
         return line with
         {
             Issues = activity is { OpenIssues: > 0 } ? new GitHubPill(activity, GitHubItemKind.Issue) : null,
             PullRequests = activity is { OpenPullRequests: > 0 } ? new GitHubPill(activity, GitHubItemKind.PullRequest) : null,
             GitHub = activity,
-            Busy = path is null ? null : _busyLines.Of(path, line.GitDir, activity?.Repo),
         };
     }
+
+    /// <summary>The line as a tile shows it: <see cref="WithGitHub"/>, and with what runs for it (#441). UI thread: the jobs are read there only.</summary>
+    private GitLine AsShown(GitLine line) =>
+        WithGitHub(line) with { Busy = HasRepository(line) && line.Path is { } path ? _busyLines.Of(path, line.GitDir) : null };
 
     /// <summary>
     /// Each line with how far it is behind GitHub (#426): a line is compared with the commit GitHub was last read to have on its branch (the
@@ -1294,7 +1296,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         var moved = false;
         foreach (var tile in Tiles)
         {
-            var lines = tile.GitLines.Select(WithGitHub).ToList();
+            var lines = tile.GitLines.Select(AsShown).ToList();
             moved |= lines.Any(l => l.BehindIsOutOfDate || l.StableIsOutOfDate);
             tile.ShowGit(lines);
         }
@@ -1325,7 +1327,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         {
             GitHubPanel.FollowBranch(line.Branch, line.TrackedChanges);
             GitHubPanel.FollowChanges(line.ChangedFiles);
-            GitHubPanel.FollowHead(line.Head);
+            GitHubPanel.FollowGraph(line.Branch, line.Head);
         }
     }
 

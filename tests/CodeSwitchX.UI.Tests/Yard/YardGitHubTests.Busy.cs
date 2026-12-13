@@ -84,6 +84,51 @@ public partial class YardGitHubTests
     }
 
     [Fact]
+    public async Task A_repository_no_read_has_succeeded_for_yet_shows_its_next_read()
+    {
+        // Started offline (review of #441): the folder's repository is known, but there is no result.
+        _gh.Fail = true;
+        var app = Add("App", Repo("app"));
+        var yard = Yard(true, app);
+        await yard.InitializeAsync(CancellationToken.None);
+        await Eventually(() => _gh.Reads > 0);
+        await Quiet();
+        var busy = BusyOf(yard, app);
+        await Eventually(() => !busy.IsReadingGitHub);
+        _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var refresh = yard.RefreshCommand.ExecuteAsync(null);
+
+        await Eventually(() => busy.IsReadingGitHub);
+        _gh.Gate.SetResult();
+        await refresh;
+        busy.IsReadingGitHub.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_folder_whose_origin_git_never_tells_shows_its_first_read_only()
+    {
+        // Every git round asks about it again (review of #441): the ring would flash twice a minute.
+        _originOf = _ => OriginLookup.Failure;
+        var app = Add("App", Repo("app"));
+        var yard = Yard(true, app);
+        await yard.InitializeAsync(CancellationToken.None);
+        await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Busy is { IsReadingGitHub: false });
+        await yard.RefreshGitAsync(CancellationToken.None);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var changes = 0;
+        BusyOf(yard, app).PropertyChanged += (_, _) => Interlocked.Increment(ref changes);
+
+        for (var round = 0; round < 3; round++)
+        {
+            await yard.RefreshGitAsync(CancellationToken.None);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        changes.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task A_folder_known_not_to_be_on_GitHub_shows_no_read()
     {
         _originOf = path => new OriginLookup(path.EndsWith("app", StringComparison.Ordinal) ? "https://github.com/acme/app.git" : "https://gitlab.com/acme/lab.git");
