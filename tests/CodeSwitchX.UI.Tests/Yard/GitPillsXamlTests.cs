@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Xml.Linq;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Tests.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using Shouldly;
@@ -129,6 +130,62 @@ public sealed class GitPillsXamlTests
 
         return true;
     }
+
+    [Fact]
+    public Task A_running_job_takes_the_place_of_the_state_pills_until_it_ends() => StaThread.RunAsync(() =>
+    {
+        // #441
+        var busy = new GitLineBusy();
+        var presenter = Render(new GitLine(null, "main", 3, Issues: Pill(GitHubItemKind.Issue), GitHub: Read(), Behind: new GitBehind(12), Busy: busy), tile: true);
+        var job = Descendants<Border>(presenter).Single(b => b.Name == "JobPill");
+        var button = Descendants<Button>(presenter).Single(IsLineButton);
+        NothingCollapsed(job).ShouldBeFalse();
+
+        busy.JobText = "Merging #405…";
+
+        NothingCollapsed(job).ShouldBeTrue();
+        Descendants<TextBlock>(job).Single().Text.ShouldBe("Merging #405…");
+        ShownPillTexts(presenter).ShouldBeEmpty();
+        NothingCollapsed(Descendants<Button>(presenter).Single(IsChangesPill)).ShouldBeFalse();
+        PillButtons(presenter).Count(IsShown).ShouldBe(1, "the issue pill stays");
+        System.Windows.Automation.AutomationProperties.GetItemStatus(button).ShouldBe("Merging #405…");
+
+        busy.JobText = null;
+
+        NothingCollapsed(job).ShouldBeFalse();
+        ShownPillTexts(presenter).ShouldBe(["3 changed", "12 behind"]);
+        System.Windows.Automation.AutomationProperties.GetItemStatus(button).ShouldBeEmpty();
+    });
+
+    [Fact]
+    public Task A_read_of_GitHub_turns_a_ring_in_the_branch_icons_place_and_moves_nothing() => StaThread.RunAsync(() =>
+    {
+        // #441
+        var busy = new GitLineBusy();
+        var presenter = Render(new GitLine("Folder", "main", 0, GitHub: Read(), Busy: busy), tile: true);
+        var ring = Descendants<BusyRing>(presenter).Single(r => r.Name == "GitHubRing");
+        var icon = Descendants<TextBlock>(presenter).Single(t => t.Text == "\uE9F5");
+        var name = Descendants<TextBlock>(presenter).Single(t => t.Text == "Folder");
+        var before = name.TranslatePoint(new Point(0, 0), presenter);
+        ring.Visibility.ShouldBe(Visibility.Collapsed);
+
+        busy.IsReadingGitHub = true;
+        presenter.UpdateLayout();
+
+        ring.Visibility.ShouldBe(Visibility.Visible);
+        icon.Visibility.ShouldBe(Visibility.Hidden);
+        name.TranslatePoint(new Point(0, 0), presenter).ShouldBe(before);
+        ShownPillTexts(presenter).ShouldBe(["clean"]);
+    });
+
+    [Fact]
+    public Task A_line_with_nothing_to_say_what_runs_shows_neither_ring_nor_job() => StaThread.RunAsync(() =>
+    {
+        var presenter = Render(new GitLine(null, "main", 0), tile: true);
+
+        Descendants<BusyRing>(presenter).ShouldAllBe(r => !NothingCollapsed(r));
+        ShownPillTexts(presenter).ShouldBe(["clean"]);
+    });
 
     [Fact]
     public Task A_line_behind_GitHub_shows_behind_in_place_of_clean() => StaThread.RunAsync(() =>

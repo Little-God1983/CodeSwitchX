@@ -16,7 +16,7 @@ public enum GraphSpan
 /// <summary>A line of the graph within one row (#441).</summary>
 /// <param name="From">The lane it starts in, at its upper end.</param>
 /// <param name="To">The lane it ends in, at its lower end; the same one for <see cref="GraphSpan.Whole"/>.</param>
-/// <param name="Color">A number for the branch it belongs to, counted from 0: the same number is the same colour.</param>
+/// <param name="Color">Which of the <see cref="GraphLayout.ColorCount"/> colours the branch it belongs to has, counted from 0.</param>
 public readonly record struct GraphLine(int From, int To, GraphSpan Span, int Color);
 
 /// <summary>A commit with its place in the graph (#441).</summary>
@@ -33,18 +33,21 @@ public sealed record GraphRow(GraphCommit Commit, int Lane, int Color, IReadOnly
 /// </summary>
 public static class GraphLayout
 {
+    /// <summary>How many colours there are to tell branches apart.</summary>
+    public const int ColorCount = 8;
+
     /// <param name="commits">Newest first, each above its parents, as <see cref="GitInspector.HistoryAsync"/> gives them.</param>
     public static IReadOnlyList<GraphRow> Of(IReadOnlyList<GraphCommit> commits)
     {
         var rows = new List<GraphRow>(commits.Count);
         // By lane: the commit it is on its way to, and its colour; null where the lane is free.
         var lanes = new List<(string To, int Color)?>();
-        var colors = 0;
+        var lastColor = -1;
         foreach (var commit in commits)
         {
             var lines = new List<GraphLine>();
             var lane = lanes.FindIndex(l => l?.To == commit.Hash);
-            var color = lane < 0 ? colors++ : lanes[lane]!.Value.Color;
+            var color = lane < 0 ? lastColor = NextColor(lanes, lastColor) : lanes[lane]!.Value.Color;
             if (lane < 0)
             {
                 lane = FreeLane(lanes);
@@ -83,7 +86,7 @@ public static class GraphLayout
                 if (to < 0)
                 {
                     to = FreeLane(lanes);
-                    lanes[to] = (parent, colors++);
+                    lanes[to] = (parent, lastColor = NextColor(lanes, lastColor));
                 }
 
                 lines.Add(new GraphLine(lane, to, GraphSpan.Bottom, lanes[to]!.Value.Color));
@@ -98,6 +101,24 @@ public static class GraphLayout
     /// <summary>How many lanes the rows take side by side.</summary>
     public static int LaneCount(IEnumerable<GraphRow> rows) =>
         rows.Select(r => r.Lines.Select(l => Math.Max(l.From, l.To)).Append(r.Lane).Max() + 1).DefaultIfEmpty(0).Max();
+
+    /// <summary>
+    /// The colours in turn, so branches near each other differ, but for those of lanes still on their way: the main line keeps its own to
+    /// itself. With more lanes than colours the next one in turn it is.
+    /// </summary>
+    private static int NextColor(List<(string To, int Color)?> lanes, int last)
+    {
+        for (var i = 1; i <= ColorCount; i++)
+        {
+            var next = (last + i) % ColorCount;
+            if (lanes.All(l => l?.Color != next))
+            {
+                return next;
+            }
+        }
+
+        return (last + 1) % ColorCount;
+    }
 
     private static int FreeLane(List<(string To, int Color)?> lanes)
     {

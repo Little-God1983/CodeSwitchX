@@ -84,6 +84,28 @@ public class GraphLayoutTests
     }
 
     [Fact]
+    public void A_new_branch_never_takes_the_colour_of_one_still_on_its_way()
+    {
+        // The main line goes on to the end; ten branches come and go beside it.
+        var commits = Enumerable.Range(0, 10).SelectMany(i => new[] { $"m{i}:b{i} f{i}", $"f{i}:b{i}", $"b{i}:m{i + 1}" }).ToArray();
+
+        var rows = Layout(commits);
+
+        rows.Where(r => r.Lane == 1).Count().ShouldBe(10);
+        rows.Where(r => r.Lane == 0).ShouldAllBe(r => r.Color == 0);
+        rows.Where(r => r.Lane == 1).ShouldAllBe(r => r.Color != 0 && r.Color < GraphLayout.ColorCount);
+    }
+
+    [Fact]
+    public void More_branches_than_colours_share_some()
+    {
+        var rows = Layout([.. Enumerable.Range(0, 12).Select(i => $"x{i}:a"), "a:"]);
+
+        rows.Select(r => r.Color).ShouldAllBe(c => c >= 0 && c < GraphLayout.ColorCount);
+        GraphLayout.LaneCount(rows).ShouldBe(12);
+    }
+
+    [Fact]
     public void No_commits_have_no_rows_and_no_lanes()
     {
         Layout().ShouldBeEmpty();
