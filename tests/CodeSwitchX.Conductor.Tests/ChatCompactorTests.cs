@@ -84,7 +84,7 @@ public sealed class ChatCompactorTests
 
         await Should.ThrowAsync<YardActionException>(() => new ChatCompactor(_claude, _time, log).CompactAsync(Chat, Folder, null, Ct));
 
-        log.Lines.ShouldContain(l => l.Contains("No conversation found with session ID"), "the package says gone for any failure before the resume starts");
+        log.Lines.ShouldContain(l => l.Contains("No conversation found with session ID"), "the package also says gone for a failure before the resume starts whose words it does not know");
     }
 
     [Theory]

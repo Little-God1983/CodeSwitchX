@@ -87,7 +87,7 @@ public sealed partial class PlanLimitsViewModel(IPlanUsageReader reader, IUiDisp
         }
 
         _reading = true;
-        // Off the UI thread: the package looks for Claude Code and starts it before its first await.
+        // Off the UI thread, as the reader asks.
         PendingRead = Task.Run(ReadAsync);
     }
 

@@ -103,7 +103,8 @@ public sealed class ChatCompactor(IChatClient claude, TimeProvider time, ILogger
         }
         catch (ClaudeCliSessionGoneException ex)
         {
-            // Logged with Claude Code's own words: the package says gone for any failure before the resume began.
+            // Logged with Claude Code's own words: the package also says gone for a failure before the resume began whose words
+            // it does not know. One it knows (signed out, a limit reached) is told as itself, below.
             failure = ex;
             why = "it no longer has the chat's conversation.";
         }

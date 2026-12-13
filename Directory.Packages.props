@@ -5,14 +5,14 @@
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="H.NotifyIcon.Wpf" Version="2.4.1" />
-    <!-- The shared Claude CLI package, from the local feed (nuget.config): Raven's brains run on its ClaudeCliSession (#314). -->
-    <PackageVersion Include="LittleGod.Llm.ClaudeCli" Version="[0.7.1]" />
-    <!-- Raven's voice (#328): Whisper, the microphone, the TTS engines and the speakers, from the same local feed. All -->
+    <!-- The shared Claude CLI package, from GitHub Packages (nuget.config): Raven's brains run on its ClaudeCliSession (#314). -->
+    <PackageVersion Include="LittleGod.Llm.ClaudeCli" Version="[0.10.1]" />
+    <!-- Raven's voice (#328): Whisper, the microphone, the TTS engines and the speakers, from the same feed. All -->
     <!-- LittleGod.Speech packages share one version; Whisper, Abstractions, Devices and the Sidecar come with these four. -->
-    <PackageVersion Include="LittleGod.Speech.Kokoro" Version="[0.12.1]" />
-    <PackageVersion Include="LittleGod.Speech.Listening" Version="[0.12.1]" />
-    <PackageVersion Include="LittleGod.Speech.QwenTts" Version="[0.12.1]" />
-    <PackageVersion Include="LittleGod.Speech.Speaking" Version="[0.12.1]" />
+    <PackageVersion Include="LittleGod.Speech.Kokoro" Version="[0.13.1]" />
+    <PackageVersion Include="LittleGod.Speech.Listening" Version="[0.13.1]" />
+    <PackageVersion Include="LittleGod.Speech.QwenTts" Version="[0.13.1]" />
+    <PackageVersion Include="LittleGod.Speech.Speaking" Version="[0.13.1]" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12" />
