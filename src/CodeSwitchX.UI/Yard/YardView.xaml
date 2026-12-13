@@ -730,7 +730,8 @@
              The tab in front has its pill's colours; a screen reader hears its count and whether it is in front. The count keeps a width of
              its own, so the tab beside it does not move when it gains a digit. -->
         <Border DockPanel.Dock="Top" Margin="16,0,16,8" BorderThickness="0,0,0,1" BorderBrush="#40FFFFFF">
-          <StackPanel Orientation="Horizontal">
+          <!-- wraps where the panel is narrower than its tabs: a small window with Raven open (review of #441) -->
+          <WrapPanel>
           <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -857,7 +858,7 @@
               </Button.Style>
             </Button>
           </Border>
-          </StackPanel>
+          </WrapPanel>
         </Border>
         <!-- Always there, so a copy line does not move the rows under the pointer. The Changes tab copies paths, the GitHub tabs links; the
              Graph tab copies nothing, and says in this place what its rows are (#441). -->

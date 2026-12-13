@@ -138,6 +138,24 @@ public partial class GitHubListViewModelTests
     }
 
     [Fact]
+    public async Task A_narrow_panel_wraps_its_tabs_rather_than_cutting_the_last_one_off()
+    {
+        var model = await OpenWithGraph();
+
+        await StaThread.RunAsync(() =>
+        {
+            var panel = PanelView(model);
+            panel.Width = 343; // the smallest window with Raven open
+            panel.Measure(new Size(343, 600));
+            panel.Arrange(new Rect(0, 0, 343, 600));
+            panel.UpdateLayout();
+
+            var tab = Descendants(panel).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Graph, shown");
+            tab.TranslatePoint(new Point(tab.ActualWidth, 0), panel).X.ShouldBeLessThanOrEqualTo(343);
+        });
+    }
+
+    [Fact]
     public async Task The_graph_tab_shows_its_rows_in_place_of_the_lists()
     {
         var model = await OpenWithGraph();

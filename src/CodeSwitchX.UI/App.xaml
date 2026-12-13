@@ -159,8 +159,7 @@
             </StackPanel>
           </Button>
         </StackPanel>
-        <!-- the state pill, and beside it the behind pill (#426): a line that lacks commits GitHub has says so in amber, and is not "clean" -->
-        <!-- What the checkout's job does (#441), in their place while it runs: they are about to change. -->
+        <!-- What the checkout's job does (#441), in the place of the state and behind pills while it runs: they are about to change. -->
         <Border x:Name="JobPill" Grid.Column="3" CornerRadius="8" Padding="6,0,7,1" Margin="8,0,0,0" VerticalAlignment="Center" BorderThickness="1"
                 Background="{StaticResource RunningPillBack}" BorderBrush="{StaticResource RunningPillBorder}"
                 Visibility="{Binding Busy.JobText, Converter={StaticResource NullToCollapsed}, FallbackValue=Collapsed}">
@@ -169,6 +168,7 @@
             <TextBlock Text="{Binding Busy.JobText, FallbackValue={x:Null}}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource RunningPillText}" />
           </StackPanel>
         </Border>
+        <!-- the state pill, and beside it the behind pill (#426): a line that lacks commits GitHub has says so in amber, and is not "clean" -->
         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
         <StackPanel.Style>
           <Style TargetType="StackPanel">

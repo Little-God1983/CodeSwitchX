@@ -103,14 +103,20 @@ internal sealed class YardBusyLines
             var repos = new HashSet<GitHubRepo>();
             foreach (var path in folders)
             {
-                if (_gitHub?.RepoOf(path) is { } repo)
+                var folder = YardGitJobs.Key(path);
+                if (_gitHub?.Knows(path) == true)
                 {
-                    covered.Add(YardGitJobs.Key(path));
-                    repos.Add(repo);
+                    // Known now: one that leaves the tiles and comes back is unknown afresh, and its first read shows again.
+                    _shownUnknown.Remove(folder);
+                    if (_gitHub.RepoOf(path) is { } repo)
+                    {
+                        covered.Add(folder);
+                        repos.Add(repo);
+                    }
                 }
-                else if (_gitHub?.Knows(path) == false && _shownUnknown.Add(YardGitJobs.Key(path)))
+                else if (_gitHub is not null && _shownUnknown.Add(folder))
                 {
-                    covered.Add(YardGitJobs.Key(path));
+                    covered.Add(folder);
                 }
             }
 

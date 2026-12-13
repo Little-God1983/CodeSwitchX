@@ -1,12 +1,14 @@
 using CodeSwitchX.Core.GitHub;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Yard;
 
 /// <summary>What runs shows on the repository's line (#441): a pull or a merge of its checkout, a read of its repository on GitHub.</summary>
 public partial class YardGitHubTests
 {
-    private static GitLineBusy BusyOf(YardViewModel yard, Core.Workspaces.Workspace workspace) => yard.FindTile(workspace.Id)!.GitLines[0].Busy.ShouldNotBeNull();
+    private static GitLineBusy BusyOf(YardViewModel yard, Workspace workspace) => yard.FindTile(workspace.Id)!.GitLines[0].Busy.ShouldNotBeNull();
 
     [Fact]
     public async Task A_merge_shows_on_the_line_while_it_runs_also_once_its_panel_is_closed()
@@ -113,9 +115,8 @@ public partial class YardGitHubTests
         var app = Add("App", Repo("app"));
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
-        await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Busy is { IsReadingGitHub: false });
         await yard.RefreshGitAsync(CancellationToken.None);
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Busy is { IsReadingGitHub: false });
         var changes = 0;
         BusyOf(yard, app).PropertyChanged += (_, _) => Interlocked.Increment(ref changes);
 
@@ -126,6 +127,30 @@ public partial class YardGitHubTests
         }
 
         changes.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_folder_that_left_the_tiles_shows_its_first_read_again_when_it_comes_back()
+    {
+        var root = Repo("app");
+        var activity = new GitHubActivity(_gh, new GitHubReader(_gh), (_, _) => Task.FromResult(new OriginLookup("https://github.com/acme/app.git")), NullLogger<GitHubActivity>.Instance);
+        var lines = new YardBusyLines(new YardGitJobs(new GitPuller(_pullGit.RunAsync), new ImmediateDispatcher(), _time, NullLogger.Instance), activity);
+        var busy = lines.Of(root, null);
+        async Task<bool> ShowsWhileRead()
+        {
+            var read = lines.Started([root]);
+            var shown = busy.IsReadingGitHub;
+            await activity.RefreshAsync([root], TestContext.Current.CancellationToken);
+            lines.Ended(read);
+            return shown;
+        }
+
+        (await ShowsWhileRead()).ShouldBeTrue();
+        (await ShowsWhileRead()).ShouldBeTrue();
+        activity.Retain([]);
+
+        (await ShowsWhileRead()).ShouldBeTrue("review of #441");
+        busy.IsReadingGitHub.ShouldBeFalse();
     }
 
     [Fact]
