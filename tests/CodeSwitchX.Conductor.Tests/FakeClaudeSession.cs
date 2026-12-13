@@ -36,7 +36,7 @@ internal sealed class FakeClaudeSession(ClaudeCliSessionOptions options, ClaudeC
         (_, _) => Updates(new ClaudeCliQuestionSentContent(), new TextContent("Hi."));
 
     /// <param name="Servers">The MCP servers' JSON.</param>
-    public sealed record Seen(string Model, LlmEffort Effort, string? Servers, ClaudeCliConversation? Conversation);
+    public sealed record Seen(string? Model, LlmEffort Effort, string? Servers, ClaudeCliConversation? Conversation);
 
     public IAsyncEnumerable<ChatResponseUpdate> AskAsync(string text, CancellationToken ct)
     {

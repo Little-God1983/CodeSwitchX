@@ -266,8 +266,7 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
 
     private async IAsyncEnumerable<BrainEvent> AnswerAsync(IAsyncEnumerable<ChatResponseUpdate> answer, [EnumeratorCancellation] CancellationToken ct)
     {
-        // Off the caller's thread first, the panel's UI thread: the setup reads the MCP config, and the session looks for
-        // claude.exe, starts it and kills an old process tree.
+        // Off the caller's thread first, the panel's UI thread: the setup reads the MCP config. The session leaves it by itself.
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         if (Prepare() is { } problem)
         {
@@ -492,7 +491,7 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
     /// <summary>A notice of the session's in Raven's words; null for one that is not to be said (again).</summary>
     private BrainNotice? Said(ClaudeCliSessionNoticeContent notice) => notice.Kind switch
     {
-        ClaudeCliNoticeKind.Restarted => new BrainNotice(Raven(notice.Text, "Raven's brain "), Warning: false),
+        ClaudeCliNoticeKind.Restarted or ClaudeCliNoticeKind.PickedUpAgain => new BrainNotice(Raven(notice.Text, "Raven's brain "), Warning: false),
         ClaudeCliNoticeKind.NewModel => new BrainNotice($"Raven now thinks with {_options.Model}, starting a new conversation.", Warning: false),
         ClaudeCliNoticeKind.NewEffort => new BrainNotice($"Raven now thinks at {Spoken(_options.Effort)} effort.", Warning: false),
         ClaudeCliNoticeKind.ConversationLost => new BrainNotice(_chat is null

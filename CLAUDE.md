@@ -35,6 +35,14 @@ Load it before writing C#/XAML here.
 - **After every change: build, and run the affected tests, before reporting back.** Warnings are errors here
   (see below), so a green build means zero warnings.
 
+### Building on a new machine
+
+The restore takes the `LittleGod.*` packages from GitHub Packages, which has no anonymous access: it needs the
+environment variable `GITHUB_PACKAGES_TOKEN`, a classic token of `Little-God1983` with `read:packages`. A 401 on
+restore means the variable is missing in that process (reopen the terminal and Visual Studio after setting it) or the
+token has expired. How to get one: "Token" in the
+[LittleGod.Llm README](https://github.com/Little-God1983/LittleGod.Llm#token).
+
 ## Language and build settings (`Directory.Build.props`, applies to every project)
 
 - `net10.0-windows`, `LangVersion latest` (C# 14), `Nullable enable`, `ImplicitUsings enable`.
@@ -84,7 +92,7 @@ Load it before writing C#/XAML here.
 - `src/CodeSwitchX.Hook` must stay AOT-safe: JSON goes through `RelayJsonContext` (source-generated), no reflection.
 - Win32 APIs in Hosting come from CsWin32: add the name to `src/CodeSwitchX.Hosting/NativeMethods.txt`. Hook and UI
   have no CsWin32 and keep their few hand-written P/Invokes.
-- `LittleGod.Llm.ClaudeCli` and the `LittleGod.Speech.*` packages come from the local feed `E:\NuGetFeed` (`nuget.config`), pinned to an exact version.
+- `LittleGod.Llm.ClaudeCli` and the `LittleGod.Speech.*` packages come from GitHub Packages (`nuget.config`), pinned to an exact version.
 - `<Version>` in `Directory.Build.props` is bumped by `scripts/build.ps1` only; don't edit it by hand.
 - `docs/review/decisions.md` lists settled "by design" rulings; read it before calling something a bug.
 - Building a test project rebuilds `CodeSwitchX.exe` from the checked-out branch. Three `HotkeyServiceTests` fail

@@ -323,6 +323,8 @@ public sealed class ClaudeCliBrainTests : IDisposable
     [Theory]
     [InlineData(ClaudeCliNoticeKind.Restarted, "The Claude CLI stopped (exit code 1) and was started again. It has forgotten the conversation so far.",
         "Raven's brain stopped (exit code 1) and was started again. It has forgotten the conversation so far.")]
+    [InlineData(ClaudeCliNoticeKind.PickedUpAgain, "The Claude CLI stopped (exit code 1) and was started again. It picks the conversation up.",
+        "Raven's brain stopped (exit code 1) and was started again. It picks the conversation up.")]
     [InlineData(ClaudeCliNoticeKind.NewModel, "Now using claude-opus-5-5, starting a new conversation.",
         "Raven now thinks with claude-opus-5-5, starting a new conversation.")]
     [InlineData(ClaudeCliNoticeKind.NewEffort, "Now thinking at extra high effort.", "Raven now thinks at extra high effort.")]
