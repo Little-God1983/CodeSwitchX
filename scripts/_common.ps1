@@ -101,7 +101,9 @@ function Assert-InstallRootUsable {
     }
     # Any app's version counts: every one of these build scripts has a marker that ends like this.
     for ($folder = $InstallRoot; $folder; $folder = [System.IO.Path]::GetDirectoryName($folder)) {
-        if ([System.IO.Directory]::Exists($folder) -and [System.IO.Directory]::GetFiles($folder, '*-install.json')) {
+        $marker = Get-ChildItem -LiteralPath $folder -Filter '*-install.json' -File -ErrorAction SilentlyContinue |
+            Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue) -match '"installedAt"' }
+        if ($marker) {
             Fail "Stable builds go to $InstallRoot, and $folder is an installed version itself." (
                 @("Name the folder the versions are in, not one of them: deleting that version would delete every build in it.") + $hints)
         }
@@ -135,7 +137,8 @@ function Assert-InstallRootUsable {
 # build.cmd, \" would be a quote in the path.
 function Format-PathArgument {
     param([string]$Path)
-    if ($Path.Length -gt 3) { $Path = $Path.TrimEnd('\') }
+    if ($Path.Length -le 3) { return $Path }   # C:\ keeps its backslash: C: alone is the current folder there
+    $Path = $Path.TrimEnd('\')
     if ($Path -match '[$`]') { return "'" + $Path.Replace("'", "''") + "'" }
     return '"' + $Path + '"'
 }
@@ -398,6 +401,7 @@ function Invoke-Git {
 # started from elsewhere took the newest SDK on the PC instead of the one this repo names. Check $LASTEXITCODE afterwards.
 function Invoke-Dotnet {
     param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'   # this function's own: Windows PowerShell makes an error of redirected stderr
     Push-Location -LiteralPath $RepoRoot
     try { & dotnet @Arguments }
     finally { Pop-Location }

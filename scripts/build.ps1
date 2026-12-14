@@ -127,7 +127,8 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 }
 $sdk = Invoke-Dotnet @('--version')
 if ($LASTEXITCODE -ne 0) {
-    # dotnet.exe is there, but none of its SDKs is one that global.json takes. It prints that itself, above.
+    # dotnet.exe is there, but none of its SDKs is one that global.json takes. It lists the ones it has.
+    $sdk | Out-Host
     $wanted = (Get-Content -LiteralPath (Join-Path $RepoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
     Fail "The .NET SDK this repo asks for ($wanted, see global.json) is not installed." @(
         "Install it from https://dotnet.microsoft.com/download, open a new terminal, then run the build again:  $RunAgain"

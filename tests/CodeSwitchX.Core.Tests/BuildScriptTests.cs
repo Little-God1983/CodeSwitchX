@@ -782,6 +782,44 @@ public class BuildScriptTests
         Directory.GetFileSystemEntries(repo.VersionFolder("0.1.0.10")).ShouldBe(installed);
     }
 
+    [Theory]
+    [InlineData("otherapp-install.json", "{ \"app\": \"OtherApp\", \"installedAt\": \"2026-01-01\" }", false)]
+    [InlineData("npm-install.json", "{ \"name\": \"tool\" }", true)]
+    public void Only_a_marker_of_a_build_script_makes_a_folder_an_installed_version(string file, string content, bool allowed)
+    {
+        // The variable is one for all the apps, so another app's version is no place either.
+        using var repo = new FakeRepo("0.1.0.10");
+        File.WriteAllText(Path.Combine(repo.Outside, file), content);
+        var root = Path.Combine(repo.Outside, "stable");
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
+
+        result.ExitCode.ShouldBe(allowed ? 0 : 1, result.Output);
+        Directory.Exists(root).ShouldBe(allowed);
+    }
+
+    [Fact]
+    public void A_stable_root_whose_link_leads_nowhere_gets_a_readable_message()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        Directory.Delete(repo.VersionFolder("0.1.0.10"), recursive: true);
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(repo.CurrentLink));
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain("Settings > Yard");
+    }
+
+    [Theory]
+    [InlineData(@"C:\a b\", "\"C:\\a b\"")]
+    [InlineData(@"C:\", @"C:\")]
+    [InlineData(@"C:\it's $here", @"'C:\it''s $here'")]
+    public void A_folder_in_a_printed_command_is_written_so_that_both_shells_read_it(string folder, string written)
+    {
+        Lines(Pwsh.RunCommon($"Format-PathArgument '{folder.Replace("'", "''")}'").Output).ShouldBe([written]);
+    }
+
     [Fact]
     public void A_stable_root_that_cannot_hold_the_current_link_stops_before_the_publish()
     {
@@ -1421,12 +1459,7 @@ public class BuildScriptTests
         public ScriptResult Stop(string arguments = "", string before = "") =>
             Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
 
-        /// <summary>
-        /// Runs a script against this repo. An error PowerShell itself raised ends it with 99: fed through stdin, the lines after the
-        /// error still ran and ended with 0, so a script that broke down looked like one that worked.
-        /// </summary>
-        public ScriptResult Run(string script) =>
-            Pwsh.Run($"try {{\n{script}\n}} catch {{ $_ | Out-String; exit 99 }}\n");   // stdin runs a block at the empty line after it
+        public ScriptResult Run(string script) => Pwsh.Run(script);
 
         /// <summary>Runs <paramref name="command"/> after this repo's _common.ps1.</summary>
         public ScriptResult RunCommon(string command, string before = "") =>
@@ -1531,8 +1564,12 @@ public class BuildScriptTests
         public static ScriptResult RunCommon(string command) =>
             Run($". '{Path.Combine(ScriptsFolder, "_common.ps1")}'\n{command}");
 
+        /// <summary>
+        /// An error PowerShell itself raised ends the script with 99: fed through stdin, the lines after the error still ran and
+        /// ended with 0, so a script that broke down looked like one that worked. Stdin runs a block at the empty line after it.
+        /// </summary>
         public static ScriptResult Run(string script) =>
-            Shell.Run("pwsh", "-NoProfile -NonInteractive -Command -", script + "\nexit $LASTEXITCODE\n");
+            Shell.Run("pwsh", "-NoProfile -NonInteractive -Command -", $"try {{\n{script}\n}} catch {{ $_ | Out-String; exit 99 }}\n\nexit $LASTEXITCODE\n");
 
         /// <summary>
         /// The test output can be anywhere - -p:BaseOutputPath is how a build dodges a DLL the running app
