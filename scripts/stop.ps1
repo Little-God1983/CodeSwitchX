@@ -26,6 +26,12 @@ param(
 
 . (Join-Path $PSScriptRoot '_common.ps1')
 
+# An empty variable after a switch looks like no switch at all, and "every version" was closed instead of one (#477).
+foreach ($name in 'InstallDir', 'InstallRoot') {
+    if ($PSBoundParameters.ContainsKey($name) -and -not "$($PSBoundParameters[$name])".Trim()) {
+        Fail "-$name is empty." @("Give it a folder, or leave it out to close every stable version. Nothing was closed.")
+    }
+}
 Assert-StableRootSetting
 if (-not $InstallRoot) { $InstallRoot = $DefaultInstallRoot }
 $InstallRoot = Resolve-FullPath $InstallRoot

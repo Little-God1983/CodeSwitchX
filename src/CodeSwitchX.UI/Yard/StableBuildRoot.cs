@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace CodeSwitchX.UI.Yard;
 
 /// <summary>
@@ -13,27 +15,47 @@ public static class StableBuildRoot
     public const string Default = @"E:\StableVersion";
 
     /// <summary>
-    /// What <paramref name="variable"/> says, read as the scripts read it (Get-StableRoot): the saved value first, as this process may have
-    /// been started before it was saved, then the process's own. Null when neither says anything.
+    /// What <paramref name="variable"/> says, read as the scripts read it (Get-StableRoot); null when it says nothing. Only the saved value,
+    /// never this process's copy of it: that is as old as the process, and the script and the Yard would look in different folders.
     /// </summary>
     public static string? Read(string variable) =>
-        Said(Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.User)) ?? Said(Environment.GetEnvironmentVariable(variable));
+        Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.User) is { } value && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
     /// <summary>
-    /// Why no build can go to <paramref name="root"/>, as a part of a sentence; null when one can. It asks for the drive or share only: the
-    /// script makes the folder. Not for the UI thread: a share that is gone answers after about 20 s.
+    /// Why no build can go to <paramref name="root"/>, as a part of a sentence; null when one can. It asks about the drive only: the script
+    /// makes the folder. A build ends with a folder link in the root, which a network share and an exFAT drive cannot hold; the script tries
+    /// one before it builds. Not for the UI thread: a drive that is gone can answer late.
     /// </summary>
     public static string? Problem(string root)
     {
-        if (!System.IO.Path.IsPathFullyQualified(root))
+        if (!Path.IsPathFullyQualified(root) || Path.GetPathRoot(root) is not { Length: > 0 } top)
         {
             return "which is not a full path";
         }
 
-        return System.IO.Path.GetPathRoot(root) is { } top && System.IO.Directory.Exists(top) ? null : "which this PC cannot open";
+        if (top[0] is '\\' or '/')
+        {
+            return OnNetwork;
+        }
+
+        var drive = new DriveInfo(top);
+        try
+        {
+            return drive switch
+            {
+                { DriveType: DriveType.Network } => OnNetwork,
+                { IsReady: false } => "which this PC cannot open",
+                { DriveFormat: "NTFS" or "ReFS" } => null,
+                { DriveFormat: var format } => $"on a drive formatted as {format}, and builds need NTFS",
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "which this PC cannot open"; // gone between the two questions
+        }
     }
 
-    private static string? Said(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private const string OnNetwork = "on a network share, and builds need a drive of this PC";
 }
 
 /// <summary>Reads and saves this PC's stable builds folder (#478); the tests keep it in memory, so none of them changes the PC's own.</summary>
@@ -51,10 +73,5 @@ public sealed class StableRootSetting : IStableRootSetting
 {
     public string? Read() => StableBuildRoot.Read(StableBuildRoot.Variable);
 
-    public void Write(string? folder)
-    {
-        Environment.SetEnvironmentVariable(StableBuildRoot.Variable, folder, EnvironmentVariableTarget.User);
-        // This process's copy too: a build started from here inherits it, and after a reset the script would still find the old folder in it.
-        Environment.SetEnvironmentVariable(StableBuildRoot.Variable, folder);
-    }
+    public void Write(string? folder) => Environment.SetEnvironmentVariable(StableBuildRoot.Variable, folder, EnvironmentVariableTarget.User);
 }

@@ -91,12 +91,40 @@ public class StableBuildsFolderViewModelTests
         _changed.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task A_read_that_ends_late_does_not_show_an_older_folder()
+    {
+        _setting.Folder = @"C:\Old";
+        using var gate = new ManualResetEventSlim();
+        _setting.Gate = gate;
+        var slow = _vm.LoadAsync(); // the page opened; its read hangs with the old folder in hand
+        await _setting.Reading.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _setting.Gate = null;
+        _picker.Answer = Path.GetTempPath();
+        await _vm.ChooseCommand.ExecuteAsync(null);
+
+        gate.Set();
+        await slow;
+
+        _vm.Folder.ShouldBe(Path.GetTempPath());
+    }
+
     private sealed class Setting : IStableRootSetting
     {
         public string? Folder { get; set; }
         public bool Fails { get; set; }
 
-        public string? Read() => Folder;
+        /// <summary>When set, a read takes the folder and then waits for it.</summary>
+        public ManualResetEventSlim? Gate { get; set; }
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string? Read()
+        {
+            var (folder, gate) = (Folder, Gate);
+            Reading.TrySetResult();
+            gate?.Wait(TimeSpan.FromSeconds(10));
+            return folder;
+        }
 
         public void Write(string? folder)
         {

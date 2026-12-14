@@ -32,6 +32,17 @@ public class StableBuildWindowTests
     }
 
     [WpfFact]
+    public void Enter_builds_nothing()
+    {
+        // The window can come seconds after the click, and a build may close the running app.
+        var window = Window();
+
+        window.BuildButton.IsDefault.ShouldBeFalse();
+        window.CancelButton.IsDefault.ShouldBeTrue();
+        window.CancelButton.IsCancel.ShouldBeTrue();
+    }
+
+    [WpfFact]
     public void A_tick_alone_builds_nothing()
     {
         var window = Window();

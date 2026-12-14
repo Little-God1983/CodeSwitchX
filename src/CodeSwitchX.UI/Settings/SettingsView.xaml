@@ -1316,7 +1316,7 @@
             <StackPanel>
               <TextBlock Style="{StaticResource H3}" Text="Stable builds folder" />
               <TextBlock Style="{StaticResource Help}"
-                         Text="Build on a tile installs each app's versions here. The setting belongs to this PC, and the build scripts read it too when you start them yourself. Builds made before stay where they are." />
+                         Text="Build on a tile installs each app's versions here. The setting belongs to this PC, and the build scripts read it too when you start them yourself. It needs an NTFS drive of this PC. Builds made before stay where they are, and the Start Menu opens them until you build again." />
               <TextBlock Text="{Binding Folder}" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="#C7D2E2" TextTrimming="CharacterEllipsis" Margin="0,12,0,0"
                          ToolTip="{Binding Folder}" AutomationProperties.Name="{Binding Folder, StringFormat='Stable builds folder: {0}'}" />
               <TextBlock Text="{Binding Problem}" Foreground="#F59E0B" FontSize="12.5" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"

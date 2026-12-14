@@ -34,7 +34,7 @@ public class StableBuildTests : IDisposable
 
     private const string Common = "$script:DefaultInstallRoot = 'E:\\StableVersion'\r\n$script:ReleaseBranch = 'main'\r\n$script:ShortcutName       = 'Some App.lnk'\r\n";
 
-    /// <summary>Scripts that take their folder from an environment variable of this test's own, so the PC's real one says nothing here (#478).</summary>
+    /// <summary>Scripts that take their folder from an environment variable of this test's own, which is saved nowhere on the PC (#478).</summary>
     private (string Repo, string Variable) RepoWithRootVariable(string defaultRoot = @"E:\StableVersion", string build = "# build")
     {
         var variable = "CSX_TEST_ROOT_" + Guid.NewGuid().ToString("N");
@@ -64,18 +64,35 @@ public class StableBuildTests : IDisposable
         StableBuildRepo.Find(repo).ShouldNotBeNull().MarkerPath.ShouldBe(Path.Combine(_root, "App", "app-install.json"));
 
         var mine = Path.Combine(_root, "mine");
-        Environment.SetEnvironmentVariable(variable, $" {mine} ");
+        var found = StableBuildRepo.Find(repo, readVariable: name => name == variable ? mine : null).ShouldNotBeNull();
+
+        found.MarkerPath.ShouldBe(Path.Combine(mine, "App", "app-install.json"));
+        found.RootProblem.ShouldBeNull("the script makes the folder; only its drive has to be there");
+    }
+
+    [Fact]
+    public void This_process_copy_of_the_variable_is_not_the_setting()
+    {
+        // It is as old as the process: the script goes by the saved value, and the Yard has to look in the same folder (#478).
+        var variable = "CSX_TEST_ROOT_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(variable, _root);
         try
         {
-            var found = StableBuildRepo.Find(repo).ShouldNotBeNull();
-
-            found.MarkerPath.ShouldBe(Path.Combine(mine, "App", "app-install.json"));
-            found.RootProblem.ShouldBeNull("the script makes the folder; only its drive has to be there");
+            StableBuildRoot.Read(variable).ShouldBeNull();
         }
         finally
         {
             Environment.SetEnvironmentVariable(variable, null);
         }
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\stable")]
+    [InlineData("//server/share/stable")]
+    public void A_network_share_is_no_place_for_stable_builds(string root)
+    {
+        // The script cannot make its folder link there. Said without asking the server, which may not answer for 20 s.
+        StableBuildRoot.Problem(root).ShouldBe("on a network share, and builds need a drive of this PC");
     }
 
     [Fact]
@@ -104,18 +121,11 @@ public class StableBuildTests : IDisposable
     public void An_environment_variable_without_a_full_path_is_a_problem_not_a_folder()
     {
         var (repo, variable) = RepoWithRootVariable();
-        Environment.SetEnvironmentVariable(variable, "StableVersion");
-        try
-        {
-            var found = StableBuildRepo.Find(repo).ShouldNotBeNull();
 
-            found.MarkerPath.ShouldBeNull();
-            found.RootProblem.ShouldBe("Stable builds go to StableVersion, which is not a full path - choose a folder in Settings, Yard");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(variable, null);
-        }
+        var found = StableBuildRepo.Find(repo, readVariable: name => name == variable ? "StableVersion" : null).ShouldNotBeNull();
+
+        found.MarkerPath.ShouldBeNull();
+        found.RootProblem.ShouldBe("Stable builds go to StableVersion, which is not a full path - choose a folder in Settings, Yard");
     }
 
     [Theory]
@@ -155,6 +165,7 @@ public class StableBuildTests : IDisposable
     {
         var repo = new StableBuildRepo(@"E:\Repos\App", "App.lnk");
 
+        StableBuildLauncher.ShellArguments(repo.BuildScript, keepVersion: true).ShouldEndWith(" -NoBump", customMessage: "a PC without Windows Terminal starts the shell itself");
         StableBuildLauncher.TerminalArguments(repo, "pwsh.exe", keepVersion: true).ShouldEndWith(@"-File ""E:\Repos\App\scripts\build.ps1"" -NoBump");
         StableBuildLauncher.TerminalArguments(repo, "pwsh.exe").ShouldEndWith(@"-File ""E:\Repos\App\scripts\build.ps1""");
     }

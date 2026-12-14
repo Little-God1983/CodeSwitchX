@@ -39,10 +39,13 @@ And a build there often only means "give me the latest stable code on this PC": 
 
 - `$script:DefaultInstallRoot = 'E:\StableVersion'` stays as a plain line, and `$script:InstallRootVariable = 'STABLE_VERSION_ROOT'` stands
   beside it. The Yard reads both as text.
-- `Get-StableRoot` reads the variable: the saved user value first, because a terminal opened before a change still has the old copy, then the
-  process's own. Blank means not set. The result replaces `$DefaultInstallRoot`, so every later use goes by it.
-- `Assert-StableRootSetting`: a value that is no full path stops the script. `Assert-InstallRootReachable`: a stable build stops before
-  anything is built when the drive or share is not there.
+- `Get-StableRoot` reads the variable: only the value saved for the user, never the process's copy. A terminal opened before the folder was
+  changed or taken away still has the old one, and the build would go to another folder than the one the Yard looks in. Blank means not
+  set. The result replaces `$DefaultInstallRoot`, so every later use goes by it.
+- `$BuiltInInstallRoot` keeps the default. One-off builds stay out of both, as older versions may still be in it.
+- `Assert-StableRootSetting`: a value that is no full path stops the script, `stop.ps1` too. `Assert-InstallRootUsable`: a stable build stops
+  before anything is built when the drive is not there, the root is inside the repository, or no folder link can be made in it (a network
+  share, an exFAT drive). It makes one and takes it away again.
 - `Test-StableInstalled`: installed means the program is there and the version was made current (its marker, or the link). Before that, a
   link to a folder deleted by hand counted too (#477).
 - `Remove-DeadCurrentLink`: takes such a link away before the version is built again. Left in place, it would name a half-built folder.
@@ -53,7 +56,11 @@ And a build there often only means "give me the latest stable code on this PC": 
 `scripts\build.ps1`:
 
 - `-NoBump` builds under the version as it is. All checks stay. With `-Part` it is refused; with `-InstallDir` it is implied.
-- An empty `-InstallDir` or `-InstallRoot` stops the script (#477).
+- An empty `-InstallDir` or `-InstallRoot` stops the script (#477), `stop.ps1` too.
+- Where a build that stopped asks to be run again, it names the whole command: without its `-NoBump`, the next run would raise the version.
+
+Finding the running app: a real folder with the app's name in the root is not the current link. With a root such as `D:\Repos` it is a clone, and
+its Debug build is not the stable one.
 
 `build.ps1` still raises the version when it is run by hand without `-NoBump`.
 

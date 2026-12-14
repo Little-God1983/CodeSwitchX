@@ -57,8 +57,10 @@ public sealed class YardDialogs : IYardDialogs
         }
         else
         {
+            // As Exit's question does (ExitWindow.Ask): on its own and on top, as the Cab's VS Code must not cover it.
             window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             window.ShowInTaskbar = true;
+            window.Topmost = true;
         }
 
         window.ShowDialog();

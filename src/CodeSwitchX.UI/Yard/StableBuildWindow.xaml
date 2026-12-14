@@ -12,8 +12,9 @@
     </CheckBox>
     <TextBlock x:Name="Unticked" Margin="0,4,0,16" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-      <Button x:Name="BuildButton" Content="Build" Click="Build" Margin="0,0,8,0" Padding="12,4" IsDefault="True" Style="{DynamicResource AccentButtonStyle}" />
-      <Button Content="Cancel" Padding="12,4" IsCancel="True" />
+      <Button x:Name="BuildButton" Content="Build" Click="Build" Margin="0,0,8,0" Padding="12,4" Style="{DynamicResource AccentButtonStyle}" />
+      <!-- Enter cancels: the window can come seconds after the click, GitHub being read first, and a build may close the running app. -->
+      <Button x:Name="CancelButton" Content="Cancel" Padding="12,4" IsCancel="True" IsDefault="True" />
     </StackPanel>
   </StackPanel>
 </Window>

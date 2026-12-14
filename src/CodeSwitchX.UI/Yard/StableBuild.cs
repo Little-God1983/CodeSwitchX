@@ -60,7 +60,8 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
     /// moment (an editor or a scanner has the file open) says nothing new: it gives what the last round found there (#425).
     /// </summary>
     /// <param name="known">The scripts the tile's lines had after the last round: what a held file keeps.</param>
-    public static StableBuildRepo? Find(string top, IEnumerable<StableBuildRepo?>? known = null)
+    /// <param name="readVariable">Reads an environment variable the scripts name (#478): <see cref="StableBuildRoot.Read"/> unless a test says otherwise.</param>
+    public static StableBuildRepo? Find(string top, IEnumerable<StableBuildRepo?>? known = null, Func<string, string?>? readVariable = null)
     {
         try
         {
@@ -80,7 +81,7 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
                 return null;
             }
 
-            var (root, rootProblem) = RootOf(text);
+            var (root, rootProblem) = RootOf(text, readVariable ?? StableBuildRoot.Read);
             return new StableBuildRepo(top, shortcut, Setting(text, "ReleaseBranch"), MarkerPathOf(text, root), rootProblem,
                 NoBumpSwitch().IsMatch(WithoutComments(File.ReadAllText(build))));
         }
@@ -102,10 +103,10 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
     /// else their default. And why no build can go there. Scripts that name no variable always use the default, so the Settings page cannot
     /// help them; the words say which of the two it is.
     /// </summary>
-    private static (string? Root, string? Problem) RootOf(string text)
+    private static (string? Root, string? Problem) RootOf(string text, Func<string, string?> readVariable)
     {
         var variable = Setting(text, "InstallRootVariable");
-        if ((variable is null ? null : StableBuildRoot.Read(variable)) is not { } root)
+        if ((variable is null ? null : readVariable(variable)) is not { } root)
         {
             root = Setting(text, "DefaultInstallRoot");
         }
@@ -551,6 +552,10 @@ public sealed class StableBuildLauncher : IStableBuildLauncher
             || ShellStart.TryStart(new ProcessStartInfo(shell, ShellArguments(repo.BuildScript, keepVersion)) { WorkingDirectory = Path.TrimEndingDirectorySeparator(repo.RepoPath) });
     }
 
+    /// <summary>What the shell is given, in Windows Terminal and, on a PC without it, in a console of its own.</summary>
+    internal static string ShellArguments(string script, bool keepVersion) =>
+        $"-NoProfile -ExecutionPolicy Bypass -NoExit -File \"{script}\"{(keepVersion ? " -NoBump" : "")}";
+
     /// <summary>What wt.exe is given: a new window in the repository, running the build there.</summary>
     internal static string TerminalArguments(StableBuildRepo repo, string shell, bool keepVersion = false)
     {
@@ -561,9 +566,6 @@ public sealed class StableBuildLauncher : IStableBuildLauncher
         // -w new: a window of its own, not a tab in one the user types in, whatever Windows Terminal is set to do.
         return $"-w new -d \"{quoted.Replace(";", "\\;")}\" {shell} {ShellArguments(repo.BuildScript.Replace(";", "\\;"), keepVersion)}";
     }
-
-    private static string ShellArguments(string script, bool keepVersion) =>
-        $"-NoProfile -ExecutionPolicy Bypass -NoExit -File \"{script}\"{(keepVersion ? " -NoBump" : "")}";
 
     public bool Run(string shortcutPath) => ShellStart.TryStart(new ProcessStartInfo(shortcutPath));
 

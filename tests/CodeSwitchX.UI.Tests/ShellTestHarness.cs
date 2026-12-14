@@ -78,7 +78,8 @@ public sealed class ShellTestHarness
     internal Raven.FakeYardDirectory YardDirectory { get; } = new();
     public Track General { get; } = new() { Name = "General" };
 
-    public ShellTestHarness(CodeSwitchX.Core.GitHub.GitHubActivity? gitHub = null, CodeSwitchX.Core.GitHub.GitHubReader? gitHubReader = null, CodeSwitchX.UI.GitHub.GitHubBrowsers? gitHubBrowsers = null)
+    public ShellTestHarness(CodeSwitchX.Core.GitHub.GitHubActivity? gitHub = null, CodeSwitchX.Core.GitHub.GitHubReader? gitHubReader = null, CodeSwitchX.UI.GitHub.GitHubBrowsers? gitHubBrowsers = null,
+        CodeSwitchX.UI.Settings.StableBuildsFolderViewModel? stableBuilds = null)
     {
         Time.SetLocalTimeZone(TimeZoneInfo.Utc);
         App.TrackId = General.Id;
@@ -95,7 +96,11 @@ public sealed class ShellTestHarness
 
         var telemetry = new TelemetryService(Usage, Settings, Bus, Time, NullLogger<TelemetryService>.Instance);
         var registry = new WorkspaceRegistry(Workspaces, Resolver, Bus);
-        var git = new GitInspector((_, _, _) => Task.FromResult<string?>(null));
+        var git = new GitInspector((_, _, _) =>
+        {
+            Interlocked.Increment(ref _gitRuns);
+            return Task.FromResult<string?>(null);
+        });
         var dispatcher = new ImmediateDispatcher();
         var yard = new YardViewModel(Workspaces, registry, Engine, telemetry, git, Bus, dispatcher, Time, NullLogger<YardViewModel>.Instance,
             gitHub: gitHub, gitHubReader: gitHubReader, gitHubBrowsers: gitHubBrowsers);
@@ -108,7 +113,7 @@ public sealed class ShellTestHarness
         VoiceStatus = new VoiceStatusViewModel(Engines, Speech, Dictation, dispatcher);
         var settings = new SettingsViewModel(new ClaudeHookInstaller(claude, NullLogger<ClaudeHookInstaller>.Instance), Settings, new PersistenceWriterOptions(), new BrainSettings(), Chats,
             Speech, Engines, Models, VoiceStatus, paths, claude, Samples, dispatcher, NullLogger<SettingsViewModel>.Instance, sounds: Sounds, levels: Levels,
-            library: Library);
+            library: Library, stableBuilds: stableBuilds);
         var bar = new PerformanceBarViewModel(telemetry, Engine, Bus, dispatcher, Settings, Time, VoiceStatus,
             new PlanLimitsViewModel(PlanUsage, dispatcher, Time, NullLogger<PlanLimitsViewModel>.Instance));
         Microphones.List().Returns([]);
@@ -119,6 +124,11 @@ public sealed class ShellTestHarness
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance));
         Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
+
+    private int _gitRuns;
+
+    /// <summary>How often git was asked for something.</summary>
+    public int GitRuns => Volatile.Read(ref _gitRuns);
 
     /// <summary>The plan's limits the bar reads (#370): none, unless a test gives some.</summary>
     public IPlanUsageReader PlanUsage { get; } = NoPlanLimits();

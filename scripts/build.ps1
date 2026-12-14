@@ -101,6 +101,13 @@ if ($NoBump -and $PSBoundParameters.ContainsKey('Part')) {
 }
 # Only a stable build raises the version, and only without -NoBump.
 $bump = $stable -and -not $NoBump
+# How to run this same build again. Said in full wherever the script asks for that: without the switch, the next run
+# would raise the version and push it, which is what -NoBump was given to avoid.
+$again = '.\scripts\build.ps1'
+if ($NoBump) { $again += ' -NoBump' }
+if ($PSBoundParameters.ContainsKey('Part')) { $again += " -Part $Part" }
+if ($PSBoundParameters.ContainsKey('InstallRoot')) { $again += " -InstallRoot '$InstallRoot'" }
+if ($NoShortcut) { $again += ' -NoShortcut' }
 
 Write-Host ""
 Write-Host "  CodeSwitchX - Release build" -ForegroundColor White
@@ -125,8 +132,8 @@ $version = ''
 if ($stable) {
     # Branch, clean tree and origin are checked before a single file is built, so a wrong branch
     # costs seconds, not a publish.
-    Assert-InstallRootReachable $InstallRoot
     Assert-ReleaseReady
+    Assert-InstallRootUsable $InstallRoot
     if ($bump) {
         $version = Get-NextVersion -Current $current -Part $Part
         $InstallDir = Get-VersionedInstallDir -InstallRoot $InstallRoot -Version $version
@@ -164,7 +171,8 @@ if (Test-PathUnder $InstallDir $RepoRoot) {
 # The stable root is for versioned builds from main only. A hand-picked folder in there would be
 # a "stable version" that skipped every check above - and -InstallRoot must not be a way round
 # that, so the default root is checked as well as the one given.
-if (-not $stable -and ((Test-PathUnder $InstallDir $InstallRoot -OrEqual) -or (Test-PathUnder $InstallDir $DefaultInstallRoot -OrEqual))) {
+# That holds for the root this PC uses, and for the built-in one, where older versions may still be.
+if (-not $stable -and @($InstallRoot, $DefaultInstallRoot, $BuiltInInstallRoot | Where-Object { Test-PathUnder $InstallDir $_ -OrEqual }).Count -gt 0) {
     Fail "-InstallDir must be outside the stable root ($InstallRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
@@ -246,7 +254,14 @@ if (-not $stable) {
 # --- clean -------------------------------------------------------------------------------
 # A versioned folder always starts empty. It can only exist from an earlier run of this exact
 # version that failed after claiming it - the number was not written back, so it comes round again.
-if ($stable) { Remove-DeadCurrentLink $InstallDir }
+if ($stable) {
+    try { Remove-DeadCurrentLink $InstallDir }
+    catch {
+        Fail "Could not remove the link $(Get-CurrentLinkPath $InstallRoot), which points at a version that is gone - $($_.Exception.Message)" @(
+            "Delete that link by hand (the link only), then run the build again:  $again"
+        )
+    }
+}
 if (($stable -or $Clean) -and (Test-DirectoryHasContent $InstallDir)) {
     Write-Step "Cleaning $InstallDir"
 
@@ -310,7 +325,7 @@ if ($stable) {
     $restartPaths = Get-RestartPath $running
     Close-RunningApp $running @(
         "$version is published in $InstallDir but not made current$notBumped.",
-        "Run the build again once it is closed; it rebuilds $version."
+        "Once it is closed, run the build again; it rebuilds ${version}:  $again"
     )
     foreach ($other in (Get-OtherAppProcess -InstallRoot $InstallRoot)) {
         Write-Warn "another CodeSwitchX runs from $($other.ExecutablePath) (PID $($other.ProcessId)) - left alone"
@@ -349,7 +364,7 @@ if ($stable) {
         $problem = $_.Exception.Message
         $hints = @(Restart-ClosedApp $restartPaths)
         if (Test-StableInstalled $InstallDir) { $hints += $installedHint }
-        else { $hints += "$version is published in $InstallDir but not made current$notBumped. Run the build again; it rebuilds $version." }
+        else { $hints += "$version is published in $InstallDir but not made current$notBumped. Run the build again; it rebuilds ${version}:  $again" }
         Fail "Could not make $version the current version - $problem" $hints
     }
 }

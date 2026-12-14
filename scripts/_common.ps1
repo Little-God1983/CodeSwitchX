@@ -49,37 +49,57 @@ function Fail {
     exit 1
 }
 
-# The stable root of this PC: what the user environment variable says, else the default. The saved value is asked
-# first: a terminal or an app that was open before it changed still hands its old copy down to this script.
+# The stable root of this PC: what the user environment variable says, else the default. Only the saved value counts,
+# never this process's copy of it: a terminal or an app that was open before the variable changed, or was taken away,
+# still hands its old copy down, and the build would go to another folder than the one the Yard looks in.
 function Get-StableRoot {
     param([string]$Variable, [string]$Default)
-    foreach ($value in [Environment]::GetEnvironmentVariable($Variable, 'User'), [Environment]::GetEnvironmentVariable($Variable)) {
-        if ("$value".Trim()) { return "$value".Trim() }
-    }
+    $saved = "$([Environment]::GetEnvironmentVariable($Variable, 'User'))".Trim()
+    if ($saved) { return $saved }
     return $Default
 }
+# The root without the variable is kept: builds made before it was set are still there, so it stays closed to one-off builds.
+$script:BuiltInInstallRoot = $DefaultInstallRoot
 $script:DefaultInstallRoot = Get-StableRoot $InstallRootVariable $DefaultInstallRoot
 
 # A variable that names no full path would mean another folder for every folder the script is run from. Asked by
 # build.ps1 and stop.ps1, not while this file loads: an exit in a dot-sourced file need not end the script.
 function Assert-StableRootSetting {
-    if ($DefaultInstallRoot -match '^([A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { return }
+    if ($DefaultInstallRoot -match '^([A-Za-z]:[\\/]|[\\/]{2})') { return }
     Fail "The environment variable $InstallRootVariable says '$DefaultInstallRoot', which is not a full path." @(
         "Set it to a folder such as D:\StableVersion: in CodeSwitchX under Settings > Yard, or with",
         "  [Environment]::SetEnvironmentVariable('$InstallRootVariable', 'D:\StableVersion', 'User')"
     )
 }
 
-# Before anything is built: a root on a drive or a share this PC does not have fails at the first folder it needs.
-function Assert-InstallRootReachable {
+# Before anything is built: the root has to be there, outside the repo, and on a drive that can hold the current link.
+# A network share and an exFAT drive cannot hold a junction, and without this every build would publish, close the
+# running app and only then fail. So one is made and taken away again.
+function Assert-InstallRootUsable {
     param([string]$InstallRoot)
-    $top = [System.IO.Path]::GetPathRoot($InstallRoot)
-    if (Test-Path -LiteralPath $top) { return }
-    Fail "Stable builds go to $InstallRoot, and this PC cannot open $top." @(
+    $hints = @(
         "Choose another folder for this PC: in CodeSwitchX under Settings > Yard, or with",
         "  [Environment]::SetEnvironmentVariable('$InstallRootVariable', 'D:\StableVersion', 'User')",
         "Nothing was built."
     )
+    $top = [System.IO.Path]::GetPathRoot($InstallRoot)
+    if (-not (Test-Path -LiteralPath $top)) {
+        Fail "Stable builds go to $InstallRoot, and this PC cannot open $top." $hints
+    }
+    if (Test-PathUnder $InstallRoot $RepoRoot -OrEqual) {
+        Fail "Stable builds go to $InstallRoot, which is inside the repo ($RepoRoot)." (
+            @("Publishing into the repo makes every later build copy the last build into itself.") + $hints)
+    }
+    $probe = Join-Path $InstallRoot "$AppName-link-test-$PID"
+    try {
+        New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
+        New-Item -ItemType Junction -Path $probe -Target $InstallRoot | Out-Null
+        Remove-DirectoryLink $probe
+    }
+    catch {
+        Fail "Stable builds go to $InstallRoot, and no folder link can be made there - $($_.Exception.Message)" (
+            @("The Start Menu entry opens the newest version through such a link. It needs an NTFS drive of this PC, not a network share or an exFAT drive.") + $hints)
+    }
 }
 
 # Absolute path, with no requirement that it already exists.
@@ -250,9 +270,12 @@ function Get-AppProcess {
         # (CodeSwitchX_old, CodeSwitchXBackup): the current link itself, or a versioned
         # folder, which always has a dash after the app name.
         $current   = Get-CurrentLinkPath $InstallRoot
+        # A real folder of that name is not our link: with a root such as D:\Repos it is a clone of this
+        # repo, and the Debug build running from it is not ours to close.
+        $isLink    = (Get-DirectoryLinkTarget $current) -or -not (Test-Path -LiteralPath $current)
         $versioned = (Join-Path (Resolve-RealPath $InstallRoot) $AppName) + '-'
         return @($all | Where-Object {
-            (Test-PathUnder $_.ExecutablePath $current) -or
+            ($isLink -and (Test-PathUnder $_.ExecutablePath $current)) -or
             (Resolve-RealPath $_.ExecutablePath).StartsWith($versioned, [StringComparison]::OrdinalIgnoreCase)
         })
     }
@@ -634,7 +657,7 @@ function Get-UnpushedBump {
 # version number main is about to hand out again to a different build.
 function Assert-ReleaseReady {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        Fail "git is not on your PATH." @("The stable build commits and pushes the version bump, so it needs git.")
+        Fail "git is not on your PATH." @("A stable build is of code that is on origin/$ReleaseBranch, and only git can tell.")
     }
 
     $branch = "$(Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD') -Quiet)".Trim()
@@ -643,7 +666,7 @@ function Assert-ReleaseReady {
     }
     if ($branch -ne $ReleaseBranch) {
         Fail "You are on branch '$branch', not $ReleaseBranch." @(
-            "Stable builds are only made from $ReleaseBranch, so the version bump lands where every later build sees it.",
+            "Stable builds are only made from $ReleaseBranch, so a stable version is always code that was merged.",
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
             "  .\scripts\build.ps1 -InstallDir 'E:\Builds\$AppName-test'"
