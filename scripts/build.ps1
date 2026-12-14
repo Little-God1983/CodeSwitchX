@@ -179,8 +179,9 @@ if (Test-PathUnder $InstallDir $RepoRoot) {
 # a "stable version" that skipped every check above - and -InstallRoot must not be a way round
 # that, so the default root is checked as well as the one given.
 # That holds for the root this PC uses, and for the built-in one, where older versions may still be.
-if (-not $stable -and @($InstallRoot, $DefaultInstallRoot, $BuiltInInstallRoot | Where-Object { Test-PathUnder $InstallDir $_ -OrEqual }).Count -gt 0) {
-    Fail "-InstallDir must be outside the stable root ($InstallRoot)." @(
+$inRoot = if (-not $stable) { $InstallRoot, $DefaultInstallRoot, $BuiltInInstallRoot | Where-Object { Test-PathUnder $InstallDir $_ -OrEqual } | Select-Object -First 1 }
+if ($inRoot) {
+    Fail "-InstallDir must be outside the stable root ($inRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
         "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"

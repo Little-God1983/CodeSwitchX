@@ -560,6 +560,7 @@ public class BuildScriptTests
         repo.Calls.ShouldContain("shortcut " + repo.CurrentLink);
         repo.Calls.ShouldNotContain(call => call.StartsWith("git commit") || call.StartsWith("git push"));
         result.Output.ShouldNotContain("git tag");
+        Directory.GetFileSystemEntries(repo.Root).ShouldBe([repo.CurrentLink, folder], ignoreOrder: true, customMessage: "the trial link is gone again");
     }
 
     [Fact]
@@ -693,6 +694,8 @@ public class BuildScriptTests
             refused.ExitCode.ShouldBe(1);
             refused.Output.ShouldContain("must be outside the stable root");
         }
+
+        inTheBuiltInRoot.Output.ShouldContain($"outside the stable root ({repo.Root})", customMessage: "the root it is in, not the one that is set");
     }
 
     [Fact]
@@ -841,7 +844,7 @@ public class BuildScriptTests
 
         result.ExitCode.ShouldBe(1);
         result.Output.ShouldContain($"This PC cannot open {drive}");
-        result.Output.ShouldContain("-InstallDir 'C:");
+        result.Output.ShouldContain($"-InstallDir '{Environment.GetEnvironmentVariable("SystemDrive")}");
         repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
     }
 

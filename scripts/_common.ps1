@@ -491,10 +491,10 @@ function Get-FreeVersionedInstallDir {
 # the Start Menu shortcut move to the new folder before the bump is committed and pushed, so a bump
 # that is then lost hands out the same number again - and its folder is the one the shortcut opens,
 # with CodeSwitchX running from it. Cleaning it would delete every file the running app has not
-# locked. A folder that never became current - an
-# interrupted publish, a running CodeSwitchX that would not close - is neither, so build.ps1 still
-# cleans that one; unless somebody started CodeSwitchX from it by hand, in which case the clean
-# would stop at the locked exe with half the folder gone.
+# locked. A folder that never became current - an interrupted publish, a running CodeSwitchX that
+# would not close - is not installed (Test-StableInstalled), so build.ps1 still cleans that one;
+# unless somebody started CodeSwitchX from it by hand, in which case the clean would stop at the
+# locked exe with half the folder gone.
 function Assert-StableTargetFree {
     param([string]$InstallDir, [string]$Version, [string]$Current)
     if (Test-StableInstalled $InstallDir) {
