@@ -16,7 +16,7 @@
     STABLE_VERSION_ROOT names, else E:\StableVersion.
 
 .EXAMPLE
-    .\scripts\stop.ps1
+    .\scripts\stop.cmd
 #>
 [CmdletBinding()]
 param(

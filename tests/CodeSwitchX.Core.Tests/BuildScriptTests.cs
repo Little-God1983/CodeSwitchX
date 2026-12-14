@@ -654,14 +654,14 @@ public class BuildScriptTests
     }
 
     [Theory]
-    [InlineData("-NoBump", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.ps1 -NoBump", false)]
-    [InlineData("-NoBump", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
-    [InlineData("", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.ps1", true)]
-    [InlineData("-Part minor", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -Part minor", true)]
-    [InlineData("-NoBump", "$env:FAKE_BEHIND = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
-    [InlineData("-NoBump", "$env:FAKE_FETCH_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
-    [InlineData("-NoBump", "$env:FAKE_DIRTY = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
-    [InlineData("-NoBump", "$env:FAKE_BRANCH = 'feature/x'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.cmd -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.cmd -NoBump", false)]
+    [InlineData("", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.cmd", true)]
+    [InlineData("-Part minor", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.cmd -Part minor", true)]
+    [InlineData("-NoBump", "$env:FAKE_BEHIND = '1'", ".\\scripts\\build.cmd -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_FETCH_FAILS = '1'", ".\\scripts\\build.cmd -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_DIRTY = '1'", ".\\scripts\\build.cmd -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_BRANCH = 'feature/x'", ".\\scripts\\build.cmd -NoBump", false)]
     public void A_build_that_stopped_names_the_command_that_runs_the_same_build_again(string arguments, string failure, string command, bool bumps)
     {
         // Run without its switch, the build that was to keep the version would raise it and push it.
@@ -763,6 +763,63 @@ public class BuildScriptTests
         File.Exists(Path.Combine(clone, "CodeSwitchX.slnx")).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("CodeSwitchX")]
+    [InlineData("CodeSwitchX-0.1.0.10")]
+    [InlineData(@"CodeSwitchX\mine")]
+    public void A_stable_root_in_an_installed_version_is_refused(string chosen)
+    {
+        // E:\StableVersion\CodeSwitchX reads like the folder for CodeSwitchX's stable builds. It is the link to one of them.
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var installed = Directory.GetFileSystemEntries(repo.VersionFolder("0.1.0.10"));
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(Path.Combine(repo.Root, chosen)));
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("is an installed version itself");
+        result.Output.ShouldContain("Settings > Yard");
+        Directory.GetFileSystemEntries(repo.VersionFolder("0.1.0.10")).ShouldBe(installed);
+    }
+
+    [Theory]
+    [InlineData("otherapp-install.json", "{ \"app\": \"OtherApp\", \"installedAt\": \"2026-01-01\" }", false)]
+    [InlineData("npm-install.json", "{ \"name\": \"tool\" }", true)]
+    public void Only_a_marker_of_a_build_script_makes_a_folder_an_installed_version(string file, string content, bool allowed)
+    {
+        // The variable is one for all the apps, so another app's version is no place either.
+        using var repo = new FakeRepo("0.1.0.10");
+        File.WriteAllText(Path.Combine(repo.Outside, file), content);
+        var root = Path.Combine(repo.Outside, "stable");
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
+
+        result.ExitCode.ShouldBe(allowed ? 0 : 1, result.Output);
+        Directory.Exists(root).ShouldBe(allowed);
+    }
+
+    [Fact]
+    public void A_stable_root_whose_link_leads_nowhere_gets_a_readable_message()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        Directory.Delete(repo.VersionFolder("0.1.0.10"), recursive: true);
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(repo.CurrentLink));
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain("Settings > Yard");
+    }
+
+    [Theory]
+    [InlineData(@"C:\a b\", "\"C:\\a b\"")]
+    [InlineData(@"C:\", @"C:\")]
+    [InlineData(@"C:\it's $here", @"'C:\it''s $here'")]
+    public void A_folder_in_a_printed_command_is_written_so_that_both_shells_read_it(string folder, string written)
+    {
+        Lines(Pwsh.RunCommon($"Format-PathArgument '{folder.Replace("'", "''")}'").Output).ShouldBe([written]);
+    }
+
     [Fact]
     public void A_stable_root_that_cannot_hold_the_current_link_stops_before_the_publish()
     {
@@ -779,15 +836,18 @@ public class BuildScriptTests
 
     [Theory]
     [InlineData("StableVersion", "which is not a full path")]
-    [InlineData("D:StableVersion", "which is not a full path")]
+    [InlineData("<missing drive without its backslash>", "which is not a full path")]
     [InlineData("<missing drive>", "this PC cannot open")]
     public void A_stable_root_that_cannot_be_used_stops_before_anything_is_built(string root, string message)
     {
         using var repo = new FakeRepo("0.1.0.10");
-        if (root == "<missing drive>")
+        // Both on a drive that is not there: with a check gone, D:StableVersion was built into the real D:\StableVersion.
+        root = root switch
         {
-            root = MissingDrive() + "StableVersion";
-        }
+            "<missing drive>" => MissingDrive() + "StableVersion",
+            "<missing drive without its backslash>" => MissingDrive()[..2] + "StableVersion",
+            _ => root,
+        };
 
         var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
 
@@ -868,7 +928,7 @@ public class BuildScriptTests
 
         result.ExitCode.ShouldBe(1);
         result.Output.ShouldContain($"This PC cannot open {drive}");
-        result.Output.ShouldContain($"-InstallDir '{Environment.GetEnvironmentVariable("SystemDrive")}");
+        result.Output.ShouldContain($"-InstallDir \"{Environment.GetEnvironmentVariable("SystemDrive")}");
         repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
     }
 
@@ -909,7 +969,7 @@ public class BuildScriptTests
 
         result.ExitCode.ShouldBe(1);
         result.Output.ShouldContain($"Could not remove the link {repo.CurrentLink}");
-        result.Output.ShouldContain("build.ps1 -NoBump");
+        result.Output.ShouldContain("build.cmd -NoBump");
     }
 
     [Theory]
@@ -941,6 +1001,113 @@ public class BuildScriptTests
             app.Kill();
             app.WaitForExit();
         }
+    }
+
+    [Theory]
+    [InlineData("", "$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
+    [InlineData("-NoBump", "$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
+    [InlineData("", "$env:FAKE_BRANCH = 'feature/x'", "now it is on feature/x at abc1234")]
+    public void A_repo_that_changed_while_the_build_ran_gets_nothing_pushed(string arguments, string change, string message)
+    {
+        // Another window commits or switches branch during the minutes of a publish. The commit went out with the version,
+        // and the version landed on the other branch, while the script said it was pushed to main.
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+
+        var result = repo.Build(arguments, before: $"$env:FAKE_RUNNING_FROM = '{Path.Combine(repo.CurrentLink, "CodeSwitchX.exe")}'; $env:FAKE_DURING_PUBLISH = \"{change.Replace("$", "`$")}\"");
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain(message);
+        repo.Version.ShouldBe("0.1.0.10");
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10"));
+        repo.Calls.ShouldNotContain(call => call.StartsWith("git commit") || call.StartsWith("git push") || call.StartsWith("close "));
+    }
+
+    [Fact]
+    public void A_branch_started_during_a_build_without_a_bump_does_not_stop_it()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: "$env:FAKE_DURING_PUBLISH = \"`$env:FAKE_BRANCH = 'feature/x'\"");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+    }
+
+    [Fact]
+    public void Only_the_version_is_committed()
+    {
+        // What another window has edited meanwhile stays out of the commit.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        repo.Build().ExitCode.ShouldBe(0);
+
+        repo.Calls.Where(call => call.StartsWith("git commit")).ShouldHaveSingleItem().ShouldEndWith("0.1.0.11 -- Directory.Build.props");
+    }
+
+    [Fact]
+    public void The_SDK_is_the_one_the_repo_names_wherever_the_build_is_started()
+    {
+        // dotnet looks for global.json from its current folder: started from elsewhere, the newest SDK on the PC built it.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: $"Set-Location '{repo.Outside}'");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        repo.Calls.Where(call => call.StartsWith("dotnet runs in ")).Distinct().ShouldBe(["dotnet runs in " + repo.Repo]);
+    }
+
+    [Fact]
+    public void A_missing_SDK_stops_the_build_and_names_the_one_to_install()
+    {
+        // dotnet.exe alone is not enough: with no SDK that global.json takes, the check still said [ok].
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: "$env:FAKE_SDK_MISSING = '1'");
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain("10.0.777");
+        result.Output.ShouldContain(".\\scripts\\build.cmd -NoBump");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+    }
+
+    [Fact]
+    public void The_command_to_run_again_gets_its_folder_through_build_cmd()
+    {
+        // The messages name build.cmd, which hands its arguments on through cmd. The command is taken from a message and
+        // run as it stands, in PowerShell and in a Command Prompt: that one does not take single quotes off.
+        using var repo = new FakeRepo("0.1.0.10");
+        var folder = Path.Combine(repo.Outside, "it's a (test) build");
+        File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+        var failed = repo.Build($"-InstallDir '{folder.Replace("'", "''")}\\'", before: "$env:FAKE_SDK_MISSING = '1'");
+        var command = Regex.Match(failed.Output, @"\.\\scripts\\build\.cmd -InstallDir .+").Value.Trim();
+        command.ShouldNotBeEmpty(failed.Output);
+
+        var inPowerShell = repo.Run($"$env:CODESWITCHX_BUILD_PAUSE = 'never'; Set-Location '{repo.Repo}'; {command}");
+        var built = File.Exists(Path.Combine(folder, "CodeSwitchX.exe"));
+        if (built)
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        var inACommandPrompt = Cmd.Run($"/c \"cd /d \"{repo.Repo}\" && {command}\"", ("CODESWITCHX_BUILD_PAUSE", "never"));
+
+        inPowerShell.ExitCode.ShouldBe(0, inPowerShell.Output);
+        built.ShouldBeTrue();
+        inACommandPrompt.ExitCode.ShouldBe(0, inACommandPrompt.Output);
+        File.Exists(Path.Combine(folder, "CodeSwitchX.exe")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_backslash_before_the_closing_quote_stops_the_build_instead_of_losing_the_switches_behind_it()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+
+        var result = Cmd.Run($"/c \"cd /d \"{repo.Repo}\" && .\\scripts\\build.cmd -InstallDir \"{repo.Outside}\\a b\\\" -NoShortcut\"", ("CODESWITCHX_BUILD_PAUSE", "never"));
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain("Leave out the backslash");
+        Directory.GetFileSystemEntries(repo.Outside).ShouldBeEmpty();
     }
 
     [Fact]
@@ -1274,6 +1441,7 @@ public class BuildScriptTests
             File.WriteAllText(Path.Combine(scripts, "_common.ps1"), common + Fakes);
             var project = Directory.CreateDirectory(Path.Combine(Repo, "src", "CodeSwitchX.UI")).FullName;
             File.WriteAllText(Path.Combine(project, "CodeSwitchX.UI.csproj"), "<Project />");
+            File.WriteAllText(Path.Combine(Repo, "global.json"), "{ \"sdk\": { \"version\": \"10.0.777\" } }");
             Version = version;
         }
 
@@ -1326,11 +1494,13 @@ public class BuildScriptTests
 
         /// <summary>Runs the real build.ps1 against this repo. <paramref name="before"/> sets the fakes' switches.</summary>
         public ScriptResult Build(string arguments = "", string before = "") =>
-            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
+            Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
 
         /// <summary>Runs the real stop.ps1 against this repo's stable root.</summary>
         public ScriptResult Stop(string arguments = "", string before = "") =>
-            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
+            Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
+
+        public ScriptResult Run(string script) => Pwsh.Run(script);
 
         /// <summary>Runs <paramref name="command"/> after this repo's _common.ps1.</summary>
         public ScriptResult RunCommon(string command, string before = "") =>
@@ -1348,7 +1518,7 @@ public class BuildScriptTests
                 $rest = @($args | Select-Object -Skip 2)
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
-                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
+                    'rev-parse' { if ($rest -notcontains '--abbrev-ref') { if ($env:FAKE_COMMIT) { $env:FAKE_COMMIT } else { 'abc1234' } } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
                     'status'    { if ($env:FAKE_DIRTY) { '?? src/New.cs' } }
                     'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
                     'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }
@@ -1357,13 +1527,18 @@ public class BuildScriptTests
             }
             function dotnet {
                 $global:LASTEXITCODE = 0
-                if ($args[0] -eq '--version') { return '10.0.0-fake' }
+                Write-FakeCall "dotnet runs in $((Get-Location).ProviderPath)"
+                if ($args[0] -eq '--version') {
+                    if ($env:FAKE_SDK_MISSING) { $global:LASTEXITCODE = 155; return }
+                    return '10.0.0-fake'
+                }
                 Write-FakeCall "dotnet $($args[0]) $(Split-Path -Leaf $args[1]) $($args[-1])"
                 $out = $args[[array]::IndexOf($args, '--output') + 1]
                 foreach ($file in $AppExeName, $RelayRelativePath) {
                     New-Item -ItemType File -Path (Join-Path $out $file) -Force | Out-Null
                 }
                 if ($env:FAKE_PUBLISH_FAILS) { $global:LASTEXITCODE = 1 }
+                if ($env:FAKE_DURING_PUBLISH) { Invoke-Expression $env:FAKE_DURING_PUBLISH }
             }
             function Write-StartMenuShortcut { param([string]$InstallDir) Write-FakeCall "shortcut $InstallDir"; return 'fake.lnk' }
             if ($env:FAKE_LINK_STAYS) {
@@ -1431,8 +1606,12 @@ public class BuildScriptTests
         public static ScriptResult RunCommon(string command) =>
             Run($". '{Path.Combine(ScriptsFolder, "_common.ps1")}'\n{command}");
 
+        /// <summary>
+        /// An error PowerShell itself raised ends the script with 99: fed through stdin, the lines after the error still ran and
+        /// ended with 0, so a script that broke down looked like one that worked. Stdin runs a block at the empty line after it.
+        /// </summary>
         public static ScriptResult Run(string script) =>
-            Shell.Run("pwsh", "-NoProfile -NonInteractive -Command -", script + "\nexit $LASTEXITCODE\n");
+            Shell.Run("pwsh", "-NoProfile -NonInteractive -Command -", $"try {{\n{script}\n}} catch {{ $_ | Out-String; exit 99 }}\n\nexit $LASTEXITCODE\n");
 
         /// <summary>
         /// The test output can be anywhere - -p:BaseOutputPath is how a build dodges a DLL the running app

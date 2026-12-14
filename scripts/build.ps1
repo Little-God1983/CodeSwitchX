@@ -50,19 +50,19 @@
     Leave the Start Menu shortcut as it is. A one-off -InstallDir build never writes it.
 
 .EXAMPLE
-    .\scripts\build.ps1
+    .\scripts\build.cmd
     The next stable version: bump, publish, commit, push.
 
 .EXAMPLE
-    .\scripts\build.ps1 -NoBump
+    .\scripts\build.cmd -NoBump
     The latest main as a stable build under the version it has; nothing is committed or pushed.
 
 .EXAMPLE
-    .\scripts\build.ps1 -Part minor
+    .\scripts\build.cmd -Part minor
     0.1.0.4 -> 0.2.0, for an actual release rather than another build of one.
 
 .EXAMPLE
-    .\scripts\build.ps1 -InstallDir C:\Builds\CodeSwitchX-test
+    .\scripts\build.cmd -InstallDir C:\Builds\CodeSwitchX-test
     Try this branch's build without touching the stable versions, the Start Menu or the repo.
 #>
 [CmdletBinding()]
@@ -85,6 +85,10 @@ foreach ($name in 'InstallDir', 'InstallRoot') {
     if ($PSBoundParameters.ContainsKey($name) -and -not "$($PSBoundParameters[$name])".Trim()) {
         Fail "-$name is empty." @("Give it a folder, or leave it out. Nothing was built.")
     }
+    # Through build.cmd, a backslash before the closing quote makes the quote part of the path, and every switch behind it too.
+    if ("$($PSBoundParameters[$name])".Contains('"')) {
+        Fail "-$name holds a quote: $($PSBoundParameters[$name])" @("Leave out the backslash at the end of the folder. Nothing was built.")
+    }
 }
 Assert-StableRootSetting
 if (-not $InstallRoot) { $InstallRoot = $DefaultInstallRoot }
@@ -102,10 +106,10 @@ if ($NoBump -and $PSBoundParameters.ContainsKey('Part')) {
 # Only a stable build raises the version, and only without -NoBump.
 $bump = $stable -and -not $NoBump
 # The switches this build was given, for the messages that ask to run it again (_common.ps1).
-if (-not $stable) { $script:RunAgain += " -InstallDir '$($InstallDir.Replace("'", "''"))'" }
+if (-not $stable) { $script:RunAgain += " -InstallDir $(Format-PathArgument $InstallDir)" }
 if ($NoBump) { $script:RunAgain += ' -NoBump' }
 if ($PSBoundParameters.ContainsKey('Part')) { $script:RunAgain += " -Part $Part" }
-if ($PSBoundParameters.ContainsKey('InstallRoot')) { $script:RunAgain += " -InstallRoot '$($InstallRoot.Replace("'", "''"))'" }
+if ($PSBoundParameters.ContainsKey('InstallRoot')) { $script:RunAgain += " -InstallRoot $(Format-PathArgument $InstallRoot)" }
 if ($Clean) { $script:RunAgain += ' -Clean' }
 if ($NoShortcut) { $script:RunAgain += ' -NoShortcut' }
 
@@ -121,7 +125,16 @@ Write-Step "Checking prerequisites"
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     Fail "The .NET SDK is not on your PATH." @("Install the SDK global.json asks for from https://dotnet.microsoft.com/download")
 }
-Write-Ok ".NET SDK $(dotnet --version)"
+$sdk = Invoke-Dotnet @('--version')
+if ($LASTEXITCODE -ne 0) {
+    # dotnet.exe is there, but none of its SDKs is one that global.json takes. It lists the ones it has.
+    $sdk | Out-Host
+    $wanted = (Get-Content -LiteralPath (Join-Path $RepoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+    Fail "The .NET SDK this repo asks for ($wanted, see global.json) is not installed." @(
+        "Install it from https://dotnet.microsoft.com/download, open a new terminal, then run the build again:  $RunAgain"
+    )
+}
+Write-Ok ".NET SDK $sdk"
 
 if (-not (Test-Path -LiteralPath $UiProject)) {
     Fail "Cannot find $UiProject." @("Run this script from a clone of the CodeSwitchX repo.")
@@ -133,6 +146,7 @@ if ($stable) {
     # Branch, clean tree and origin are checked before a single file is built, so a wrong branch
     # costs seconds, not a publish.
     Assert-ReleaseReady
+    $checkedOut = Get-CheckedOut
     Assert-InstallRootUsable $InstallRoot
     if ($bump) {
         $version = Get-NextVersion -Current $current -Part $Part
@@ -156,7 +170,7 @@ else {
     if (-not (Test-Path -LiteralPath $top)) {
         Fail "This PC cannot open $top, so nothing can be built into $InstallDir." @(
             "Give the test build a folder on a drive that is there, for example:",
-            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
         )
     }
     # FileVersion stays numeric, as Windows requires; only the product version carries the stamp.
@@ -184,7 +198,7 @@ if ($inRoot) {
     Fail "-InstallDir must be outside the stable root ($inRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
-        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
     )
 }
 
@@ -197,7 +211,7 @@ if ((Test-DirectoryHasContent $InstallDir) -and -not (Test-OurInstall $InstallDi
     Fail "$InstallDir already holds files that are not $what." @(
         "Not one of them was touched.",
         "Move that folder out of the way (delete it by hand if it is an old test build), or give the build a folder of its own:",
-        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
     )
 }
 
@@ -301,15 +315,14 @@ if (($stable -or $Clean) -and (Test-DirectoryHasContent $InstallDir)) {
 Write-InstallMarker -InstallDir $InstallDir -Version $version
 
 # --- publish -----------------------------------------------------------------------------
-# PowerShell unwraps a one-element array from an `if`, and splatting a plain string with @ hands
-# MSBuild the characters one by one - so the array is built explicitly rather than cast.
+# The array is built explicitly, because PowerShell unwraps a one-element array that comes from an `if`.
 $versionArgs = @("-p:Version=$version")
 
 Write-Step "Publishing Release build"
 Write-Note "warnings are errors in this repo, so a warning will stop the build"
 
 # Framework-dependent, like the relay it carries: CodeSwitchX.UI.csproj refuses a self-contained publish.
-dotnet publish $UiProject --configuration Release --output $InstallDir --nologo @versionArgs
+Invoke-Dotnet (@('publish', $UiProject, '--configuration', 'Release', '--output', $InstallDir, '--nologo') + $versionArgs)
 if ($LASTEXITCODE -ne 0) {
     Fail "The build failed (exit code $LASTEXITCODE)." $buildFailedHints
 }
@@ -329,6 +342,15 @@ Write-Ok "published to $InstallDir"
 # path, and it is only closed now that there is a complete build to start in its place.
 $shortcutDir = $InstallDir
 if ($stable) {
+    # A commit made meanwhile would be pushed along with the version, unseen, and after a switch of branch the version
+    # would be committed there. The build may hold the other code too. A new branch at the same commit matters to a bump only.
+    $now = Get-CheckedOut
+    if ($now.Commit -ne $checkedOut.Commit -or ($bump -and $now.Branch -ne $checkedOut.Branch)) {
+        Fail "The repo changed while the build ran: it was on $($checkedOut.Branch) at $($checkedOut.Commit), now it is on $($now.Branch) at $($now.Commit)." @(
+            "This build committed and pushed nothing, and the version that was current still is.",
+            "Build again when the repo is back on ${ReleaseBranch} and nobody works in it:  $RunAgain"
+        )
+    }
     $running = @(Get-AppProcess -AnyVersion -InstallRoot $InstallRoot)
     $restartPaths = Get-RestartPath $running
     Close-RunningApp $running @(

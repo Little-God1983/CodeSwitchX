@@ -36,8 +36,9 @@ $script:ShortcutName       = 'CodeSwitchX.lnk'
 $script:InstallMarkerName = 'codeswitchx-install.json'
 
 # How to run this same build again, said in full wherever a message asks for that. build.ps1 adds the switches it was
-# given: without -NoBump, the next run would raise the version and push it.
-$script:RunAgain = '.\scripts\build.ps1'
+# given: without -NoBump, the next run would raise the version and push it. build.cmd is named, not build.ps1: a new PC
+# with nothing but Windows PowerShell refuses to run a .ps1 that is typed in, and build.cmd gets past that.
+$script:RunAgain = '.\scripts\build.cmd'
 # A folder for a test build, as the messages suggest one. On the Windows drive, which every PC has.
 $script:OneOffExample = "$env:SystemDrive\Builds\$AppName-test"
 # The same for the stable root: a fixed D:\ could be the very drive that is missing.
@@ -98,6 +99,15 @@ function Assert-InstallRootUsable {
         Fail "Stable builds go to $InstallRoot, which is inside the repo ($RepoRoot)." (
             @("Publishing into the repo makes every later build copy the last build into itself.") + $hints)
     }
+    # Any app's version counts: every one of these build scripts has a marker that ends like this.
+    for ($folder = $InstallRoot; $folder; $folder = [System.IO.Path]::GetDirectoryName($folder)) {
+        $marker = Get-ChildItem -LiteralPath $folder -Filter '*-install.json' -File -ErrorAction SilentlyContinue |
+            Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue) -match '"installedAt"' }
+        if ($marker) {
+            Fail "Stable builds go to $InstallRoot, and $folder is an installed version itself." (
+                @("Name the folder the versions are in, not one of them: deleting that version would delete every build in it.") + $hints)
+        }
+    }
     $current = Get-CurrentLinkPath $InstallRoot
     if ((Test-Path -LiteralPath $current) -and -not (Get-DirectoryLinkTarget $current)) {
         Fail "Stable builds go to $InstallRoot, and $current is a folder of its own there, not the link to the newest version." (
@@ -120,6 +130,17 @@ function Assert-InstallRootUsable {
             "Nothing was built."
         )
     }
+}
+
+# A path as it is typed behind a switch. In double quotes, which PowerShell and a Command Prompt both take off; in single
+# quotes only a path PowerShell would change inside double ones. Without a backslash at its end: on the way through
+# build.cmd, \" would be a quote in the path.
+function Format-PathArgument {
+    param([string]$Path)
+    if ($Path.Length -le 3) { return $Path }   # C:\ keeps its backslash: C: alone is the current folder there
+    $Path = $Path.TrimEnd('\')
+    if ($Path -match '[$`]') { return "'" + $Path.Replace("'", "''") + "'" }
+    return '"' + $Path + '"'
 }
 
 # Absolute path, with no requirement that it already exists.
@@ -374,6 +395,25 @@ function Invoke-Git {
         else        { & git -C $RepoRoot @Arguments }
     }
     finally { $ErrorActionPreference = $previous }
+}
+
+# dotnet, run from the repo. It looks for global.json from the folder it is started in, not from the project's: a build
+# started from elsewhere took the newest SDK on the PC instead of the one this repo names. Check $LASTEXITCODE afterwards.
+function Invoke-Dotnet {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'   # this function's own: Windows PowerShell makes an error of redirected stderr
+    Push-Location -LiteralPath $RepoRoot
+    try { & dotnet @Arguments }
+    finally { Pop-Location }
+}
+
+# The branch and the commit the repo is on. Asked before and after the publish, which takes minutes: another window can
+# commit or switch branch meanwhile. The full commit: git makes the short one longer when the repo grows.
+function Get-CheckedOut {
+    return [pscustomobject]@{
+        Branch = "$(Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD') -Quiet)".Trim()
+        Commit = "$(Invoke-Git @('rev-parse', 'HEAD') -Quiet)".Trim()
+    }
 }
 
 # The short commit of HEAD, or '' when git is missing or this is no checkout.
@@ -712,7 +752,7 @@ function Assert-ReleaseReady {
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
             "and run the build again:  $RunAgain",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
-            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
         )
     }
 
