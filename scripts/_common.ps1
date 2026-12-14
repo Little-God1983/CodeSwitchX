@@ -36,8 +36,9 @@ $script:ShortcutName       = 'CodeSwitchX.lnk'
 $script:InstallMarkerName = 'codeswitchx-install.json'
 
 # How to run this same build again, said in full wherever a message asks for that. build.ps1 adds the switches it was
-# given: without -NoBump, the next run would raise the version and push it.
-$script:RunAgain = '.\scripts\build.ps1'
+# given: without -NoBump, the next run would raise the version and push it. build.cmd is named, not build.ps1: a new PC
+# with nothing but Windows PowerShell refuses to run a .ps1 that is typed in, and build.cmd gets past that.
+$script:RunAgain = '.\scripts\build.cmd'
 # A folder for a test build, as the messages suggest one. On the Windows drive, which every PC has.
 $script:OneOffExample = "$env:SystemDrive\Builds\$AppName-test"
 # The same for the stable root: a fixed D:\ could be the very drive that is missing.
@@ -97,6 +98,13 @@ function Assert-InstallRootUsable {
     if (Test-PathUnder $InstallRoot $RepoRoot -OrEqual) {
         Fail "Stable builds go to $InstallRoot, which is inside the repo ($RepoRoot)." (
             @("Publishing into the repo makes every later build copy the last build into itself.") + $hints)
+    }
+    # Any app's version counts: every one of these build scripts has a marker that ends like this.
+    for ($folder = $InstallRoot; $folder; $folder = [System.IO.Path]::GetDirectoryName($folder)) {
+        if ([System.IO.Directory]::Exists($folder) -and [System.IO.Directory]::GetFiles($folder, '*-install.json')) {
+            Fail "Stable builds go to $InstallRoot, and $folder is an installed version itself." (
+                @("Name the folder the versions are in, not one of them: deleting that version would delete every build in it.") + $hints)
+        }
     }
     $current = Get-CurrentLinkPath $InstallRoot
     if ((Test-Path -LiteralPath $current) -and -not (Get-DirectoryLinkTarget $current)) {
@@ -374,6 +382,15 @@ function Invoke-Git {
         else        { & git -C $RepoRoot @Arguments }
     }
     finally { $ErrorActionPreference = $previous }
+}
+
+# dotnet, run from the repo. It looks for global.json from the folder it is started in, not from the project's: a build
+# started from elsewhere took the newest SDK on the PC instead of the one this repo names. Check $LASTEXITCODE afterwards.
+function Invoke-Dotnet {
+    param([string[]]$Arguments)
+    Push-Location -LiteralPath $RepoRoot
+    try { & dotnet @Arguments }
+    finally { Pop-Location }
 }
 
 # The short commit of HEAD, or '' when git is missing or this is no checkout.
@@ -712,7 +729,7 @@ function Assert-ReleaseReady {
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
             "and run the build again:  $RunAgain",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
-            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
         )
     }
 

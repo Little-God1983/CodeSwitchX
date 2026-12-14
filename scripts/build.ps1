@@ -50,19 +50,19 @@
     Leave the Start Menu shortcut as it is. A one-off -InstallDir build never writes it.
 
 .EXAMPLE
-    .\scripts\build.ps1
+    .\scripts\build.cmd
     The next stable version: bump, publish, commit, push.
 
 .EXAMPLE
-    .\scripts\build.ps1 -NoBump
+    .\scripts\build.cmd -NoBump
     The latest main as a stable build under the version it has; nothing is committed or pushed.
 
 .EXAMPLE
-    .\scripts\build.ps1 -Part minor
+    .\scripts\build.cmd -Part minor
     0.1.0.4 -> 0.2.0, for an actual release rather than another build of one.
 
 .EXAMPLE
-    .\scripts\build.ps1 -InstallDir C:\Builds\CodeSwitchX-test
+    .\scripts\build.cmd -InstallDir C:\Builds\CodeSwitchX-test
     Try this branch's build without touching the stable versions, the Start Menu or the repo.
 #>
 [CmdletBinding()]
@@ -121,7 +121,15 @@ Write-Step "Checking prerequisites"
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     Fail "The .NET SDK is not on your PATH." @("Install the SDK global.json asks for from https://dotnet.microsoft.com/download")
 }
-Write-Ok ".NET SDK $(dotnet --version)"
+$sdk = Invoke-Dotnet @('--version')
+if ($LASTEXITCODE -ne 0) {
+    # dotnet.exe is there, but none of its SDKs is one that global.json takes. It prints that itself, above.
+    $wanted = (Get-Content -LiteralPath (Join-Path $RepoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+    Fail "The .NET SDK this repo asks for ($wanted, see global.json) is not installed." @(
+        "Install it from https://dotnet.microsoft.com/download, open a new terminal, then run the build again:  $RunAgain"
+    )
+}
+Write-Ok ".NET SDK $sdk"
 
 if (-not (Test-Path -LiteralPath $UiProject)) {
     Fail "Cannot find $UiProject." @("Run this script from a clone of the CodeSwitchX repo.")
@@ -156,7 +164,7 @@ else {
     if (-not (Test-Path -LiteralPath $top)) {
         Fail "This PC cannot open $top, so nothing can be built into $InstallDir." @(
             "Give the test build a folder on a drive that is there, for example:",
-            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
         )
     }
     # FileVersion stays numeric, as Windows requires; only the product version carries the stamp.
@@ -184,7 +192,7 @@ if ($inRoot) {
     Fail "-InstallDir must be outside the stable root ($inRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
-        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
     )
 }
 
@@ -197,7 +205,7 @@ if ((Test-DirectoryHasContent $InstallDir) -and -not (Test-OurInstall $InstallDi
     Fail "$InstallDir already holds files that are not $what." @(
         "Not one of them was touched.",
         "Move that folder out of the way (delete it by hand if it is an old test build), or give the build a folder of its own:",
-        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
     )
 }
 
@@ -301,15 +309,14 @@ if (($stable -or $Clean) -and (Test-DirectoryHasContent $InstallDir)) {
 Write-InstallMarker -InstallDir $InstallDir -Version $version
 
 # --- publish -----------------------------------------------------------------------------
-# PowerShell unwraps a one-element array from an `if`, and splatting a plain string with @ hands
-# MSBuild the characters one by one - so the array is built explicitly rather than cast.
+# The array is built explicitly, because PowerShell unwraps a one-element array that comes from an `if`.
 $versionArgs = @("-p:Version=$version")
 
 Write-Step "Publishing Release build"
 Write-Note "warnings are errors in this repo, so a warning will stop the build"
 
 # Framework-dependent, like the relay it carries: CodeSwitchX.UI.csproj refuses a self-contained publish.
-dotnet publish $UiProject --configuration Release --output $InstallDir --nologo @versionArgs
+Invoke-Dotnet (@('publish', $UiProject, '--configuration', 'Release', '--output', $InstallDir, '--nologo') + $versionArgs)
 if ($LASTEXITCODE -ne 0) {
     Fail "The build failed (exit code $LASTEXITCODE)." $buildFailedHints
 }
