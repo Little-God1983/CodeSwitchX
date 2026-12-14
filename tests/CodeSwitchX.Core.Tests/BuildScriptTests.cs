@@ -771,6 +771,7 @@ public class BuildScriptTests
         result.ExitCode.ShouldBe(1);
         result.Output.ShouldContain(message);
         result.Output.ShouldContain("Settings > Yard");
+        result.Output.ShouldContain($"'{Environment.GetEnvironmentVariable("SystemDrive")}\\StableVersion'", customMessage: "an example on a drive that is there");
         repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
     }
 
