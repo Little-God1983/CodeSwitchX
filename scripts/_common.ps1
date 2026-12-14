@@ -96,6 +96,11 @@ function Assert-InstallRootUsable {
         Fail "Stable builds go to $InstallRoot, which is inside the repo ($RepoRoot)." (
             @("Publishing into the repo makes every later build copy the last build into itself.") + $hints)
     }
+    $current = Get-CurrentLinkPath $InstallRoot
+    if ((Test-Path -LiteralPath $current) -and -not (Get-DirectoryLinkTarget $current)) {
+        Fail "Stable builds go to $InstallRoot, and $current is a folder of its own there, not the link to the newest version." (
+            @("With a root such as D:\Repos it is a clone of this repo. The link could not be made, and the Yard would not see the build.") + $hints)
+    }
     $probe = Join-Path $InstallRoot "$AppName-link-test-$PID"
     try {
         # Not New-Item: Windows PowerShell 5.1 refuses a drive root there, also one that exists.
@@ -691,6 +696,7 @@ function Assert-ReleaseReady {
         Fail "You are on branch '$branch', not $ReleaseBranch." @(
             "Stable builds are only made from $ReleaseBranch, so a stable version is always code that was merged.",
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
+            "and run the build again:  $RunAgain",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
             "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
         )
@@ -710,7 +716,8 @@ function Assert-ReleaseReady {
     if ($dirty.Count -gt 0) {
         Fail "The working tree has uncommitted or untracked files." @(
             @("A stable build has to match a commit on $ReleaseBranch. Commit, stash, ignore or delete these first:") +
-            @($dirty | Select-Object -First 8 | ForEach-Object { "  $_" })
+            @($dirty | Select-Object -First 8 | ForEach-Object { "  $_" }) +
+            @("Then run the build again:  $RunAgain")
         )
     }
 

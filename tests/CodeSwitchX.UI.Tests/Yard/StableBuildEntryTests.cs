@@ -134,6 +134,16 @@ public class StableBuildEntryTests : IDisposable
         _launcher.Built.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, "Build stable version")]
+    [InlineData(false, "Build new version")]
+    public void The_entry_says_new_only_where_the_build_always_makes_a_new_version(bool canKeepVersion, string header)
+    {
+        _tile.ShowGit([Line(@"c:\repo\app") with { StableBuild = new StableBuildRepo(@"c:\repo\app", "app.lnk", CanKeepVersion: canKeepVersion) }]);
+
+        _tile.StableBuildEntries().ShouldHaveSingleItem().BuildHeader.ShouldBe(header);
+    }
+
     [Fact]
     public async Task Build_of_a_script_that_always_raises_the_version_asks_as_before()
     {

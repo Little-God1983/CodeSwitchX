@@ -430,7 +430,7 @@ public sealed record StableBuildRow(string? Title, StableBuildStatus Status, Sta
 /// </summary>
 /// <param name="RepoPath">The entry's repository: what the tile's commands find the entry by at the press.</param>
 /// <param name="Name">What the dialogs call the app.</param>
-/// <param name="BuildName">The Build entry's header: "Build new version", or "Build App" on a tile with several.</param>
+/// <param name="BuildName">The Build entry's header: "Build new version" or "Build stable version", or "Build App" on a tile with several.</param>
 /// <param name="BuildBlock">Why Build is greyed; null when it may start.</param>
 /// <param name="RunName">The Run entry's header, its own or that of the entry on the tile that opens the same shortcut; null for no Run.</param>
 /// <param name="RunBlock">Why Run is greyed; null when the shortcut is there.</param>
@@ -610,7 +610,8 @@ public sealed partial class StableBuildEntry
         _dialogs = dialogs;
         _freshLine = freshLine;
         Name = NameOf(line);
-        BuildHeader = named ? $"Build {Name}" : "Build new version";
+        // A script that can keep the version does so unless its question is answered otherwise (#478).
+        BuildHeader = named ? $"Build {Name}" : repo.CanKeepVersion ? "Build stable version" : "Build new version";
         RunHeader = run switch
         {
             StableBuildRun.Plain => "Run",

@@ -636,6 +636,8 @@ public class BuildScriptTests
     [InlineData("-Part minor", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -Part minor", true)]
     [InlineData("-NoBump", "$env:FAKE_BEHIND = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
     [InlineData("-NoBump", "$env:FAKE_FETCH_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_DIRTY = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_BRANCH = 'feature/x'", ".\\scripts\\build.ps1 -NoBump", false)]
     public void A_build_that_stopped_names_the_command_that_runs_the_same_build_again(string arguments, string failure, string command, bool bumps)
     {
         // Run without its switch, the build that was to keep the version would raise it and push it.
@@ -717,6 +719,22 @@ public class BuildScriptTests
         result.Output.ShouldContain("which is inside the repo");
         result.Output.ShouldNotContain("-InstallDir");
         Directory.Exists(inside).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_stable_root_with_a_clone_in_the_links_place_is_refused()
+    {
+        // D:\Repos as the root: the build succeeded, but without its link the Yard said "no stable build" for good.
+        using var repo = new FakeRepo("0.1.0.10");
+        var clone = Directory.CreateDirectory(repo.CurrentLink).FullName;
+        File.WriteAllText(Path.Combine(clone, "CodeSwitchX.slnx"), "x");
+
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("not the link to the newest version");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+        File.Exists(Path.Combine(clone, "CodeSwitchX.slnx")).ShouldBeTrue();
     }
 
     [Fact]
@@ -1303,7 +1321,8 @@ public class BuildScriptTests
                 $rest = @($args | Select-Object -Skip 2)
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
-                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } else { 'main' } }
+                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
+                    'status'    { if ($env:FAKE_DIRTY) { '?? src/New.cs' } }
                     'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
                     'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }
                     'push'      { if ($env:FAKE_PUSH_FAILS) { $global:LASTEXITCODE = 1 } }

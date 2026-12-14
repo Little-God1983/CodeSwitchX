@@ -45,7 +45,8 @@ And a build there often only means "give me the latest stable code on this PC": 
 - `$BuiltInInstallRoot` keeps the default. One-off builds stay out of both, as older versions may still be in it.
 - `Assert-StableRootSetting`: a value that is no full path stops the script, `stop.ps1` too. `Assert-InstallRootUsable`: a stable build stops
   before anything is built when the drive is not there, the root is inside the repository, or no folder link can be made in it (a network
-  share, an exFAT drive). It makes one and takes it away again.
+  share, an exFAT drive). It makes one and takes it away again. A real folder in the link's place (a clone, with a root such as `D:\Repos`)
+  stops the build too: without the link, the Yard would not see it.
 - `Test-StableInstalled`: installed means the program is there and the version was made current (its marker, or the link). Before that, a
   link to a folder deleted by hand counted too (#477).
 - `Remove-DeadCurrentLink`: takes such a link away before the version is built again. Left in place, it would name a half-built folder.
