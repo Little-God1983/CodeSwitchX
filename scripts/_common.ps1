@@ -408,9 +408,12 @@ function Invoke-Dotnet {
 }
 
 # The branch and the commit the repo is on. Asked before and after the publish, which takes minutes: another window can
-# commit or switch branch meanwhile.
+# commit or switch branch meanwhile. The full commit: git makes the short one longer when the repo grows.
 function Get-CheckedOut {
-    return "$("$(Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD') -Quiet)".Trim()) at $(Get-HeadCommit)"
+    return [pscustomobject]@{
+        Branch = "$(Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD') -Quiet)".Trim()
+        Commit = "$(Invoke-Git @('rev-parse', 'HEAD') -Quiet)".Trim()
+    }
 }
 
 # The short commit of HEAD, or '' when git is missing or this is no checkout.

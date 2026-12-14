@@ -1004,26 +1004,33 @@ public class BuildScriptTests
     }
 
     [Theory]
-    [InlineData("$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
-    [InlineData("$env:FAKE_BRANCH = 'feature/x'", "now it is on feature/x at abc1234")]
-    public void A_repo_that_changed_while_the_build_ran_gets_nothing_pushed(string change, string message)
+    [InlineData("", "$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
+    [InlineData("-NoBump", "$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
+    [InlineData("", "$env:FAKE_BRANCH = 'feature/x'", "now it is on feature/x at abc1234")]
+    public void A_repo_that_changed_while_the_build_ran_gets_nothing_pushed(string arguments, string change, string message)
     {
         // Another window commits or switches branch during the minutes of a publish. The commit went out with the version,
         // and the version landed on the other branch, while the script said it was pushed to main.
         using var repo = new FakeRepo("0.1.0.10");
         repo.Build("-NoBump").ExitCode.ShouldBe(0);
 
-        foreach (var arguments in new[] { "", "-NoBump" })
-        {
-            var result = repo.Build(arguments, before: $"$env:FAKE_DURING_PUBLISH = \"{change.Replace("$", "`$")}\"");
+        var result = repo.Build(arguments, before: $"$env:FAKE_RUNNING_FROM = '{Path.Combine(repo.CurrentLink, "CodeSwitchX.exe")}'; $env:FAKE_DURING_PUBLISH = \"{change.Replace("$", "`$")}\"");
 
-            result.ExitCode.ShouldBe(1, result.Output);
-            result.Output.ShouldContain(message);
-        }
-
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain(message);
         repo.Version.ShouldBe("0.1.0.10");
         repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10"));
         repo.Calls.ShouldNotContain(call => call.StartsWith("git commit") || call.StartsWith("git push") || call.StartsWith("close "));
+    }
+
+    [Fact]
+    public void A_branch_started_during_a_build_without_a_bump_does_not_stop_it()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: "$env:FAKE_DURING_PUBLISH = \"`$env:FAKE_BRANCH = 'feature/x'\"");
+
+        result.ExitCode.ShouldBe(0, result.Output);
     }
 
     [Fact]
@@ -1511,7 +1518,7 @@ public class BuildScriptTests
                 $rest = @($args | Select-Object -Skip 2)
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
-                    'rev-parse' { if ($rest -contains '--short') { if ($env:FAKE_COMMIT) { $env:FAKE_COMMIT } else { 'abc1234' } } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
+                    'rev-parse' { if ($rest -notcontains '--abbrev-ref') { if ($env:FAKE_COMMIT) { $env:FAKE_COMMIT } else { 'abc1234' } } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
                     'status'    { if ($env:FAKE_DIRTY) { '?? src/New.cs' } }
                     'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
                     'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }

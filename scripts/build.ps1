@@ -343,11 +343,11 @@ Write-Ok "published to $InstallDir"
 $shortcutDir = $InstallDir
 if ($stable) {
     # A commit made meanwhile would be pushed along with the version, unseen, and after a switch of branch the version
-    # would be committed there. The build may hold the other code too.
+    # would be committed there. The build may hold the other code too. A new branch at the same commit matters to a bump only.
     $now = Get-CheckedOut
-    if ($now -ne $checkedOut) {
-        Fail "The repo changed while the build ran: it was on $checkedOut, now it is on $now." @(
-            "Nothing was committed or pushed, and the version that was current still is.",
+    if ($now.Commit -ne $checkedOut.Commit -or ($bump -and $now.Branch -ne $checkedOut.Branch)) {
+        Fail "The repo changed while the build ran: it was on $($checkedOut.Branch) at $($checkedOut.Commit), now it is on $($now.Branch) at $($now.Commit)." @(
+            "This build committed and pushed nothing, and the version that was current still is.",
             "Build again when the repo is back on ${ReleaseBranch} and nobody works in it:  $RunAgain"
         )
     }
