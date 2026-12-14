@@ -887,7 +887,7 @@ public class BuildScriptTests
 
         result.ExitCode.ShouldBe(1);
         result.Output.ShouldContain($"This PC cannot open {drive}");
-        result.Output.ShouldContain($"-InstallDir '{Environment.GetEnvironmentVariable("SystemDrive")}");
+        result.Output.ShouldContain($"-InstallDir \"{Environment.GetEnvironmentVariable("SystemDrive")}");
         repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
     }
 
@@ -979,7 +979,6 @@ public class BuildScriptTests
     {
         // dotnet.exe alone is not enough: with no SDK that global.json takes, the check still said [ok].
         using var repo = new FakeRepo("0.1.0.10");
-        File.WriteAllText(Path.Combine(repo.Repo, "global.json"), "{ \"sdk\": { \"version\": \"10.0.777\" } }");
 
         var result = repo.Build("-NoBump", before: "$env:FAKE_SDK_MISSING = '1'");
 
@@ -992,15 +991,41 @@ public class BuildScriptTests
     [Fact]
     public void The_command_to_run_again_gets_its_folder_through_build_cmd()
     {
-        // The messages name build.cmd, which hands its arguments on through cmd.
+        // The messages name build.cmd, which hands its arguments on through cmd. The command is taken from a message and
+        // run as it stands, in PowerShell and in a Command Prompt: that one does not take single quotes off.
         using var repo = new FakeRepo("0.1.0.10");
         var folder = Path.Combine(repo.Outside, "it's a (test) build");
         File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+        var failed = repo.Build($"-InstallDir '{folder.Replace("'", "''")}\\'", before: "$env:FAKE_SDK_MISSING = '1'");
+        var command = Regex.Match(failed.Output, @"\.\\scripts\\build\.cmd -InstallDir .+").Value.Trim();
+        command.ShouldNotBeEmpty(failed.Output);
 
-        var result = repo.Run($"$env:CODESWITCHX_BUILD_PAUSE = 'never'; Set-Location '{repo.Repo}'; .\\scripts\\build.cmd -InstallDir '{folder.Replace("'", "''")}'");
+        var inPowerShell = repo.Run($"$env:CODESWITCHX_BUILD_PAUSE = 'never'; Set-Location '{repo.Repo}'; {command}");
+        var built = File.Exists(Path.Combine(folder, "CodeSwitchX.exe"));
+        if (built)
+        {
+            Directory.Delete(folder, recursive: true);
+        }
 
-        result.ExitCode.ShouldBe(0, result.Output);
+        var inACommandPrompt = Cmd.Run($"/c \"cd /d \"{repo.Repo}\" && {command}\"", ("CODESWITCHX_BUILD_PAUSE", "never"));
+
+        inPowerShell.ExitCode.ShouldBe(0, inPowerShell.Output);
+        built.ShouldBeTrue();
+        inACommandPrompt.ExitCode.ShouldBe(0, inACommandPrompt.Output);
         File.Exists(Path.Combine(folder, "CodeSwitchX.exe")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_backslash_before_the_closing_quote_stops_the_build_instead_of_losing_the_switches_behind_it()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+
+        var result = Cmd.Run($"/c \"cd /d \"{repo.Repo}\" && .\\scripts\\build.cmd -InstallDir \"{repo.Outside}\\a b\\\" -NoShortcut\"", ("CODESWITCHX_BUILD_PAUSE", "never"));
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.Output.ShouldContain("Leave out the backslash");
+        Directory.GetFileSystemEntries(repo.Outside).ShouldBeEmpty();
     }
 
     [Fact]
@@ -1334,6 +1359,7 @@ public class BuildScriptTests
             File.WriteAllText(Path.Combine(scripts, "_common.ps1"), common + Fakes);
             var project = Directory.CreateDirectory(Path.Combine(Repo, "src", "CodeSwitchX.UI")).FullName;
             File.WriteAllText(Path.Combine(project, "CodeSwitchX.UI.csproj"), "<Project />");
+            File.WriteAllText(Path.Combine(Repo, "global.json"), "{ \"sdk\": { \"version\": \"10.0.777\" } }");
             Version = version;
         }
 

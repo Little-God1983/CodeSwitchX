@@ -85,6 +85,10 @@ foreach ($name in 'InstallDir', 'InstallRoot') {
     if ($PSBoundParameters.ContainsKey($name) -and -not "$($PSBoundParameters[$name])".Trim()) {
         Fail "-$name is empty." @("Give it a folder, or leave it out. Nothing was built.")
     }
+    # Through build.cmd, a backslash before the closing quote makes the quote part of the path, and every switch behind it too.
+    if ("$($PSBoundParameters[$name])".Contains('"')) {
+        Fail "-$name holds a quote: $($PSBoundParameters[$name])" @("Leave out the backslash at the end of the folder. Nothing was built.")
+    }
 }
 Assert-StableRootSetting
 if (-not $InstallRoot) { $InstallRoot = $DefaultInstallRoot }
@@ -102,10 +106,10 @@ if ($NoBump -and $PSBoundParameters.ContainsKey('Part')) {
 # Only a stable build raises the version, and only without -NoBump.
 $bump = $stable -and -not $NoBump
 # The switches this build was given, for the messages that ask to run it again (_common.ps1).
-if (-not $stable) { $script:RunAgain += " -InstallDir '$($InstallDir.Replace("'", "''"))'" }
+if (-not $stable) { $script:RunAgain += " -InstallDir $(Format-PathArgument $InstallDir)" }
 if ($NoBump) { $script:RunAgain += ' -NoBump' }
 if ($PSBoundParameters.ContainsKey('Part')) { $script:RunAgain += " -Part $Part" }
-if ($PSBoundParameters.ContainsKey('InstallRoot')) { $script:RunAgain += " -InstallRoot '$($InstallRoot.Replace("'", "''"))'" }
+if ($PSBoundParameters.ContainsKey('InstallRoot')) { $script:RunAgain += " -InstallRoot $(Format-PathArgument $InstallRoot)" }
 if ($Clean) { $script:RunAgain += ' -Clean' }
 if ($NoShortcut) { $script:RunAgain += ' -NoShortcut' }
 
@@ -164,7 +168,7 @@ else {
     if (-not (Test-Path -LiteralPath $top)) {
         Fail "This PC cannot open $top, so nothing can be built into $InstallDir." @(
             "Give the test build a folder on a drive that is there, for example:",
-            "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
         )
     }
     # FileVersion stays numeric, as Windows requires; only the product version carries the stamp.
@@ -192,7 +196,7 @@ if ($inRoot) {
     Fail "-InstallDir must be outside the stable root ($inRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
-        "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
     )
 }
 
@@ -205,7 +209,7 @@ if ((Test-DirectoryHasContent $InstallDir) -and -not (Test-OurInstall $InstallDi
     Fail "$InstallDir already holds files that are not $what." @(
         "Not one of them was touched.",
         "Move that folder out of the way (delete it by hand if it is an old test build), or give the build a folder of its own:",
-        "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
+        "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
     )
 }
 

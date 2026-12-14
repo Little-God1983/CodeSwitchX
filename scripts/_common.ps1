@@ -130,6 +130,16 @@ function Assert-InstallRootUsable {
     }
 }
 
+# A path as it is typed behind a switch. In double quotes, which PowerShell and a Command Prompt both take off; in single
+# quotes only a path PowerShell would change inside double ones. Without a backslash at its end: on the way through
+# build.cmd, \" would be a quote in the path.
+function Format-PathArgument {
+    param([string]$Path)
+    if ($Path.Length -gt 3) { $Path = $Path.TrimEnd('\') }
+    if ($Path -match '[$`]') { return "'" + $Path.Replace("'", "''") + "'" }
+    return '"' + $Path + '"'
+}
+
 # Absolute path, with no requirement that it already exists.
 function Resolve-FullPath {
     param([string]$Path)
@@ -729,7 +739,7 @@ function Assert-ReleaseReady {
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
             "and run the build again:  $RunAgain",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
-            "  .\scripts\build.cmd -InstallDir '$OneOffExample'"
+            "  .\scripts\build.cmd -InstallDir $(Format-PathArgument $OneOffExample)"
         )
     }
 
