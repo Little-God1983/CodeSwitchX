@@ -348,6 +348,9 @@ public partial class App : Application
                 sp.GetRequiredService<ISessionStore>().GetLastUseByWorkspaceAsync(ct))));
         services.AddSingleton<CabViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
+        services.AddSingleton<IFolderPicker, FolderPicker>();
+        services.AddSingleton<IStableRootSetting, StableRootSetting>(); // the folder of the stable builds, for every app's scripts (#478)
+        services.AddSingleton<StableBuildsFolderViewModel>();
         services.AddSingleton<GitHubPageViewModel>();
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<VoiceStatusViewModel>();

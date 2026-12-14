@@ -128,7 +128,8 @@ public class BuildScriptTests
         var marker = complete ? "-Complete" : "";
 
         var result = Pwsh.RunCommon(
-            $"Write-InstallMarker '{folder}' '0.1.0.11' {marker}; Assert-StableTargetFree '{folder}' '0.1.0.11' '0.1.0.10'");
+            $"Write-InstallMarker '{folder}' '0.1.0.11' {marker}; Set-Content '{Path.Combine(folder, "CodeSwitchX.exe")}' 'x'; " +
+            $"Assert-StableTargetFree '{folder}' '0.1.0.11' '0.1.0.10'");
 
         result.ExitCode.ShouldBe(expectedExitCode);
         if (complete)
@@ -146,7 +147,7 @@ public class BuildScriptTests
         var folder = Path.Combine(temp.Path, "CodeSwitchX-0.1.0.11");
 
         var result = Pwsh.RunCommon(
-            $"Write-InstallMarker '{folder}' '0.1.0.11'; " +
+            $"Write-InstallMarker '{folder}' '0.1.0.11'; Set-Content '{Path.Combine(folder, "CodeSwitchX.exe")}' 'x'; " +
             $"New-Item -ItemType Junction -Path '{Path.Combine(temp.Path, "CodeSwitchX")}' -Target '{folder}' | Out-Null; " +
             $"Assert-StableTargetFree '{folder}' '0.1.0.11' '0.1.0.10'");
 
@@ -167,6 +168,7 @@ public class BuildScriptTests
         File.WriteAllText(
             Path.Combine(folder, "codeswitchx-install.json"),
             $$"""{ "app": "CodeSwitchX", "version": "0.1.0.11", "complete": {{completeJson}} }""");
+        File.WriteAllText(Path.Combine(folder, "CodeSwitchX.exe"), "x");
 
         var result = Pwsh.RunCommon($"Assert-StableTargetFree '{folder}' '0.1.0.11' '0.1.0.10'");
 
@@ -501,6 +503,458 @@ public class BuildScriptTests
     }
 
     [Fact]
+    public void A_version_whose_folder_was_deleted_by_hand_is_built_again()
+    {
+        // The link outlives the folder it names. It made the version look installed, so every later build of
+        // it was refused while the Start Menu entry opened nothing (#477).
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var folder = repo.VersionFolder("0.1.0.10");
+        Directory.Delete(folder, recursive: true);
+        repo.Version = "0.1.0.9";
+
+        var result = repo.Build();
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        File.Exists(Path.Combine(folder, "CodeSwitchX.exe")).ShouldBeTrue();
+        FakeRepo.IsMarkedComplete(folder).ShouldBeTrue();
+        repo.CurrentLinkTarget.ShouldBe(folder);
+    }
+
+    [Fact]
+    public void A_rebuild_of_a_deleted_version_that_stops_half_way_does_not_count_as_installed()
+    {
+        // With the dead link left in place, it would name the half-built folder, and the next run would
+        // call that one "already published" (#477).
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var folder = repo.VersionFolder("0.1.0.10");
+        Directory.Delete(folder, recursive: true);
+        repo.Version = "0.1.0.9";
+        var broken = repo.Build(before: "$env:FAKE_PUBLISH_FAILS = '1'");
+        broken.ExitCode.ShouldBe(1);
+        File.Exists(Path.Combine(folder, "CodeSwitchX.exe")).ShouldBeTrue("the publish got that far");
+        repo.CurrentLinkTarget.ShouldBeNull();
+
+        var result = repo.Build();
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        repo.CurrentLinkTarget.ShouldBe(folder);
+        FakeRepo.IsMarkedComplete(folder).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_build_without_a_bump_commits_and_pushes_nothing()
+    {
+        // The second PC (#478): the version is there in the repository, but not on this disk.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        var folder = repo.VersionFolder("0.1.0.10");
+        repo.Version.ShouldBe("0.1.0.10");
+        FakeRepo.IsMarkedComplete(folder).ShouldBeTrue();
+        repo.CurrentLinkTarget.ShouldBe(folder);
+        repo.Calls.ShouldContain(call => call.StartsWith("dotnet publish") && call.EndsWith("-p:Version=0.1.0.10"));
+        repo.Calls.ShouldContain("shortcut " + repo.CurrentLink);
+        repo.Calls.ShouldNotContain(call => call.StartsWith("git commit") || call.StartsWith("git push"));
+        result.Output.ShouldNotContain("git tag");
+        Directory.GetFileSystemEntries(repo.Root).ShouldBe([repo.CurrentLink, folder], ignoreOrder: true, customMessage: "the trial link is gone again");
+    }
+
+    [Fact]
+    public void A_build_without_a_bump_goes_beside_an_installed_version_never_over_it()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var kept = Path.Combine(repo.VersionFolder("0.1.0.10"), "kept.txt");
+        File.WriteAllText(kept, "x");
+
+        var second = repo.Build("-NoBump");
+        var third = repo.Build("-NoBump");
+
+        second.ExitCode.ShouldBe(0, second.Output);
+        third.ExitCode.ShouldBe(0, third.Output);
+        File.Exists(kept).ShouldBeTrue();
+        FakeRepo.IsMarkedComplete(repo.VersionFolder("0.1.0.10-2")).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(repo.VersionFolder("0.1.0.10-2"), "codeswitchx-install.json")).ShouldContain("\"version\": \"0.1.0.10\"");
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10-3"));
+        repo.Version.ShouldBe("0.1.0.10");
+    }
+
+    [Fact]
+    public void A_version_that_was_current_is_not_cleaned_when_its_marker_never_said_finished()
+    {
+        // The run that made it current died before the marker was written. The link says it is installed, until the next
+        // build moves the link on; the one after that took the folder for a half-built one.
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var first = repo.VersionFolder("0.1.0.10");
+        var marker = Path.Combine(first, "codeswitchx-install.json");
+        File.WriteAllText(marker, Regex.Replace(File.ReadAllText(marker), "\"complete\":\\s*true", "\"complete\": false").Replace("abc1234", "def5678"));
+        FakeRepo.IsMarkedComplete(first).ShouldBeFalse();
+        File.WriteAllText(Path.Combine(first, "kept.txt"), "x");
+
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        File.Exists(Path.Combine(first, "kept.txt")).ShouldBeTrue();
+        FakeRepo.IsMarkedComplete(first).ShouldBeTrue();
+        File.ReadAllText(marker).ShouldContain("def5678", customMessage: "the rest of the marker stays: the Yard compares by its commit");
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10-3"));
+    }
+
+    [Fact]
+    public void A_build_without_a_bump_uses_the_folder_an_interrupted_one_left()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump", before: "$env:FAKE_PUBLISH_FAILS = '1'").ExitCode.ShouldBe(1);
+
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10"));
+        Directory.Exists(repo.VersionFolder("0.1.0.10-2")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_build_without_a_bump_leaves_a_folder_alone_that_is_not_its_own_or_is_in_use()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        var foreign = Directory.CreateDirectory(repo.VersionFolder("0.1.0.10")).FullName;
+        File.WriteAllText(Path.Combine(foreign, "notes.txt"), "x");
+        var used = Directory.CreateDirectory(repo.VersionFolder("0.1.0.10-2")).FullName;
+        File.WriteAllText(Path.Combine(used, "codeswitchx-install.json"), """{ "app": "CodeSwitchX", "version": "0.1.0.10", "complete": false }""");
+        var exe = Path.Combine(used, "CodeSwitchX.exe");
+        File.WriteAllText(exe, "x");
+
+        var result = repo.Build("-NoBump", before: $"$env:FAKE_RUNNING_FROM = '{exe}'");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        File.Exists(Path.Combine(foreign, "notes.txt")).ShouldBeTrue();
+        File.Exists(exe).ShouldBeTrue();
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10-3"));
+    }
+
+    [Fact]
+    public void A_build_without_a_bump_does_not_ask_for_the_version_to_be_recorded()
+    {
+        // What a stop after the publish says: nothing is left to do by hand where no version was raised.
+        using var repo = new FakeRepo("0.1.0.10");
+        var exe = Path.Combine(repo.CurrentLink, "CodeSwitchX.exe");
+
+        var result = repo.Build("-NoBump", before: $"$env:FAKE_RUNNING_FROM = '{exe}'; $env:FAKE_START_FAILS = '{exe}'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("0.1.0.10 is installed and current");
+        result.Output.ShouldNotContain("bumped");
+        result.Output.ShouldNotContain("set <Version>");
+    }
+
+    [Theory]
+    [InlineData("-NoBump", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.ps1", true)]
+    [InlineData("-Part minor", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -Part minor", true)]
+    [InlineData("-NoBump", "$env:FAKE_BEHIND = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_FETCH_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_DIRTY = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_BRANCH = 'feature/x'", ".\\scripts\\build.ps1 -NoBump", false)]
+    public void A_build_that_stopped_names_the_command_that_runs_the_same_build_again(string arguments, string failure, string command, bool bumps)
+    {
+        // Run without its switch, the build that was to keep the version would raise it and push it.
+        using var repo = new FakeRepo("0.1.0.10");
+        var exe = Path.Combine(repo.CurrentLink, "CodeSwitchX.exe");
+
+        var result = repo.Build(arguments, before: $"$env:FAKE_RUNNING_FROM = '{exe}'; {failure}");
+
+        result.ExitCode.ShouldBe(1);
+        Lines(result.Output).ShouldContain(line => line.EndsWith(":  " + command));
+        result.Output.Contains("the version is not bumped").ShouldBe(bumps);
+    }
+
+    [Theory]
+    [InlineData("-NoBump -Part build", "-NoBump and -Part do not go together")]
+    [InlineData("-InstallDir ''", "-InstallDir is empty")]
+    [InlineData("-InstallDir ' '", "-InstallDir is empty")]
+    [InlineData("-InstallRoot ''", "-InstallRoot is empty")]
+    public void Switches_that_cannot_be_meant_stop_before_anything_is_built(string arguments, string message)
+    {
+        // An empty variable after -InstallDir asked for a test build and got the real stable one: version
+        // bump, push and all (#477).
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build(arguments);
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain(message);
+        repo.Calls.ShouldBeEmpty();
+        repo.Version.ShouldBe("0.1.0.10");
+        Directory.GetFileSystemEntries(repo.Root).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_stable_root_is_the_one_the_environment_variable_names()
+    {
+        // A PC without E: (#478). stop.ps1 and every check go by the same folder.
+        using var repo = new FakeRepo("0.1.0.10");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(repo.Outside, "stable here")).FullName;
+        var saved = repo.SavedRoot(elsewhere);
+
+        var result = repo.Build("-NoBump", before: saved);
+        var oneOff = repo.Build($"-InstallDir '{Path.Combine(elsewhere, "test")}'", before: saved);
+        var inTheBuiltInRoot = repo.Build($"-InstallDir '{repo.VersionFolder("9.9.9")}'", before: saved);
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        File.Exists(Path.Combine(elsewhere, "CodeSwitchX-0.1.0.10", "CodeSwitchX.exe")).ShouldBeTrue();
+        new DirectoryInfo(Path.Combine(elsewhere, "CodeSwitchX")).LinkTarget.ShouldBe(Path.Combine(elsewhere, "CodeSwitchX-0.1.0.10"));
+        Directory.GetFileSystemEntries(repo.Root).ShouldBeEmpty();
+        foreach (var refused in new[] { oneOff, inTheBuiltInRoot })
+        {
+            // The built-in root too: the versions built before the variable was set are still in it.
+            refused.ExitCode.ShouldBe(1);
+            refused.Output.ShouldContain("must be outside the stable root");
+        }
+
+        inTheBuiltInRoot.Output.ShouldContain($"outside the stable root ({repo.Root})", customMessage: "the root it is in, not the one that is set");
+    }
+
+    [Fact]
+    public void A_process_copy_of_the_variable_is_not_the_setting()
+    {
+        // A terminal that was open before the folder was changed or taken away still has the old one. The build
+        // would go there, and the Yard look elsewhere.
+        var name = "CSX_TEST_" + Guid.NewGuid().ToString("N");
+
+        var result = Pwsh.RunCommon($"$env:{name} = 'D:\\Old'; Get-StableRoot '{name}' 'E:\\Default'");
+
+        Lines(result.Output).ShouldBe([@"E:\Default"]);
+    }
+
+    [Fact]
+    public void A_stable_root_inside_the_repo_is_refused_by_its_own_name()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        var inside = Path.Combine(repo.Repo, "stable");
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(inside));
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("which is inside the repo");
+        result.Output.ShouldNotContain("-InstallDir");
+        Directory.Exists(inside).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_stable_root_with_a_clone_in_the_links_place_is_refused()
+    {
+        // D:\Repos as the root: the build succeeded, but without its link the Yard said "no stable build" for good.
+        using var repo = new FakeRepo("0.1.0.10");
+        var clone = Directory.CreateDirectory(repo.CurrentLink).FullName;
+        File.WriteAllText(Path.Combine(clone, "CodeSwitchX.slnx"), "x");
+
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("not the link to the newest version");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+        File.Exists(Path.Combine(clone, "CodeSwitchX.slnx")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_stable_root_that_cannot_hold_the_current_link_stops_before_the_publish()
+    {
+        // A network share or an exFAT drive: the build would publish, close the running app and only then fail, every time.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: $"$env:FAKE_NO_JUNCTION_TO = '{repo.Root}'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("no folder link can be made there");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+        Directory.GetFileSystemEntries(repo.Root).ShouldBeEmpty("the trial link is gone again");
+    }
+
+    [Theory]
+    [InlineData("StableVersion", "which is not a full path")]
+    [InlineData("D:StableVersion", "which is not a full path")]
+    [InlineData("<missing drive>", "this PC cannot open")]
+    public void A_stable_root_that_cannot_be_used_stops_before_anything_is_built(string root, string message)
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        if (root == "<missing drive>")
+        {
+            root = MissingDrive() + "StableVersion";
+        }
+
+        var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain(message);
+        result.Output.ShouldContain("Settings > Yard");
+        result.Output.ShouldContain($"'{Environment.GetEnvironmentVariable("SystemDrive")}\\StableVersion'", customMessage: "an example on a drive that is there");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+    }
+
+    [Theory]
+    [InlineData("  ", @"E:\Default")]
+    [InlineData(@" D:\Mine ", @"D:\Mine")]
+    public void A_blank_environment_variable_means_the_default_root(string saved, string root)
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.RunCommon($"Get-StableRoot '{repo.RootVariable}' 'E:\\Default'", before: repo.SavedRoot(saved));
+
+        Lines(result.Output).ShouldBe([root]);
+    }
+
+    [Theory]
+    [InlineData("-InstallDir ''", "", "-InstallDir is empty")]
+    [InlineData("-InstallRoot ' '", "", "-InstallRoot is empty")]
+    [InlineData("", "StableVersion", "which is not a full path")]
+    public void Stop_closes_nothing_when_it_cannot_tell_what_was_meant(string arguments, string savedRoot, string message)
+    {
+        // "-InstallDir" with an empty variable behind it closed every stable version instead of one (#477).
+        using var repo = new FakeRepo("0.1.0.10");
+        var running = $"$env:FAKE_RUNNING_FROM = '{Path.Combine(repo.CurrentLink, "CodeSwitchX.exe")}'";
+
+        var result = repo.Stop(arguments, before: $"{running}; {repo.SavedRoot(savedRoot)}");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain(message);
+        repo.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Stop_closes_what_runs_from_the_folder_the_environment_variable_names()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(repo.Outside, "stable here")).FullName;
+        var exe = Path.Combine(elsewhere, "CodeSwitchX", "CodeSwitchX.exe");
+
+        var result = repo.Stop(before: $"$env:FAKE_RUNNING_FROM = '{exe}'; {repo.SavedRoot(elsewhere)}");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        result.Output.ShouldContain($"root     {elsewhere}");
+        repo.Calls.ShouldContain("close " + exe);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-InstallDir")]
+    public void Stop_works_on_a_PC_without_the_drive_of_the_stable_root(string one)
+    {
+        // Join-Path fails on a drive that is not there, and stop.ps1 ended with PowerShell's own error. With a test
+        // build's folder given, that build was found and then not closed.
+        using var repo = new FakeRepo("0.1.0.10") { RealProcessLookup = true };
+        var folder = Directory.CreateDirectory(Path.Combine(repo.Outside, "test")).FullName;
+
+        var result = repo.Stop(one.Length > 0 ? $"-InstallDir '{folder}'" : "", before: repo.SavedRoot(MissingDrive() + "StableVersion"));
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        result.Output.ShouldContain("not running");
+        result.Output.ShouldNotContain("Cannot find drive");
+    }
+
+    [Fact]
+    public void A_one_off_build_onto_a_drive_that_is_not_there_says_so()
+    {
+        using var repo = new FakeRepo("0.1.0.10") { RealProcessLookup = true };
+        var drive = MissingDrive();
+
+        var result = repo.Build($"-InstallDir '{drive}Builds\\test'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain($"This PC cannot open {drive}");
+        result.Output.ShouldContain($"-InstallDir '{Environment.GetEnvironmentVariable("SystemDrive")}");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+    }
+
+    /// <summary>A drive letter this PC has nothing on; skips the test when all are taken.</summary>
+    private static string MissingDrive()
+    {
+        var letter = "QWYZXVUTSRPONMLKJ".FirstOrDefault(l => !Directory.Exists($@"{l}:\"));
+        if (letter == default)
+        {
+            Assert.Skip("every drive letter is taken");
+        }
+
+        return $@"{letter}:\";
+    }
+
+    [Fact]
+    public void A_build_says_at_its_end_that_another_version_still_runs()
+    {
+        // After the stable folder was changed, the app still runs from the old one. The new version's Start Menu entry
+        // would only bring that one forward.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: @"$env:FAKE_OTHER_FROM = 'D:\Old\CodeSwitchX\CodeSwitchX.exe'");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        var lines = Lines(result.Output).ToList();
+        lines.FindIndex(l => l.Contains(@"still runs from D:\Old\CodeSwitchX\CodeSwitchX.exe")).ShouldBeGreaterThan(lines.FindIndex(l => l.Contains("Build complete")));
+    }
+
+    [Fact]
+    public void A_dead_link_that_cannot_be_removed_is_named()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        Directory.Delete(repo.VersionFolder("0.1.0.10"), recursive: true);
+
+        var result = repo.Build("-NoBump", before: "$env:FAKE_LINK_STAYS = '1'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain($"Could not remove the link {repo.CurrentLink}");
+        result.Output.ShouldContain("build.ps1 -NoBump");
+    }
+
+    [Theory]
+    [InlineData("CodeSwitchX")]
+    [InlineData("CodeSwitchX-478")]
+    public void A_clone_under_the_stable_root_is_not_the_stable_build(string name)
+    {
+        // With a root such as D:\Repos the current link's place is taken by a clone of this repo, or a worktree has a
+        // version folder's name. The Debug build running from there was found as "the stable build", to be closed.
+        using var temp = new TempFolder();
+        var clone = Directory.CreateDirectory(Path.Combine(temp.Path, name, "bin")).FullName;
+        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(clone, "CodeSwitchX.exe"));
+        var start = new ProcessStartInfo(Path.Combine(clone, "CodeSwitchX.exe"), "-n 120 127.0.0.1")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var app = Process.Start(start)!;
+        try
+        {
+            var result = Pwsh.RunCommon(
+                $"(Get-AppProcess '{clone}').ProcessId; 'by folder'; (Get-AppProcess -AnyVersion -InstallRoot '{temp.Path}').ProcessId; 'by root'");
+
+            Lines(result.Output).ShouldBe([app.Id.ToString(), "by folder", "by root"]);
+        }
+        finally
+        {
+            app.Kill();
+            app.WaitForExit();
+        }
+    }
+
+    [Fact]
+    public void Untracked_files_are_asked_for_whatever_git_is_set_to()
+    {
+        // status.showUntrackedFiles=no hides a new file that was never added, and the SDK builds it all the same.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+
+        repo.Calls.ShouldContain("git status --porcelain --untracked-files=normal");
+    }
+
+    [Fact]
     public void A_build_the_running_version_would_not_close_for_is_rebuilt_by_the_next_run()
     {
         // Published, but the running CodeSwitchX did not close: nothing was made current and the version
@@ -810,15 +1264,38 @@ public class BuildScriptTests
             Outside = Directory.CreateDirectory(Path.Combine(_temp.Path, "builds")).FullName;
             var scripts = Directory.CreateDirectory(Path.Combine(Repo, "scripts")).FullName;
             File.Copy(Path.Combine(Pwsh.ScriptsFolder, "build.ps1"), Path.Combine(scripts, "build.ps1"));
-            File.WriteAllText(
-                Path.Combine(scripts, "_common.ps1"),
-                File.ReadAllText(Path.Combine(Pwsh.ScriptsFolder, "_common.ps1")) + Fakes);
+            File.Copy(Path.Combine(Pwsh.ScriptsFolder, "stop.ps1"), Path.Combine(scripts, "stop.ps1"));
+            // The root is put in where the script names its default, so what the script makes of it runs too. The variable
+            // gets a name of this test's own: on a PC that has the real one set, the build would go to the real stable root.
+            var common = Replaced(File.ReadAllText(Path.Combine(Pwsh.ScriptsFolder, "_common.ps1")), @"= 'E:\StableVersion'", $"= '{Root}'");
+            common = Replaced(common, "= 'STABLE_VERSION_ROOT'", $"= '{RootVariable}'");
+            // What is saved for the user is stood in for: a test must not write to this PC's own environment variables.
+            common = Replaced(common, "[Environment]::GetEnvironmentVariable($Variable, 'User')", "[Environment]::GetEnvironmentVariable(\"saved_$Variable\")");
+            File.WriteAllText(Path.Combine(scripts, "_common.ps1"), common + Fakes);
             var project = Directory.CreateDirectory(Path.Combine(Repo, "src", "CodeSwitchX.UI")).FullName;
             File.WriteAllText(Path.Combine(project, "CodeSwitchX.UI.csproj"), "<Project />");
             Version = version;
         }
 
-        private string Repo => Path.Combine(_temp.Path, "repo");
+        /// <summary>The environment variable this repo's scripts read the stable root from.</summary>
+        public string RootVariable { get; } = "CSX_TEST_ROOT_" + Guid.NewGuid().ToString("N");
+
+        /// <summary>Looks for running CodeSwitchX processes for real. Nothing is closed for real: Stop-AppProcess stays the fake.</summary>
+        public bool RealProcessLookup { get; init; }
+
+        private string Lookup => RealProcessLookup ? "$env:REAL_PROCESS_LOOKUP = '1'\n" : "";
+
+        /// <summary>For a run's "before": the user has this stable root saved.</summary>
+        public string SavedRoot(string folder) => $"$env:saved_{RootVariable} = '{folder}'";
+
+        /// <summary>A default this test could not take out would be the real stable root: no build then.</summary>
+        private static string Replaced(string text, string old, string replacement)
+        {
+            Regex.Count(text, Regex.Escape(old)).ShouldBe(1, $"_common.ps1 no longer says {old}");
+            return text.Replace(old, replacement);
+        }
+
+        public string Repo => Path.Combine(_temp.Path, "repo");
 
         private string Log => Path.Combine(_temp.Path, "calls.log");
 
@@ -849,7 +1326,15 @@ public class BuildScriptTests
 
         /// <summary>Runs the real build.ps1 against this repo. <paramref name="before"/> sets the fakes' switches.</summary>
         public ScriptResult Build(string arguments = "", string before = "") =>
-            Pwsh.Run($"{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
+            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
+
+        /// <summary>Runs the real stop.ps1 against this repo's stable root.</summary>
+        public ScriptResult Stop(string arguments = "", string before = "") =>
+            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
+
+        /// <summary>Runs <paramref name="command"/> after this repo's _common.ps1.</summary>
+        public ScriptResult RunCommon(string command, string before = "") =>
+            Pwsh.Run($"{before}\n. '{Path.Combine(Repo, "scripts", "_common.ps1")}'\n{command}");
 
         public void Dispose() => _temp.Dispose();
 
@@ -857,28 +1342,38 @@ public class BuildScriptTests
 
 
             # --- test fakes: nothing below reaches outside the test's own folder ---
-            $script:DefaultInstallRoot = '{{Root}}'
             function Write-FakeCall { param([string]$Line) Add-Content -LiteralPath '{{Log}}' -Value $Line }
             function git {
                 $global:LASTEXITCODE = 0
                 $rest = @($args | Select-Object -Skip 2)
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
-                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } else { 'main' } }
-                    'rev-list'  { "0`t0" }
+                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
+                    'status'    { if ($env:FAKE_DIRTY) { '?? src/New.cs' } }
+                    'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
+                    'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }
                     'push'      { if ($env:FAKE_PUSH_FAILS) { $global:LASTEXITCODE = 1 } }
                 }
             }
             function dotnet {
                 $global:LASTEXITCODE = 0
                 if ($args[0] -eq '--version') { return '10.0.0-fake' }
-                Write-FakeCall "dotnet $($args[0]) $(Split-Path -Leaf $args[1])"
+                Write-FakeCall "dotnet $($args[0]) $(Split-Path -Leaf $args[1]) $($args[-1])"
                 $out = $args[[array]::IndexOf($args, '--output') + 1]
                 foreach ($file in $AppExeName, $RelayRelativePath) {
                     New-Item -ItemType File -Path (Join-Path $out $file) -Force | Out-Null
                 }
+                if ($env:FAKE_PUBLISH_FAILS) { $global:LASTEXITCODE = 1 }
             }
             function Write-StartMenuShortcut { param([string]$InstallDir) Write-FakeCall "shortcut $InstallDir"; return 'fake.lnk' }
+            if ($env:FAKE_LINK_STAYS) {
+                function Remove-DirectoryLink {
+                    param([string]$Path)
+                    if ((Split-Path -Leaf $Path) -eq $AppName) { throw 'the link is held' }
+                    [System.IO.Directory]::Delete($Path, $false)
+                }
+            }
+            if (-not $env:REAL_PROCESS_LOOKUP) {
             function Get-AppProcess {
                 param([string]$InstallDir, [switch]$AnyVersion, [string]$InstallRoot)
                 if (-not $env:FAKE_RUNNING_FROM) { return @() }
@@ -886,7 +1381,11 @@ public class BuildScriptTests
                 return @($env:FAKE_RUNNING_FROM -split ';' | ForEach-Object { $id++; [pscustomobject]@{ ProcessId = $id; ExecutablePath = $_ } } |
                     Where-Object { $AnyVersion -or $_.ExecutablePath -ieq (Join-Path (Resolve-FullPath $InstallDir) $AppExeName) })
             }
-            function Get-OtherAppProcess { return @() }
+            function Get-OtherAppProcess {
+                if ($env:FAKE_OTHER_FROM) { return @([pscustomobject]@{ ProcessId = 4299; ExecutablePath = $env:FAKE_OTHER_FROM }) }
+                return @()
+            }
+            }
             function Stop-AppProcess {
                 param($Process)
                 Write-FakeCall "close $($Process.ExecutablePath)"

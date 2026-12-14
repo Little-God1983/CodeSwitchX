@@ -19,11 +19,37 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="ReleaseBranch">The branch the script builds from (<c>$script:ReleaseBranch</c>); null when the file names none.</param>
 /// <param name="MarkerPath">
 /// The install marker the build writes into the current version's folder (#452): <c>&lt;DefaultInstallRoot&gt;\&lt;AppName&gt;\&lt;InstallMarkerName&gt;</c>;
-/// null when the file does not name all three plainly.
+/// null when the file does not name all three plainly. Another folder than the default takes its place where the file names an
+/// environment variable for it (<c>$script:InstallRootVariable</c>) and this PC has that one set (#478).
 /// </param>
-public sealed partial record StableBuildRepo(string RepoPath, string ShortcutName, string? ReleaseBranch = null, string? MarkerPath = null)
+/// <param name="RootProblem">Why no build can go to the install folder (#478), for the greyed entry's tooltip; null when one can.</param>
+/// <param name="CanKeepVersion">The script can build without raising the version (its <c>-NoBump</c> switch, #478): Build asks which it is to be.</param>
+public sealed partial record StableBuildRepo(string RepoPath, string ShortcutName, string? ReleaseBranch = null, string? MarkerPath = null,
+    string? RootProblem = null, bool CanKeepVersion = false)
 {
     public string BuildScript => Path.Combine(RepoPath, "scripts", "build.ps1");
+
+    /// <summary>
+    /// The version <c>Directory.Build.props</c> has now and the one a build that raises it makes (#478), for the question's words; null when
+    /// the file does not hold exactly one plain number. The script works it out for itself.
+    /// </summary>
+    public (string Current, string Next)? Versions()
+    {
+        try
+        {
+            var found = PropsVersion().Matches(File.ReadAllText(Path.Combine(RepoPath, "Directory.Build.props")));
+            if (found.Count != 1 || !Version.TryParse(found[0].Groups["version"].Value.Trim(), out var version) || version.Build < 0)
+            {
+                return null;
+            }
+
+            return (version.ToString(), new Version(version.Major, version.Minor, version.Build, Math.Max(version.Revision, 0) + 1).ToString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Windows' "another program has the file open" and "has part of it locked": a refusal for a moment, not for good.</summary>
     internal const int SharingViolation = unchecked((int)0x80070020), LockViolation = unchecked((int)0x80070021);
@@ -34,13 +60,15 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
     /// moment (an editor or a scanner has the file open) says nothing new: it gives what the last round found there (#425).
     /// </summary>
     /// <param name="known">The scripts the tile's lines had after the last round: what a held file keeps.</param>
-    public static StableBuildRepo? Find(string top, IEnumerable<StableBuildRepo?>? known = null)
+    /// <param name="readVariable">Reads an environment variable the scripts name (#478): <see cref="StableBuildRoot.Read"/> unless a test says otherwise.</param>
+    public static StableBuildRepo? Find(string top, IEnumerable<StableBuildRepo?>? known = null, Func<string, string?>? readVariable = null)
     {
         try
         {
             var scripts = Path.Combine(top, "scripts");
             var common = Path.Combine(scripts, "_common.ps1");
-            if (!File.Exists(Path.Combine(scripts, "build.ps1")) || !File.Exists(common))
+            var build = Path.Combine(scripts, "build.ps1");
+            if (!File.Exists(build) || !File.Exists(common))
             {
                 return null;
             }
@@ -53,7 +81,9 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
                 return null;
             }
 
-            return new StableBuildRepo(top, shortcut, Setting(text, "ReleaseBranch"), MarkerPathOf(text));
+            var (root, rootProblem) = RootOf(text, readVariable ?? StableBuildRoot.Read);
+            return new StableBuildRepo(top, shortcut, Setting(text, "ReleaseBranch"), MarkerPathOf(text, root), rootProblem,
+                NoBumpSwitch().IsMatch(WithoutComments(File.ReadAllText(build))));
         }
         catch (IOException ex) when (ex.HResult is SharingViolation or LockViolation)
         {
@@ -69,13 +99,36 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
     }
 
     /// <summary>
+    /// The folder the scripts install into on this PC (#478), as they work it out themselves: what the environment variable they name says,
+    /// else their default. And why no build can go there. Scripts that name no variable always use the default, so the Settings page cannot
+    /// help them; the words say which of the two it is.
+    /// </summary>
+    private static (string? Root, string? Problem) RootOf(string text, Func<string, string?> readVariable)
+    {
+        var variable = Setting(text, "InstallRootVariable");
+        if ((variable is null ? null : readVariable(variable)) is not { } root)
+        {
+            root = Setting(text, "DefaultInstallRoot");
+        }
+
+        if (root is null || StableBuildRoot.Problem(root) is not { } problem)
+        {
+            return (root, null);
+        }
+
+        return (root, variable is null
+            ? $"Its build script installs to {root}, {problem}"
+            : $"Stable builds go to {root}, {problem} - choose a folder in Settings, Yard");
+    }
+
+    /// <summary>
     /// Where the marker is (#452), from the three settings the scripts make its path of. Only a root that names a drive or a share, a bare
     /// app name and a bare .json file name: the path must not depend on where the app was started, nor lead out of the install folder.
     /// The marker's name is read, not made of the app's: a renamed app may keep its old marker name.
     /// </summary>
-    private static string? MarkerPathOf(string text)
+    private static string? MarkerPathOf(string text, string? root)
     {
-        if (Setting(text, "DefaultInstallRoot") is not { } root || !Path.IsPathFullyQualified(root)
+        if (root is null || !Path.IsPathFullyQualified(root)
             || Setting(text, "AppName") is not { } app || app != Path.GetFileName(app)
             || Setting(text, "InstallMarkerName") is not { } marker || marker != Path.GetFileName(marker)
             || !marker.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -213,6 +266,13 @@ public sealed partial record StableBuildRepo(string RepoPath, string ShortcutNam
     /// <summary><c>$script:Name = 'value'</c> or <c>"value"</c> at a line's start; PowerShell takes the scope in any casing.</summary>
     [GeneratedRegex("""^\s*\$script:(?<name>\w+)\s*=\s*(?:'(?<single>(?:[^']|'')*)'|"(?<double>[^"]*)")""", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex SettingLine();
+
+    /// <summary>The switch in the script's param block: <c>[switch]$NoBump</c>.</summary>
+    [GeneratedRegex(@"\[switch\]\s*\$NoBump\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NoBumpSwitch();
+
+    [GeneratedRegex("<Version>(?<version>[^<]+)</Version>")]
+    private static partial Regex PropsVersion();
 }
 
 /// <summary>The stable build installed now (#452), as its marker says.</summary>
@@ -370,7 +430,7 @@ public sealed record StableBuildRow(string? Title, StableBuildStatus Status, Sta
 /// </summary>
 /// <param name="RepoPath">The entry's repository: what the tile's commands find the entry by at the press.</param>
 /// <param name="Name">What the dialogs call the app.</param>
-/// <param name="BuildName">The Build entry's header: "Build new version", or "Build App" on a tile with several.</param>
+/// <param name="BuildName">The Build entry's header: "Build new version" or "Build stable version", or "Build App" on a tile with several.</param>
 /// <param name="BuildBlock">Why Build is greyed; null when it may start.</param>
 /// <param name="RunName">The Run entry's header, its own or that of the entry on the tile that opens the same shortcut; null for no Run.</param>
 /// <param name="RunBlock">Why Run is greyed; null when the shortcut is there.</param>
@@ -404,6 +464,12 @@ public static class StableBuildCheck
     /// <summary>Null when the build may start; otherwise why not, for the greyed entry's tooltip.</summary>
     public static string? BuildBlock(GitLine line)
     {
+        // First (#478): nothing done in the repository helps where the PC has no place for the build.
+        if (line.StableBuild?.RootProblem is { } problem)
+        {
+            return problem;
+        }
+
         if (line.Branch is null || line.DirtyCount is null)
         {
             return "Git state unknown";
@@ -437,6 +503,22 @@ public static class StableBuildCheck
     }
 }
 
+/// <summary>What the question before a stable build says (#478).</summary>
+/// <param name="Raise">The tick box: raise the version too. Off at first.</param>
+/// <param name="Unticked">What the build does while the box is not ticked.</param>
+public sealed record StableBuildQuestion(string Text, string Detail, string Raise, string Unticked);
+
+public enum StableBuildAnswer
+{
+    Cancel,
+
+    /// <summary>Build under the version the repository has: nothing is committed or pushed.</summary>
+    BuildSameVersion,
+
+    /// <summary>Raise the version, build, commit and push it.</summary>
+    BuildNewVersion,
+}
+
 /// <summary>Starts a stable build in a window of its own, and the installed build through its Start Menu shortcut (#423).</summary>
 public interface IStableBuildLauncher
 {
@@ -446,7 +528,8 @@ public interface IStableBuildLauncher
     bool ShortcutExists(string shortcutPath);
 
     /// <summary>Runs the repository's build.ps1 in a new terminal window that stays open; false when no window could be started.</summary>
-    bool StartBuild(StableBuildRepo repo);
+    /// <param name="keepVersion">Build without raising the version (#478); only for a script that can (<see cref="StableBuildRepo.CanKeepVersion"/>).</param>
+    bool StartBuild(StableBuildRepo repo, bool keepVersion);
 
     /// <summary>Opens the shortcut as Explorer would; false when it could not be opened.</summary>
     bool Run(string shortcutPath);
@@ -462,25 +545,27 @@ public sealed class StableBuildLauncher : IStableBuildLauncher
 
     public bool ShortcutExists(string shortcutPath) => File.Exists(shortcutPath);
 
-    public bool StartBuild(StableBuildRepo repo)
+    public bool StartBuild(StableBuildRepo repo, bool keepVersion)
     {
         var shell = OnPath("pwsh.exe") ? "pwsh.exe" : "powershell.exe";
-        return ShellStart.TryStart(new ProcessStartInfo("wt.exe", TerminalArguments(repo, shell)))
-            || ShellStart.TryStart(new ProcessStartInfo(shell, ShellArguments(repo.BuildScript)) { WorkingDirectory = Path.TrimEndingDirectorySeparator(repo.RepoPath) });
+        return ShellStart.TryStart(new ProcessStartInfo("wt.exe", TerminalArguments(repo, shell, keepVersion)))
+            || ShellStart.TryStart(new ProcessStartInfo(shell, ShellArguments(repo.BuildScript, keepVersion)) { WorkingDirectory = Path.TrimEndingDirectorySeparator(repo.RepoPath) });
     }
 
+    /// <summary>What the shell is given, in Windows Terminal and, on a PC without it, in a console of its own.</summary>
+    internal static string ShellArguments(string script, bool keepVersion) =>
+        $"-NoProfile -ExecutionPolicy Bypass -NoExit -File \"{script}\"{(keepVersion ? " -NoBump" : "")}";
+
     /// <summary>What wt.exe is given: a new window in the repository, running the build there.</summary>
-    internal static string TerminalArguments(StableBuildRepo repo, string shell)
+    internal static string TerminalArguments(StableBuildRepo repo, string shell, bool keepVersion = false)
     {
         // No separator before the closing quote, which would escape it: a drive root goes as "E:\." (E: alone is drive-relative).
         // A bare ; starts wt's next command, so it goes as \; in both paths.
         var folder = Path.TrimEndingDirectorySeparator(repo.RepoPath);
         var quoted = Path.EndsInDirectorySeparator(folder) ? folder + "." : folder;
         // -w new: a window of its own, not a tab in one the user types in, whatever Windows Terminal is set to do.
-        return $"-w new -d \"{quoted.Replace(";", "\\;")}\" {shell} {ShellArguments(repo.BuildScript.Replace(";", "\\;"))}";
+        return $"-w new -d \"{quoted.Replace(";", "\\;")}\" {shell} {ShellArguments(repo.BuildScript.Replace(";", "\\;"), keepVersion)}";
     }
-
-    private static string ShellArguments(string script) => $"-NoProfile -ExecutionPolicy Bypass -NoExit -File \"{script}\"";
 
     public bool Run(string shortcutPath) => ShellStart.TryStart(new ProcessStartInfo(shortcutPath));
 
@@ -525,7 +610,8 @@ public sealed partial class StableBuildEntry
         _dialogs = dialogs;
         _freshLine = freshLine;
         Name = NameOf(line);
-        BuildHeader = named ? $"Build {Name}" : "Build new version";
+        // A script that can keep the version does so unless its question is answered otherwise (#478).
+        BuildHeader = named ? $"Build {Name}" : repo.CanKeepVersion ? "Build stable version" : "Build new version";
         RunHeader = run switch
         {
             StableBuildRun.Plain => "Run",
@@ -569,38 +655,60 @@ public sealed partial class StableBuildEntry
     {
         // The menu's lines can be older than the press (a branch switched a moment ago, #425): the tile's git is read once more, and a
         // block found now is said instead of asking. A read that finds nothing keeps the menu's word; the script checks again anyway.
-        if (await FreshBlockAsync().ConfigureAwait(true) is { } block)
+        var (block, repo) = await FreshAsync().ConfigureAwait(true);
+        if (block is not null)
         {
             _dialogs.Tell($"Not building {Name}: {block}.");
             return;
         }
 
-        if (!_dialogs.Confirm($"Build a new version of {Name}?\n\nThe build script bumps the version, commits and pushes it, and may close the running {Name} and start the new one. Its window shows every step."))
+        var keepVersion = false;
+        if (repo.CanKeepVersion)
+        {
+            var answer = _dialogs.AskBuild(QuestionFor(Name, repo, await Task.Run(repo.Versions).ConfigureAwait(true)));
+            if (answer == StableBuildAnswer.Cancel)
+            {
+                return;
+            }
+
+            keepVersion = answer == StableBuildAnswer.BuildSameVersion;
+        }
+        else if (!_dialogs.Confirm($"Build a new version of {Name}?\n\nThe build script bumps the version, commits and pushes it, and may close the running {Name} and start the new one. Its window shows every step."))
         {
             return;
         }
 
         // Off the UI thread: the launcher looks along PATH, and a folder there on an offline share blocks for about 20 s.
-        if (!await Task.Run(() => _launcher.StartBuild(_repo)).ConfigureAwait(true))
+        if (!await Task.Run(() => _launcher.StartBuild(repo, keepVersion)).ConfigureAwait(true))
         {
             _dialogs.Tell($"Could not start the build of {Name}.");
         }
     }
 
-    /// <summary>Why the repository cannot be built as it stands now; null when it can, or a fresh read found nothing to say.</summary>
-    private async Task<string?> FreshBlockAsync()
+    /// <summary>The question for a script that can build without raising the version (#478).</summary>
+    private static StableBuildQuestion QuestionFor(string name, StableBuildRepo repo, (string Current, string Next)? versions) => new(
+        $"Build the latest {repo.ReleaseBranch ?? "code"} of {name} as its stable version?",
+        $"The build script may close the running {name} and start the new one. Its window shows every step.",
+        versions is { } v ? $"Also raise the version ({v.Current} → {v.Next}), commit and push it" : "Also raise the version, commit and push it",
+        $"Not ticked, the build keeps {(versions is { } now ? $"version {now.Current}" : "the version")}, and nothing is committed or pushed.");
+
+    /// <summary>
+    /// Why the repository cannot be built as it stands now, null when it can or a fresh read found nothing to say; and its scripts as they
+    /// are now, which decide what is asked and how the build is started.
+    /// </summary>
+    private async Task<(string? Block, StableBuildRepo Repo)> FreshAsync()
     {
         if (_freshLine is null || await _freshLine(_line).ConfigureAwait(true) is not { } line)
         {
-            return null;
+            return (null, _repo);
         }
 
         return line switch
         {
             // Not a repository right now (a share gone offline, git gave no state): nothing new either.
-            { IsRepository: false } or { Branch: null } or { DirtyCount: null } => null,
-            { StableBuild: null } => "its build scripts are not there any more",
-            _ => StableBuildCheck.BuildBlock(line),
+            { IsRepository: false } or { Branch: null } or { DirtyCount: null } => (null, _repo),
+            { StableBuild: null } => ("its build scripts are not there any more", _repo),
+            _ => (StableBuildCheck.BuildBlock(line), line.StableBuild),
         };
     }
 

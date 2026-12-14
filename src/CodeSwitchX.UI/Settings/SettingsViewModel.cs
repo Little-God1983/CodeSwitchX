@@ -336,9 +336,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         ChatSettings chats, SpeechSettings speech, SpeechEngines engines, IWhisperModelStore whisper, VoiceStatusViewModel voice, AppPaths paths,
         ClaudeCodePaths claude, IVoiceSamples samples, IUiDispatcher ui, ILogger<SettingsViewModel> logger, ChatHotkeys? shortcuts = null,
         IChatSounds? sounds = null, AudioLevels? levels = null, SoundPicks? picks = null, SoundLibrary? library = null,
-        ISoundFilePicker? soundFiles = null, GitHubPageViewModel? gitHub = null, IdleCompactionSetting? idleCompaction = null)
+        ISoundFilePicker? soundFiles = null, GitHubPageViewModel? gitHub = null, IdleCompactionSetting? idleCompaction = null,
+        StableBuildsFolderViewModel? stableBuilds = null)
     {
         GitHub = gitHub;
+        StableBuilds = stableBuilds;
         _sounds = sounds;
         _library = library ?? new SoundLibrary(null);
         _picks = picks ?? new SoundPicks(_library);
@@ -391,6 +393,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The GitHub page: each account's browser.</summary>
     public GitHubPageViewModel? GitHub { get; }
+
+    /// <summary>The Yard page's folder for stable builds (#478).</summary>
+    public StableBuildsFolderViewModel? StableBuilds { get; }
 
     /// <summary>The GitHub page reads the accounts each time it is opened, so a new login shows up by itself.</summary>
     partial void OnSelectedPageChanged(SettingsPageItem value)
@@ -671,6 +676,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => "Not installed. Tile states fall back to transcript inference.",
         };
         ShowIdleCompaction();
+        _ = StableBuilds?.LoadAsync(); // off the UI thread, and it handles its own failures
     }
 
     /// <summary>
