@@ -798,15 +798,18 @@ public class BuildScriptTests
 
     [Theory]
     [InlineData("StableVersion", "which is not a full path")]
-    [InlineData("D:StableVersion", "which is not a full path")]
+    [InlineData("<missing drive without its backslash>", "which is not a full path")]
     [InlineData("<missing drive>", "this PC cannot open")]
     public void A_stable_root_that_cannot_be_used_stops_before_anything_is_built(string root, string message)
     {
         using var repo = new FakeRepo("0.1.0.10");
-        if (root == "<missing drive>")
+        // Both on a drive that is not there: with a check gone, D:StableVersion was built into the real D:\StableVersion.
+        root = root switch
         {
-            root = MissingDrive() + "StableVersion";
-        }
+            "<missing drive>" => MissingDrive() + "StableVersion",
+            "<missing drive without its backslash>" => MissingDrive()[..2] + "StableVersion",
+            _ => root,
+        };
 
         var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
 
