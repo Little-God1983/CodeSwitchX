@@ -12,7 +12,8 @@
     install root is closed, whichever folder it was started from.
 
 .PARAMETER InstallRoot
-    Where build.ps1 put the versioned folders. Defaults to E:\StableVersion.
+    Where build.ps1 put the versioned folders. Defaults to the folder the user environment variable
+    STABLE_VERSION_ROOT names, else E:\StableVersion.
 
 .EXAMPLE
     .\scripts\stop.ps1
@@ -25,6 +26,7 @@ param(
 
 . (Join-Path $PSScriptRoot '_common.ps1')
 
+Assert-StableRootSetting
 if (-not $InstallRoot) { $InstallRoot = $DefaultInstallRoot }
 $InstallRoot = Resolve-FullPath $InstallRoot
 

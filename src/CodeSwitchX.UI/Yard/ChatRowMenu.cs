@@ -35,15 +35,35 @@ public interface IYardDialogs
     /// <summary>Asks a yes-or-no question; whether the user said yes.</summary>
     bool Confirm(string question);
 
+    /// <summary>Asks whether a stable build starts, and whether it raises the version (#478).</summary>
+    StableBuildAnswer AskBuild(StableBuildQuestion question);
+
     /// <summary>Tells the user what went wrong.</summary>
     void Tell(string message);
 }
 
-/// <summary>Message boxes over the app's window.</summary>
+/// <summary>Message boxes, and the stable build's own window, over the app's window.</summary>
 public sealed class YardDialogs : IYardDialogs
 {
     public bool Confirm(string question) =>
         Show(question, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+
+    public StableBuildAnswer AskBuild(StableBuildQuestion question)
+    {
+        var window = new StableBuildWindow(question);
+        if (Application.Current?.MainWindow is { IsLoaded: true, IsVisible: true } owner && owner.WindowState != WindowState.Minimized)
+        {
+            window.Owner = owner;
+        }
+        else
+        {
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            window.ShowInTaskbar = true;
+        }
+
+        window.ShowDialog();
+        return window.Answer;
+    }
 
     public void Tell(string message) => Show(message, MessageBoxButton.OK, MessageBoxImage.Warning);
 

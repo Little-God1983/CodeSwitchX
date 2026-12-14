@@ -135,6 +135,8 @@ public sealed class ChatRowMenuTests
         public List<string> Asked { get; } = [];
         public List<string> Told { get; } = [];
 
+        public StableBuildAnswer AskBuild(StableBuildQuestion question) => throw new NotSupportedException("a chat row builds nothing");
+
         public bool Confirm(string question)
         {
             Asked.Add(question);

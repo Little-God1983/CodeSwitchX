@@ -233,6 +233,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
                 Raven.CatchUp = Settings.RavenCatchUp;
             }
         };
+        if (Settings.StableBuilds is { } stableBuilds)
+        {
+            // Another folder for the stable builds (#478): the tiles look for the installed versions there at once, not a round later.
+            stableBuilds.Changed += () => _ = Yard.RefreshGitAsync(CancellationToken.None);
+        }
+
         // The chips show what a chat Raven starts runs with; Settings holds it, and Raven changes it there by voice.
         ShowChatDefaults();
         Settings.PropertyChanged += (_, e) =>

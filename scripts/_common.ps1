@@ -22,6 +22,9 @@ $script:UiProject = Join-Path $RepoRoot 'src\CodeSwitchX.UI\CodeSwitchX.UI.cspro
 # and a Debug build share one database without any link, and an install folder holds program files only.
 $script:AppName            = 'CodeSwitchX'
 $script:DefaultInstallRoot = 'E:\StableVersion'
+# The user environment variable that names another stable root on this PC, for all the apps' scripts at once (#478).
+# CodeSwitchX sets it in Settings > Yard, and its Yard reads this line and the one above as plain text.
+$script:InstallRootVariable = 'STABLE_VERSION_ROOT'
 $script:ReleaseBranch      = 'main'
 $script:PropsPath          = Join-Path $RepoRoot 'Directory.Build.props'
 $script:AppExeName         = 'CodeSwitchX.exe'
@@ -44,6 +47,39 @@ function Fail {
     foreach ($hint in $Hints) { Write-Host "        $hint" -ForegroundColor Yellow }
     Write-Host ""
     exit 1
+}
+
+# The stable root of this PC: what the user environment variable says, else the default. The saved value is asked
+# first: a terminal or an app that was open before it changed still hands its old copy down to this script.
+function Get-StableRoot {
+    param([string]$Variable, [string]$Default)
+    foreach ($value in [Environment]::GetEnvironmentVariable($Variable, 'User'), [Environment]::GetEnvironmentVariable($Variable)) {
+        if ("$value".Trim()) { return "$value".Trim() }
+    }
+    return $Default
+}
+$script:DefaultInstallRoot = Get-StableRoot $InstallRootVariable $DefaultInstallRoot
+
+# A variable that names no full path would mean another folder for every folder the script is run from. Asked by
+# build.ps1 and stop.ps1, not while this file loads: an exit in a dot-sourced file need not end the script.
+function Assert-StableRootSetting {
+    if ($DefaultInstallRoot -match '^([A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { return }
+    Fail "The environment variable $InstallRootVariable says '$DefaultInstallRoot', which is not a full path." @(
+        "Set it to a folder such as D:\StableVersion: in CodeSwitchX under Settings > Yard, or with",
+        "  [Environment]::SetEnvironmentVariable('$InstallRootVariable', 'D:\StableVersion', 'User')"
+    )
+}
+
+# Before anything is built: a root on a drive or a share this PC does not have fails at the first folder it needs.
+function Assert-InstallRootReachable {
+    param([string]$InstallRoot)
+    $top = [System.IO.Path]::GetPathRoot($InstallRoot)
+    if (Test-Path -LiteralPath $top) { return }
+    Fail "Stable builds go to $InstallRoot, and this PC cannot open $top." @(
+        "Choose another folder for this PC: in CodeSwitchX under Settings > Yard, or with",
+        "  [Environment]::SetEnvironmentVariable('$InstallRootVariable', 'D:\StableVersion', 'User')",
+        "Nothing was built."
+    )
 }
 
 # Absolute path, with no requirement that it already exists.
@@ -366,18 +402,51 @@ function Test-InstallCurrent {
     return (Test-SamePath $target $InstallDir)
 }
 
+# True for a version that is installed: its program is there, and it was made current. The marker says so, or the
+# link itself, for a run that died between moving the link and marking the folder. The program is asked for because the
+# link outlives a folder deleted by hand: without it, a version that is gone was refused as "already published" (#477).
+function Test-StableInstalled {
+    param([string]$InstallDir)
+    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $AppExeName) -PathType Leaf)) { return $false }
+    return (Test-InstallComplete $InstallDir) -or (Test-InstallCurrent $InstallDir)
+}
+
+# Takes the current link away when it points at this folder and the version is not installed there any more. It opens
+# nothing as it is, and left in place it would make a rebuild that stops half-way count as installed (#477).
+function Remove-DeadCurrentLink {
+    param([string]$InstallDir)
+    if (-not (Test-InstallCurrent $InstallDir) -or (Test-StableInstalled $InstallDir)) { return }
+    Remove-DirectoryLink (Get-CurrentLinkPath (Split-Path -Parent $InstallDir))
+}
+
+# The folder for a build under a version that may be installed already (-NoBump, #478): the version's own folder, else
+# the first of <folder>-2, <folder>-3, ... that nothing is installed in, nobody runs from, and no one else's files are in.
+# A folder an interrupted build left is free: build.ps1 cleans it.
+function Get-FreeVersionedInstallDir {
+    param([string]$InstallRoot, [string]$Version)
+    $first = Get-VersionedInstallDir -InstallRoot $InstallRoot -Version $Version
+    $dir = $first
+    $number = 1
+    while ((Test-StableInstalled $dir) -or
+        ((Test-DirectoryHasContent $dir) -and -not (Test-OurInstall $dir)) -or
+        (@(Get-AppProcess $dir).Count -gt 0)) {
+        $number++
+        $dir = "$first-$number"
+    }
+    return $dir
+}
+
 # A stable build never republishes over a version folder that was made current. The current link and
 # the Start Menu shortcut move to the new folder before the bump is committed and pushed, so a bump
 # that is then lost hands out the same number again - and its folder is the one the shortcut opens,
 # with CodeSwitchX running from it. Cleaning it would delete every file the running app has not
-# locked. Both signs are asked, the marker and the link itself, so a run that died between moving
-# the link and marking the folder is still caught. A folder that never became current - an
+# locked. A folder that never became current - an
 # interrupted publish, a running CodeSwitchX that would not close - is neither, so build.ps1 still
 # cleans that one; unless somebody started CodeSwitchX from it by hand, in which case the clean
 # would stop at the locked exe with half the folder gone.
 function Assert-StableTargetFree {
     param([string]$InstallDir, [string]$Version, [string]$Current)
-    if ((Test-InstallComplete $InstallDir) -or (Test-InstallCurrent $InstallDir)) {
+    if (Test-StableInstalled $InstallDir) {
         Fail "$Version is already published in $InstallDir." @(
             "A finished stable folder is never republished over - it may be the version running right now.",
             "Directory.Build.props still says $Current, so the bump of the run that built it never reached origin.",
@@ -585,8 +654,8 @@ function Assert-ReleaseReady {
     # not, so a new file that was never added would go into a build stamped with a commit that
     # does not contain it. bin\, obj\ and the like are ignored, so they never show up here.
     # The exit code decides, not the output: a git that fails here prints nothing to stdout, and
-    # nothing reads as "no changes".
-    $dirty = @(Invoke-Git @('status', '--porcelain') -Quiet)
+    # nothing reads as "no changes". The switch is given because git's own setting can hide untracked files.
+    $dirty = @(Invoke-Git @('status', '--porcelain', '--untracked-files=normal') -Quiet)
     if ($LASTEXITCODE -ne 0) {
         Fail "git status failed (exit code $LASTEXITCODE), so the working tree could not be checked." @(
             "Run git status yourself to see why - a damaged index or a safe.directory refusal are the usual causes."

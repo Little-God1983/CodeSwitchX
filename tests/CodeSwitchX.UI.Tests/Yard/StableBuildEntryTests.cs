@@ -90,6 +90,66 @@ public class StableBuildEntryTests : IDisposable
         _launcher.Built.ShouldBeEmpty();
     }
 
+    /// <summary>A repository on main whose scripts can keep the version (#478), at version 0.1.0.54.</summary>
+    private string RepoThatCanKeepItsVersion()
+    {
+        var root = RepoOn("main");
+        File.WriteAllText(Path.Combine(root, "scripts", "build.ps1"), "param([switch]$NoBump)");
+        File.WriteAllText(Path.Combine(root, "Directory.Build.props"), "<Project><PropertyGroup><Version>0.1.0.54</Version></PropertyGroup></Project>");
+        return root;
+    }
+
+    [Theory]
+    [InlineData(StableBuildAnswer.BuildSameVersion, true)]
+    [InlineData(StableBuildAnswer.BuildNewVersion, false)]
+    public async Task Build_raises_the_version_only_when_the_user_says_so(StableBuildAnswer answer, bool keepsVersion)
+    {
+        // The entry was made before the scripts could keep the version; the press reads them again and goes by that (#478).
+        var root = RepoThatCanKeepItsVersion();
+        var tile = Tile(root, (_, _, _) => Task.FromResult<string?>(string.Empty));
+        tile.ShowGit([Line(root)]);
+        _dialogs.BuildAnswer = answer;
+
+        await tile.StableBuildEntries()[0].BuildCommand.ExecuteAsync(null);
+
+        var question = _dialogs.AskedToBuild.ShouldHaveSingleItem();
+        question.Raise.ShouldBe("Also raise the version (0.1.0.54 → 0.1.0.55), commit and push it");
+        question.Unticked.ShouldBe("Not ticked, the build keeps version 0.1.0.54, and nothing is committed or pushed.");
+        _dialogs.Asked.ShouldBeEmpty("one question, not two");
+        _launcher.Built.ShouldBe([root]);
+        _launcher.BuiltSameVersion.ShouldBe(keepsVersion ? [root] : []);
+    }
+
+    [Fact]
+    public async Task Build_starts_nothing_when_its_question_is_cancelled()
+    {
+        var root = RepoThatCanKeepItsVersion();
+        var tile = Tile(root, (_, _, _) => Task.FromResult<string?>(string.Empty));
+        tile.ShowGit([Line(root)]);
+        _dialogs.BuildAnswer = StableBuildAnswer.Cancel;
+
+        await tile.StableBuildEntries()[0].BuildCommand.ExecuteAsync(null);
+
+        _dialogs.AskedToBuild.ShouldHaveSingleItem();
+        _launcher.Built.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Build_of_a_script_that_always_raises_the_version_asks_as_before()
+    {
+        // An app whose script has no -NoBump yet would stop at the switch (#478).
+        var root = RepoOn("main");
+        var tile = Tile(root, (_, _, _) => Task.FromResult<string?>(string.Empty));
+        tile.ShowGit([Line(root)]);
+
+        await tile.StableBuildEntries()[0].BuildCommand.ExecuteAsync(null);
+
+        _dialogs.AskedToBuild.ShouldBeEmpty();
+        _dialogs.Asked.ShouldHaveSingleItem().ShouldContain("bumps the version, commits and pushes it");
+        _launcher.Built.ShouldBe([root]);
+        _launcher.BuiltSameVersion.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Build_goes_by_the_menu_when_git_gives_no_state_at_the_press()
     {
@@ -576,10 +636,18 @@ public class StableBuildEntryTests : IDisposable
         /// <summary>When set, a build waits for it (at most 2 s): a build started on the caller's thread would hold the caller that long.</summary>
         public ManualResetEventSlim? Gate { get; set; }
 
-        public bool StartBuild(StableBuildRepo repo)
+        /// <summary>The builds that were told to keep the version (#478).</summary>
+        public List<string> BuiltSameVersion { get; } = [];
+
+        public bool StartBuild(StableBuildRepo repo, bool keepVersion)
         {
             Gate?.Wait(TimeSpan.FromSeconds(2));
             Built.Add(repo.RepoPath);
+            if (keepVersion)
+            {
+                BuiltSameVersion.Add(repo.RepoPath);
+            }
+
             return Starts;
         }
 
@@ -600,6 +668,15 @@ public class StableBuildEntryTests : IDisposable
         {
             Asked.Add(question);
             return Answer;
+        }
+
+        public StableBuildAnswer BuildAnswer { get; set; } = StableBuildAnswer.BuildSameVersion;
+        public List<StableBuildQuestion> AskedToBuild { get; } = [];
+
+        public StableBuildAnswer AskBuild(StableBuildQuestion question)
+        {
+            AskedToBuild.Add(question);
+            return BuildAnswer;
         }
 
         public void Tell(string message) => Told.Add(message);

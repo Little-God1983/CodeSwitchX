@@ -34,6 +34,131 @@ public class StableBuildTests : IDisposable
 
     private const string Common = "$script:DefaultInstallRoot = 'E:\\StableVersion'\r\n$script:ReleaseBranch = 'main'\r\n$script:ShortcutName       = 'Some App.lnk'\r\n";
 
+    /// <summary>Scripts that take their folder from an environment variable of this test's own, so the PC's real one says nothing here (#478).</summary>
+    private (string Repo, string Variable) RepoWithRootVariable(string defaultRoot = @"E:\StableVersion", string build = "# build")
+    {
+        var variable = "CSX_TEST_ROOT_" + Guid.NewGuid().ToString("N");
+        return (Repo(("build.ps1", build), ("_common.ps1",
+            $"$script:AppName = 'App'\n$script:DefaultInstallRoot = '{defaultRoot}'\n$script:InstallRootVariable = '{variable}'\n" +
+            "$script:ShortcutName = 'App.lnk'\n$script:InstallMarkerName = 'app-install.json'\n" +
+            "$script:DefaultInstallRoot = Get-StableRoot $InstallRootVariable $DefaultInstallRoot\n")), variable);
+    }
+
+    /// <summary>A drive letter this PC has nothing on; skips the test when all are taken.</summary>
+    private static string MissingDrive()
+    {
+        var letter = "QWYZXVUTSRPONMLKJ".FirstOrDefault(l => !Directory.Exists($@"{l}:\"));
+        if (letter == default)
+        {
+            Assert.Skip("every drive letter is taken");
+        }
+
+        return $@"{letter}:\";
+    }
+
+    [Fact]
+    public void The_marker_is_looked_for_in_the_folder_the_environment_variable_names()
+    {
+        // As the script does it (#478): the variable when it says something, else the default of the script.
+        var (repo, variable) = RepoWithRootVariable(_root);
+        StableBuildRepo.Find(repo).ShouldNotBeNull().MarkerPath.ShouldBe(Path.Combine(_root, "App", "app-install.json"));
+
+        var mine = Path.Combine(_root, "mine");
+        Environment.SetEnvironmentVariable(variable, $" {mine} ");
+        try
+        {
+            var found = StableBuildRepo.Find(repo).ShouldNotBeNull();
+
+            found.MarkerPath.ShouldBe(Path.Combine(mine, "App", "app-install.json"));
+            found.RootProblem.ShouldBeNull("the script makes the folder; only its drive has to be there");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    [Fact]
+    public void A_stable_root_on_a_drive_this_PC_has_not_greys_Build_and_says_where_to_change_it()
+    {
+        var drive = MissingDrive();
+        var (repo, _) = RepoWithRootVariable(drive + "StableVersion");
+
+        var found = StableBuildRepo.Find(repo).ShouldNotBeNull();
+
+        StableBuildCheck.BuildBlock(Line("feature/x", 3) with { StableBuild = found })
+            .ShouldBe($"Stable builds go to {drive}StableVersion, which this PC cannot open - choose a folder in Settings, Yard", "the branch and the changes can wait");
+    }
+
+    [Fact]
+    public void Scripts_that_know_no_variable_say_that_they_always_install_there()
+    {
+        // The Settings page would not help them (#478).
+        var drive = MissingDrive();
+        var repo = Repo(("build.ps1", "# build"), ("_common.ps1", Common.Replace(@"E:\", drive)));
+
+        StableBuildRepo.Find(repo).ShouldNotBeNull().RootProblem.ShouldBe($"Its build script installs to {drive}StableVersion, which this PC cannot open");
+    }
+
+    [Fact]
+    public void An_environment_variable_without_a_full_path_is_a_problem_not_a_folder()
+    {
+        var (repo, variable) = RepoWithRootVariable();
+        Environment.SetEnvironmentVariable(variable, "StableVersion");
+        try
+        {
+            var found = StableBuildRepo.Find(repo).ShouldNotBeNull();
+
+            found.MarkerPath.ShouldBeNull();
+            found.RootProblem.ShouldBe("Stable builds go to StableVersion, which is not a full path - choose a folder in Settings, Yard");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    [Theory]
+    [InlineData("param(\n    [string]$Part,\n    [switch]$NoBump\n)", true)]
+    [InlineData("param([Switch] $nobump)", true)]
+    [InlineData("<#\n.PARAMETER NoBump\n    [switch]$NoBump\n#>\nparam([string]$Part)", false)]
+    [InlineData("param([switch]$NoBumpers)", false)]
+    public void A_script_can_keep_the_version_when_it_takes_the_switch(string build, bool can)
+    {
+        StableBuildRepo.Find(RepoWithRootVariable(build: build).Repo).ShouldNotBeNull().CanKeepVersion.ShouldBe(can);
+    }
+
+    [Theory]
+    [InlineData("<Version>0.1.0.54</Version>", "0.1.0.54", "0.1.0.55")]
+    [InlineData("<Version> 0.1.0 </Version>", "0.1.0", "0.1.0.1")]
+    [InlineData("<Version>0.1</Version>", null, null)]
+    [InlineData("<Version>0.1.0-beta</Version>", null, null)]
+    [InlineData("<Version>0.1.0</Version><Version>0.2.0</Version>", null, null)]
+    [InlineData(null, null, null)]
+    public void The_question_names_the_version_now_and_the_next(string? props, string? current, string? next)
+    {
+        var repo = Repo(("build.ps1", "# build"));
+        if (props is not null)
+        {
+            File.WriteAllText(Path.Combine(repo, "Directory.Build.props"), $"<Project>{props}</Project>");
+        }
+
+        var versions = new StableBuildRepo(repo, "App.lnk").Versions();
+
+        versions?.Current.ShouldBe(current);
+        versions?.Next.ShouldBe(next);
+        versions.HasValue.ShouldBe(current is not null);
+    }
+
+    [Fact]
+    public void The_build_is_told_to_keep_the_version()
+    {
+        var repo = new StableBuildRepo(@"E:\Repos\App", "App.lnk");
+
+        StableBuildLauncher.TerminalArguments(repo, "pwsh.exe", keepVersion: true).ShouldEndWith(@"-File ""E:\Repos\App\scripts\build.ps1"" -NoBump");
+        StableBuildLauncher.TerminalArguments(repo, "pwsh.exe").ShouldEndWith(@"-File ""E:\Repos\App\scripts\build.ps1""");
+    }
+
     private static GitLine Line(string? branch, int? dirty, string? release = null) =>
         new(null, branch, dirty, StableBuild: new StableBuildRepo(@"c:\repo\app", "App.lnk", release));
 

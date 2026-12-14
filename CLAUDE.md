@@ -21,7 +21,7 @@ Load it before writing C#/XAML here.
 | `src/CodeSwitchX.UI` | WPF app (`CodeSwitchX.exe`): App/DI, views and ViewModels per feature folder. |
 | `tests/<Project>.Tests` | One xUnit v3 project per `src` project; `tests/Shared` is compiled into all of them. |
 | `vscode-companion/` | JS VS Code extension, embedded into Hosting as resources and packed at run time. |
-| `scripts/build.ps1` | The **stable build**: bumps `<Version>`, publishes to `E:\StableVersion`, commits and pushes. Only run when asked. |
+| `scripts/build.ps1` | The **stable build**: bumps `<Version>`, publishes to `E:\StableVersion` (or the folder in the user environment variable `STABLE_VERSION_ROOT`), commits and pushes. `-NoBump`: same build, no version change, no commit, no push. Only run when asked. |
 
 ## Build and test
 

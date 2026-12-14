@@ -16,14 +16,23 @@
     That only happens from a clean main that is level with origin. On any other branch the script
     stops before building anything; give it -InstallDir for a build that goes somewhere else.
 
+    E:\StableVersion is the default. A PC without that drive names another folder in the user environment
+    variable STABLE_VERSION_ROOT, which CodeSwitchX sets under Settings > Yard.
+
 .PARAMETER Part
     Which part of the version to increase: major, minor, patch or build. Defaults to build, the
     everyday "another build of the same release" case: 0.1.0 -> 0.1.0.1 -> 0.1.0.2. A release
     bump zeroes everything to its right and drops the fourth part: 0.1.0.2 -Part minor -> 0.2.0.
 
+.PARAMETER NoBump
+    Build the latest main under the version it has: no new version, no commit, no push. Every check
+    stays. When that version is installed already, the build goes into the next free folder beside it
+    (CodeSwitchX-0.1.0.3-2) and becomes the current one. The Yard's Build button uses this unless its
+    box is ticked.
+
 .PARAMETER InstallRoot
-    Where the versioned folders and the current link go. Defaults to E:\StableVersion. stop.ps1
-    takes the same switch.
+    Where the versioned folders and the current link go. Defaults to the folder STABLE_VERSION_ROOT
+    names, else E:\StableVersion. stop.ps1 takes the same switch.
 
 .PARAMETER InstallDir
     A folder of your own for the build instead of a versioned one. Nothing is bumped, committed
@@ -45,6 +54,10 @@
     The next stable version: bump, publish, commit, push.
 
 .EXAMPLE
+    .\scripts\build.ps1 -NoBump
+    The latest main as a stable build under the version it has; nothing is committed or pushed.
+
+.EXAMPLE
     .\scripts\build.ps1 -Part minor
     0.1.0.4 -> 0.2.0, for an actual release rather than another build of one.
 
@@ -56,6 +69,7 @@
 param(
     [ValidateSet('major', 'minor', 'patch', 'build')]
     [string]$Part = 'build',
+    [switch]$NoBump,
     [string]$InstallRoot,
     [string]$InstallDir,
     [switch]$Clean,
@@ -64,17 +78,34 @@ param(
 
 . (Join-Path $PSScriptRoot '_common.ps1')
 
+# Whether a folder was given is asked of the call, not of the value: an empty variable after -InstallDir looks like no
+# -InstallDir at all, and made the real stable build where a test build was wanted (#477). PowerShell has
+# $PSBoundParameters for this, which inside a function would be the function's own.
+foreach ($name in 'InstallDir', 'InstallRoot') {
+    if ($PSBoundParameters.ContainsKey($name) -and -not "$($PSBoundParameters[$name])".Trim()) {
+        Fail "-$name is empty." @("Give it a folder, or leave it out. Nothing was built.")
+    }
+}
+Assert-StableRootSetting
 if (-not $InstallRoot) { $InstallRoot = $DefaultInstallRoot }
 $InstallRoot = Resolve-FullPath $InstallRoot
 
 # Two ways in: no -InstallDir means the next stable version, with everything that entails; an
 # -InstallDir is a one-off build that leaves the repo and the Start Menu alone.
-$stable = -not $InstallDir
+$stable = -not $PSBoundParameters.ContainsKey('InstallDir')
 if (-not $stable) { $InstallDir = Resolve-FullPath $InstallDir }
+if ($NoBump -and $PSBoundParameters.ContainsKey('Part')) {
+    Fail "-NoBump and -Part do not go together." @(
+        "-Part says which part of the version to raise, -NoBump leaves the version as it is. Give one of them. Nothing was built."
+    )
+}
+# Only a stable build raises the version, and only without -NoBump.
+$bump = $stable -and -not $NoBump
 
 Write-Host ""
 Write-Host "  CodeSwitchX - Release build" -ForegroundColor White
-if ($stable) { Write-Note "root     $InstallRoot  (next stable version)" }
+if ($bump)       { Write-Note "root     $InstallRoot  (next stable version)" }
+elseif ($stable) { Write-Note "root     $InstallRoot  (stable build, no version bump)" }
 else         { Write-Note "install  $InstallDir  (one-off build, no version bump)" }
 
 # --- preflight ---------------------------------------------------------------------------
@@ -94,13 +125,23 @@ $version = ''
 if ($stable) {
     # Branch, clean tree and origin are checked before a single file is built, so a wrong branch
     # costs seconds, not a publish.
+    Assert-InstallRootReachable $InstallRoot
     Assert-ReleaseReady
-    $version = Get-NextVersion -Current $current -Part $Part
-    $InstallDir = Get-VersionedInstallDir -InstallRoot $InstallRoot -Version $version
-    Assert-StableTargetFree -InstallDir $InstallDir -Version $version -Current $current
-    Write-Ok "version $current -> $version"
-    Write-Note "install  $InstallDir"
-    Write-Note "Directory.Build.props is bumped, committed and pushed only if the publish succeeds"
+    if ($bump) {
+        $version = Get-NextVersion -Current $current -Part $Part
+        $InstallDir = Get-VersionedInstallDir -InstallRoot $InstallRoot -Version $version
+        Assert-StableTargetFree -InstallDir $InstallDir -Version $version -Current $current
+        Write-Ok "version $current -> $version"
+        Write-Note "install  $InstallDir"
+        Write-Note "Directory.Build.props is bumped, committed and pushed only if the publish succeeds"
+    }
+    else {
+        $version = $current
+        $InstallDir = Get-FreeVersionedInstallDir -InstallRoot $InstallRoot -Version $version
+        Write-Ok "version $version, as it is"
+        Write-Note "install  $InstallDir"
+        Write-Note "nothing is committed or pushed"
+    }
     if ($Clean) { Write-Warn "-Clean has nothing to do here: a versioned folder always starts empty" }
 }
 else {
@@ -108,6 +149,7 @@ else {
     $version = Get-OneOffVersion -Current $current -Commit (Get-HeadCommit)
     Write-Ok "version $version"
     if ($NoShortcut) { Write-Note "-NoShortcut is implied: a one-off build never writes the Start Menu shortcut" }
+    if ($NoBump) { Write-Note "-NoBump is implied: a one-off build never raises the version" }
 }
 
 # An install folder inside the repo gets swept up by the next build, and each build then copies the
@@ -189,6 +231,12 @@ function Close-RunningApp {
 $running = @()
 $buildFailedHints = @("Scroll up for the first error - warnings count as errors here (Directory.Build.props).")
 if ($stable) { $buildFailedHints += "Directory.Build.props is untouched, still $current." }
+# What a stop after the publish says about the version: only a build that raises it leaves something to do by hand.
+$notBumped = if ($bump) { ", and the version is not bumped" } else { "" }
+$installedHint = if ($bump) {
+    "$version is installed and current, but the version is not bumped: set <Version> to $version in Directory.Build.props, commit that and push $ReleaseBranch."
+}
+else { "$version is installed and current, in $InstallDir." }
 if (-not $stable) {
     $running = @(Get-AppProcess $InstallDir)
     Close-RunningApp $running
@@ -198,6 +246,7 @@ if (-not $stable) {
 # --- clean -------------------------------------------------------------------------------
 # A versioned folder always starts empty. It can only exist from an earlier run of this exact
 # version that failed after claiming it - the number was not written back, so it comes round again.
+if ($stable) { Remove-DeadCurrentLink $InstallDir }
 if (($stable -or $Clean) -and (Test-DirectoryHasContent $InstallDir)) {
     Write-Step "Cleaning $InstallDir"
 
@@ -260,7 +309,7 @@ if ($stable) {
     $running = @(Get-AppProcess -AnyVersion -InstallRoot $InstallRoot)
     $restartPaths = Get-RestartPath $running
     Close-RunningApp $running @(
-        "$version is published in $InstallDir but not made current, and the version is not bumped.",
+        "$version is published in $InstallDir but not made current$notBumped.",
         "Run the build again once it is closed; it rebuilds $version."
     )
     foreach ($other in (Get-OtherAppProcess -InstallRoot $InstallRoot)) {
@@ -299,12 +348,8 @@ if ($stable) {
     catch {
         $problem = $_.Exception.Message
         $hints = @(Restart-ClosedApp $restartPaths)
-        if ((Test-InstallComplete $InstallDir) -or (Test-InstallCurrent $InstallDir)) {
-            $hints += "$version is installed and current, but the version is not bumped: set <Version> to $version in Directory.Build.props, commit that and push $ReleaseBranch."
-        }
-        else {
-            $hints += "$version is published in $InstallDir but not made current, and the version is not bumped. Run the build again; it rebuilds $version."
-        }
+        if (Test-StableInstalled $InstallDir) { $hints += $installedHint }
+        else { $hints += "$version is published in $InstallDir but not made current$notBumped. Run the build again; it rebuilds $version." }
         Fail "Could not make $version the current version - $problem" $hints
     }
 }
@@ -323,7 +368,7 @@ if ($running.Count -gt 0) {
         $hints = @()
         if ($stable) {
             $hints += @(Restart-ClosedApp $restartPaths)
-            $hints += "$version is installed and current, but the version is not bumped: set <Version> to $version in Directory.Build.props, commit that and push $ReleaseBranch."
+            $hints += $installedHint
         }
         else { $hints += "The build itself is in place. Start it by hand: $exePath" }
         Fail "CodeSwitchX $version did not start - $problem" $hints
@@ -332,7 +377,7 @@ if ($running.Count -gt 0) {
 }
 
 # --- record the version -------------------------------------------------------------------
-if ($stable) {
+if ($bump) {
     Write-Step "Recording version $version"
     Set-PropsVersion $version
     Write-Ok "Directory.Build.props bumped to $version"
@@ -350,7 +395,7 @@ if ($running.Count -eq 0) {
     Write-Host $exePath -ForegroundColor White
 }
 Write-Note "if Settings then reports the Claude Code hooks as outdated, install them again there"
-if ($stable) {
+if ($bump) {
     Write-Note "tag it if this is a release you want on GitHub:  git tag v$version; git push origin v$version"
 }
 Write-Host ""

@@ -1,0 +1,19 @@
+<Window x:Class="CodeSwitchX.UI.Yard.StableBuildWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Stable build" Width="520" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        ShowInTaskbar="False">
+  <!-- #478: a stable build raises the version only when the box is ticked. -->
+  <StackPanel Margin="16">
+    <TextBlock x:Name="Question" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <TextBlock x:Name="Detail" Margin="0,6,0,14" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
+    <CheckBox x:Name="Raise" AutomationProperties.HelpText="{Binding Text, ElementName=Unticked}">
+      <TextBlock x:Name="RaiseText" TextWrapping="Wrap" />
+    </CheckBox>
+    <TextBlock x:Name="Unticked" Margin="0,4,0,16" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="BuildButton" Content="Build" Click="Build" Margin="0,0,8,0" Padding="12,4" IsDefault="True" Style="{DynamicResource AccentButtonStyle}" />
+      <Button Content="Cancel" Padding="12,4" IsCancel="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>
