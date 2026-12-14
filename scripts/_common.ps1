@@ -407,6 +407,12 @@ function Invoke-Dotnet {
     finally { Pop-Location }
 }
 
+# The branch and the commit the repo is on. Asked before and after the publish, which takes minutes: another window can
+# commit or switch branch meanwhile.
+function Get-CheckedOut {
+    return "$("$(Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD') -Quiet)".Trim()) at $(Get-HeadCommit)"
+}
+
 # The short commit of HEAD, or '' when git is missing or this is no checkout.
 function Get-HeadCommit {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return '' }

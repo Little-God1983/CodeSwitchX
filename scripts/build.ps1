@@ -146,6 +146,7 @@ if ($stable) {
     # Branch, clean tree and origin are checked before a single file is built, so a wrong branch
     # costs seconds, not a publish.
     Assert-ReleaseReady
+    $checkedOut = Get-CheckedOut
     Assert-InstallRootUsable $InstallRoot
     if ($bump) {
         $version = Get-NextVersion -Current $current -Part $Part
@@ -341,6 +342,15 @@ Write-Ok "published to $InstallDir"
 # path, and it is only closed now that there is a complete build to start in its place.
 $shortcutDir = $InstallDir
 if ($stable) {
+    # A commit made meanwhile would be pushed along with the version, unseen, and after a switch of branch the version
+    # would be committed there. The build may hold the other code too.
+    $now = Get-CheckedOut
+    if ($now -ne $checkedOut) {
+        Fail "The repo changed while the build ran: it was on $checkedOut, now it is on $now." @(
+            "Nothing was committed or pushed, and the version that was current still is.",
+            "Build again when the repo is back on ${ReleaseBranch} and nobody works in it:  $RunAgain"
+        )
+    }
     $running = @(Get-AppProcess -AnyVersion -InstallRoot $InstallRoot)
     $restartPaths = Get-RestartPath $running
     Close-RunningApp $running @(

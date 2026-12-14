@@ -1003,6 +1003,40 @@ public class BuildScriptTests
         }
     }
 
+    [Theory]
+    [InlineData("$env:FAKE_COMMIT = 'def5678'", "now it is on main at def5678")]
+    [InlineData("$env:FAKE_BRANCH = 'feature/x'", "now it is on feature/x at abc1234")]
+    public void A_repo_that_changed_while_the_build_ran_gets_nothing_pushed(string change, string message)
+    {
+        // Another window commits or switches branch during the minutes of a publish. The commit went out with the version,
+        // and the version landed on the other branch, while the script said it was pushed to main.
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+
+        foreach (var arguments in new[] { "", "-NoBump" })
+        {
+            var result = repo.Build(arguments, before: $"$env:FAKE_DURING_PUBLISH = \"{change.Replace("$", "`$")}\"");
+
+            result.ExitCode.ShouldBe(1, result.Output);
+            result.Output.ShouldContain(message);
+        }
+
+        repo.Version.ShouldBe("0.1.0.10");
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10"));
+        repo.Calls.ShouldNotContain(call => call.StartsWith("git commit") || call.StartsWith("git push") || call.StartsWith("close "));
+    }
+
+    [Fact]
+    public void Only_the_version_is_committed()
+    {
+        // What another window has edited meanwhile stays out of the commit.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        repo.Build().ExitCode.ShouldBe(0);
+
+        repo.Calls.Where(call => call.StartsWith("git commit")).ShouldHaveSingleItem().ShouldEndWith("0.1.0.11 -- Directory.Build.props");
+    }
+
     [Fact]
     public void The_SDK_is_the_one_the_repo_names_wherever_the_build_is_started()
     {
@@ -1477,7 +1511,7 @@ public class BuildScriptTests
                 $rest = @($args | Select-Object -Skip 2)
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
-                    'rev-parse' { if ($rest -contains '--short') { 'abc1234' } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
+                    'rev-parse' { if ($rest -contains '--short') { if ($env:FAKE_COMMIT) { $env:FAKE_COMMIT } else { 'abc1234' } } elseif ($env:FAKE_BRANCH) { $env:FAKE_BRANCH } else { 'main' } }
                     'status'    { if ($env:FAKE_DIRTY) { '?? src/New.cs' } }
                     'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
                     'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }
@@ -1497,6 +1531,7 @@ public class BuildScriptTests
                     New-Item -ItemType File -Path (Join-Path $out $file) -Force | Out-Null
                 }
                 if ($env:FAKE_PUBLISH_FAILS) { $global:LASTEXITCODE = 1 }
+                if ($env:FAKE_DURING_PUBLISH) { Invoke-Expression $env:FAKE_DURING_PUBLISH }
             }
             function Write-StartMenuShortcut { param([string]$InstallDir) Write-FakeCall "shortcut $InstallDir"; return 'fake.lnk' }
             if ($env:FAKE_LINK_STAYS) {
