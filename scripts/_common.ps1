@@ -541,6 +541,17 @@ function Write-InstallMarker {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $InstallDir $InstallMarkerName) -Encoding UTF8
 }
 
+# Marks a version that is current as finished. The run that made it current may have died between moving the link and
+# writing the marker. While the link points at it, that does not matter; once the link moves on, nothing else says that
+# the version is installed, and a -NoBump build would take its folder for a half-built one and clean it.
+function Complete-InstallMarker {
+    param([string]$InstallDir)
+    $marker = Read-InstallMarker $InstallDir
+    if ($null -eq $marker -or $marker.complete -eq $true -or -not (Test-StableInstalled $InstallDir)) { return }
+    $marker | Add-Member -NotePropertyName 'complete' -NotePropertyValue $true -Force
+    $marker | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $InstallDir $InstallMarkerName) -Encoding UTF8
+}
+
 function Test-DirectoryHasContent {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return $false }
@@ -578,6 +589,7 @@ function Set-CurrentLink {
             return $false
         }
         if ((Resolve-FullPath $existingTarget).TrimEnd('\') -ieq $targetPath) { return $true }
+        Complete-InstallMarker $existingTarget
         Remove-DirectoryLink $linkPath
     }
 

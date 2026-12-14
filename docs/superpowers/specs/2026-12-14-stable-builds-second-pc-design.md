@@ -52,6 +52,8 @@ And a build there often only means "give me the latest stable code on this PC": 
 - `Remove-DeadCurrentLink`: takes such a link away before the version is built again. Left in place, it would name a half-built folder.
 - `Get-FreeVersionedInstallDir`: the version's folder, or the first `-2`, `-3`, ... nothing is installed in, nobody runs from, and no one
   else's files are in. The folder of an interrupted build is free.
+- `Complete-InstallMarker`: before the link moves on, the version it pointed at is marked finished. A run that died between moving the link
+  and writing the marker left one that only the link called installed.
 - `git status` gets `--untracked-files=normal`.
 
 `scripts\build.ps1`:

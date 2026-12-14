@@ -584,6 +584,29 @@ public class BuildScriptTests
     }
 
     [Fact]
+    public void A_version_that_was_current_is_not_cleaned_when_its_marker_never_said_finished()
+    {
+        // The run that made it current died before the marker was written. The link says it is installed, until the next
+        // build moves the link on; the one after that took the folder for a half-built one.
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var first = repo.VersionFolder("0.1.0.10");
+        var marker = Path.Combine(first, "codeswitchx-install.json");
+        File.WriteAllText(marker, Regex.Replace(File.ReadAllText(marker), "\"complete\":\\s*true", "\"complete\": false").Replace("abc1234", "def5678"));
+        FakeRepo.IsMarkedComplete(first).ShouldBeFalse();
+        File.WriteAllText(Path.Combine(first, "kept.txt"), "x");
+
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        var result = repo.Build("-NoBump");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        File.Exists(Path.Combine(first, "kept.txt")).ShouldBeTrue();
+        FakeRepo.IsMarkedComplete(first).ShouldBeTrue();
+        File.ReadAllText(marker).ShouldContain("def5678", customMessage: "the rest of the marker stays: the Yard compares by its commit");
+        repo.CurrentLinkTarget.ShouldBe(repo.VersionFolder("0.1.0.10-3"));
+    }
+
+    [Fact]
     public void A_build_without_a_bump_uses_the_folder_an_interrupted_one_left()
     {
         using var repo = new FakeRepo("0.1.0.10");
