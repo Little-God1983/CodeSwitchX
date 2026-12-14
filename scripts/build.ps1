@@ -62,7 +62,7 @@
     0.1.0.4 -> 0.2.0, for an actual release rather than another build of one.
 
 .EXAMPLE
-    .\scripts\build.ps1 -InstallDir E:\Builds\CodeSwitchX-test
+    .\scripts\build.ps1 -InstallDir C:\Builds\CodeSwitchX-test
     Try this branch's build without touching the stable versions, the Start Menu or the repo.
 #>
 [CmdletBinding()]
@@ -101,13 +101,13 @@ if ($NoBump -and $PSBoundParameters.ContainsKey('Part')) {
 }
 # Only a stable build raises the version, and only without -NoBump.
 $bump = $stable -and -not $NoBump
-# How to run this same build again. Said in full wherever the script asks for that: without the switch, the next run
-# would raise the version and push it, which is what -NoBump was given to avoid.
-$again = '.\scripts\build.ps1'
-if ($NoBump) { $again += ' -NoBump' }
-if ($PSBoundParameters.ContainsKey('Part')) { $again += " -Part $Part" }
-if ($PSBoundParameters.ContainsKey('InstallRoot')) { $again += " -InstallRoot '$InstallRoot'" }
-if ($NoShortcut) { $again += ' -NoShortcut' }
+# The switches this build was given, for the messages that ask to run it again (_common.ps1).
+if (-not $stable) { $script:RunAgain += " -InstallDir '$($InstallDir.Replace("'", "''"))'" }
+if ($NoBump) { $script:RunAgain += ' -NoBump' }
+if ($PSBoundParameters.ContainsKey('Part')) { $script:RunAgain += " -Part $Part" }
+if ($PSBoundParameters.ContainsKey('InstallRoot')) { $script:RunAgain += " -InstallRoot '$($InstallRoot.Replace("'", "''"))'" }
+if ($Clean) { $script:RunAgain += ' -Clean' }
+if ($NoShortcut) { $script:RunAgain += ' -NoShortcut' }
 
 Write-Host ""
 Write-Host "  CodeSwitchX - Release build" -ForegroundColor White
@@ -152,6 +152,13 @@ if ($stable) {
     if ($Clean) { Write-Warn "-Clean has nothing to do here: a versioned folder always starts empty" }
 }
 else {
+    $top = [System.IO.Path]::GetPathRoot($InstallDir)
+    if (-not (Test-Path -LiteralPath $top)) {
+        Fail "This PC cannot open $top, so nothing can be built into $InstallDir." @(
+            "Give the test build a folder on a drive that is there, for example:",
+            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
+        )
+    }
     # FileVersion stays numeric, as Windows requires; only the product version carries the stamp.
     $version = Get-OneOffVersion -Current $current -Commit (Get-HeadCommit)
     Write-Ok "version $version"
@@ -176,7 +183,7 @@ if (-not $stable -and @($InstallRoot, $DefaultInstallRoot, $BuiltInInstallRoot |
     Fail "-InstallDir must be outside the stable root ($InstallRoot)." @(
         "That folder holds the stable versions, which only build.ps1 without -InstallDir makes, from main.",
         "Put a one-off build somewhere else, for example:",
-        "  .\scripts\build.ps1 -InstallDir 'E:\Builds\CodeSwitchX-test'"
+        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
     )
 }
 
@@ -189,7 +196,7 @@ if ((Test-DirectoryHasContent $InstallDir) -and -not (Test-OurInstall $InstallDi
     Fail "$InstallDir already holds files that are not $what." @(
         "Not one of them was touched.",
         "Move that folder out of the way (delete it by hand if it is an old test build), or give the build a folder of its own:",
-        "  .\scripts\build.ps1 -InstallDir 'E:\Builds\CodeSwitchX-test'"
+        "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
     )
 }
 
@@ -258,7 +265,7 @@ if ($stable) {
     try { Remove-DeadCurrentLink $InstallDir }
     catch {
         Fail "Could not remove the link $(Get-CurrentLinkPath $InstallRoot), which points at a version that is gone - $($_.Exception.Message)" @(
-            "Delete that link by hand (the link only), then run the build again:  $again"
+            "Delete that link by hand (the link only), then run the build again:  $RunAgain"
         )
     }
 }
@@ -276,7 +283,7 @@ if (($stable -or $Clean) -and (Test-DirectoryHasContent $InstallDir)) {
     try { Remove-InstallFolder $InstallDir }
     catch {
         Fail "Could not clean $InstallDir - $($_.Exception.Message)" @(
-            "Something is probably still holding a file there. Close it and try again."
+            "Something is probably still holding a file there. Close it, then run the build again:  $RunAgain"
         )
     }
     Write-Ok "removed"
@@ -325,9 +332,10 @@ if ($stable) {
     $restartPaths = Get-RestartPath $running
     Close-RunningApp $running @(
         "$version is published in $InstallDir but not made current$notBumped.",
-        "Once it is closed, run the build again; it rebuilds ${version}:  $again"
+        "Once it is closed, run the build again; it rebuilds ${version}:  $RunAgain"
     )
-    foreach ($other in (Get-OtherAppProcess -InstallRoot $InstallRoot)) {
+    $others = @(Get-OtherAppProcess -InstallRoot $InstallRoot)
+    foreach ($other in $others) {
         Write-Warn "another CodeSwitchX runs from $($other.ExecutablePath) (PID $($other.ProcessId)) - left alone"
         Write-Note "while it runs, starting the new version only brings that one forward"
     }
@@ -364,7 +372,7 @@ if ($stable) {
         $problem = $_.Exception.Message
         $hints = @(Restart-ClosedApp $restartPaths)
         if (Test-StableInstalled $InstallDir) { $hints += $installedHint }
-        else { $hints += "$version is published in $InstallDir but not made current$notBumped. Run the build again; it rebuilds ${version}:  $again" }
+        else { $hints += "$version is published in $InstallDir but not made current$notBumped. Run the build again; it rebuilds ${version}:  $RunAgain" }
         Fail "Could not make $version the current version - $problem" $hints
     }
 }
@@ -408,6 +416,13 @@ if ($running.Count -eq 0) {
     if ($stable -and -not $NoShortcut) { Write-Host "  Start it from the Start Menu (CodeSwitchX), or: " -NoNewline }
     else                               { Write-Host "  Start it: " -NoNewline }
     Write-Host $exePath -ForegroundColor White
+}
+# Said once more where it is read: after the stable folder was changed, this is the version from the old one, and the
+# Start Menu entry would seem to open the new build and only bring that one forward.
+if ($stable) {
+    foreach ($other in $others) {
+        Write-Warn "CodeSwitchX still runs from $($other.ExecutablePath) - close that one first, or the new version does not start"
+    }
 }
 Write-Note "if Settings then reports the Claude Code hooks as outdated, install them again there"
 if ($bump) {

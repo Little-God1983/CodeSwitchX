@@ -634,6 +634,8 @@ public class BuildScriptTests
     [InlineData("-NoBump", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
     [InlineData("", "$env:FAKE_CLOSE_RESULT = 'timeout'", ".\\scripts\\build.ps1", true)]
     [InlineData("-Part minor", "$env:FAKE_LINK_FAILS = '1'", ".\\scripts\\build.ps1 -Part minor", true)]
+    [InlineData("-NoBump", "$env:FAKE_BEHIND = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
+    [InlineData("-NoBump", "$env:FAKE_FETCH_FAILS = '1'", ".\\scripts\\build.ps1 -NoBump", false)]
     public void A_build_that_stopped_names_the_command_that_runs_the_same_build_again(string arguments, string failure, string command, bool bumps)
     {
         // Run without its switch, the build that was to keep the version would raise it and push it.
@@ -740,13 +742,7 @@ public class BuildScriptTests
         using var repo = new FakeRepo("0.1.0.10");
         if (root == "<missing drive>")
         {
-            var letter = "QWYZXVUTSRPONMLKJ".FirstOrDefault(l => !Directory.Exists($@"{l}:\"));
-            if (letter == default)
-            {
-                Assert.Skip("every drive letter is taken");
-            }
-
-            root = $@"{letter}:\StableVersion";
+            root = MissingDrive() + "StableVersion";
         }
 
         var result = repo.Build("-NoBump", before: repo.SavedRoot(root));
@@ -800,13 +796,86 @@ public class BuildScriptTests
         repo.Calls.ShouldContain("close " + exe);
     }
 
-    [Fact]
-    public void A_clone_under_the_stable_root_is_not_the_stable_build()
+    [Theory]
+    [InlineData("")]
+    [InlineData("-InstallDir")]
+    public void Stop_works_on_a_PC_without_the_drive_of_the_stable_root(string one)
     {
-        // With a root such as D:\Repos the current link's place is taken by a clone of this repo, and the Debug build
-        // running from it was found as "the stable build", to be closed.
+        // Join-Path fails on a drive that is not there, and stop.ps1 ended with PowerShell's own error. With a test
+        // build's folder given, that build was found and then not closed.
+        using var repo = new FakeRepo("0.1.0.10") { RealProcessLookup = true };
+        var folder = Directory.CreateDirectory(Path.Combine(repo.Outside, "test")).FullName;
+
+        var result = repo.Stop(one.Length > 0 ? $"-InstallDir '{folder}'" : "", before: repo.SavedRoot(MissingDrive() + "StableVersion"));
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        result.Output.ShouldContain("not running");
+        result.Output.ShouldNotContain("Cannot find drive");
+    }
+
+    [Fact]
+    public void A_one_off_build_onto_a_drive_that_is_not_there_says_so()
+    {
+        using var repo = new FakeRepo("0.1.0.10") { RealProcessLookup = true };
+        var drive = MissingDrive();
+
+        var result = repo.Build($"-InstallDir '{drive}Builds\\test'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain($"This PC cannot open {drive}");
+        result.Output.ShouldContain("-InstallDir 'C:");
+        repo.Calls.ShouldNotContain(call => call.StartsWith("dotnet publish"));
+    }
+
+    /// <summary>A drive letter this PC has nothing on; skips the test when all are taken.</summary>
+    private static string MissingDrive()
+    {
+        var letter = "QWYZXVUTSRPONMLKJ".FirstOrDefault(l => !Directory.Exists($@"{l}:\"));
+        if (letter == default)
+        {
+            Assert.Skip("every drive letter is taken");
+        }
+
+        return $@"{letter}:\";
+    }
+
+    [Fact]
+    public void A_build_says_at_its_end_that_another_version_still_runs()
+    {
+        // After the stable folder was changed, the app still runs from the old one. The new version's Start Menu entry
+        // would only bring that one forward.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: @"$env:FAKE_OTHER_FROM = 'D:\Old\CodeSwitchX\CodeSwitchX.exe'");
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        var lines = Lines(result.Output).ToList();
+        lines.FindIndex(l => l.Contains(@"still runs from D:\Old\CodeSwitchX\CodeSwitchX.exe")).ShouldBeGreaterThan(lines.FindIndex(l => l.Contains("Build complete")));
+    }
+
+    [Fact]
+    public void A_dead_link_that_cannot_be_removed_is_named()
+    {
+        using var repo = new FakeRepo("0.1.0.10");
+        repo.Build("-NoBump").ExitCode.ShouldBe(0);
+        Directory.Delete(repo.VersionFolder("0.1.0.10"), recursive: true);
+
+        var result = repo.Build("-NoBump", before: "$env:FAKE_LINK_STAYS = '1'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain($"Could not remove the link {repo.CurrentLink}");
+        result.Output.ShouldContain("build.ps1 -NoBump");
+    }
+
+    [Theory]
+    [InlineData("CodeSwitchX")]
+    [InlineData("CodeSwitchX-478")]
+    public void A_clone_under_the_stable_root_is_not_the_stable_build(string name)
+    {
+        // With a root such as D:\Repos the current link's place is taken by a clone of this repo, or a worktree has a
+        // version folder's name. The Debug build running from there was found as "the stable build", to be closed.
         using var temp = new TempFolder();
-        var clone = Directory.CreateDirectory(Path.Combine(temp.Path, "CodeSwitchX", "bin")).FullName;
+        var clone = Directory.CreateDirectory(Path.Combine(temp.Path, name, "bin")).FullName;
         File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(clone, "CodeSwitchX.exe"));
         var start = new ProcessStartInfo(Path.Combine(clone, "CodeSwitchX.exe"), "-n 120 127.0.0.1")
         {
@@ -1166,6 +1235,11 @@ public class BuildScriptTests
         /// <summary>The environment variable this repo's scripts read the stable root from.</summary>
         public string RootVariable { get; } = "CSX_TEST_ROOT_" + Guid.NewGuid().ToString("N");
 
+        /// <summary>Looks for running CodeSwitchX processes for real. Nothing is closed for real: Stop-AppProcess stays the fake.</summary>
+        public bool RealProcessLookup { get; init; }
+
+        private string Lookup => RealProcessLookup ? "$env:REAL_PROCESS_LOOKUP = '1'\n" : "";
+
         /// <summary>For a run's "before": the user has this stable root saved.</summary>
         public string SavedRoot(string folder) => $"$env:saved_{RootVariable} = '{folder}'";
 
@@ -1207,11 +1281,11 @@ public class BuildScriptTests
 
         /// <summary>Runs the real build.ps1 against this repo. <paramref name="before"/> sets the fakes' switches.</summary>
         public ScriptResult Build(string arguments = "", string before = "") =>
-            Pwsh.Run($"{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
+            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "build.ps1")}' {arguments}");
 
         /// <summary>Runs the real stop.ps1 against this repo's stable root.</summary>
         public ScriptResult Stop(string arguments = "", string before = "") =>
-            Pwsh.Run($"{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
+            Pwsh.Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
 
         /// <summary>Runs <paramref name="command"/> after this repo's _common.ps1.</summary>
         public ScriptResult RunCommon(string command, string before = "") =>
@@ -1230,7 +1304,8 @@ public class BuildScriptTests
                 Write-FakeCall "git $($rest -join ' ')"
                 switch ($rest[0]) {
                     'rev-parse' { if ($rest -contains '--short') { 'abc1234' } else { 'main' } }
-                    'rev-list'  { "0`t0" }
+                    'rev-list'  { if ($env:FAKE_BEHIND) { "0`t2" } else { "0`t0" } }
+                    'fetch'     { if ($env:FAKE_FETCH_FAILS) { $global:LASTEXITCODE = 1 } }
                     'push'      { if ($env:FAKE_PUSH_FAILS) { $global:LASTEXITCODE = 1 } }
                 }
             }
@@ -1245,6 +1320,14 @@ public class BuildScriptTests
                 if ($env:FAKE_PUBLISH_FAILS) { $global:LASTEXITCODE = 1 }
             }
             function Write-StartMenuShortcut { param([string]$InstallDir) Write-FakeCall "shortcut $InstallDir"; return 'fake.lnk' }
+            if ($env:FAKE_LINK_STAYS) {
+                function Remove-DirectoryLink {
+                    param([string]$Path)
+                    if ((Split-Path -Leaf $Path) -eq $AppName) { throw 'the link is held' }
+                    [System.IO.Directory]::Delete($Path, $false)
+                }
+            }
+            if (-not $env:REAL_PROCESS_LOOKUP) {
             function Get-AppProcess {
                 param([string]$InstallDir, [switch]$AnyVersion, [string]$InstallRoot)
                 if (-not $env:FAKE_RUNNING_FROM) { return @() }
@@ -1252,7 +1335,11 @@ public class BuildScriptTests
                 return @($env:FAKE_RUNNING_FROM -split ';' | ForEach-Object { $id++; [pscustomobject]@{ ProcessId = $id; ExecutablePath = $_ } } |
                     Where-Object { $AnyVersion -or $_.ExecutablePath -ieq (Join-Path (Resolve-FullPath $InstallDir) $AppExeName) })
             }
-            function Get-OtherAppProcess { return @() }
+            function Get-OtherAppProcess {
+                if ($env:FAKE_OTHER_FROM) { return @([pscustomobject]@{ ProcessId = 4299; ExecutablePath = $env:FAKE_OTHER_FROM }) }
+                return @()
+            }
+            }
             function Stop-AppProcess {
                 param($Process)
                 Write-FakeCall "close $($Process.ExecutablePath)"

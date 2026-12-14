@@ -35,6 +35,12 @@ $script:ShortcutName       = 'CodeSwitchX.lnk'
 # not carry it, so a mistyped -InstallDir cannot take out a neighbouring release.
 $script:InstallMarkerName = 'codeswitchx-install.json'
 
+# How to run this same build again, said in full wherever a message asks for that. build.ps1 adds the switches it was
+# given: without -NoBump, the next run would raise the version and push it.
+$script:RunAgain = '.\scripts\build.ps1'
+# A folder for a test build, as the messages suggest one. On the Windows drive, which every PC has.
+$script:OneOffExample = "$env:SystemDrive\Builds\$AppName-test"
+
 function Write-Step { param([string]$Message) Write-Host ""; Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Note { param([string]$Message) Write-Host "    $Message" -ForegroundColor DarkGray }
 function Write-Ok   { param([string]$Message) Write-Host "    [ok] $Message" -ForegroundColor Green }
@@ -92,13 +98,20 @@ function Assert-InstallRootUsable {
     }
     $probe = Join-Path $InstallRoot "$AppName-link-test-$PID"
     try {
-        New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
+        # Not New-Item: Windows PowerShell 5.1 refuses a drive root there, also one that exists.
+        [System.IO.Directory]::CreateDirectory($InstallRoot) | Out-Null
         New-Item -ItemType Junction -Path $probe -Target $InstallRoot | Out-Null
-        Remove-DirectoryLink $probe
     }
     catch {
         Fail "Stable builds go to $InstallRoot, and no folder link can be made there - $($_.Exception.Message)" (
-            @("The Start Menu entry opens the newest version through such a link. It needs an NTFS drive of this PC, not a network share or an exFAT drive.") + $hints)
+            @("The Start Menu entry opens the newest version through such a link. A network share and an exFAT drive cannot hold one.") + $hints)
+    }
+    try { Remove-DirectoryLink $probe }
+    catch {
+        Fail "The trial link $probe could not be removed - $($_.Exception.Message)" @(
+            "Delete that link by hand (the link only, it points at the folder it is in), then run the build again:  $RunAgain",
+            "Nothing was built."
+        )
     }
 }
 
@@ -255,6 +268,18 @@ function Test-PathUnder {
     return $false
 }
 
+# True for a path inside one of our versioned folders: directly under the root, named after the app with a dash, and with
+# our marker in it. The marker is asked for because a worktree of this repo can have such a name too (D:\Repos\CodeSwitchX-478),
+# and its Debug build is not ours to close. [System.IO.Path]::Combine here and wherever a root is joined: Join-Path fails on a
+# drive this PC does not have, and stop.ps1 has to work there.
+function Test-VersionedInstallPath {
+    param([string]$Path, [string]$InstallRoot)
+    $realRoot = (Resolve-RealPath $InstallRoot).TrimEnd('\') + '\'
+    $realPath = Resolve-RealPath $Path
+    if (-not $realPath.StartsWith($realRoot + "$AppName-", [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return Test-OurInstall ($realRoot + $realPath.Substring($realRoot.Length).Split('\')[0])
+}
+
 # CodeSwitchX processes started from this install folder - the ones our scripts own. With -AnyVersion,
 # every one started from a versioned folder under the root or through the current link, which is what
 # build.ps1 and stop.ps1 mean by "the stable build" when no folder is named. A Debug build from the
@@ -273,13 +298,11 @@ function Get-AppProcess {
         # A real folder of that name is not our link: with a root such as D:\Repos it is a clone of this
         # repo, and the Debug build running from it is not ours to close.
         $isLink    = (Get-DirectoryLinkTarget $current) -or -not (Test-Path -LiteralPath $current)
-        $versioned = (Join-Path (Resolve-RealPath $InstallRoot) $AppName) + '-'
         return @($all | Where-Object {
-            ($isLink -and (Test-PathUnder $_.ExecutablePath $current)) -or
-            (Resolve-RealPath $_.ExecutablePath).StartsWith($versioned, [StringComparison]::OrdinalIgnoreCase)
+            ($isLink -and (Test-PathUnder $_.ExecutablePath $current)) -or (Test-VersionedInstallPath $_.ExecutablePath $InstallRoot)
         })
     }
-    $exePath = Join-Path (Resolve-FullPath $InstallDir) $AppExeName
+    $exePath = [System.IO.Path]::Combine((Resolve-FullPath $InstallDir), $AppExeName)
     return @($all | Where-Object { Test-SamePath $_.ExecutablePath $exePath })
 }
 
@@ -389,7 +412,7 @@ function Get-DirectoryLinkTarget {
 # another app's.
 function Read-InstallMarker {
     param([string]$InstallDir)
-    $path = Join-Path $InstallDir $InstallMarkerName
+    $path = [System.IO.Path]::Combine($InstallDir, $InstallMarkerName)
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     try { $marker = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
     catch { return $null }
@@ -430,7 +453,7 @@ function Test-InstallCurrent {
 # link outlives a folder deleted by hand: without it, a version that is gone was refused as "already published" (#477).
 function Test-StableInstalled {
     param([string]$InstallDir)
-    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $AppExeName) -PathType Leaf)) { return $false }
+    if (-not (Test-Path -LiteralPath ([System.IO.Path]::Combine($InstallDir, $AppExeName)) -PathType Leaf)) { return $false }
     return (Test-InstallComplete $InstallDir) -or (Test-InstallCurrent $InstallDir)
 }
 
@@ -474,14 +497,14 @@ function Assert-StableTargetFree {
             "A finished stable folder is never republished over - it may be the version running right now.",
             "Directory.Build.props still says $Current, so the bump of the run that built it never reached origin.",
             "Record it by hand - set <Version> to $Version in Directory.Build.props, commit that and push $ReleaseBranch",
-            "(or open a PR for it, if $ReleaseBranch is protected) - then run this again."
+            "(or open a PR for it, if $ReleaseBranch is protected) - then run the build again:  $RunAgain"
         )
     }
     $running = @(Get-AppProcess $InstallDir)
     if ($running.Count -gt 0) {
         Fail "CodeSwitchX is running from $InstallDir (PID $($running[0].ProcessId))." @(
             "That folder holds a build of $Version that was never made current, and this run would rebuild it.",
-            "Close that CodeSwitchX, then run the build again."
+            "Close that CodeSwitchX, then run the build again:  $RunAgain"
         )
     }
 }
@@ -521,7 +544,7 @@ function Test-DirectoryHasContent {
 
 function Get-VersionedInstallDir {
     param([string]$InstallRoot, [string]$Version)
-    return Join-Path $InstallRoot "$AppName-$Version"
+    return [System.IO.Path]::Combine($InstallRoot, "$AppName-$Version")
 }
 
 # The fixed path the Start Menu shortcut and any taskbar pin target: E:\StableVersion\CodeSwitchX, a
@@ -529,7 +552,7 @@ function Get-VersionedInstallDir {
 # current build.
 function Get-CurrentLinkPath {
     param([string]$InstallRoot = $DefaultInstallRoot)
-    return Join-Path (Resolve-FullPath $InstallRoot) $AppName
+    return [System.IO.Path]::Combine((Resolve-FullPath $InstallRoot), $AppName)
 }
 
 # Points the fixed path at the folder just published: creates the junction, or retargets the one an
@@ -669,7 +692,7 @@ function Assert-ReleaseReady {
             "Stable builds are only made from $ReleaseBranch, so a stable version is always code that was merged.",
             "Merge the branch, then:  git checkout $ReleaseBranch; git pull",
             "To try this branch's build, give it a folder of its own outside $DefaultInstallRoot - nothing is bumped or pushed:",
-            "  .\scripts\build.ps1 -InstallDir 'E:\Builds\$AppName-test'"
+            "  .\scripts\build.ps1 -InstallDir '$OneOffExample'"
         )
     }
 
@@ -694,7 +717,7 @@ function Assert-ReleaseReady {
     Write-Note "fetching origin/$ReleaseBranch"
     Invoke-Git @('fetch', '--quiet', 'origin', $ReleaseBranch)
     if ($LASTEXITCODE -ne 0) {
-        Fail "git fetch failed." @("Check your network and GitHub login, then run this script again.")
+        Fail "git fetch failed." @("Check your network and GitHub login, then run the build again:  $RunAgain")
     }
 
     # Both directions. Behind means the build would not be of what is on origin; ahead means the
@@ -712,7 +735,7 @@ function Assert-ReleaseReady {
             "$ReleaseBranch is one commit ahead of origin/$ReleaseBranch, and that commit is the bump. Do not reset it away:",
             "the build it belongs to was published, and a reset hands the same version number out again.",
             "Push it:  git pull --rebase origin $ReleaseBranch; git push origin $ReleaseBranch",
-            "If $ReleaseBranch is protected, open a PR for the bump commit instead. Then run this script again."
+            "If $ReleaseBranch is protected, open a PR for the bump commit instead. Then run the build again:  $RunAgain"
         )
     }
     if ($bump) {
@@ -721,11 +744,11 @@ function Assert-ReleaseReady {
             "the build it belongs to was published, and a reset hands the same version number out again.",
             "Keep the other commits on a branch, leave only the bump on $ReleaseBranch, and push it:",
             "  git branch feature/<name>; git reset --hard origin/$ReleaseBranch; git cherry-pick $($bump.Commit); git push origin $ReleaseBranch",
-            "If $ReleaseBranch is protected, open a PR for the bump commit instead. Then run this script again."
+            "If $ReleaseBranch is protected, open a PR for the bump commit instead. Then run the build again:  $RunAgain"
         )
     }
     if ($behind -gt 0) {
-        Fail "$ReleaseBranch is $behind commit(s) behind origin/$ReleaseBranch." @("git pull, then run this script again.")
+        Fail "$ReleaseBranch is $behind commit(s) behind origin/$ReleaseBranch." @("git pull, then run the build again:  $RunAgain")
     }
     if ($ahead -gt 0) {
         Fail "$ReleaseBranch is $ahead commit(s) ahead of origin/$ReleaseBranch." @(

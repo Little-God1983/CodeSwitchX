@@ -59,8 +59,12 @@ And a build there often only means "give me the latest stable code on this PC": 
 - An empty `-InstallDir` or `-InstallRoot` stops the script (#477), `stop.ps1` too.
 - Where a build that stopped asks to be run again, it names the whole command: without its `-NoBump`, the next run would raise the version.
 
-Finding the running app: a real folder with the app's name in the root is not the current link. With a root such as `D:\Repos` it is a clone, and
-its Debug build is not the stable one.
+Finding the running app: a real folder with the app's name in the root is not the current link, and a folder with a version folder's name
+counts only with the build's marker in it. With a root such as `D:\Repos` they are clones and worktrees, and their Debug builds are not the
+stable one.
+
+A drive that is not there: a root is joined with `[System.IO.Path]::Combine`, as `Join-Path` fails on such a drive. `stop.ps1` works there, and the
+example folders in messages are on the Windows drive.
 
 `build.ps1` still raises the version when it is run by hand without `-NoBump`.
 
