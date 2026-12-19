@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using CodeSwitchX.Core.ComfyRegistry;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
 
@@ -24,9 +25,11 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="ChangedFiles">The files <paramref name="DirtyCount"/> counts, for the panel's Changes tab (#444). Null when git could not tell.</param>
 /// <param name="Stable">The installed stable build of <paramref name="StableBuild"/>'s app and whether it is behind GitHub's default branch (#452); null without scripts or a marker path.</param>
 /// <param name="Busy">What runs for the line right now (#441), kept up to date by the Yard; the same object for every line of the folder. Null outside a repository.</param>
+/// <param name="Pack">The ComfyUI pack the repository publishes to the Comfy registry (#481); null when it is none.</param>
+/// <param name="Registry">What the Comfy registry was last read to hold of <paramref name="Pack"/> (#481); null without a pack, or before the first read.</param>
 public sealed record GitLine(string? Folder, string? Branch, int? DirtyCount, string? Path = null, GitHubPill? Issues = null, GitHubPill? PullRequests = null, bool IsRepository = false, RepoActivity? GitHub = null, string? GitDir = null,
     StableBuildRepo? StableBuild = null, string? Head = null, GitBehind? Behind = null, string? BehindAgainst = null, int? TrackedChanges = null, ChangedFileList? ChangedFiles = null,
-    StableBuildStatus? Stable = null, GitLineBusy? Busy = null)
+    StableBuildStatus? Stable = null, GitLineBusy? Busy = null, ComfyPack? Pack = null, ComfyRegistryStatus? Registry = null)
 {
     /// <summary>
     /// <see cref="Stable"/> was worked out against another head of GitHub's default branch than GitHub has now, or not at all (#452): git

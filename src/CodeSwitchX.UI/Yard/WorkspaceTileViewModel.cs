@@ -66,6 +66,9 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// <summary>The installed stable builds under the chats (#452): one row per app the lines' scripts install, in the order of the lines.</summary>
     [ObservableProperty] private IReadOnlyList<StableBuildRow> _stableRows = [];
 
+    /// <summary>The ComfyUI packs under the chats (#481): one row per pack of the lines that the Comfy registry knows, in the order of the lines.</summary>
+    [ObservableProperty] private IReadOnlyList<ComfyRegistryRow> _registryRows = [];
+
     /// <summary>
     /// The rows follow the lines. A checkout and its worktree install one app: one row. The rows carry the app's name only where there are
     /// several. The same rows again keep the list, so a tooltip the user has open stays. A row's buttons (#454) take the state of its
@@ -85,6 +88,12 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         if (!StableRows.SequenceEqual(rows))
         {
             StableRows = rows;
+        }
+
+        var registryRows = ComfyRegistryRow.Of(value);
+        if (!RegistryRows.SequenceEqual(registryRows))
+        {
+            RegistryRows = registryRows;
         }
     }
 
@@ -652,6 +661,16 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         }
 
         await entry.BuildCommand.ExecuteAsync(null).ConfigureAwait(true);
+    }
+
+    /// <summary>A registry row's pill (#481): opens the pack's page on the Comfy registry.</summary>
+    [RelayCommand]
+    private void OpenRegistry(ComfyRegistryRow? row)
+    {
+        if (row is not null && !_owner.Start(new ProcessStartInfo(row.Url)))
+        {
+            _owner.Dialogs.Tell($"Could not open {row.Url}.");
+        }
     }
 
     /// <summary>A stable row's Run button (#454): the menu's Run entry, made at the press.</summary>
