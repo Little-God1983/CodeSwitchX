@@ -909,13 +909,16 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 var pathsOf = new Dictionary<WorkspaceTileViewModel, List<string>>();
                 var shownBefore = tiles.ToDictionary(t => t, t => ShownFolders([t]));
                 var found = new List<GitLine>();
+                var packLines = new List<(WorkspaceTileViewModel Tile, GitLine Line)>();
                 foreach (var tile in tiles)
                 {
                     // Filled as the lines are computed, so a pass that throws later still has them.
                     var paths = pathsOf[tile] = [];
                     try
                     {
-                        found.AddRange(await RefreshGitAsync(tile, paths, ct).ConfigureAwait(false));
+                        var lines = await RefreshGitAsync(tile, paths, ct).ConfigureAwait(false);
+                        found.AddRange(lines);
+                        packLines.AddRange(lines.Where(l => l.Pack is not null).Select(l => (tile, l)));
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -962,8 +965,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 if (_comfy is not null)
                 {
                     // As for GitHub: a pack no tile has any more is let go, and one nobody asked about yet is read now, not at the next ten minutes.
-                    _comfy.Retain(PacksOf(found.Concat(tiles.Where(t => !t.Removed).SelectMany(t => t.GitLines))));
-                    if (_comfy.TakeUnasked(PacksOf(found)) is { Count: > 0 } unasked)
+                    // Nor is one asked about for a tile removed during the pass: added back, it would not be read at once.
+                    var packs = packLines.Where(p => !p.Tile.Removed).Select(p => p.Line).ToList();
+                    _comfy.Retain(PacksOf(packs.Concat(tiles.Where(t => !t.Removed).SelectMany(t => t.GitLines))));
+                    if (_comfy.TakeUnasked(PacksOf(packs)) is { Count: > 0 } unasked)
                     {
                         _ = RefreshComfyAsync(unasked);
                     }

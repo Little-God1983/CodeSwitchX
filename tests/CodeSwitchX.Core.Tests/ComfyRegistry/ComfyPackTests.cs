@@ -52,6 +52,16 @@ public sealed class ComfyPackTests : IDisposable
     public void A_setting_after_a_multi_line_string_is_read() =>
         ComfyPack.Parse("r", "[project]\ndescription = '''\nname = \"wrong\"\n'''\nname = \"acme-pack\"\n[tool.comfy]").ShouldNotBeNull().Name.ShouldBe("acme-pack");
 
+    [Theory]
+    [InlineData("[[tool.uv.index]]\nname = \"pytorch-cu124\"")]
+    [InlineData("[[ project.authors ]] # people\nname = \"Jane Doe\"")]
+    public void A_table_in_a_list_after_the_project_keeps_its_name_to_itself(string table) =>
+        ComfyPack.Parse("r", $"[project]\nname = \"acme-pack\"\nversion = \"1.0.0\"\n{table}\n[tool.comfy]\n").ShouldBe(new ComfyPack("r", "acme-pack", "1.0.0"));
+
+    [Fact]
+    public void Quotes_in_a_comment_after_a_setting_open_no_string() =>
+        ComfyPack.Parse("r", "[project]\nname = \"acme-pack\" # say \"\"\"\n[tool.comfy]\n").ShouldNotBeNull();
+
     [Fact]
     public void The_file_at_the_top_folder_is_found()
     {

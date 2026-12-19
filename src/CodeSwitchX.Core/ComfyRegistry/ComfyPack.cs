@@ -59,19 +59,23 @@ public sealed partial record ComfyPack(string RepoPath, string Name, string? Ver
                 continue;
             }
 
-            until = new[] { "\"\"\"", "'''" }.FirstOrDefault(quotes => Count(text, quotes) % 2 == 1);
-            if (until is not null)
-            {
-                continue;
-            }
-
             if (SectionLine().Match(text) is { Success: true } header)
             {
                 section = header.Groups[1].Value;
                 isPack |= section == "tool.comfy";
             }
-            else if (section == "project" && SettingLine().Match(text) is { Success: true } setting)
+            else if (TableInListLine().IsMatch(text))
             {
+                // [[tool.uv.index]]: it ends [project] as well, and has a name of its own.
+                section = string.Empty;
+            }
+            else if (SettingLine().Match(text) is { Success: true } setting)
+            {
+                if (section != "project")
+                {
+                    continue;
+                }
+
                 if (setting.Groups["key"].Value == "name")
                 {
                     name = setting.Groups["value"].Value;
@@ -80,6 +84,10 @@ public sealed partial record ComfyPack(string RepoPath, string Name, string? Ver
                 {
                     version = setting.Groups["value"].Value;
                 }
+            }
+            else
+            {
+                until = new[] { "\"\"\"", "'''" }.FirstOrDefault(quotes => Count(text, quotes) % 2 == 1);
             }
         }
 
@@ -91,6 +99,9 @@ public sealed partial record ComfyPack(string RepoPath, string Name, string? Ver
 
     [GeneratedRegex(@"^\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$")]
     private static partial Regex SectionLine();
+
+    [GeneratedRegex(@"^\[\[\s*[A-Za-z0-9_.-]+\s*\]\]\s*(#.*)?$")]
+    private static partial Regex TableInListLine();
 
     [GeneratedRegex("""^(?<key>name|version)\s*=\s*("(?<value>[^"\\]*)"|'(?<value>[^']*)')\s*(#.*)?$""")]
     private static partial Regex SettingLine();

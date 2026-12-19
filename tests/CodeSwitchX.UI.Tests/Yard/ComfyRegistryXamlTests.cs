@@ -94,6 +94,29 @@ public class ComfyRegistryXamlTests
         Descendants<DockPanel>(row).First().ToolTip.ShouldBe("the results");
     });
 
+    private sealed class Tile
+    {
+        public System.Windows.Input.ICommand OpenRegistryCommand { get; } = new CommunityToolkit.Mvvm.Input.RelayCommand<ComfyRegistryRow>(_ => { });
+    }
+
+    [Fact]
+    public Task The_pill_is_bound_to_the_tiles_command() => StaThread.RunAsync(() =>
+    {
+        var tile = new Tile();
+        var row = new ComfyRegistryRow("acme-pack", "Registry", "1.14.0", ComfyReview.Pending, "1.17.0 pending", "the results");
+        var template = (DataTemplate)FromYardView(e => e.Name == Wpf + "DataTemplate" && (string?)e.Attribute("DataType") == "{x:Type yard:ComfyRegistryRow}");
+        // a template of its own: an ItemsControl has none without the application's theme
+        var list = new ItemsControl { DataContext = tile, ItemsSource = new[] { row }, ItemTemplate = template, Template = new ControlTemplate(typeof(ItemsControl)) { VisualTree = new FrameworkElementFactory(typeof(ItemsPresenter)) } };
+        list.Measure(new Size(300, 100));
+        list.Arrange(new Rect(0, 0, 300, 100));
+        list.UpdateLayout();
+
+        var pill = Descendants<Button>(list).Single();
+
+        pill.Command.ShouldBeSameAs(tile.OpenRegistryCommand);
+        pill.CommandParameter.ShouldBe(row);
+    });
+
     [Theory]
     [InlineData(0, 0, Visibility.Collapsed)]
     [InlineData(1, 0, Visibility.Visible)]

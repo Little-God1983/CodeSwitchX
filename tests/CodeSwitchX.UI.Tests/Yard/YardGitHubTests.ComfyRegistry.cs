@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CodeSwitchX.Core.ComfyRegistry;
+using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -139,6 +140,37 @@ public partial class YardGitHubTests
         await yard.RefreshGitAsync(CancellationToken.None);
 
         yard.FindTile(pack.Id)!.RegistryRows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pack_whose_workspace_comes_back_is_read_again_at_once()
+    {
+        var (yard, pack) = ComfyYard();
+        await yard.InitializeAsync(CancellationToken.None);
+        await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+        await yard.CurrentGitRefresh;
+        _onRegistry = OnRegistry("1.1.0");
+
+        _bus.Publish(new WorkspaceUnregistered(pack.Id));
+        _comfy!.For("acme-pack").ShouldBeNull("nothing on the tiles needs it");
+        _bus.Publish(new WorkspaceRegistered(pack));
+        await yard.RefreshGitAsync(CancellationToken.None);
+
+        await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows is [{ Version: "1.1.0" }]);
+    }
+
+    [Fact]
+    public async Task A_pack_that_left_its_folder_is_let_go_by_the_next_look_at_git()
+    {
+        var (yard, pack) = ComfyYard();
+        await yard.InitializeAsync(CancellationToken.None);
+        await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+        File.Delete(Path.Combine(pack.RootPath, "pyproject.toml"));
+
+        await yard.RefreshGitAsync(CancellationToken.None);
+        await yard.RefreshGitAsync(CancellationToken.None);
+
+        _comfy!.For("acme-pack").ShouldBeNull();
     }
 
     [Fact]
