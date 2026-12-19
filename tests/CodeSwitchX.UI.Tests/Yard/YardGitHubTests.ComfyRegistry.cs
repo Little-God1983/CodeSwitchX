@@ -160,6 +160,23 @@ public partial class YardGitHubTests
     }
 
     [Fact]
+    public async Task A_pack_whose_tile_goes_while_git_looks_at_it_is_not_asked_about()
+    {
+        var (yard, pack) = ComfyYard();
+        _gitRunner = _ =>
+        {
+            _bus.Publish(new WorkspaceUnregistered(pack.Id));
+            return string.Empty;
+        };
+
+        await yard.InitializeAsync(CancellationToken.None);
+        await yard.CurrentGitRefresh;
+
+        yard.FindTile(pack.Id).ShouldBeNull();
+        _comfy!.TakeUnasked(["acme-pack"]).ShouldBe(["acme-pack"], "nobody asked, so it is read at once when it comes back");
+    }
+
+    [Fact]
     public async Task A_pack_that_left_its_folder_is_let_go_by_the_next_look_at_git()
     {
         var (yard, pack) = ComfyYard();
