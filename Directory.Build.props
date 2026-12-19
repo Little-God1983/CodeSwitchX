@@ -7,7 +7,7 @@
     <Deterministic>true</Deterministic>
     <Company>CodeSwitchX</Company>
     <Product>CodeSwitchX</Product>
-    <Version>0.1.0.55</Version>
+    <Version>0.1.0.56</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!--
