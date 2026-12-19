@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
+using CodeSwitchX.Core.ComfyRegistry;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Paths;
@@ -44,6 +46,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     private ITimer? _gitTimer;
     private ITimer? _gitHubTimer;
     private readonly GitHubActivity? _gitHub;
+
+    /// <summary>What the Comfy registry holds of the ComfyUI packs on the tiles (#481).</summary>
+    private readonly ComfyRegistryActivity? _comfy;
+    private ITimer? _comfyTimer;
 
     /// <summary>What runs for each line (#441): the Yard's jobs and its reads of GitHub.</summary>
     private readonly YardBusyLines _busyLines;
@@ -154,6 +160,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>What the tiles' Build new version / Run entries start (#423).</summary>
     internal IStableBuildLauncher StableBuilds { get; }
+
+    /// <summary>Opens a web page in the user's browser (#481); a test puts its own here.</summary>
+    internal Func<ProcessStartInfo, bool> Start { get; set; } = ShellStart.TryStart;
 
     /// <summary>The Yard's questions to the user, the build's "are you sure" among them (#423).</summary>
     internal IYardDialogs Dialogs { get; }
@@ -302,7 +311,8 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         Func<string, TabConversation?>? writtenInAt = null, Func<IReadOnlyDictionary<string, bool>>? runningTabs = null,
         Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null, GitHubActivity? gitHub = null,
         GitHubReader? gitHubReader = null, GitHubBrowsers? gitHubBrowsers = null, ITextClipboard? clipboard = null, IChatRowMenu? rowMenu = null,
-        GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null)
+        GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null,
+        ComfyRegistryActivity? comfy = null)
     {
         RowMenu = rowMenu;
         StableBuilds = stableBuilds ?? new StableBuildLauncher();
@@ -312,6 +322,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _busyLines = new YardBusyLines(GitJobs, gitHub);
         GitJobs.Changed += _busyLines.JobChanged;
         _gitHub = gitHub;
+        _comfy = comfy;
         _gitHubReader = gitHubReader;
         _gitHubBrowsers = gitHubBrowsers;
         _clipboard = clipboard ?? new WpfTextClipboard();
@@ -414,6 +425,12 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         {
             _gitHub.Changed += OnGitHubChanged;
             _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
+        }
+
+        if (_comfy is not null)
+        {
+            _comfy.Changed += OnComfyChanged;
+            _comfyTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshComfyAsync(PacksOf(Tiles.SelectMany(t => t.GitLines)))), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
     }
 
@@ -892,13 +909,16 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 var pathsOf = new Dictionary<WorkspaceTileViewModel, List<string>>();
                 var shownBefore = tiles.ToDictionary(t => t, t => ShownFolders([t]));
                 var found = new List<GitLine>();
+                var packLines = new List<(WorkspaceTileViewModel Tile, GitLine Line)>();
                 foreach (var tile in tiles)
                 {
                     // Filled as the lines are computed, so a pass that throws later still has them.
                     var paths = pathsOf[tile] = [];
                     try
                     {
-                        found.AddRange(await RefreshGitAsync(tile, paths, ct).ConfigureAwait(false));
+                        var lines = await RefreshGitAsync(tile, paths, ct).ConfigureAwait(false);
+                        found.AddRange(lines);
+                        packLines.AddRange(lines.Where(l => l.Pack is not null).Select(l => (tile, l)));
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -939,6 +959,18 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                     if (unknown.Count > 0)
                     {
                         _ = RefreshGitHubAsync(unknown, round);
+                    }
+                }
+
+                if (_comfy is not null)
+                {
+                    // As for GitHub: a pack no tile has any more is let go, and one nobody asked about yet is read now, not at the next ten minutes.
+                    // Nor is one asked about for a tile removed during the pass: added back, it would not be read at once.
+                    var packs = packLines.Where(p => !p.Tile.Removed).Select(p => p.Line).ToList();
+                    _comfy.Retain(PacksOf(packs.Concat(tiles.Where(t => !t.Removed).SelectMany(t => t.GitLines))));
+                    if (_comfy.TakeUnasked(PacksOf(packs)) is { Count: > 0 } unasked)
+                    {
+                        _ = RefreshComfyAsync(unasked);
                     }
                 }
             }
@@ -1037,7 +1069,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>The line as a tile shows it: <see cref="WithGitHub"/>, and with what runs for it (#441). UI thread: the jobs are read there only.</summary>
     private GitLine AsShown(GitLine line) =>
-        WithGitHub(line) with { Busy = HasRepository(line) && line.Path is { } path ? _busyLines.Of(path, line.GitDir) : null };
+        WithGitHub(line) with
+        {
+            Busy = HasRepository(line) && line.Path is { } path ? _busyLines.Of(path, line.GitDir) : null,
+            Registry = line.Pack is { } pack ? _comfy?.For(pack.Name) : null,
+        };
 
     /// <summary>
     /// Each line with how far it is behind GitHub (#426): a line is compared with the commit GitHub was last read to have on its branch (the
@@ -1154,6 +1190,33 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             }
         });
     }
+
+    private static List<string> PacksOf(IEnumerable<GitLine> lines) => lines.Select(l => l.Pack?.Name).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Reads the packs from the Comfy registry (#481), off the caller's thread; the tiles follow <see cref="OnComfyChanged"/>. Never throws.</summary>
+    private Task RefreshComfyAsync(IReadOnlyCollection<string> packs) => _comfy is null || packs.Count == 0 ? Task.CompletedTask : Task.Run(async () =>
+    {
+        try
+        {
+            await _comfy.RefreshAsync(packs, _gitHubStop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The Yard is closing.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The Comfy registry round ended early");
+        }
+    });
+
+    private void OnComfyChanged(object? sender, EventArgs e) => _ui.Post(() =>
+    {
+        foreach (var tile in Tiles)
+        {
+            tile.ShowGit(tile.GitLines.Select(AsShown).ToList());
+        }
+    });
 
     /// <summary>A click on the failure line puts it away; only another press can bring it back.</summary>
     [RelayCommand]
@@ -1371,6 +1434,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         // The stable-build scripts (#423) are read where a line is made afresh: a line carried over keeps what it had, as its
         // folder could not be checked (an offline share blocks every look for about 20 s). The root just answered git.
         var rootStableBuild = StableBuildOf(root, previous);
+        var rootPack = PackOf(root, previous);
         var folders = tile.Workspace.WorkspaceFile is { } file ? WorkspaceProbe.FoldersOf(file) : [];
         if (folders is null)
         {
@@ -1380,7 +1444,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 : [previous[0] with
                 {
                     Branch = root.Branch, DirtyCount = root.DirtyCount, Path = tile.RootPath, IsRepository = root.IsRepository, GitDir = root.GitDir,
-                    StableBuild = rootStableBuild, Head = root.Head, TrackedChanges = root.TrackedChanges, ChangedFiles = root.ChangedFiles,
+                    StableBuild = rootStableBuild, Head = root.Head, TrackedChanges = root.TrackedChanges, ChangedFiles = root.ChangedFiles, Pack = rootPack,
                 }, .. previous.Skip(1)];
         }
 
@@ -1394,7 +1458,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             GitDir: root.GitDir,
             StableBuild: rootStableBuild,
             Head: root.Head,
-            TrackedChanges: root.TrackedChanges, ChangedFiles: root.ChangedFiles);
+            TrackedChanges: root.TrackedChanges, ChangedFiles: root.ChangedFiles, Pack: rootPack);
         var others = folders.Where(f => PathNormalizer.Normalize(f.Path) != rootKey).ToList();
 
         // Each folder's git directory first, which reads a file or two, so git status runs once per checkout, not once per
@@ -1467,7 +1531,8 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             {
                 var info = await _git.InspectAsync(folder.Path, ct).ConfigureAwait(false);
                 return new GitLine(folder.Label, info.Branch, info.DirtyCount, folder.Path, IsRepository: info.IsRepository, GitDir: info.GitDir,
-                    StableBuild: StableBuildOf(info, previous), Head: info.Head, TrackedChanges: info.TrackedChanges, ChangedFiles: info.ChangedFiles);
+                    StableBuild: StableBuildOf(info, previous), Head: info.Head, TrackedChanges: info.TrackedChanges, ChangedFiles: info.ChangedFiles,
+                    Pack: PackOf(info, previous));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1490,6 +1555,10 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
         return StableBuildRepo.Find(top, previous.Select(l => l.StableBuild));
     }
+
+    /// <summary>The ComfyUI pack at the top of the checkout git just looked at (#481), as <see cref="StableBuildOf"/> finds the scripts there.</summary>
+    private static ComfyPack? PackOf(GitInfo info, IReadOnlyList<GitLine> previous) =>
+        info is { IsRepository: true, Top: { } top } ? ComfyPack.Find(top, previous.Select(l => l.Pack)) : null;
 
     private async Task<(string? GitDir, bool Failed)> GitDirOfAsync(WorkspaceFolder folder, CancellationToken ct)
     {
@@ -1753,10 +1822,13 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         try
         {
             await RefreshGitAsync(CancellationToken.None);
+            var registry = RefreshComfyAsync(PacksOf(Tiles.SelectMany(t => t.GitLines)));
             if (_gitHub is not null)
             {
                 await RefreshGitHubOfAllTilesAsync(pressed: true);
             }
+
+            await registry;
         }
         finally
         {
@@ -1895,6 +1967,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             {
                 group.Tiles.Remove(tile);
                 tile.Removed = true;
+                _comfy?.Retain(PacksOf(Tiles.SelectMany(t => t.GitLines)));
                 // Not left to the next git pass: the workspace added again within 30 s must not show the old counts, nor wait for a round asked for before.
                 if (_gitHub is not null)
                 {
@@ -1976,6 +2049,12 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         if (_gitHub is not null)
         {
             _gitHub.Changed -= OnGitHubChanged;
+        }
+
+        _comfyTimer?.Dispose();
+        if (_comfy is not null)
+        {
+            _comfy.Changed -= OnComfyChanged;
         }
 
         GitJobs.Ended -= OnGitJobEnded;

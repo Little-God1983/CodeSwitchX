@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
              xmlns:infra="clr-namespace:CodeSwitchX.UI.Infrastructure"
+             xmlns:comfy="clr-namespace:CodeSwitchX.Core.ComfyRegistry;assembly=CodeSwitchX.Core"
              xmlns:github="clr-namespace:CodeSwitchX.Core.GitHub;assembly=CodeSwitchX.Core"
              xmlns:workspaces="clr-namespace:CodeSwitchX.Core.Workspaces;assembly=CodeSwitchX.Core"
              AllowDrop="True" Background="Transparent" DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop">
@@ -274,14 +275,18 @@
             </TextBlock.Style>
           </TextBlock>
           <!-- the installed stable builds under a line (#452): version, Run and Build buttons (#454) and pill; a click on the row
-               outside the buttons opens the window, as one on the tile does -->
+               outside the buttons opens the window, as one on the tile does. Under them the ComfyUI packs (#481). -->
           <StackPanel>
             <StackPanel.Style>
               <Style TargetType="StackPanel">
                 <Style.Triggers>
-                  <DataTrigger Binding="{Binding StableRows.Count}" Value="0">
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding StableRows.Count}" Value="0" />
+                      <Condition Binding="{Binding RegistryRows.Count}" Value="0" />
+                    </MultiDataTrigger.Conditions>
                     <Setter Property="Visibility" Value="Collapsed" />
-                  </DataTrigger>
+                  </MultiDataTrigger>
                 </Style.Triggers>
               </Style>
             </StackPanel.Style>
@@ -378,6 +383,57 @@
                       <!-- The 4 px before the number sit on the lead, so a row without one starts at the edge. Read out as the whole title. -->
                       <TextBlock Text="{Binding Lead}" FontSize="13" Opacity="0.7" Margin="0,0,4,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                  AutomationProperties.Name="{Binding Title}" Visibility="{Binding Lead, Converter={StaticResource NullToCollapsed}}" />
+                    </DockPanel>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding RegistryRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type yard:ComfyRegistryRow}">
+                  <!-- laid out as a stable row: the version users get, and at the right edge where the newest one stands; the last results on hover -->
+                  <DockPanel Margin="0,1" LastChildFill="True" Background="Transparent" ToolTip="{Binding ToolTip}">
+                    <!-- green accepted, red rejected, grey pending; a press opens the pack's page -->
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="{Binding OpenText}"
+                            Command="{Binding DataContext.OpenRegistryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                      <Button.Style>
+                        <Style TargetType="Button">
+                          <Setter Property="Background" Value="#14FFFFFF" />
+                          <Setter Property="BorderBrush" Value="#40FFFFFF" />
+                          <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                          <Setter Property="Template">
+                            <Setter.Value>
+                              <ControlTemplate TargetType="Button">
+                                <Border x:Name="Pill" CornerRadius="8" Padding="7,0,7,1" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+                                  <TextBlock Text="{Binding Pill}" FontSize="11" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                  <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Pill" Property="Opacity" Value="0.85" />
+                                  </Trigger>
+                                </ControlTemplate.Triggers>
+                              </ControlTemplate>
+                            </Setter.Value>
+                          </Setter>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Review}" Value="{x:Static comfy:ComfyReview.Accepted}">
+                              <Setter Property="Background" Value="#2622C55E" />
+                              <Setter Property="BorderBrush" Value="#8022C55E" />
+                              <Setter Property="Foreground" Value="#22C55E" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Review}" Value="{x:Static comfy:ComfyReview.Rejected}">
+                              <Setter Property="Background" Value="#26F87171" />
+                              <Setter Property="BorderBrush" Value="#80F87171" />
+                              <Setter Property="Foreground" Value="#F87171" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Button.Style>
+                    </Button>
+                    <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Version}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
+                                 Visibility="{Binding Version, Converter={StaticResource NullToCollapsed}}" />
+                      <TextBlock Text="{Binding Lead}" FontSize="13" Opacity="0.7" Margin="0,0,4,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     </DockPanel>
                   </DockPanel>
                 </DataTemplate>

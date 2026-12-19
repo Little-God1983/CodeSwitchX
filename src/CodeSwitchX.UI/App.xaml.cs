@@ -5,6 +5,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using Microsoft.Extensions.Logging;
 using Path = System.IO.Path;
+using CodeSwitchX.Core.ComfyRegistry;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
@@ -314,6 +315,9 @@ public partial class App : Application
             OriginLookup.ReadAsync,
             sp.GetRequiredService<ILogger<GitHubActivity>>(),
             sp.GetRequiredService<SshAliases>().HostOfAsync));
+        // Where the versions of a ComfyUI pack stand with the Comfy registry (#481). One client for the app's life, so nothing disposes it.
+        services.AddSingleton(sp => new ComfyRegistryActivity(new ComfyRegistryReader(ComfyRegistryReader.CreateClient()).ReadAsync,
+            sp.GetRequiredService<ILogger<ComfyRegistryActivity>>()));
         // A chat row's right-click (#386): Compact now, and Keep warm, which pings a marked chat through a small headless
         // Claude Code before its cache runs out. The Yard's directory and actions are asked for when first needed: both
         // are made after the Yard that owns the rows.
