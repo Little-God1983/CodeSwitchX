@@ -21,8 +21,8 @@ namespace CodeSwitchX.Ingest.Api;
 /// answers it here or leaves it to VS Code (<see cref="ChatAsks"/>). Given the Yard, it also
 /// serves the MCP tools Raven's brain looks at it through (<see cref="YardTools"/>), and given what can be done on it,
 /// those it acts through (<see cref="YardActionTools"/>), and given what it shows beyond the board, those that read that
-/// (<see cref="YardInsightTools"/>), on the loopback port under <see cref="YardMcp.Route"/>, behind the
-/// same token, and writes <c>mcp.json</c> for Claude Code to find them.
+/// (<see cref="YardInsightTools"/>), and given the notes, those that keep them (<see cref="NotesTools"/>), on the loopback
+/// port under <see cref="YardMcp.Route"/>, behind the same token, and writes <c>mcp.json</c> for Claude Code to find them.
 /// </summary>
 public sealed class EventApiService : IHostedService
 {
@@ -41,6 +41,7 @@ public sealed class EventApiService : IHostedService
     private readonly RavenMessages? _ravenMessages;
     private readonly AskedChats? _asked;
     private readonly IYardInsight? _insight;
+    private readonly IRavenNotes? _notes;
     private WebApplication? _app;
 
     /// <summary>What a relay that hands a stop on sends along (CodeSwitchX.Hook's <c>Relay.StopsHeader</c>).</summary>
@@ -52,10 +53,13 @@ public sealed class EventApiService : IHostedService
     /// <param name="ravenMessages">What a chat is told along with a message from Raven (#181); null tells it nothing.</param>
     /// <param name="asked">The Raven chats in their user's question now (#193): the tools that act refuse the others; null refuses none.</param>
     /// <param name="insight">What the Yard shows beyond the board (#488); null for no tools that read it.</param>
+    /// <param name="notes">What the user told Raven to remember (#490); null for no tools that keep it.</param>
     public EventApiService(AppPaths paths, IEventBus bus, AccessTokenStore tokens, TimeProvider time,
         ILoggerFactory loggerFactory, EventApiOptions options, IYardDirectory? yard = null, IYardActions? actions = null, TurnStops? stops = null,
-        ChatAsks? asks = null, IAppSettings? settings = null, RavenMessages? ravenMessages = null, AskedChats? asked = null, IYardInsight? insight = null)
+        ChatAsks? asks = null, IAppSettings? settings = null, RavenMessages? ravenMessages = null, AskedChats? asked = null, IYardInsight? insight = null,
+        IRavenNotes? notes = null)
     {
+        _notes = notes;
         _insight = insight;
         _asked = asked;
         _ravenMessages = ravenMessages;
@@ -142,6 +146,12 @@ public sealed class EventApiService : IHostedService
                 builder.Services.AddSingleton(_insight);
                 builder.Services.AddSingleton(_time); // its tools say how long ago something was
                 mcp.WithTools<YardInsightTools>();
+            }
+
+            if (_notes is not null)
+            {
+                builder.Services.AddSingleton(_notes);
+                mcp.WithTools<NotesTools>();
             }
 
             if (_asked is not null)
