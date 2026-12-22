@@ -63,6 +63,74 @@ public sealed class TranscriptDigestTests : IDisposable
             """.Replace("\r\n", "\n"));
     }
 
+    /// <summary>
+    /// #485: Claude Code marks a message from another session as a line of its own. The task in it is the chat's all the same, or a
+    /// chat's summary does not name what Raven asked of it. Its other own lines (a sub-agent's hand-back, a picture's note) are no steps.
+    /// </summary>
+    [Fact]
+    public void A_task_from_Raven_in_a_line_Claude_Code_marks_as_its_own_is_told()
+    {
+        File.WriteAllLines(_path, [
+            User("Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests.\n</cross-session-message>", ""","isMeta":true"""),
+            Assistant("All 212 pass."),
+            User("Another Claude session sent a message:\n<agent-message from=\"helper\">Here is what I found.</agent-message>", ""","isMeta":true"""),
+            User("[Image: source: C:/shots/1.png]", ""","isMeta":true"""),
+        ]);
+
+        TranscriptDigest.Read(_path).ShouldBe("Asked through Raven or another chat: Run the tests.\nClaude: All 212 pass.");
+    }
+
+    private const string Ping =
+        "Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"keepwarm-3f\">\nKeep-alive from CodeSwitchX: reply with only ok.\n</cross-session-message>";
+
+    /// <summary>
+    /// #485: the app's keep-alive ping (#386) is no task, and what the chat does for it is no work of the chat's: neither is a step,
+    /// whether Claude Code marks the ping's line as its own (as it does now) or not.
+    /// </summary>
+    [Theory]
+    [InlineData(""","isMeta":true""")]
+    [InlineData("")]
+    public void A_keep_alive_ping_and_its_answer_are_no_steps(string extra)
+    {
+        File.WriteAllLines(_path, [
+            User("Fix the upload."), Assistant("Fixed it."),
+            User(Ping, extra), Assistant("ok"),
+            User(Ping, extra), Tool("Bash", """{"command":"echo ok"}"""), ToolResult, Assistant("ok"),
+            User("Now the docs."), Assistant("Written."),
+        ]);
+
+        TranscriptDigest.Read(_path).ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nUser: Now the docs.\nClaude: Written.");
+    }
+
+    /// <summary>
+    /// Review of #485: a turn can begin with a line that has no step of its own (a sub-agent's hand-back, a picture alone, a slash
+    /// command). What the chat does after it is its work again, not its answer to the ping before.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"type":"user","isSidechain":false,"isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<agent-message from=\"helper\">Here is what I found.</agent-message>"}}""")]
+    [InlineData("""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}}""")]
+    [InlineData("""{"type":"user","isSidechain":false,"message":{"role":"user","content":"<command-name>/review</command-name>"}}""")]
+    public void After_a_ping_the_chat_s_work_is_told_again_from_the_next_line_that_begins_a_turn(string begins)
+    {
+        File.WriteAllLines(_path, [
+            User("Fix the upload."), Assistant("Fixed it."),
+            User(Ping, ""","isMeta":true"""), Assistant("ok"),
+            begins,
+            Tool("Edit", """{"file_path":"src/Upload.cs","old_string":"a","new_string":"b"}"""), ToolResult,
+            Assistant("Both bugs are fixed."),
+        ]);
+
+        TranscriptDigest.Read(_path).ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nChanged a file: src/Upload.cs\nClaude: Both bugs are fixed.");
+    }
+
+    [Fact]
+    public void A_chat_that_only_answered_pings_has_no_steps()
+    {
+        File.WriteAllLines(_path, [User(Ping, ""","isMeta":true"""), Assistant("ok")]);
+
+        TranscriptDigest.Read(_path).ShouldBeNull();
+    }
+
     [Fact]
     public void A_long_conversation_keeps_its_first_prompt_and_its_latest_steps()
     {
@@ -393,6 +461,24 @@ public sealed class TranscriptDigestTests : IDisposable
             .ShouldBe("User: Fix the upload.\nClaude: Fixed it.");
         TranscriptDigest.ReadBetween(_path, new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 2, 0, 0, 0, TimeSpan.Zero), ct: ct)
             .ShouldBeNull("long past the end, the reading stops");
+    }
+
+    /// <summary>#485: a keep-alive ping within the stretch of time is no step there either, nor is its answer.</summary>
+    [Fact]
+    public void A_keep_alive_ping_in_a_stretch_of_time_is_no_step()
+    {
+        File.WriteAllLines(_path, [
+            Timed(User("Fix the upload."), "2026-10-08T14:00:00.000Z"),
+            Timed(Assistant("Fixed it."), "2026-10-08T14:20:00.000Z"),
+            Timed(User(Ping, ""","isMeta":true"""), "2026-10-08T15:00:00.000Z"),
+            Timed(Assistant("ok"), "2026-10-08T15:00:02.000Z"),
+            Timed(User("Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests.\n</cross-session-message>", ""","isMeta":true"""), "2026-10-08T16:00:00.000Z"),
+            Timed(Assistant("All 212 pass."), "2026-10-08T16:05:00.000Z"),
+        ]);
+
+        TranscriptDigest.ReadBetween(_path, new DateTimeOffset(2026, 10, 8, 13, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 8, 18, 0, 0, TimeSpan.Zero),
+                ct: TestContext.Current.CancellationToken)
+            .ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nAsked through Raven or another chat: Run the tests.\nClaude: All 212 pass.");
     }
 
     [Fact]
