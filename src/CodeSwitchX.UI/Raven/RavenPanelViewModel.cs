@@ -4530,7 +4530,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
             // Chat 0 is the overview: it is given what every window's chats did, or each window's chat by its summary, and no
             // fact of a card or a chat's news.
             question.Told = [];
-            return (BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, ledger.Entries, now) : Overview(chats))
+            return (BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger, chats), now) : Overview(chats))
                 + question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
         }
 
@@ -4559,7 +4559,23 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         }
 
         var windows = BriefedWindows();
-        return windows.FirstOrDefault(w => w.WorkspaceId == window) is { } own ? Briefing.ForWindow(own, windows, chats, ledger.Entries, now) : "";
+        return windows.FirstOrDefault(w => w.WorkspaceId == window) is { } own
+            ? Briefing.ForWindow(own, windows, chats, EntriesNow(ledger, chats), now)
+            : "";
+    }
+
+    /// <summary>
+    /// The entries a briefing is made from. That of a turn which has just ended is in the making for some seconds, and until then the
+    /// ledger has the turn before's: told as the chat's last, it would say the chat asks what the user has answered since. Such a turn
+    /// is told as ended, with nothing of what came of it: a question waits for no entry.
+    /// </summary>
+    private static IReadOnlyList<ChatLedgerEntry> EntriesNow(IChatLedger ledger, IReadOnlyList<YardChat>? chats)
+    {
+        var making = (chats ?? []).Where(c => !ledger.EntryAsync(c.Id, c.StateSince, CancellationToken.None).IsCompleted)
+            .Select(c => new ChatLedgerEntry(c.Id, c.WorkspaceId, c.State == SessionState.Errored ? LedgerKind.Failed : LedgerKind.Finished, c.StateSince,
+                null, null, null))
+            .ToDictionary(e => e.SessionId, StringComparer.Ordinal);
+        return making.Count == 0 ? ledger.Entries : [.. ledger.Entries.Where(e => !making.ContainsKey(e.SessionId)), .. making.Values];
     }
 
     /// <summary>

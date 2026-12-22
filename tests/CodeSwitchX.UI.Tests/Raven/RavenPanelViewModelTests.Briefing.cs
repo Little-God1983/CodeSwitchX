@@ -107,6 +107,38 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
+    /// <summary>
+    /// Asked right as a chat's turn ends, its entry is still in the making: the ledger has the turn before's, which asks what the user has
+    /// answered since. The turn is told as ended, with nothing of what came of it, and the question does not wait for that.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(SessionState.Idle, "finished")]
+    [InlineData(SessionState.Errored, "failed")]
+    public async Task A_turn_whose_entry_is_still_being_made_is_not_told_by_the_one_before(SessionState ended, string how)
+    {
+        var (vm, brains, _, ledger) = await BriefedVmAsync();
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        Changes("docs", SessionState.Idle, SessionState.Working); // the user said yes
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Outcomes(("docs", "the pages are online"));
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        Changes("docs", SessionState.Working, ended);
+        _yard.Now("docs", ended, since: _time.GetUtcNow());
+
+        await AsksInAsync(vm, 0, "What's going on?");
+        await AsksInAsync(vm, 2, "is it done?");
+
+        _brain.Asked.ShouldHaveSingleItem().ShouldStartWith(BriefingTests.EveryWindow + $"\nChat 2, Harbor: \"Docs pass\" (id docs) {how} just now.\n");
+        brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldStartWith(BriefingTests.ThisWindow + $"\nHarbor: \"Docs pass\" (id docs) {how} just now.]\n");
+
+        _time.Advance(ChatLedger.Settle);
+        _ledgerTeller.Gate.SetResult();
+        await Until(() => ledger.Of("docs")?.Outcome == "the pages are online");
+        await AsksInAsync(vm, 2, "and?");
+        brains.Windows[Harbor].Asked[^1].ShouldContain($"\"Docs pass\" (id docs) {how} just now");
+        brains.Windows[Harbor].Asked[^1].ShouldContain(": the pages are online.]\n");
+    }
+
     [WpfFact]
     public async Task The_news_the_user_was_given_comes_after_the_briefing_then_where_they_are()
     {
