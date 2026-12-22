@@ -183,7 +183,7 @@ public sealed class BriefingTests
         string Whole(int told) => EveryWindow
             + string.Concat(Enumerable.Range(1, told).Select(n => $"\nChat {n}, Window{n}: " + string.Join(" ", Enumerable.Range(1, 5).Select(i =>
                 $"\"Task {i}\" (id {n:00}00000{i}) finished {i} minute{(i == 1 ? "" : "s")} ago, it was asked: \"{Words("please", 17)}…\": {Words("outcome", 20)}…; it asks {Words("whether", 19)}…"))
-                + " And 3 more chats."))
+                + " And 3 more chats (3 need the user)."))
             + "\nAlso: " + string.Join(", ", Enumerable.Range(told + 1, 11 - told).Select(n => $"chat {n} Window{n} (8 chats need the user)"))
             + ", chat 12 Window12 (2 cards waiting, 8 chats need the user, 1 working), chat 15 Window15 (1 chat needs the user), chat 13 Window13 (1 working), "
             + "chat 14 Window14 (1 done)."
@@ -201,8 +201,8 @@ public sealed class BriefingTests
 
     [Theory]
     [InlineData(5, "")]
-    [InlineData(6, " And 1 more chat.")]
-    [InlineData(8, " And 3 more chats.")]
+    [InlineData(6, " And 1 more chat (1 done).")]
+    [InlineData(8, " And 3 more chats (3 done).")]
     public void A_window_tells_of_five_chats_and_counts_the_rest(int chats, string rest)
     {
         for (var i = 1; i <= chats; i++)
@@ -214,6 +214,76 @@ public sealed class BriefingTests
         ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Task 1\" (id 00000001) finished 1 minute ago: part 1 is done. "
             + "\"Task 2\" (id 00000002) finished 2 minutes ago: part 2 is done. \"Task 3\" (id 00000003) finished 3 minutes ago: part 3 is done. "
             + "\"Task 4\" (id 00000004) finished 4 minutes ago: part 4 is done. \"Task 5\" (id 00000005) finished 5 minutes ago: part 5 is done." + rest + "]\n");
+    }
+
+    /// <summary>
+    /// A chat stopped on a prompt goes on only once the user answers it, and one that asked at the end of its turn holds nothing up. By age alone,
+    /// five that asked since left the one stopped, and one at work, to "And 2 more chats."
+    /// </summary>
+    [Fact]
+    public void A_chat_that_waits_now_is_told_before_those_that_asked_since_and_the_rest_are_counted_by_where_they_stand()
+    {
+        Chat(Harbor, "00000006", "Export", SessionState.Working, since: 11);
+        Chat(Harbor, "00000007", "Deploy", SessionState.Waiting, since: 11);
+        for (var i = 1; i <= 5; i++)
+        {
+            Chat(Harbor, $"0000000{i}", $"Task {i}", since: i);
+            Entry(Harbor, $"0000000{i}", i, $"part {i} is done", $"it asks whether to go on with {i}");
+        }
+
+        const string harbor = "Harbor: \"Deploy\" (id 00000007) waits for the user. "
+            + "\"Task 1\" (id 00000001) finished 1 minute ago: part 1 is done; it asks whether to go on with 1. "
+            + "\"Task 2\" (id 00000002) finished 2 minutes ago: part 2 is done; it asks whether to go on with 2. "
+            + "\"Task 3\" (id 00000003) finished 3 minutes ago: part 3 is done; it asks whether to go on with 3. "
+            + "\"Task 4\" (id 00000004) finished 4 minutes ago: part 4 is done; it asks whether to go on with 4. "
+            + "And 2 more chats (1 needs the user, 1 working).]\n";
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, " + harbor);
+        Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldBe(ThisWindow + "\n" + harbor);
+    }
+
+    /// <summary>Among those that wait now, and among those that asked or failed, the newest is first as everywhere.</summary>
+    [Fact]
+    public void Those_that_wait_now_and_those_that_asked_or_failed_are_each_told_the_newest_first()
+    {
+        Chat(Harbor, "00000001", "Asks", since: 1);
+        Entry(Harbor, "00000001", 1, "the tests pass", "it asks whether to merge");
+        Chat(Harbor, "00000002", "Waits long", SessionState.Waiting, since: 90);
+        Chat(Harbor, "00000003", "Failed", SessionState.Errored, since: 2);
+        Chat(Harbor, "00000004", "Waits", SessionState.Waiting, since: 3);
+        Chat(Harbor, "00000005", "Asked before", since: 50);
+        Entry(Harbor, "00000005", 50, "the links work", "it asks whether to publish");
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Waits\" (id 00000004) waits for the user. \"Waits long\" (id 00000002) waits for the user. "
+            + "\"Asks\" (id 00000001) finished 1 minute ago: the tests pass; it asks whether to merge. \"Failed\" (id 00000003) failed 2 minutes ago. "
+            + "\"Asked before\" (id 00000005) finished 50 minutes ago: the links work; it asks whether to publish.]\n");
+    }
+
+    /// <summary>What waits among the rest, and what works, is said of them; those that are done only when nothing else is.</summary>
+    [Theory]
+    [InlineData(6, 0, 0, "1 more chat (1 needs the user)")]
+    [InlineData(7, 2, 1, "5 more chats (2 need the user, 2 working)")]
+    [InlineData(5, 1, 2, "3 more chats (1 working)")]
+    [InlineData(5, 0, 2, "2 more chats (2 done)")]
+    public void The_rest_of_a_window_s_chats_are_counted_by_where_they_stand(int asking, int working, int done, string rest)
+    {
+        for (var i = 1; i <= asking; i++)
+        {
+            Chat(Harbor, $"0000001{i}", $"Asks {i}");
+            Entry(Harbor, $"0000001{i}", i, $"part {i} is done", "it asks whether to go on");
+        }
+
+        for (var i = 1; i <= working; i++)
+        {
+            Chat(Harbor, $"0000002{i}", $"Works {i}", SessionState.Working, since: i);
+        }
+
+        for (var i = 1; i <= done; i++)
+        {
+            Chat(Harbor, $"0000003{i}", $"Done {i}");
+            Entry(Harbor, $"0000003{i}", i, $"list {i} is sorted");
+        }
+
+        ForYard(Harbor).ShouldEndWith($"\"Asks 5\" (id 00000015) finished 5 minutes ago: part 5 is done; it asks whether to go on. And {rest}.]\n");
     }
 
     /// <summary>The user answered what the turn before asked, or the chat would not work again: only what came of it is told.</summary>

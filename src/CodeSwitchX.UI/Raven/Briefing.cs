@@ -31,7 +31,7 @@ internal static class Briefing
     /// </summary>
     internal static readonly TimeSpan OfThatTurn = TimeSpan.FromSeconds(5);
 
-    /// <summary>The most chats told of a window; the rest are counted.</summary>
+    /// <summary>The most chats told of a window; the rest are counted by where they stand.</summary>
     internal const int MostPerWindow = 5;
 
     /// <summary>
@@ -124,29 +124,39 @@ internal static class Briefing
     /// <summary>"Lighthouse (1 card waiting): …": the window's chats, a sentence each; just its cards when there is no chat to tell of.</summary>
     private static string LineOf(Window window, IEnumerable<Told> chats)
     {
-        var sentences = chats.Select(c => Sentence(c.Text)).ToList();
+        var told = chats.ToList();
         var name = window.Name + (window.Cards > 0 ? $" ({Count(window.Cards, "card")} waiting)" : "");
-        return sentences.Count == 0 ? $"{name}."
-            : $"{name}: {string.Join(" ", sentences.Take(MostPerWindow))}"
-                + (sentences.Count > MostPerWindow ? $" And {Count(sentences.Count - MostPerWindow, "more chat")}." : "");
+        return told.Count == 0 ? $"{name}."
+            : $"{name}: {string.Join(" ", told.Take(MostPerWindow).Select(c => Sentence(c.Text)))}"
+                + (told.Count > MostPerWindow ? $" And {Count(told.Count - MostPerWindow, "more chat")} ({ByPlace(told.Skip(MostPerWindow))})." : "");
     }
 
     /// <summary>
     /// A window that is only named, with what waits in it: "chat 9 Pier (1 card waiting, 2 chats need the user, 1 working)"; with how many chats
     /// are done where nothing does.
     /// </summary>
-    private static string Counted(Window window, IEnumerable<Told> chats)
+    private static string Counted(Window window, IEnumerable<Told> chats) => $"{Named(window)} ({ByPlace(chats, window.Cards)})";
+
+    /// <summary>
+    /// Chats that are only counted, by where they stand: "2 need the user, 1 working". Those that are done are counted only where no other is: they
+    /// wait for nothing.
+    /// </summary>
+    /// <param name="cards">
+    /// The cards that wait in their window, where those are said with them: "1 card waiting, 2 chats need the user". Null where the line has
+    /// said already that it counts chats.
+    /// </param>
+    private static string ByPlace(IEnumerable<Told> chats, int? cards = null)
     {
         var at = chats.CountBy(c => c.Place).ToDictionary();
         List<string> waits = [];
-        if (window.Cards > 0)
+        if (cards is > 0 and var waiting)
         {
-            waits.Add($"{Count(window.Cards, "card")} waiting");
+            waits.Add($"{Count(waiting, "card")} waiting");
         }
 
         if (at.TryGetValue(Place.NeedsUser, out var needing))
         {
-            waits.Add(needing == 1 ? "1 chat needs the user" : $"{needing} chats need the user");
+            waits.Add($"{(cards is null ? $"{needing}" : Count(needing, "chat"))} {(needing == 1 ? "needs" : "need")} the user");
         }
 
         if (at.TryGetValue(Place.Works, out var working))
@@ -154,7 +164,7 @@ internal static class Briefing
             waits.Add($"{working} working");
         }
 
-        return $"{Named(window)} ({(waits.Count > 0 ? string.Join(", ", waits) : $"{at[Place.Done]} done")})";
+        return waits.Count > 0 ? string.Join(", ", waits) : $"{at[Place.Done]} done";
     }
 
     /// <summary>Where a chat stands: in this order a window's are told, and the windows by the first of theirs.</summary>
@@ -171,7 +181,11 @@ internal static class Briefing
 
     /// <summary>A chat worth telling, as it is told.</summary>
     /// <param name="At">Since when it stands there: the newest comes first.</param>
-    private sealed record Told(Place Place, DateTimeOffset At, string Text);
+    /// <param name="WaitsNow">
+    /// It is stopped until the user answers, and so comes before those that need the user since a turn's end, however new: behind five of these it
+    /// was only counted.
+    /// </param>
+    private sealed record Told(Place Place, DateTimeOffset At, string Text, bool WaitsNow = false);
 
     /// <summary>The chats worth telling, by their window and in the order they are told.</summary>
     private static ILookup<Guid, Told> ByWindow(IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, DateTimeOffset now)
@@ -182,7 +196,7 @@ internal static class Briefing
             ? entries.Where(e => now - e.At <= Recent).Select(e => (Window: e.WorkspaceId, Chat: ByLastTurn($"A chat (id {Short(e.SessionId)})", e, now)))
             : chats.Select(c => (Window: (Guid?)c.WorkspaceId, Chat: ByState(c, entryOf.GetValueOrDefault(c.Id), now)));
         return told.Where(t => t.Window is not null && t.Chat is not null)
-            .OrderBy(t => t.Chat!.Place).ThenByDescending(t => t.Chat!.At)
+            .OrderBy(t => t.Chat!.Place).ThenByDescending(t => t.Chat!.WaitsNow).ThenByDescending(t => t.Chat!.At)
             .ToLookup(t => t.Window!.Value, t => t.Chat!);
     }
 
@@ -224,7 +238,7 @@ internal static class Briefing
         var asked = ofThisTurn ? Asked(entry) : "";
         if (chat.NeedsYou)
         {
-            return new Told(Place.NeedsUser, chat.StateSince, $"{who} waits for the user{asked}");
+            return new Told(Place.NeedsUser, chat.StateSince, $"{who} waits for the user{asked}", WaitsNow: true);
         }
 
         var doing = chat.State == SessionState.Starting ? "starting" : "working";
