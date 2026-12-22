@@ -73,9 +73,14 @@
         </Ellipse>
         <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0">
           <TextBlock.ToolTip>
-            <TextBlock>
-              <Run Text="{Binding State, Mode=OneWay}" /> · <Run Text="{Binding Model, Mode=OneWay}" /> · last tool: <Run Text="{Binding LastToolName, Mode=OneWay}" />
-            </TextBlock>
+            <StackPanel>
+              <TextBlock>
+                <Run Text="{Binding State, Mode=OneWay}" /> · <Run Text="{Binding Model, Mode=OneWay}" /> · last tool: <Run Text="{Binding LastToolName, Mode=OneWay}" />
+              </TextBlock>
+              <!-- What the chat's last turn came to (#486). -->
+              <TextBlock Text="{Binding LastTurnTip}" TextWrapping="Wrap" MaxWidth="420" HorizontalAlignment="Left" Margin="0,4,0,0"
+                         Visibility="{Binding LastTurnTip, Converter={StaticResource NullToCollapsed}}" />
+            </StackPanel>
           </TextBlock.ToolTip>
         </TextBlock>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

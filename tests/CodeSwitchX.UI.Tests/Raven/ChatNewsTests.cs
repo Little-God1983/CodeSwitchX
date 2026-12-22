@@ -141,6 +141,20 @@ public sealed class ChatNewsTests : IDisposable
         (await TakeAsync()).ShouldBeEmpty("taken news is gone");
     }
 
+    /// <summary>#486: by its time the chat ledger finds what came of the turn a line is of.</summary>
+    [Fact]
+    public async Task A_line_says_when_the_turn_ended_or_the_wait_began()
+    {
+        Change("a", SessionState.Working, SessionState.Idle);
+        var ended = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Change("b", SessionState.Working, SessionState.Waiting);
+        var began = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        (await TakeAsync()).Select(l => (l.SessionId, l.At)).ShouldBe([("a", ended), ("b", began)]);
+    }
+
     // #256: whats_new of one chat takes only that chat's news; the rest waits for the digest
     [Fact]
     public async Task Taking_the_news_of_some_chats_leaves_the_others_waiting()

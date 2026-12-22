@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.Telemetry;
@@ -26,6 +27,9 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// <summary>The gauge's tooltip, with the exact time left; null while nothing is known.</summary>
     [ObservableProperty] private string? _cacheTip;
     [ObservableProperty] private string? _lastToolName;
+
+    /// <summary>What the chat's last turn came to (#486), a line of the title's tooltip each (<see cref="LastTurnTipOf"/>); null while the app has no entry of it.</summary>
+    [ObservableProperty] private string? _lastTurnTip;
 
     /// <summary>
     /// Set while the app runs the chat because Raven started it: how it runs ("Fable 5.1 · high"), which the row shows by
@@ -270,6 +274,34 @@ public sealed partial class ChatRowViewModel : ObservableObject
         CacheTip = left is { } told
             ? FormatCacheTip(CacheWarmth, told) + (KeptWarmUntil is { } until ? Environment.NewLine + $"Kept warm until {Clock(until)}" : "")
             : null;
+    }
+
+    /// <summary>
+    /// What a chat's last turn came to as its row tells it (#486): "Asked: add a retry to the upload", "Finished 14:05: the retry backs
+    /// off and the tests pass", "It asks whether to merge PR 12". The first and the last only when the entry has them, and a turn that
+    /// did not end today with its day ("Finished 21 Dec 14:05."). Null for no entry.
+    /// </summary>
+    internal static string? LastTurnTipOf(ChatLedgerEntry? entry, TimeProvider time)
+    {
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var at = TimeZoneInfo.ConvertTime(entry.At, time.LocalTimeZone);
+        var when = at.ToString(at.Date == time.GetLocalNow().Date ? "HH:mm" : "d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        List<string> lines = [$"{entry.Kind} {when}{(entry.Outcome is { Length: > 0 } outcome ? $": {outcome}" : ".")}"];
+        if (entry.Asked is { Length: > 0 } asked)
+        {
+            lines.Insert(0, $"Asked: {asked}");
+        }
+
+        if (entry.Ask is { Length: > 0 } ask)
+        {
+            lines.Add(char.ToUpperInvariant(ask[0]) + ask[1..]);
+        }
+
+        return string.Join(Environment.NewLine, lines);
     }
 
     private static string FormatCacheTip(CacheWarmth warmth, TimeSpan left)

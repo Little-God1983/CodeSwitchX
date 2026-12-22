@@ -1,0 +1,48 @@
+namespace CodeSwitchX.Core.Yard;
+
+/// <summary>How a chat's last turn ended (#486).</summary>
+public enum LedgerKind
+{
+    Finished,
+
+    /// <summary>It ended on an API error, or the chat's claude went in the middle of it.</summary>
+    Failed,
+
+    /// <summary>Raven stopped it.</summary>
+    Stopped,
+}
+
+/// <summary>What a chat's last turn came to, as the app keeps it (#486).</summary>
+/// <param name="WorkspaceId">Where the engine placed the chat when the turn ended; null for a chat on no workspace.</param>
+/// <param name="At">When the turn ended.</param>
+/// <param name="Asked">What it was asked, in short; null when the turn's prompt was no request in words, or its words were not found.</param>
+/// <param name="Outcome">What came of it, one headline; null when it could not be worded, or the turn was stopped.</param>
+/// <param name="Ask">What it asks of the user ("it asks whether to merge"); null when it asks nothing.</param>
+public sealed record ChatLedgerEntry(string SessionId, Guid? WorkspaceId, LedgerKind Kind, DateTimeOffset At, string? Asked, string? Outcome, string? Ask)
+{
+    /// <summary>The outcome and what it asks as one clause, as Raven says it after "Chat X finished:"; null with neither.</summary>
+    public string? Said => Outcome is { Length: > 0 } && Ask is { Length: > 0 } ? $"{Outcome}; {Ask}" : Outcome ?? Ask;
+}
+
+/// <summary>
+/// The ledger (#486): what every chat's last turn came to, made once when the turn ends and kept, so whoever tells the user about a
+/// chat has it at once. One entry per chat, its latest turn: where the chat stands, not its history, which its transcript has.
+/// </summary>
+public interface IChatLedger
+{
+    /// <summary>The chat's entry, its latest turn; null when it has none.</summary>
+    ChatLedgerEntry? Of(string sessionId);
+
+    /// <summary>Every entry kept, newest first.</summary>
+    IReadOnlyList<ChatLedgerEntry> Entries { get; }
+
+    /// <summary>
+    /// The entry of the turn that ended then. Waits while it is being made. Null when the ledger has none of it: no turn of the user's
+    /// ended then (the chat's claude went while it sat idle), no hook told of the end, the ledger was made after it, or a later turn of
+    /// the chat has taken its place. Never throws but for cancellation.
+    /// </summary>
+    Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct);
+
+    /// <summary>An entry was made, or loaded at the start. Raised on any thread.</summary>
+    event Action<ChatLedgerEntry>? Changed;
+}

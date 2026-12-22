@@ -240,6 +240,8 @@ public partial class App : Application
         // The teller words chat news with no tools and a conversation of its own: what other chats said never reaches the
         // brain that acts.
         services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.TellerKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
+        // Another teller for the chat ledger (#486), which asks it as the turns end: the two never wait for each other.
+        services.AddKeyedSingleton<IConductorBrain>(ChatLedger.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
         // The summarizer, likewise with no tools, words the line chat 0 knows each window's chat by.
         services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.SummarizerKey, (sp, _) => ToollessBrain(sp, BrainRole.Summarizer));
         // Sums a Claude Code chat up from its conversation when Raven is asked to (#234).
@@ -370,6 +372,10 @@ public partial class App : Application
         services.AddSingleton(sp => new ChatNews(sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<IYardDirectory>(),
             sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path), sp.GetRequiredService<TurnStops>().StoppedLately,
             sp.GetRequiredService<ChatAsks>().Explains));
+        // What every chat's last turn came to (#486), made as the turn ends and kept: the news, the catch-up and the tiles tell it.
+        services.AddSingleton<IChatLedger>(sp => new ChatLedger(sp.GetRequiredService<IEventBus>(), sp.GetRequiredKeyedService<IConductorBrain>(ChatLedger.BrainKey),
+            sp.GetRequiredService<IChatLedgerStore>(), sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path),
+            sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>()));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();

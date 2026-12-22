@@ -19,7 +19,7 @@ public class ComfyRegistryXamlTests
     private sealed record Section(IReadOnlyList<int> StableRows, IReadOnlyList<int> RegistryRows);
 
     /// <summary>One element of YardView.xaml, as a resource beside the application's own.</summary>
-    private static object FromYardView(Func<XElement, bool> which)
+    internal static object FromYardView(Func<XElement, bool> which)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "CodeSwitchX.UI", "Yard", "YardView.xaml")))

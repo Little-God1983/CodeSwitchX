@@ -33,10 +33,10 @@ public sealed partial class RavenPanelViewModelTests
     private void Changes(string id, SessionState from, SessionState to, string? notification = null)
     {
         _yard.Now(id, to, needsYou: to == SessionState.Waiting);
-        // The engine knows the chat's workspace, as the Yard does.
+        // The engine knows the chat's workspace, as the Yard does, and has it from the chat's hooks, by which the ledger knows a turn's end (#486).
         var workspace = _yard.WorkspaceIdOf(id);
-        _bus.Publish(new SessionChanged(ChatNewsTests.Chat(id, from, _time.GetUtcNow()) with { WorkspaceId = workspace },
-            ChatNewsTests.Chat(id, to, _time.GetUtcNow(), notification) with { WorkspaceId = workspace }));
+        _bus.Publish(new SessionChanged(ChatNewsTests.Chat(id, from, _time.GetUtcNow()) with { WorkspaceId = workspace, HookSeen = true },
+            ChatNewsTests.Chat(id, to, _time.GetUtcNow(), notification) with { WorkspaceId = workspace, HookSeen = true }));
     }
 
     /// <summary>Waits until the panel is idle and has said all it says, then lets the grace pass, so the news is told.</summary>

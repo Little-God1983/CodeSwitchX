@@ -45,16 +45,17 @@ public static partial class TranscriptLastReply
         }
 
         var asked = reply.PromptLine is { } line && TranscriptDigest.RequestOf(line) is { } request ? Begin(request, AskedChars) : null;
+        var at = TranscriptDigest.TimeOf(reply.Line);
         return reply.Said.Length <= WholeChars
-            ? new LastTurn(asked, reply.Said, null)
-            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars));
+            ? new LastTurn(asked, reply.Said, null, at)
+            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars), at);
     }
 
     /// <summary>
-    /// The chat's last reply as prose, never empty, and the line of the prompt it answers; that line is null when the part of the
-    /// file read begins after it. Null when there is no reply, it has no prose, or the file cannot be read.
+    /// The chat's last reply as prose, never empty, the line it is in, and the line of the prompt it answers; that one is null when
+    /// the part of the file read begins after it. Null when there is no reply, it has no prose, or the file cannot be read.
     /// </summary>
-    private static (string Said, string? PromptLine)? LastReply(string? path)
+    private static (string Said, string Line, string? PromptLine)? LastReply(string? path)
     {
         if (string.IsNullOrEmpty(path))
         {
@@ -79,6 +80,7 @@ public static partial class TranscriptLastReply
         // keep-alive ping (#386): the "ok" a chat answers the app's ping with is not what it last said to the user.
         var lines = tail.Split('\n');
         string? last = null;
+        var lastLine = "";
         string? promptLine = null;
         for (var i = lines.Length - 1; i >= 0; i--)
         {
@@ -94,13 +96,13 @@ public static partial class TranscriptLastReply
             }
             else if (last is null && TextOf(lines[i]) is { } text)
             {
-                last = text;
+                (last, lastLine) = (text, lines[i]);
             }
         }
 
         // A reply that is all table or code says nothing: an earlier one ("Now the tests.") would be older news.
         var said = last is null ? "" : Prose(last);
-        return said.Length > 0 ? (said, promptLine) : null;
+        return said.Length > 0 ? (said, lastLine, promptLine) : null;
     }
 
     /// <summary>
@@ -332,4 +334,8 @@ public static partial class TranscriptLastReply
 /// <param name="Asked">The prompt the reply answers, in short, when it is a request in words; null otherwise.</param>
 /// <param name="Start">The reply as prose: whole when <paramref name="End"/> is null, else how it begins, ending in "…".</param>
 /// <param name="End">How the reply ends, beginning with "…"; null when <paramref name="Start"/> is the whole reply.</param>
-public sealed record LastTurn(string? Asked, string Start, string? End);
+/// <param name="At">
+/// When the reply's line was written; null for a line without a time. A reply from before the chat's turn began is the turn before
+/// it: the transcript does not have this one's yet (#486).
+/// </param>
+public sealed record LastTurn(string? Asked, string Start, string? End, DateTimeOffset? At = null);

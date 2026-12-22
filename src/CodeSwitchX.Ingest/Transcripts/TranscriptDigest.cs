@@ -186,7 +186,7 @@ public static class TranscriptDigest
     }
 
     /// <summary>The time a line was written ("timestamp"); null for a line without one.</summary>
-    private static DateTimeOffset? TimeOf(string line)
+    internal static DateTimeOffset? TimeOf(string line)
     {
         const string Key = "\"timestamp\":\"";
         var at = line.IndexOf(Key, StringComparison.Ordinal);
