@@ -93,11 +93,12 @@ public static class TranscriptDigest
         // line cut at the edge does not parse, but its id is at its end: a copy of it later is not taken for it.
         var steps = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pings = new Pings();
         int? firstIndex = null;
         foreach (var line in tail.Split('\n'))
         {
             var id = IdOf(line);
-            if ((id is not null && !seen.Add(id)) || StepOf(line) is not { } step)
+            if ((id is not null && !seen.Add(id)) || pings.Kept(line, StepOf(line)) is not { } step)
             {
                 continue;
             }
@@ -132,6 +133,7 @@ public static class TranscriptDigest
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var lines = 0;
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var pings = new Pings();
             while (reader.ReadLine() is { } line)
             {
                 if (++lines % 1000 == 0)
@@ -151,7 +153,8 @@ public static class TranscriptDigest
                 }
 
                 // A resumed conversation writes its history again, under the same ids: each step counts once.
-                if (at >= from && at <= to && (IdOf(line) is not { } id || seen.Add(id)) && StepOf(line) is { } step)
+                // Only the lines of that time are parsed, a long conversation's others are not: a ping right before it may leave its "ok" in.
+                if (at >= from && at <= to && (IdOf(line) is not { } id || seen.Add(id)) && pings.Kept(line, StepOf(line)) is { } step)
                 {
                     steps.Add(step);
                 }
@@ -502,11 +505,37 @@ public static class TranscriptDigest
         }
     }
 
+    /// <summary>
+    /// What stands for the app's keep-alive ping (#386) among the steps: no step of the chat's, and what the chat answers it is none
+    /// either (<see cref="Pings"/>, #485).
+    /// </summary>
+    private const string PingStep = "\u0001ping";
+
+    /// <summary>
+    /// Leaves the keep-alive pings out of a digest (#485), with what the chat did for them: a ping is no word of the user's, and
+    /// its "ok" is no work of the chat's. From a ping on, the chat's lines are left out until the next line that begins a turn:
+    /// one with a step or without (a sub-agent's hand-back, a picture alone, a slash command), as what follows it is the chat's
+    /// work again. It is shown every line, also one with no step, for that.
+    /// </summary>
+    private sealed class Pings
+    {
+        private bool _answering;
+
+        /// <summary>The line's step when it is kept; null for none, for a ping's, and for what the chat answers a ping with.</summary>
+        public string? Kept(string line, string? step)
+        {
+            // What begins a turn is told as the last reply tells it: not a tool's result, a skill's text or a picture's note.
+            _answering = step == PingStep || (_answering && TranscriptLastReply.PromptOf(line) is null);
+            return _answering ? null : step;
+        }
+    }
+
     private static string? UserStep(JsonElement root, JsonElement content) => WordsOf(root, content) is not { } words ? null : words.Kind switch
     {
         WordsKind.CompactSummary => "Earlier, as Claude Code summed it up when it compacted the chat: " + Short(words.Text, MaxStepChars * 3),
         WordsKind.TaskEnded => "A background task of the chat ended.",
         WordsKind.Stopped => "The user stopped it.",
+        WordsKind.HandedOver when KeepAlive.IsPing(words.Text) => PingStep,
         WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, MaxStepChars) is { } task ? "Asked through Raven or another chat: " + task : null,
         _ => "User: " + Short(words.Text, MaxStepChars),
     };
@@ -523,7 +552,7 @@ public static class TranscriptDigest
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
-                || !message.TryGetProperty("content", out var content) || WordsOf(root, content, handedOver: true) is not { } words)
+                || !message.TryGetProperty("content", out var content) || WordsOf(root, content) is not { } words)
             {
                 return null;
             }
@@ -573,17 +602,13 @@ public static class TranscriptDigest
     /// The words of a user line, without what goes along with them, and what they are; null for a line with none, or whose words
     /// are Claude Code's own (a slash command and its output). A step and a turn's request are both told by it (#483).
     /// </summary>
-    /// <param name="handedOver">
-    /// Also a line Claude Code marks as its own when it is a message from another session: it marks those so, and such a
-    /// message is how Raven hands a chat its task. A turn's request takes it; a step leaves it out, as before.
-    /// </param>
-    private static (WordsKind Kind, string Text)? WordsOf(JsonElement root, JsonElement content, bool handedOver = false)
+    /// <remarks>
+    /// A line Claude Code marks as its own counts when it is a message from another session, and only then: it marks those so, and
+    /// such a message is how Raven hands a chat its task (#485: left out, a chat's summary did not name what Raven asked of it).
+    /// </remarks>
+    private static (WordsKind Kind, string Text)? WordsOf(JsonElement root, JsonElement content)
     {
         var own = root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
-        if (own && !handedOver)
-        {
-            return null;
-        }
 
         var text = content.ValueKind == JsonValueKind.String ? WithoutAsidesBefore(content.GetString()!)
             : content.ValueKind == JsonValueKind.Array
