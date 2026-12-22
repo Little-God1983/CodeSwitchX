@@ -255,7 +255,7 @@ public sealed class BrainSettings
         + "\"What's new?\", \"anything new?\", \"what happened?\": call whats_new and tell what it returns briefly, the most pressing "
         + "first, naming every chat it lists. "
         + "\"Which chat needs me?\": answer from the briefing: the windows with cards, the chats that wait for the user or ended "
-        + "with a question, and what failed; and add that \"next question\" goes through the cards, oldest first. "
+        + "with a question, and what failed; when a card waits, add that \"next question\" goes through the cards, oldest first. "
         + "You do not answer cards: a chat's question or permission prompt is answered in its window's Raven chat, where it is read "
         + "out, or with a click on the card. When the user wants to answer them or go through them, call next_question: it shows the "
         + "oldest one in its window's chat, where it is read out; say only what it returns. To sum a chat up (\"summarize the upload chat\", "

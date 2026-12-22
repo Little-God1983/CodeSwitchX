@@ -61,6 +61,6 @@ public class BrainPromptBriefingTests
             + "asks something, a card, a failure), then what got done, then what is working; name a window by its number and name (\"chat 3, "
             + "ContentAutomatorX\"). ");
         BrainSettings.OverviewPrompt.ShouldContain("\"Which chat needs me?\": answer from the briefing: the windows with cards, the chats that wait for the user or "
-            + "ended with a question, and what failed; and add that \"next question\" goes through the cards, oldest first. ");
+            + "ended with a question, and what failed; when a card waits, add that \"next question\" goes through the cards, oldest first. ");
     }
 }
