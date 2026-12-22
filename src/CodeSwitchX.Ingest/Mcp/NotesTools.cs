@@ -43,7 +43,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
-        var (kept, saved) = notes.Add(about?.Id, note);
+        var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
+        var (kept, saved) = notes.Add(about is null ? null : Noted(about), note, Noted(workspaces));
         return Done($"Kept for {about?.Name ?? Everything}: {kept.Text}", saved);
     });
 
@@ -61,6 +62,7 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
             throw new McpException("Say which note: its id from list_notes, or words from it. Nothing was forgotten.");
         }
 
+        var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
         var all = Read();
         List<RavenNote> byId = said.Length < IdStart ? [] : [.. all.Where(n => n.Id.StartsWith(said, StringComparison.OrdinalIgnoreCase))];
         List<RavenNote> found = byId.Count == 1 ? byId : [.. all.Where(n => n.Text.Contains(said, StringComparison.OrdinalIgnoreCase))];
@@ -68,10 +70,12 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         {
             [var only] => only,
             [] => throw NoNoteLike(note),
-            _ => throw new McpException($"'{note}' fits {found.Count} notes: {await ListedAsync(found, cancellationToken).ConfigureAwait(false)}. "
+            _ => throw new McpException($"'{note}' fits {found.Count} notes: {string.Join("; ", found.Select(n => $"{n.Text} (id {n.Id}, for {AboutOf(n, workspaces)})"))}. "
                 + "Nothing was forgotten. Ask the user which one, and give its id."),
         };
-        return notes.Remove(one.Id) is { } gone ? Done($"Forgotten: {one.Text}", gone.Saved) : throw NoNoteLike(note); // forgotten in another chat meanwhile
+        return notes.Remove(one.Id, Noted(workspaces)) is { } gone
+            ? Done($"Forgotten: {one.Text}", gone.Saved)
+            : throw NoNoteLike(note); // forgotten in another chat meanwhile
     });
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -86,7 +90,7 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
         var all = Read();
-        return [.. (about is null ? all : notes.For(about.Id)).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
+        return [.. (about is null ? all : notes.For(Noted(about), Noted(workspaces))).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
     });
 
     /// <summary>
@@ -123,20 +127,28 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     private static bool IsThis(string said) => YardActionTools.ThisChat(said)
         || said.ToLowerInvariant() is "this workspace" or "this project" or "this repo" or "this repository";
 
-    /// <summary>What a note is about, in words. A workspace that left the Yard has no name any more, but its notes stay.</summary>
-    private static string AboutOf(RavenNote note, IReadOnlyList<YardWorkspace> workspaces) => note.WorkspaceId is { } id
-        ? workspaces.FirstOrDefault(w => w.Id == id)?.Name ?? "a workspace no longer on the Yard"
-        : Everything;
+    /// <summary>The workspace as its notes know it.</summary>
+    private static NoteWorkspace Noted(YardWorkspace workspace) => new(workspace.Id, workspace.RootPath);
 
-    private async Task<string> ListedAsync(IReadOnlyList<RavenNote> several, CancellationToken ct)
+    /// <summary>The Yard as the notes know it: by it they tell whose one is, and are bound to a workspace that was added again.</summary>
+    private static List<NoteWorkspace> Noted(IReadOnlyList<YardWorkspace> workspaces) => [.. workspaces.Select(Noted)];
+
+    /// <summary>What a note is about, in words. A workspace that left the Yard has no name any more, but its notes stay.</summary>
+    private static string AboutOf(RavenNote note, IReadOnlyList<YardWorkspace> workspaces)
     {
-        var workspaces = await yard.WorkspacesAsync(ct).ConfigureAwait(false);
-        return string.Join("; ", several.Select(n => $"{n.Text} (id {n.Id}, for {AboutOf(n, workspaces)})"));
+        if (note.WorkspaceId is null)
+        {
+            return Everything;
+        }
+
+        var onTheYard = Noted(workspaces);
+        var its = workspaces.Where(w => note.IsOf(Noted(w), onTheYard)).Select(w => w.Name).ToList();
+        return its.Count == 0 ? "a workspace no longer on the Yard" : string.Join(" and ", its);
     }
 
     private static McpException NoNoteLike(string note) => new($"No note like '{note}'. list_notes shows them.");
 }
 
 /// <param name="Id">What forget takes.</param>
-/// <param name="About">The workspace's name, "everything", or "a workspace no longer on the Yard".</param>
+/// <param name="About">The workspace's name (both, of two in the folder of one that was removed), "everything", or "a workspace no longer on the Yard".</param>
 public sealed record NoteView(string Id, string About, string Text);

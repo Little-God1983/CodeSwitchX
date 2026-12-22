@@ -1,7 +1,9 @@
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
+using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -16,7 +18,8 @@ public sealed partial class RavenPanelViewModelTests
 
         public IReadOnlyList<RavenNote> All => [.. _kept];
 
-        public IReadOnlyList<RavenNote> For(Guid? workspaceId) => [.. _kept.Where(n => n.WorkspaceId is null || n.WorkspaceId == workspaceId)];
+        public IReadOnlyList<RavenNote> For(NoteWorkspace? workspace, IReadOnlyCollection<NoteWorkspace> yard) =>
+            [.. _kept.Where(n => n.WorkspaceId is null || (workspace is not null && n.IsOf(workspace, yard)))];
 
         /// <summary>What a look at the file does: finds an edit by hand, or takes its time.</summary>
         public Action Refreshing { get; set; } = () => { };
@@ -27,15 +30,21 @@ public sealed partial class RavenPanelViewModelTests
             return null;
         }
 
-        public RavenNoteChange Add(Guid? workspaceId, string text)
+        public RavenNoteChange Add(NoteWorkspace? workspace, string text, IReadOnlyCollection<NoteWorkspace> yard)
         {
-            var note = new RavenNote(Guid.NewGuid().ToString("N")[..8], workspaceId, text, default);
+            var note = new RavenNote(Guid.NewGuid().ToString("N")[..8], workspace?.Id, text, default, workspace?.Root);
             _kept.Add(note);
             return new RavenNoteChange(note, Saved: true);
         }
 
-        public RavenNoteChange? Remove(string id) =>
+        /// <summary>A note about the window, or about everything with null.</summary>
+        public void Add(Guid? window, string text, string? root = null) => Add(window is { } id ? new NoteWorkspace(id, root) : null, text, []);
+
+        public RavenNoteChange? Remove(string id, IReadOnlyCollection<NoteWorkspace> yard) =>
             _kept.Find(n => n.Id == id) is { } note && _kept.Remove(note) ? new RavenNoteChange(note, Saved: true) : null;
+
+        /// <summary>The one note there is, forgotten.</summary>
+        public void Forget() => Remove(_kept.Single().Id, []);
     }
 
     private readonly FakeNotes _notes = new();
@@ -104,7 +113,7 @@ public sealed partial class RavenPanelViewModelTests
         brains.Windows[ContentAutomatorX].Sent.ShouldBe(
             ["[The user is in chat 3, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\nstop it"]);
 
-        _notes.Remove(_notes.All.Single().Id);
+        _notes.Forget();
         await TalkInAsync(vm, 0, "What's going on?");
 
         _brain.Sent.ShouldHaveSingleItem().ShouldNotContain("Notes the user");
@@ -125,7 +134,7 @@ public sealed partial class RavenPanelViewModelTests
                 }
                 else if (question.Contains("forget"))
                 {
-                    _notes.Remove(_notes.All.Single().Id);
+                    _notes.Forget();
                 }
 
                 return [new BrainText("Done.")];
@@ -221,6 +230,33 @@ public sealed partial class RavenPanelViewModelTests
 
         brains.Windows[ContentAutomatorX].Sent.ShouldHaveSingleItem().ShouldStartWith(
             "[Notes the user told you to keep: answer in short sentences; never delete branches.]\n");
+    }
+
+    private static WorkspaceTileViewModel Tile(Guid id, int number, string name, string root) =>
+        new(new Workspace { Id = id, Number = number, Name = name, RootPath = root }, ShellTestHarness.CreateYardWithoutInit());
+
+    /// <summary>
+    /// Review of #490: the app has no rename, so a tile is removed and its folder added again. The window has a new id then, and its notes went to no
+    /// chat any more.
+    /// </summary>
+    [WpfFact]
+    public async Task The_notes_of_a_window_removed_and_added_again_go_to_its_chat()
+    {
+        _notes.Add(ContentAutomatorX, "never delete branches", @"C:\repo\content");
+        var (vm, brains, _) = await NotesVmAsync();
+        var csx = Tile(CodeSwitchX, 1, "CodeSwitchX", @"C:\repo\csx");
+        vm.SetWorkspaces([csx, Tile(ContentAutomatorX, 3, "ContentAutomatorX", @"C:\repo\content")]);
+        vm.SetWorkspaces([csx]);
+        var again = Guid.NewGuid();
+        vm.SetWorkspaces([csx, Tile(again, 3, "Content", @"c:\Repo\Content\")]);
+
+        await TalkInAsync(vm, 3, "merge it");
+        await TalkInAsync(vm, 1, "push it");
+        await TalkInAsync(vm, 0, "What's going on?");
+
+        brains.Windows[again].Sent.ShouldHaveSingleItem().ShouldStartWith("[Notes the user told you to keep: never delete branches.]\n");
+        brains.Windows[CodeSwitchX].Sent.ShouldHaveSingleItem().ShouldNotContain("never delete branches", customMessage: "a window in another folder");
+        _brain.Sent.ShouldHaveSingleItem().ShouldStartWith("[Notes the user told you to keep: (Content) never delete branches.]\n");
     }
 
     [WpfFact]

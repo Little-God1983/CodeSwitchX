@@ -187,7 +187,7 @@ public class AppHostTests
         var paths = host.Services.GetRequiredService<AppPaths>();
         try
         {
-            host.Services.GetRequiredService<IRavenNotes>().Add(null, "answer in short sentences");
+            host.Services.GetRequiredService<IRavenNotes>().Add(null, "answer in short sentences", []);
 
             File.ReadAllText(Path.Combine(paths.RavenDirectory, "notes.json")).ShouldContain("answer in short sentences");
         }

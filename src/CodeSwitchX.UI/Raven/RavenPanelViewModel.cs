@@ -4539,7 +4539,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <summary>
     /// The notes that go along with a question asked in <paramref name="chat"/> (#490), taken anew for each: one holds from the question after the one
     /// it was kept in, which a running brain's system prompt could not have. A window's chat is given its own and those for all; chat 0, which
-    /// speaks for every window, those of all of them, each with its window's name. One of a window that left the Yard is given to neither. "" for none.
+    /// speaks for every window, those of all of them, each with its window's name. One of a window that left the Yard is given to neither, until its
+    /// folder is there again (<see cref="RavenNote.IsOf"/>). "" for none.
     /// </summary>
     private string NotesFor(RavenChat chat)
     {
@@ -4550,11 +4551,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
         // A window that left the list while its question waited has it answered by chat 0's brain (BrainOf), which gets what chat 0 gets.
         var ofWindow = chat.WorkspaceId is not null && Chats.Contains(chat);
+        var windows = Chats.Where(c => c.WorkspaceId is not null).ToList();
+        var yard = windows.ConvertAll(Noted);
         List<string> lines = [];
-        foreach (var note in ofWindow ? _notes.For(chat.WorkspaceId) : _notes.All)
+        foreach (var note in ofWindow ? _notes.For(Noted(chat), yard) : _notes.All)
         {
-            var about = note.WorkspaceId is { } id ? Chats.FirstOrDefault(c => c.WorkspaceId == id)?.Name : "everything";
-            if (about is not null)
+            var about = note.WorkspaceId is null ? "everything" : string.Join(" and ", windows.Where(w => note.IsOf(Noted(w), yard)).Select(w => w.Name));
+            if (about.Length > 0)
             {
                 var text = note.Text.TrimEnd('.');
                 lines.Add(ofWindow ? text : $"({about}) {text}");
@@ -4565,6 +4568,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         // and the file can be edited by hand.
         return lines.Count == 0 ? ""
             : $"[Notes the user told you to keep: {TextCut.OneLine(string.Join("; ", lines)).Replace('[', '(').Replace(']', ')')}.]\n";
+
+        static NoteWorkspace Noted(RavenChat window) => new(window.WorkspaceId!.Value, window.Tile?.RootPath);
     }
 
     /// <summary>

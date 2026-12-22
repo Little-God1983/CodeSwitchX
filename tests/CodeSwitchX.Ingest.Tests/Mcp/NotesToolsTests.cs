@@ -32,6 +32,10 @@ public sealed class NotesToolsTests : IDisposable
     private void OnTheYard(Guid id, string name) =>
         _yard.Workspaces.Add(new(id, name, "Apps", $@"C:\repo\{name}", [new(name, $@"C:\repo\{name}")], [], Number: _yard.Workspaces.Count + 1));
 
+    /// <summary>A note the user told Raven before, about the workspace as it is on the Yard, or as one that was there once.</summary>
+    private RavenNote Kept(Guid? workspace, string text) =>
+        _notes.Add(workspace is { } id ? new NoteWorkspace(id, _yard.Workspaces.Find(w => w.Id == id)?.RootPath) : null, text, []).Note;
+
     /// <summary>The tools as chat 0's brain has them; as that of a window's chat with its scope.</summary>
     private NotesTools Tools(ChatScope? scope = null) => new(_notes, _yard, scope ?? ChatScope.Yard);
 
@@ -112,7 +116,7 @@ public sealed class NotesToolsTests : IDisposable
 
         foreach (var n in Enumerable.Range(1, RavenNotesFile.MostNotes))
         {
-            _notes.Add(null, $"note {n}");
+            Kept(null, $"note {n}");
         }
 
         (await RefusedAsync(t => t.Remember("one more", cancellationToken: Ct))).ShouldContain("60 notes are kept already");
@@ -138,7 +142,7 @@ public sealed class NotesToolsTests : IDisposable
     public async Task What_could_not_be_saved_is_told_so()
     {
         const string Unsaved = " It could not be saved, so it holds only until CodeSwitchX closes.";
-        _notes.Add(null, "Push at noon");
+        Kept(null, "Push at noon");
         File.SetAttributes(_file, FileAttributes.ReadOnly);
         try
         {
@@ -183,9 +187,9 @@ public sealed class NotesToolsTests : IDisposable
     [Fact]
     public async Task Words_that_fit_several_notes_are_asked_back_with_their_ids()
     {
-        var harbors = _notes.Add(Harbor, "Never delete branches").Note;
-        var general = _notes.Add(null, "Push branches at noon").Note;
-        var gone = _notes.Add(Guid.NewGuid(), "Never delete branches").Note;
+        var harbors = Kept(Harbor, "Never delete branches");
+        var general = Kept(null, "Push branches at noon");
+        var gone = Kept(Guid.NewGuid(), "Never delete branches");
 
         (await RefusedAsync(t => t.Forget("Branches", Ct))).ShouldBe($"'Branches' fits 3 notes: Never delete branches (id {harbors.Id}, for Harbor); "
             + $"Push branches at noon (id {general.Id}, for everything); Never delete branches (id {gone.Id}, for a workspace no longer on the Yard). "
@@ -203,7 +207,7 @@ public sealed class NotesToolsTests : IDisposable
     public async Task No_words_forget_nothing(string? said)
     {
         // The one note there is has them all.
-        _notes.Add(null, "Answer in short sentences");
+        Kept(null, "Answer in short sentences");
 
         (await RefusedAsync(t => t.Forget(said!, Ct))).ShouldBe("Say which note: its id from list_notes, or words from it. Nothing was forgotten.");
         _notes.All.Count.ShouldBe(1);
@@ -215,7 +219,7 @@ public sealed class NotesToolsTests : IDisposable
         var notes = Substitute.For<IRavenNotes>();
         notes.Refresh().Returns((string?)null);
         notes.All.Returns([new RavenNote("4f3a91bc", null, "Answer in short sentences", default)]);
-        notes.Remove("4f3a91bc").Returns((RavenNoteChange?)null);
+        notes.Remove("4f3a91bc", Arg.Any<IReadOnlyCollection<NoteWorkspace>>()).Returns((RavenNoteChange?)null);
 
         (await Should.ThrowAsync<McpException>(() => new NotesTools(notes, _yard).Forget("short", Ct))).Message.ShouldBe("No note like 'short'. list_notes shows them.");
     }
@@ -223,9 +227,9 @@ public sealed class NotesToolsTests : IDisposable
     [Fact]
     public async Task The_notes_are_listed_with_what_each_is_about()
     {
-        var general = _notes.Add(null, "Answer in short sentences").Note;
-        var harbors = _notes.Add(Harbor, "Never delete branches").Note;
-        var gone = _notes.Add(Guid.NewGuid(), "Push at noon").Note;
+        var general = Kept(null, "Answer in short sentences");
+        var harbors = Kept(Harbor, "Never delete branches");
+        var gone = Kept(Guid.NewGuid(), "Push at noon");
 
         (await Tools().ListNotes(cancellationToken: Ct)).ShouldBe(
         [
@@ -237,6 +241,42 @@ public sealed class NotesToolsTests : IDisposable
         (await Tools().ListNotes("harbor", Ct)).Select(n => n.Id).ShouldBe([general.Id, harbors.Id], "what holds in Harbor");
         (await Tools().ListNotes("Marina", Ct)).Select(n => n.Id).ShouldBe([general.Id]);
         (await RefusedAsync(t => t.ListNotes("Submarine", Ct))).ShouldBe("No workspace matches 'Submarine'. list_workspaces lists them all.");
+    }
+
+    /// <summary>
+    /// Review of #490: a tile is renamed by removing it and adding its folder again. The workspace has a new id then, and its notes were listed as
+    /// those of one no longer on the Yard.
+    /// </summary>
+    [Fact]
+    public async Task The_notes_of_a_workspace_added_again_are_its_own()
+    {
+        var harbors = Kept(Harbor, "Never delete branches");
+        var general = Kept(null, "Answer in short sentences");
+        var again = Guid.NewGuid();
+        _yard.Workspaces[0] = _yard.Workspaces[0] with { Id = again, Name = "Old Harbor", RootPath = @"c:\Repo\harbor\" };
+
+        (await Tools().ListNotes(cancellationToken: Ct)).ShouldBe(
+            [new NoteView(harbors.Id, "Old Harbor", "Never delete branches"), new NoteView(general.Id, "everything", "Answer in short sentences")]);
+        (await Tools(new ChatScope(again)).ListNotes("this", Ct)).Count.ShouldBe(2);
+        (await Tools().Remember("never delete branches", "Old Harbor", Ct)).ShouldBe("Kept for Old Harbor: Never delete branches");
+        _notes.All.ShouldBe([harbors, general], "it has that one already");
+
+        await Tools().Remember("Push at noon", "Marina", Ct);
+
+        _notes.All[0].WorkspaceId.ShouldBe(again, "saved with the id it has now");
+    }
+
+    [Fact]
+    public async Task A_note_that_two_workspaces_in_one_folder_might_have_had_is_listed_with_both_names()
+    {
+        // A folder and a .code-workspace that begins with it are two tiles; the third one in it, which the note was kept for, is gone.
+        var gone = Guid.NewGuid();
+        OnTheYard(gone, "Harbor");
+        Kept(gone, "Never delete branches");
+        _yard.Workspaces.RemoveAt(2);
+        _yard.Workspaces.Add(_yard.Workspaces[0] with { Id = Guid.NewGuid(), Name = "Harbor and docks" });
+
+        (await Tools().ListNotes(cancellationToken: Ct)).ShouldHaveSingleItem().About.ShouldBe("Harbor and Harbor and docks");
     }
 
     [Fact]

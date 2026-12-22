@@ -5,11 +5,22 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CodeSwitchX.Core.Tests.Yard;
 
+/// <summary>The notes with the two workspaces of these tests on the Yard; a test of another Yard names it.</summary>
+file static class NotesOfTheTests
+{
+    public static IReadOnlyList<RavenNote> For(this IRavenNotes notes, NoteWorkspace? workspace) => notes.For(workspace, RavenNotesTests.Yard);
+
+    public static RavenNoteChange Add(this IRavenNotes notes, NoteWorkspace? workspace, string text) => notes.Add(workspace, text, RavenNotesTests.Yard);
+
+    public static RavenNoteChange? Remove(this IRavenNotes notes, string id) => notes.Remove(id, RavenNotesTests.Yard);
+}
+
 /// <summary>What the user told Raven to remember (#490), and the file it is kept in.</summary>
 public sealed class RavenNotesTests : IDisposable
 {
-    private static readonly Guid Harbor = Guid.Parse("aaaaaaaa-1111-1111-1111-111111111111");
-    private static readonly Guid Marina = Guid.Parse("bbbbbbbb-2222-2222-2222-222222222222");
+    private static readonly NoteWorkspace Harbor = new(Guid.Parse("aaaaaaaa-1111-1111-1111-111111111111"), @"C:\repo\Harbor");
+    private static readonly NoteWorkspace Marina = new(Guid.Parse("bbbbbbbb-2222-2222-2222-222222222222"), @"C:\repo\Marina");
+    internal static readonly IReadOnlyList<NoteWorkspace> Yard = [Harbor, Marina];
     private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-notes-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 9, 30, 0, TimeSpan.Zero));
     private readonly ListLogger<RavenNotesFile> _log = new();
@@ -89,8 +100,8 @@ public sealed class RavenNotesTests : IDisposable
         var own = _notes.Add(Harbor, "Never delete branches").Note;
 
         _notes.All.ShouldBe([general, own]);
-        (general.WorkspaceId, general.Text, general.At).ShouldBe((null, "Answer in short sentences", _time.GetUtcNow().AddMinutes(-5)));
-        (own.WorkspaceId, own.Text, own.At).ShouldBe((Harbor, "Never delete branches", _time.GetUtcNow()));
+        (general.WorkspaceId, general.Root, general.Text, general.At).ShouldBe((null, null, "Answer in short sentences", _time.GetUtcNow().AddMinutes(-5)));
+        (own.WorkspaceId, own.Root, own.Text, own.At).ShouldBe((Harbor.Id, Harbor.Root, "Never delete branches", _time.GetUtcNow()));
         (general.Id.Length, own.Id.Length).ShouldBe((8, 8));
         own.Id.ShouldNotBe(general.Id);
 
@@ -112,8 +123,86 @@ public sealed class RavenNotesTests : IDisposable
 
         Texts(_notes.For(Harbor)).ShouldBe(["one", "two", "four"]);
         Texts(_notes.For(Marina)).ShouldBe(["two", "three"]);
-        Texts(_notes.For(Guid.NewGuid())).ShouldBe(["two"]);
+        Texts(_notes.For(new NoteWorkspace(Guid.NewGuid(), @"C:\repo\Boatyard"))).ShouldBe(["two"]);
         Texts(_notes.For(null)).ShouldBe(["two"], "with no workspace only those for all");
+    }
+
+    /// <summary>
+    /// Review of #490: the app has no rename, so a tile is removed and its folder added again. The workspace has a new id then, and its notes went to
+    /// no chat any more.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\repo\Harbor")]
+    [InlineData(@"c:\Repo\HARBOR\")]
+    [InlineData("C:/repo/harbor/")]
+    public void A_workspace_added_again_has_its_notes_by_its_folder(string root)
+    {
+        var own = _notes.Add(Harbor, "Never delete branches").Note;
+        var general = _notes.Add(null, "Answer in short sentences").Note;
+        var marinas = _notes.Add(Marina, "Push at noon").Note;
+        var again = new NoteWorkspace(Guid.NewGuid(), root);
+
+        _notes.For(again, [Marina, again]).ShouldBe([own, general]);
+        _notes.For(Marina, [Marina, again]).ShouldBe([general, marinas]);
+        _notes.For(again, [Marina, again, Harbor]).ShouldBe([general], "a workspace in the same folder has none of Harbor's while that is there");
+    }
+
+    [Fact]
+    public void The_note_of_a_workspace_added_again_is_saved_with_the_id_it_has_now()
+    {
+        var own = _notes.Add(Harbor, "Never delete branches").Note;
+        var marinas = _notes.Add(Marina, "Push at noon").Note;
+        var again = new NoteWorkspace(Guid.NewGuid(), @"C:\repo\harbor");
+
+        _notes.Add(again, "never DELETE branches", [again]).Note.ShouldBe(own, "it has that one already");
+        var general = _notes.Add(null, "Answer in short sentences", [again]).Note;
+
+        Start().All.ShouldBe([own with { WorkspaceId = again.Id, Root = again.Root }, marinas, general], "Marina is not there, and may come back");
+        _notes.Remove(general.Id, [again with { Id = Guid.NewGuid() }]);
+        Start().For(Harbor, [Harbor]).ShouldHaveSingleItem("removed and added once more, it is known by its folder again").Text.ShouldBe("Never delete branches");
+    }
+
+    /// <summary>A folder, and a .code-workspace that begins with it, are two workspaces with one root.</summary>
+    [Fact]
+    public void A_note_that_two_workspaces_in_one_folder_might_have_had_is_a_note_of_both()
+    {
+        var own = _notes.Add(Harbor, "Never delete branches").Note;
+        var (one, two) = (new NoteWorkspace(Guid.NewGuid(), Harbor.Root), new NoteWorkspace(Guid.NewGuid(), Harbor.Root));
+
+        _notes.Add(null, "Answer in short sentences", [one, two]);
+
+        _notes.All[0].ShouldBe(own, "nothing tells which of them it was kept for");
+        Texts(_notes.For(one, [one, two])).ShouldContain("Never delete branches");
+        Texts(_notes.For(two, [one, two])).ShouldContain("Never delete branches");
+    }
+
+    [Fact]
+    public void A_note_kept_before_notes_had_a_folder_gets_its_workspace_s_with_the_next_save()
+    {
+        Left("""[ { "Id": "4f3a91bc", "WorkspaceId": "aaaaaaaa-1111-1111-1111-111111111111", "Text": "Never delete branches" } ]""");
+        _notes.Refresh();
+        var again = new NoteWorkspace(Guid.NewGuid(), Harbor.Root);
+
+        _notes.For(again, [again]).ShouldBeEmpty("nothing tells that it was the same");
+        _notes.All.ShouldHaveSingleItem().Root.ShouldBeNull();
+        _notes.Add(null, "Answer in short sentences");
+
+        _notes.For(Harbor)[0].Root.ShouldBe(Harbor.Root);
+        _notes.For(again, [again]).Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("C:\\repo\0")]
+    public void What_is_no_folder_makes_a_note_nobody_s(string? root)
+    {
+        // As an edit by hand can leave it. The panel asks with each question, on its thread: it must not fail there.
+        var again = new NoteWorkspace(Guid.NewGuid(), root);
+
+        new RavenNote("4f3a91bc", Harbor.Id, "Never delete branches", default, root).IsOf(again, [again]).ShouldBeFalse();
+        new RavenNote("4f3a91bc", null, "Never delete branches", default, Harbor.Root).IsOf(Harbor, Yard).ShouldBeFalse("it is for all");
     }
 
     [Fact]
@@ -339,7 +428,7 @@ public sealed class RavenNotesTests : IDisposable
               { "Text": "no id" },
               { "Id": "4f3a91bc", "Text": "Never delete branches" },
               { "Id": "4F3A91BC", "Text": "copied from the one before" },
-              { "id": "9c21ab07", "workspaceid": "aaaaaaaa-1111-1111-1111-111111111111", "text": "Push at noon", "at": "2026-12-20T08:00:00+00:00" }
+              { "id": "9c21ab07", "workspaceid": "aaaaaaaa-1111-1111-1111-111111111111", "text": "Push at noon", "at": "2026-12-20T08:00:00+00:00", "root": "C:\\repo\\Harbor" }
             ]
             """);
 
@@ -347,7 +436,7 @@ public sealed class RavenNotesTests : IDisposable
 
         Texts(_notes.All).ShouldBe(["no id", "Never delete branches", "copied from the one before", "Push at noon"]);
         _notes.All[1].ShouldBe(new RavenNote("4f3a91bc", null, "Never delete branches", default));
-        _notes.All[3].ShouldBe(new RavenNote("9c21ab07", Harbor, "Push at noon", new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero)));
+        _notes.All[3].ShouldBe(new RavenNote("9c21ab07", Harbor.Id, "Push at noon", new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero), @"C:\repo\Harbor"));
         _notes.All.Select(n => n.Id.Length).ShouldAllBe(length => length == 8);
         _notes.All.Select(n => n.Id).ShouldBeUnique();
 

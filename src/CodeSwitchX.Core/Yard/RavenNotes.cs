@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using CodeSwitchX.Core.Paths;
 using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.Core.Yard;
@@ -9,7 +10,34 @@ namespace CodeSwitchX.Core.Yard;
 /// <param name="WorkspaceId">The workspace it is about; null for all.</param>
 /// <param name="Text">On one line and without a square bracket: the notes go to a brain in a bracketed block, which none of them may close.</param>
 /// <param name="At">When it was kept.</param>
-public sealed record RavenNote(string Id, Guid? WorkspaceId, string Text, DateTimeOffset At);
+/// <param name="Root">The root folder of that workspace, which outlives its id (<see cref="IsOf"/>); null for all, and in a note kept before notes had it.</param>
+public sealed record RavenNote(string Id, Guid? WorkspaceId, string Text, DateTimeOffset At, string? Root = null)
+{
+    /// <summary>
+    /// The note is about the workspace: it has its id, or, while no workspace on the Yard has the note's id, its root folder. One is renamed by removing
+    /// it and adding its folder again, and has a new id then.
+    /// </summary>
+    /// <param name="yard">The workspaces on the Yard now.</param>
+    public bool IsOf(NoteWorkspace workspace, IReadOnlyCollection<NoteWorkspace> yard) => WorkspaceId is { } id
+        && (workspace.Id == id || (yard.All(w => w.Id != id) && FolderKey(Root) is { } folder && folder == FolderKey(workspace.Root)));
+
+    /// <summary>What a folder is compared by: neither case nor a separator at its end counts. Null for what is no path, as an edit by hand can leave it.</summary>
+    private static string? FolderKey(string? folder)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(folder) ? null : PathNormalizer.Normalize(folder);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>A workspace on the Yard, by what tells whose note one is (<see cref="RavenNote.IsOf"/>).</summary>
+/// <param name="Root">Its root folder; null where that is not known.</param>
+public sealed record NoteWorkspace(Guid Id, string? Root);
 
 /// <summary>A change to the notes (#490). It holds from now on, saved or not.</summary>
 /// <param name="Note">The note kept, or the one forgotten.</param>
@@ -27,7 +55,8 @@ public interface IRavenNotes
     IReadOnlyList<RavenNote> All { get; }
 
     /// <summary>The notes for all workspaces and this one's own, oldest first; with null only those for all.</summary>
-    IReadOnlyList<RavenNote> For(Guid? workspaceId);
+    /// <param name="yard">The workspaces on the Yard now, by which a note's own is told (<see cref="RavenNote.IsOf"/>).</param>
+    IReadOnlyList<RavenNote> For(NoteWorkspace? workspace, IReadOnlyCollection<NoteWorkspace> yard);
 
     /// <summary>
     /// Has the notes as their file has them: read at the first call, and again once the file was changed since, as by hand. Returns why it cannot be
@@ -36,16 +65,21 @@ public interface IRavenNotes
     string? Refresh();
 
     /// <summary>
-    /// Keeps the text as a note. A text the same workspace has a note of already, whatever its case, adds none and gives that one.
+    /// Keeps the text as a note about the workspace, or about everything with null. A text the same workspace has a note of already, whatever its case,
+    /// adds none and gives that one.
     /// </summary>
+    /// <param name="yard">
+    /// The workspaces on the Yard now: every note is saved with the id and the root folder its workspace has there, also one that was added again.
+    /// </param>
     /// <exception cref="YardActionException">
     /// It is empty, 60 notes are kept already, or those kept before cannot be read just now; the message says which.
     /// </exception>
-    RavenNoteChange Add(Guid? workspaceId, string text);
+    RavenNoteChange Add(NoteWorkspace? workspace, string text, IReadOnlyCollection<NoteWorkspace> yard);
 
     /// <summary>Forgets the note with the id; null when there is none.</summary>
+    /// <param name="yard">As <see cref="Add"/> takes it.</param>
     /// <exception cref="YardActionException">The notes cannot be read just now.</exception>
-    RavenNoteChange? Remove(string id);
+    RavenNoteChange? Remove(string id, IReadOnlyCollection<NoteWorkspace> yard);
 }
 
 /// <summary>
@@ -84,7 +118,8 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
 
     public IReadOnlyList<RavenNote> All => _notes ?? [];
 
-    public IReadOnlyList<RavenNote> For(Guid? workspaceId) => [.. All.Where(n => n.WorkspaceId is null || n.WorkspaceId == workspaceId)];
+    public IReadOnlyList<RavenNote> For(NoteWorkspace? workspace, IReadOnlyCollection<NoteWorkspace> yard) =>
+        [.. All.Where(n => n.WorkspaceId is null || (workspace is not null && n.IsOf(workspace, yard)))];
 
     public string? Refresh()
     {
@@ -94,7 +129,7 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         }
     }
 
-    public RavenNoteChange Add(Guid? workspaceId, string text)
+    public RavenNoteChange Add(NoteWorkspace? workspace, string text, IReadOnlyCollection<NoteWorkspace> yard)
     {
         var said = Plain(text);
         if (said.Length == 0)
@@ -105,9 +140,10 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         lock (_gate)
         {
             var notes = Current();
-            if (notes.FirstOrDefault(n => n.WorkspaceId == workspaceId && n.Text.Equals(said, StringComparison.OrdinalIgnoreCase)) is { } same)
+            if (notes.FirstOrDefault(n => (workspace is null ? n.WorkspaceId is null : n.IsOf(workspace, yard))
+                && n.Text.Equals(said, StringComparison.OrdinalIgnoreCase)) is { } same)
             {
-                return new RavenNoteChange(same, ReferenceEquals(notes, _inFile) || Save(notes)); // one that could not be saved is tried again
+                return new RavenNoteChange(same, ReferenceEquals(notes, _inFile) || Save(notes, yard)); // one that could not be saved is tried again
             }
 
             if (notes.Count >= MostNotes)
@@ -116,17 +152,17 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
                     + "which one to forget for it.");
             }
 
-            var note = new RavenNote(NewId(), workspaceId, said, time.GetUtcNow());
-            return new RavenNoteChange(note, Save([.. notes, note]));
+            var note = new RavenNote(NewId(), workspace?.Id, said, time.GetUtcNow(), workspace?.Root);
+            return new RavenNoteChange(note, Save([.. notes, note], yard));
         }
     }
 
-    public RavenNoteChange? Remove(string id)
+    public RavenNoteChange? Remove(string id, IReadOnlyCollection<NoteWorkspace> yard)
     {
         lock (_gate)
         {
             var notes = Current();
-            return notes.FirstOrDefault(n => n.Id == id) is { } note ? new RavenNoteChange(note, Save([.. notes.Where(n => n != note)])) : null;
+            return notes.FirstOrDefault(n => n.Id == id) is { } note ? new RavenNoteChange(note, Save([.. notes.Where(n => n != note)], yard)) : null;
         }
     }
 
@@ -215,11 +251,12 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
     }
 
     /// <summary>
-    /// The notes are these from now on, and saved; false while the file cannot be written. They are kept in memory then, and the next change saves them
-    /// with its own. Under the lock.
+    /// The notes are these from now on, each bound to its workspace (<see cref="Bound"/>), and saved; false while the file cannot be written. They are
+    /// kept in memory then, and the next change saves them with its own. Under the lock.
     /// </summary>
-    private bool Save(IReadOnlyList<RavenNote> notes)
+    private bool Save(IReadOnlyList<RavenNote> kept, IReadOnlyCollection<NoteWorkspace> yard)
     {
+        IReadOnlyList<RavenNote> notes = [.. kept.Select(n => Bound(n, yard))];
         _notes = notes; // before the save, which can take a moment: a question asked meanwhile goes with them
         try
         {
@@ -235,6 +272,13 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         (_inFile, _seen) = (notes, Look());
         return true;
     }
+
+    /// <summary>
+    /// The note with the id and the root folder its workspace has on the Yard now. One whose workspace is not there stays as it is, and so does one that
+    /// two workspaces in the same folder might have had: nothing tells which it was, and it is a note of both.
+    /// </summary>
+    private static RavenNote Bound(RavenNote note, IReadOnlyCollection<NoteWorkspace> yard) =>
+        yard.Where(w => note.IsOf(w, yard)).ToList() is [var its] ? note with { WorkspaceId = its.Id, Root = its.Root ?? note.Root } : note;
 
     private static string NewId() => Guid.NewGuid().ToString("N")[..8];
 

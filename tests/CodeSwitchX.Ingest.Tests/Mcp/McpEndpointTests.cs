@@ -310,7 +310,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
         return WithNotesAsync(asked, async (client, notes) =>
         {
             var ct = TestContext.Current.CancellationToken;
-            var kept = notes.Add(null, "Answer in short sentences").Note;
+            var kept = notes.Add(null, "Answer in short sentences", []).Note;
             async Task<(bool? Failed, string Text)> CallAsync(string tool, Dictionary<string, object?>? with = null)
             {
                 var result = await client.CallToolAsync(tool, with, cancellationToken: ct);
