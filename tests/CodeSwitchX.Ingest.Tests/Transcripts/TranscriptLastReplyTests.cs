@@ -313,6 +313,43 @@ public sealed class TranscriptLastReplyTests : IDisposable
         asked.ShouldBe(string.Join(' ', Enumerable.Repeat("retry", 33)) + "…", "33 words are 197 characters, a 34th would pass 200");
     }
 
+    private static string At(string line, string time) => line[..^1] + $$""","uuid":"u","timestamp":"{{time}}"}""";
+
+    /// <summary>#486: by the reply's time a reader tells a turn from the one before it, whose reply is still the last in the file.</summary>
+    [Theory]
+    [InlineData("The retry now backs off.")]
+    [InlineData("""The log has \"timestamp\":\"2020-01-01T00:00:00.000Z\" in it.""")] // the reply's words are not the line's time
+    public void The_time_of_a_turn_is_when_its_reply_was_written(string reply)
+    {
+        File.WriteAllLines(_path, [At(Prompt("Fix the retry"), "2026-05-04T09:58:00.000Z"), At(Assistant(reply), "2026-05-04T10:00:00.000Z"),
+            At(ToolUse, "2026-05-04T10:00:05.000Z"), At(ToolResult, "2026-05-04T10:00:06.000Z")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull().At.ShouldBe(new DateTimeOffset(2026, 5, 4, 10, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void The_time_of_a_turn_answered_before_a_keep_alive_ping_is_its_own()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), At(Assistant(string.Concat(Enumerable.Repeat("It backs off. ", 100))), "2026-05-04T10:00:00.000Z"),
+            Prompt("""<cross-session-message from=\"uds:x\" from-name=\"keepwarm-3f\">Keep-alive from CodeSwitchX: reply with only ok.</cross-session-message>"""),
+            At(Assistant("ok"), "2026-05-04T10:55:00.000Z")]);
+
+        var turn = TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull();
+
+        turn.End.ShouldNotBeNull("a long reply, given by its start and its end, has its time too");
+        turn.At.ShouldBe(new DateTimeOffset(2026, 5, 4, 10, 0, 0, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fixed."}]}}""")]
+    [InlineData("""{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fixed."}]},"timestamp":"soon"}""")]
+    public void A_turn_whose_reply_has_no_time_has_none(string reply)
+    {
+        File.WriteAllLines(_path, [At(Prompt("Fix the retry"), "2026-05-04T09:58:00.000Z"), reply]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "Fixed.", null, At: null));
+    }
+
     [Fact]
     public void No_file_and_no_reply_are_no_turn()
     {
