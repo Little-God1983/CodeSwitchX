@@ -133,7 +133,9 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         {
             lock (_lock)
             {
-                return [.. _pending.Values.Select(j => new ChatLedgerEntry(j.Chat.SessionId, j.Chat.WorkspaceId, j.Kind, j.At, null, null, null))];
+                // One whose entry is there already only waits for it to be saved.
+                return [.. _pending.Values.Where(j => _entries.GetValueOrDefault(j.Chat.SessionId)?.At != j.At)
+                    .Select(j => new ChatLedgerEntry(j.Chat.SessionId, j.Chat.WorkspaceId, j.Kind, j.At, null, null, null))];
             }
         }
     }

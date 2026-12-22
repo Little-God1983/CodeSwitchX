@@ -399,6 +399,22 @@ public sealed class ChatLedgerTests : IDisposable
         ledger.Entries.Select(e => (e.SessionId, e.At)).ShouldBe([("b", later), ("c", c), ("a", a)]);
     }
 
+    /// <summary>A locked database can hold a save for seconds: the entry is told from when it is made, not from when it is saved.</summary>
+    [Fact]
+    public async Task An_entry_that_waits_to_be_saved_is_in_the_making_no_more()
+    {
+        var gate = _store.SaveGate = new TaskCompletionSource();
+        var ledger = Ledger();
+        var at = Ends("a");
+        ledger.InTheMaking.ShouldHaveSingleItem();
+
+        await PassUntil(() => ledger.Of("a") is not null);
+
+        ledger.InTheMaking.ShouldBeEmpty();
+        gate.SetResult();
+        (await EntryAsync("a", at)).ShouldNotBeNull();
+    }
+
     /// <summary>With no hooks and no tab, ten quiet seconds are all it takes for a chat to count as idle: one turn has many of them.</summary>
     [Fact]
     public async Task The_pauses_of_a_chat_no_hook_tells_of_are_no_ends()
@@ -956,6 +972,9 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
     /// <summary>While set and not completed, reading what it holds waits for it.</summary>
     public TaskCompletionSource? LoadGate { get; set; }
 
+    /// <summary>While set and not completed, saving an entry waits for it.</summary>
+    public TaskCompletionSource? SaveGate { get; set; }
+
     /// <summary>While set, reading and saving fail with it.</summary>
     public Exception? Fails { get; set; }
 
@@ -971,8 +990,13 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
         return Fails is { } error ? throw error : [.. Stored];
     }
 
-    public Task SaveAsync(ChatLedgerEntry entry, CancellationToken ct = default)
+    public async Task SaveAsync(ChatLedgerEntry entry, CancellationToken ct = default)
     {
+        if (SaveGate is { } gate)
+        {
+            await gate.Task.WaitAsync(ct);
+        }
+
         if (Fails is { } error)
         {
             throw error;
@@ -982,8 +1006,6 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
         {
             _saved.Add(entry);
         }
-
-        return Task.CompletedTask;
     }
 
     public Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default)

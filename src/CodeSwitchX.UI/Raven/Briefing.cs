@@ -12,7 +12,7 @@ namespace CodeSwitchX.UI.Raven;
 /// It goes to the brains that act, so neither what a chat said nor what another chat wrote to it is in it: what came of a turn is a line by a
 /// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. It says
 /// itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a brain how to take
-/// it, and holds back none that takes it otherwise: what the app itself holds back is in docs/review/decisions.md (#487).
+/// it, and is no lock: what the app itself gates is in docs/review/decisions.md (#487).
 /// </remarks>
 internal static class Briefing
 {
@@ -198,7 +198,7 @@ internal static class Briefing
             return InItsTurn(who, chat, entry, now);
         }
 
-        if (Failed(chat) && entry?.At != chat.StateSince)
+        if (Failed(chat) && (entry is null || entry.At < chat.StateSince)) // the failed turn's own has that very time
         {
             return new Told(Place.NeedsUser, chat.StateSince, $"{who} failed {Ago(now - chat.StateSince)}");
         }

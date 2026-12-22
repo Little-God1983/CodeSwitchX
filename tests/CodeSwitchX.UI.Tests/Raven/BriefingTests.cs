@@ -339,6 +339,16 @@ public sealed class BriefingTests
             + "\nBuoy: nothing going on.\nElsewhere something waits for the user in chat 2 Harbor and chat 3 Lighthouse.]\n");
     }
 
+    /// <summary>The Yard is read a moment before the ledger: a chat that ended another turn in between has the later word there.</summary>
+    [Fact]
+    public void An_entry_later_than_the_failure_the_Yard_shows_is_the_one_told()
+    {
+        Chat(Harbor, "00000001", "Import", failed: true, since: 3);
+        Entry(Harbor, "00000001", 0, "the import runs");
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) finished just now: the import runs.]\n");
+    }
+
     /// <summary>A turn that ends on an API error leaves its chat idle, not red.</summary>
     [Fact]
     public void A_chat_whose_turn_failed_is_told_as_failed_while_there_is_no_entry_of_it()
