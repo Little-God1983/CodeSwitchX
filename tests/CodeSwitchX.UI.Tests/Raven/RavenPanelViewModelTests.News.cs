@@ -73,7 +73,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var digest = _teller.Asked.ShouldHaveSingleItem();
         digest.ShouldContain("exactly 2 lines", customMessage: "what needs the user has nothing to sum up");
-        digest.ShouldContain("\n1. finished: \"All done.");
+        digest.ShouldContain("\n1. finished. Its whole reply: \"All done.");
         digest.ShouldNotContain("Fix the upload retry");
         var card = vm.Log.Single(e => e.Kind == RavenLogKind.News);
         card.Lines!.Select(l => l.Text).ShouldBe([
@@ -298,7 +298,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var digest = _teller.Asked.ShouldHaveSingleItem();
         digest.ShouldContain("exactly 1 line");
-        digest.ShouldContain("\n1. failed: ");
+        digest.ShouldContain("\n1. failed. ");
     }
 
     [WpfFact]
