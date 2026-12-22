@@ -3,7 +3,9 @@
 **Goal:** Raven keeps notes on the user's word ("remember that …"), per workspace or for all, saved across restarts and
 conversations, and they go along with every question.
 
-**Issue:** #490. **Branch:** `feature/490-raven-notes`. One PR. Builds on #487 (the briefing), which is merged.
+**Issue:** #490. **Branch:** `feature/490-raven-notes`, in the worktree `E:\Repos\CodeSwitchX-490`. One PR. Builds on `main`
+as it is: the ledger (#486) and the read tools (#488) are in; the briefing (#487) is being built at the same time on
+another branch and also changes `RavenPanelViewModel.WithToldNews`.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-raven-chief-of-staff-design.md`, "4. Knowledge and memory", second bullet.
 
@@ -26,7 +28,10 @@ conversations, and they go along with every question.
 
 ## Global constraints
 
-- Work in the folder named in the handoff, on `feature/490-raven-notes`.
+- Work only in `E:\Repos\CodeSwitchX-490`, on `feature/490-raven-notes`. Another builder works in `E:\Repos\CodeSwitchX` at the
+  same time: never touch that folder.
+- Keep the change to `WithToldNews` to one call of one new private method, so it merges easily with the briefing's change
+  to the same method.
 - Warnings are errors. After each task: build the projects touched and run the tests named. Fix everything first.
 - Load the `csharp-conventions` skill before writing C#.
 - The repo is public: test data uses invented names and texts.
@@ -105,7 +110,7 @@ Depends on Task 1.
 `[McpServerToolType] public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope? scope = null)`
 
 1. `remember(note, workspace?)`, `ReadOnly = false`. `workspace`: a name as the user said it (resolved as the other tools
-   do, `YardLookup.OneWorkspaceAsync` if #488 is merged, otherwise the same matching through `WorkspaceMatcher`), or
+   do, `YardLookup.OneWorkspaceAsync`), or
    "this" for the window of the chat the user is in (an error in chat 0), or left out for a note about everything.
    Returns "Kept for {workspace}: {text}" or "Kept for everything: {text}"; the store's refusal as the tool error.
 2. `forget(note)`, `ReadOnly = false`. `note` is a note's id or words from it: the one note whose id starts so, else the one
@@ -140,7 +145,8 @@ Depends on Task 1.
 - Test: `tests/CodeSwitchX.UI.Tests/Raven/RavenPanelViewModelTests.Notes.cs`; the prompt tests
 
 **Changes**
-- `WithToldNews`: right after the briefing (or first, in a panel without one) a block
+- `WithToldNews`: in front of everything else it composes today (the briefing of #487 will come before it when the two
+  are merged) a block
   `[Notes the user told you to keep: (everything) answer in short sentences; (Harbor) never delete branches.]` and a line
   break. For chat 0 every note whose workspace is on the Yard, and the general ones; for a window's chat the general ones
   and its own, without the names. No notes: no block.
