@@ -15,11 +15,20 @@ namespace CodeSwitchX.UI.Raven;
 /// </remarks>
 internal static class Briefing
 {
-    /// <summary>What a chat did longer ago is no part of what goes on: it is told only while it works, starts or waits.</summary>
+    /// <summary>
+    /// What a chat did longer ago is no part of what goes on. What it asked and where it failed is: that does not pass with time, and is told as
+    /// long as the Yard shows the chat.
+    /// </summary>
     internal static readonly TimeSpan Recent = TimeSpan.FromHours(12);
 
     /// <summary>How long ago a chat that works again may have ended the turn before for that to be told with it.</summary>
     internal static readonly TimeSpan BeforeKept = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// A chat used no longer than this after a turn's end was used by that turn: a step's hook can land after the one that ended the turn. Used
+    /// later, it has had another turn since.
+    /// </summary>
+    internal static readonly TimeSpan OfThatTurn = TimeSpan.FromSeconds(5);
 
     /// <summary>The most chats told of a window; the rest are counted.</summary>
     internal const int MostPerWindow = 5;
@@ -117,8 +126,9 @@ internal static class Briefing
     private static ILookup<Guid, Told> ByWindow(IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, DateTimeOffset now)
     {
         var entryOf = entries.ToDictionary(e => e.SessionId, StringComparer.Ordinal);
+        // The ledger keeps an entry long after its chat has left the Yard: without the Yard, nothing older says that its question still waits.
         var told = chats is null
-            ? entries.Select(e => (Window: e.WorkspaceId, Chat: ByLastTurn($"A chat (id {Short(e.SessionId)})", e, now)))
+            ? entries.Where(e => now - e.At <= Recent).Select(e => (Window: e.WorkspaceId, Chat: ByLastTurn($"A chat (id {Short(e.SessionId)})", e, now)))
             : chats.Select(c => (Window: (Guid?)c.WorkspaceId, Chat: ByState(c, entryOf.GetValueOrDefault(c.Id), now)));
         return told.Where(t => t.Window is not null && t.Chat is not null)
             .OrderBy(t => t.Chat!.Place).ThenByDescending(t => t.Chat!.At)
@@ -126,17 +136,38 @@ internal static class Briefing
     }
 
     /// <summary>
-    /// A chat the Yard shows: what it does now, else what its last turn came to; null when there is nothing to tell. Of one that works again,
-    /// the entry is the turn before's: what came of it is told, but not what it asked, which the user has answered by now.
+    /// A chat the Yard shows: what it does now, else what its last turn came to; null when there is nothing to tell. The entry goes by what the
+    /// Yard says since: a chat that failed after it, and one used after it, are told by their state, as what came of that is not known.
     /// </summary>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
         var who = $"{Quoted(chat.Title)} (id {Short(chat.Id)})";
-        if (!chat.NeedsYou && !Works(chat))
+        if (chat.NeedsYou || Works(chat))
         {
-            return entry is null ? null : ByLastTurn(who, entry, now);
+            return InItsTurn(who, chat, entry, now);
         }
 
+        if (Failed(chat) && entry?.At != chat.StateSince)
+        {
+            return new Told(Place.NeedsUser, chat.StateSince, $"{who} failed {Ago(now - chat.StateSince)}");
+        }
+
+        if (entry is not null && chat.LastUsedAt is { } used && used - entry.At > OfThatTurn)
+        {
+            var closed = chat.State == SessionState.Ended;
+            return now - used > Recent ? null
+                : new Told(Place.Done, used, $"{who} is {(closed ? "closed" : "idle")}, last used {Ago(now - used)}; what its last turn came to is not known");
+        }
+
+        return entry is null ? null : ByLastTurn(who, entry, now);
+    }
+
+    /// <summary>
+    /// A chat that waits for the user, or works. The entry is the turn before's, unless the turn has only just ended: what came of that one is
+    /// told, but not what it asked, which the user has answered by now. With nothing known of what came of it, that it finished says nothing.
+    /// </summary>
+    private static Told InItsTurn(string who, YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
+    {
         var ofThisTurn = entry?.At >= chat.StateSince;
         var asked = ofThisTurn ? Asked(entry) : "";
         if (chat.NeedsYou)
@@ -146,22 +177,27 @@ internal static class Briefing
 
         var doing = chat.State == SessionState.Starting ? "starting" : "working";
         var time = chat.StateFor is [>= '0' and <= '9', ..] ? $", for {chat.StateFor}" : ""; // blank before the row's first tick
-        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept ? $"; its turn before {Ended(entry, now)}{After(entry.Outcome)}" : "";
+        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept && (entry.Kind != LedgerKind.Finished || entry.Outcome is { Length: > 0 })
+            ? $"; its turn before {Ended(entry, now)}{After(entry.Outcome)}"
+            : "";
         return new Told(Place.Works, chat.StateSince, $"{who} is {doing}{time}{asked}{before}");
     }
 
-    /// <summary>A chat by its last turn; null when that is too long ago.</summary>
+    /// <summary>A chat by its last turn; null when that is too long ago and needs nothing of the user.</summary>
     private static Told? ByLastTurn(string who, ChatLedgerEntry entry, DateTimeOffset now)
     {
-        if (now - entry.At > Recent)
-        {
-            return null;
-        }
-
         var needsUser = entry.Ask is { Length: > 0 } || entry.Kind == LedgerKind.Failed;
-        return new Told(needsUser ? Place.NeedsUser : Place.Done, entry.At,
-            $"{who} {Ended(entry, now)}{(needsUser ? Asked(entry) : "")}{After(entry.Said)}");
+        return now - entry.At > Recent && !needsUser ? null
+            : new Told(needsUser ? Place.NeedsUser : Place.Done, entry.At,
+                $"{who} {Ended(entry, now)}{(needsUser ? Asked(entry) : "")}{After(entry.Said)}");
     }
+
+    /// <summary>
+    /// The chat's claude went, or its turn has ended on an API error, which leaves it idle. Not when it was a keep-alive ping (#386) that did: no
+    /// turn of the user's failed. A chat gone stale since is not meant: that is a state of its own, which began when nothing failed.
+    /// </summary>
+    private static bool Failed(YardChat chat) =>
+        chat.State == SessionState.Errored || chat is { State: SessionState.Idle, TurnFailed: true, KeepAliveTurn: false };
 
     /// <summary>
     /// Something goes on in the chat now. Not when the app's own keep-alive ping (#386) set it working for a moment: what it did before still
@@ -190,9 +226,12 @@ internal static class Briefing
 
     private static string Sentence(string text) => text[^1] is '.' or '!' or '?' ? text : text + ".";
 
-    /// <summary>"just now", "4 minutes ago", "2 hours ago"; just now too for a clock set back since.</summary>
+    /// <summary>"just now", "4 minutes ago", "2 hours ago", "3 days ago"; just now too for a clock set back since.</summary>
     private static string Ago(TimeSpan passed) =>
-        passed.TotalMinutes < 1 ? "just now" : passed.TotalHours < 1 ? $"{Count((int)passed.TotalMinutes, "minute")} ago" : $"{Count((int)passed.TotalHours, "hour")} ago";
+        passed.TotalMinutes < 1 ? "just now"
+        : passed.TotalHours < 1 ? $"{Count((int)passed.TotalMinutes, "minute")} ago"
+        : passed.TotalDays < 1 ? $"{Count((int)passed.TotalHours, "hour")} ago"
+        : $"{Count((int)passed.TotalDays, "day")} ago";
 
     private static string Count(int count, string what) => $"{count} {what}{(count == 1 ? "" : "s")}";
 }

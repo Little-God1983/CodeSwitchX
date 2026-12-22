@@ -112,6 +112,17 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         }
     }
 
+    public IReadOnlyList<ChatLedgerEntry> InTheMaking
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _pending.Values.Select(j => new ChatLedgerEntry(j.Chat.SessionId, j.Chat.WorkspaceId, j.Kind, j.At, null, null, null))];
+            }
+        }
+    }
+
     public Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct)
     {
         Task<ChatLedgerEntry?> made;

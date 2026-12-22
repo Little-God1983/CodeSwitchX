@@ -26,9 +26,13 @@ public sealed class BriefingTests
     private readonly List<ChatLedgerEntry> _entries = [];
 
     /// <summary>A chat on the board; its state began <paramref name="since"/> minutes ago. The id is its start, as long as a session's.</summary>
-    private void Chat(Briefing.Window window, string id, string title, SessionState state = SessionState.Idle, int since = 0, bool keepAlive = false) =>
+    /// <param name="used">How many minutes ago it was last used; null when no use is known.</param>
+    /// <param name="failed">Its last turn ended on an API error.</param>
+    private void Chat(Briefing.Window window, string id, string title, SessionState state = SessionState.Idle, int since = 0, bool keepAlive = false,
+        double? used = null, bool failed = false) =>
         _chats.Add(new YardChat(IdOf(id), title, window.WorkspaceId, window.Name, state, state == SessionState.Waiting, Now.AddMinutes(-since),
-            since < 60 ? $"{since}m" : $"{since / 60}h {since % 60:00}m", "claude-opus-5-6", "Bash", 0.4, "Claude says something of its own", @"C:\Repos", KeepAliveTurn: keepAlive));
+            since < 60 ? $"{since}m" : $"{since / 60}h {since % 60:00}m", "claude-opus-5-6", "Bash", 0.4, "Claude says something of its own", @"C:\Repos",
+            KeepAliveTurn: keepAlive, LastUsedAt: used is { } minutes ? Now.AddMinutes(-minutes) : null, TurnFailed: failed));
 
     /// <summary>What came of a chat's last turn, which ended <paramref name="ago"/> minutes ago.</summary>
     private void Entry(Briefing.Window window, string id, double ago, string? outcome, string? ask = null, string? asked = null, LedgerKind kind = LedgerKind.Finished) =>
@@ -135,10 +139,116 @@ public sealed class BriefingTests
             + "\nChat 3, Lighthouse: \"Deploy\" (id 00000002) waits for the user.]\n");
     }
 
+    /// <summary>What nothing is known of says nothing: the turn before is told when it came to something, or did not end as it should.</summary>
+    [Theory]
+    [InlineData(LedgerKind.Finished, "")]
+    [InlineData(LedgerKind.Failed, "; its turn before failed 1 minute ago")]
+    [InlineData(LedgerKind.Stopped, "; its turn before was stopped 1 minute ago")]
+    public void A_turn_before_with_nothing_known_of_it_is_told_only_when_it_did_not_finish(LedgerKind kind, string before)
+    {
+        Chat(Harbor, "00000001", "Merge", SessionState.Working, since: 0);
+        Entry(Harbor, "00000001", 1, null, kind: kind);
+
+        ForYard(Harbor).ShouldBe(EveryWindow + $"\nChat 2, Harbor: \"Merge\" (id 00000001) is working, for 0m{before}.]\n");
+    }
+
+    /// <summary>
+    /// The user said yes to what it asked, and the end of that turn reached nobody (the app was closed, the window reloaded): the ledger still has
+    /// the turn before. Told as the chat's last, its question would be waiting for an answer it has had.
+    /// </summary>
+    [Fact]
+    public void A_chat_used_since_its_entry_is_told_by_its_state_alone_and_asks_nothing()
+    {
+        Chat(Harbor, "00000001", "Docs pass", since: 5, used: 14);
+        Entry(Harbor, "00000001", 40, "the pages are rewritten", "it asks whether to publish them", "Rewrite the pages");
+        Chat(Harbor, "00000002", "Links", SessionState.Ended, since: 50, used: 61);
+        Entry(Harbor, "00000002", 90, null, kind: LedgerKind.Failed);
+        Chat(Harbor, "00000003", "Index", SessionState.Stale, since: 20, used: 50);
+        Entry(Harbor, "00000003", 800, "the index is built");
+
+        ForYard(Harbor, Buoy).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Docs pass\" (id 00000001) is idle, last used 14 minutes ago; what its last turn came to is not known. "
+            + "\"Index\" (id 00000003) is idle, last used 50 minutes ago; what its last turn came to is not known. "
+            + "\"Links\" (id 00000002) is closed, last used 1 hour ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 4 Buoy.]\n");
+        Briefing.ForWindow(Buoy, [Harbor, Buoy], _chats, _entries, Now).ShouldNotContain("Elsewhere");
+    }
+
+    /// <summary>A step's hook can land after the hook that ended its turn: that is no turn after it.</summary>
+    [Theory]
+    [InlineData(null, true)] // no use known
+    [InlineData(-90, true)]
+    [InlineData(1, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public void An_entry_is_of_the_chat_s_last_turn_until_the_chat_is_used_after_it(int? secondsAfter, bool last)
+    {
+        Entry(Harbor, "00000001", 10, "the import runs");
+        Chat(Harbor, "00000001", "Import");
+        _chats[0] = _chats[0] with { LastUsedAt = secondsAfter is { } seconds ? _entries[0].At.AddSeconds(seconds) : null };
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) "
+            + (last ? "finished 10 minutes ago: the import runs.]\n" : "is idle, last used 9 minutes ago; what its last turn came to is not known.]\n"));
+    }
+
+    [Fact]
+    public void A_chat_used_over_twelve_hours_ago_is_not_told_for_a_turn_nothing_is_known_of()
+    {
+        Chat(Harbor, "00000001", "Import", used: 721);
+        Entry(Harbor, "00000001", 1000, "the import runs", "it asks whether to delete the old notes");
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nNothing going on in chat 2 Harbor.]\n");
+    }
+
+    /// <summary>
+    /// The chat's claude went after its turn, so no turn failed and the ledger has nothing of it, but its row is red and the news said it failed.
+    /// Its last turn's entry would say it finished.
+    /// </summary>
+    [Fact]
+    public void A_chat_that_failed_with_no_entry_of_it_is_told_as_failed_and_needs_the_user()
+    {
+        Chat(Harbor, "00000001", "Import", SessionState.Errored, since: 3, used: 25);
+        Entry(Harbor, "00000001", 20, "the import runs");
+        Chat(Harbor, "00000002", "Busy", SessionState.Working, since: 1);
+        Chat(Lighthouse, "00000003", "Sync", SessionState.Errored, since: 1500);
+
+        ForYard(Harbor, Lighthouse).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Import\" (id 00000001) failed 3 minutes ago. \"Busy\" (id 00000002) is working, for 1m."
+            + "\nChat 3, Lighthouse: \"Sync\" (id 00000003) failed 1 day ago.]\n");
+        Briefing.ForWindow(Buoy, [Harbor, Lighthouse, Buoy], _chats, _entries, Now).ShouldBe(ThisWindow
+            + "\nBuoy: nothing going on.\nElsewhere something waits for the user in chat 2 Harbor and chat 3 Lighthouse.]\n");
+    }
+
+    /// <summary>A turn that ends on an API error leaves its chat idle, not red.</summary>
+    [Fact]
+    public void A_chat_whose_turn_failed_is_told_as_failed_while_there_is_no_entry_of_it()
+    {
+        Chat(Harbor, "00000001", "Import", failed: true);
+        Entry(Harbor, "00000001", 20, "the import runs", "it asks whether to delete the old notes");
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) failed just now.]\n");
+    }
+
+    /// <summary>
+    /// Once it has its entry, that says more, also when the chat has gone stale since, which is a state of its own. And a keep-alive ping that
+    /// failed (#386) is no turn of the user's: the last one still stands.
+    /// </summary>
+    [Theory]
+    [InlineData(SessionState.Idle, 40, false)]
+    [InlineData(SessionState.Stale, 10, false)]
+    [InlineData(SessionState.Idle, 1, true)]
+    public void A_failed_turn_with_an_entry_is_told_by_it_and_a_failed_ping_is_no_turn(SessionState state, int since, bool ping)
+    {
+        Chat(Harbor, "00000001", "Import", state, since, keepAlive: ping, used: 41, failed: true);
+        Entry(Harbor, "00000001", 40, "the import stopped on a full disk", kind: LedgerKind.Failed);
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) failed 40 minutes ago: the import stopped on a full disk.]\n");
+    }
+
     [Fact]
     public void A_turn_that_failed_or_was_stopped_is_told_as_that()
     {
-        Chat(Harbor, "00000001", "Import", SessionState.Errored);
+        Chat(Harbor, "00000001", "Import", SessionState.Errored, since: 2);
         Entry(Harbor, "00000001", 2, "the import stopped on a full disk", asked: "Import the old notes", kind: LedgerKind.Failed);
         Chat(Harbor, "00000002", "Sync");
         Entry(Harbor, "00000002", 3, null, kind: LedgerKind.Failed);
@@ -160,23 +270,49 @@ public sealed class BriefingTests
     [InlineData(59.9, "59 minutes ago")]
     [InlineData(60, "1 hour ago")]
     [InlineData(179, "2 hours ago")]
-    [InlineData(720, "12 hours ago")]
+    [InlineData(1439, "23 hours ago")]
+    [InlineData(1440, "1 day ago")]
+    [InlineData(30000, "20 days ago")]
     public void How_long_ago_a_turn_ended_is_told_as_one_says_it(double minutes, string ago)
     {
         Chat(Harbor, "00000001", "Import");
-        Entry(Harbor, "00000001", minutes, "the import runs");
+        Entry(Harbor, "00000001", minutes, "the import runs", "it asks whether to go on");
 
-        ForYard(Harbor).ShouldBe(EveryWindow + $"\nChat 2, Harbor: \"Import\" (id 00000001) finished {ago}: the import runs.]\n");
+        ForYard(Harbor).ShouldBe(EveryWindow + $"\nChat 2, Harbor: \"Import\" (id 00000001) finished {ago}: the import runs; it asks whether to go on.]\n");
     }
 
+    /// <summary>What is done is news for a while only. A question is not answered by the time that goes by, and nor is a failure mended.</summary>
     [Fact]
-    public void What_a_chat_did_over_twelve_hours_ago_is_left_out()
+    public void What_a_chat_did_over_twelve_hours_ago_is_left_out_unless_it_needs_the_user()
     {
         Chat(Harbor, "00000001", "Import");
-        Entry(Harbor, "00000001", 721, "the import runs", "it asks whether to delete the old notes");
+        Entry(Harbor, "00000001", 720, "the import runs");
+        Chat(Harbor, "00000002", "Links");
+        Entry(Harbor, "00000002", 721, "the links work");
+        Chat(Harbor, "00000003", "Merge", SessionState.Stale, since: 700);
+        Entry(Harbor, "00000003", 721, "the tests pass", "it asks whether to merge");
+        Chat(Lighthouse, "00000004", "Sync");
+        Entry(Lighthouse, "00000004", 4000, null, kind: LedgerKind.Failed);
+        Chat(Anchor, "00000005", "Cleanup");
+        Entry(Anchor, "00000005", 721, null, kind: LedgerKind.Stopped);
 
-        ForYard(Harbor, Buoy).ShouldBe(EveryWindow + "\nNothing going on in chat 2 Harbor, chat 4 Buoy.]\n");
-        Briefing.ForWindow(Buoy, [Harbor, Buoy], _chats, _entries, Now).ShouldNotContain("Elsewhere");
+        ForYard(Anchor, Harbor, Lighthouse).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Merge\" (id 00000003) finished 12 hours ago: the tests pass; it asks whether to merge. "
+            + "\"Import\" (id 00000001) finished 12 hours ago: the import runs."
+            + "\nChat 3, Lighthouse: \"Sync\" (id 00000004) failed 2 days ago."
+            + "\nNothing going on in chat 1 Anchor.]\n");
+        Briefing.ForWindow(Anchor, [Anchor, Harbor, Lighthouse], _chats, _entries, Now).ShouldBe(ThisWindow
+            + "\nAnchor: nothing going on.\nElsewhere something waits for the user in chat 2 Harbor and chat 3 Lighthouse.]\n");
+    }
+
+    /// <summary>The ledger keeps the entries of chats that are gone for a month: without the Yard nothing says that such a chat is still there.</summary>
+    [Fact]
+    public void An_old_question_is_told_of_a_chat_the_Yard_shows_and_of_no_other()
+    {
+        Entry(Harbor, "00000001", 721, "the tests pass", "it asks whether to merge");
+
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nNothing going on in chat 2 Harbor.]\n");
+        Briefing.ForYard([Harbor], null, _entries, Now).ShouldBe(EveryWindow + NotRead + "\nNo recent turn and no card in chat 2 Harbor.]\n");
     }
 
     [Fact]

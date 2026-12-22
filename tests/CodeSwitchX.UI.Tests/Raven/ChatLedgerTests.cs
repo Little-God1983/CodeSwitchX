@@ -345,6 +345,60 @@ public sealed class ChatLedgerTests : IDisposable
         _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("do a");
     }
 
+    /// <summary>
+    /// The user answers a chat, and its window is reloaded in the middle of that turn: nobody is told of an end, and the chat's entry stays the
+    /// one before. What says that it is no longer the chat's last turn (#487) is when the chat was used.
+    /// </summary>
+    [Fact]
+    public async Task A_turn_cut_off_by_its_window_s_reload_gets_no_entry_and_the_chat_was_used_since_the_one_before()
+    {
+        var ledger = Ledger();
+        using var engine = Engine();
+        engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        engine.Apply(Hook("Stop", SessionSignal.Stop));
+        var before = (await EntryAsync("a", _time.GetUtcNow())).ShouldNotBeNull();
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        var answered = _time.GetUtcNow();
+        engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        engine.Apply(Hook("SessionEnd", SessionSignal.SessionEnd));
+        engine.Apply(Hook("SessionStart", SessionSignal.SessionStart));
+
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull("whatever was noted before it has its entry by now");
+        ledger.Of("a").ShouldBe(before);
+        var chat = engine.Get("a").ShouldNotBeNull();
+        (chat.State, chat.LastUseAt).ShouldBe((SessionState.Idle, answered));
+    }
+
+    /// <summary>#487: whoever tells of a chat meanwhile is not to tell it by the turn before; what is known is that this one ended, how and when.</summary>
+    [Fact]
+    public async Task A_turn_is_in_the_making_from_its_end_until_it_has_its_entry()
+    {
+        var ledger = Ledger(id => id == "c");
+        ledger.InTheMaking.ShouldBeEmpty();
+        var first = await EntryAsync("a", Ends("a"));
+        ledger.InTheMaking.ShouldBeEmpty();
+        _teller.Gate = new TaskCompletionSource();
+
+        var a = Ends("a", also: s => s with { TurnFailed = true });
+        var b = Ends("b");
+        var c = Ends("c");
+
+        ledger.InTheMaking.ShouldBe([
+            new ChatLedgerEntry("a", Window, LedgerKind.Failed, a, null, null, null), new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, null, null, null),
+            new ChatLedgerEntry("c", Window, LedgerKind.Stopped, c, null, null, null),
+        ], ignoreOrder: true);
+        ledger.Of("a").ShouldBe(first, "the turn before's, until this one has its own");
+
+        var later = Ends("b");
+        ledger.InTheMaking.Single(e => e.SessionId == "b").At.ShouldBe(later, "a chat's latest turn only");
+        _teller.Gate.SetResult();
+        await PassUntil(() => ledger.InTheMaking.Count == 0);
+        ledger.Entries.Select(e => (e.SessionId, e.At)).ShouldBe([("b", later), ("c", c), ("a", a)]);
+    }
+
     /// <summary>With no hooks and no tab, ten quiet seconds are all it takes for a chat to count as idle: one turn has many of them.</summary>
     [Fact]
     public async Task The_pauses_of_a_chat_no_hook_tells_of_are_no_ends()
@@ -834,6 +888,7 @@ public sealed class ChatLedgerTests : IDisposable
 
         (await Task.WhenAll(first, superseding, waiting).WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldAllBe(e => e == null);
         (await ledger.EntryAsync("c", Ends("c"), ct)).ShouldBeNull();
+        ledger.InTheMaking.ShouldBeEmpty();
         _store.Saved.ShouldBeEmpty();
         ledger.Dispose(); // the host may dispose it twice
     }

@@ -552,12 +552,19 @@ internal sealed class FakeYardDirectory : IYardDirectory
 
     /// <summary>The chat as the board shows it now.</summary>
     /// <param name="since">When that began, for a test that goes by it; left as it was when not given.</param>
-    public void Now(string id, SessionState state, bool needsYou = false, bool keepAlive = false, DateTimeOffset? since = null)
+    /// <param name="failed">Its last turn ended on an API error.</param>
+    /// <param name="used">When it was last used, for a test that goes by it; left as it was when not given.</param>
+    public void Now(string id, SessionState state, bool needsYou = false, bool keepAlive = false, DateTimeOffset? since = null, bool failed = false,
+        DateTimeOffset? used = null)
     {
         var index = _chats.FindIndex(c => c.Id == id);
         if (index >= 0)
         {
-            _chats[index] = _chats[index] with { State = state, NeedsYou = needsYou, KeepAliveTurn = keepAlive, StateSince = since ?? _chats[index].StateSince };
+            _chats[index] = _chats[index] with
+            {
+                State = state, NeedsYou = needsYou, KeepAliveTurn = keepAlive, StateSince = since ?? _chats[index].StateSince, TurnFailed = failed,
+                LastUsedAt = used ?? _chats[index].LastUsedAt,
+            };
         }
     }
 

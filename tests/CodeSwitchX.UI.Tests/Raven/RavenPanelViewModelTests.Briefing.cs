@@ -1,4 +1,5 @@
 using CodeSwitchX.Conductor;
+using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Transcripts;
@@ -107,14 +108,24 @@ public sealed partial class RavenPanelViewModelTests
         ]);
     }
 
+    /// <summary>The chat's turn ends now, on an API error or not, as the engine tells it and the board shows it.</summary>
+    private void TurnEnds(string id, SessionState to, bool failed = false)
+    {
+        var now = _time.GetUtcNow();
+        SessionSnapshot Chat(SessionState state) => ChatNewsTests.Chat(id, state, now) with { WorkspaceId = _yard.WorkspaceIdOf(id), HookSeen = true };
+        _bus.Publish(new SessionChanged(Chat(SessionState.Working), Chat(to) with { TurnFailed = failed }));
+        _yard.Now(id, to, since: now, failed: failed);
+    }
+
     /// <summary>
     /// Asked right as a chat's turn ends, its entry is still in the making: the ledger has the turn before's, which asks what the user has
     /// answered since. The turn is told as ended, with nothing of what came of it, and the question does not wait for that.
     /// </summary>
     [WpfTheory]
-    [InlineData(SessionState.Idle, "finished")]
-    [InlineData(SessionState.Errored, "failed")]
-    public async Task A_turn_whose_entry_is_still_being_made_is_not_told_by_the_one_before(SessionState ended, string how)
+    [InlineData(SessionState.Idle, false, "finished")]
+    [InlineData(SessionState.Idle, true, "failed")] // an API error, which leaves the chat idle
+    [InlineData(SessionState.Errored, false, "failed")]
+    public async Task A_turn_whose_entry_is_still_being_made_is_not_told_by_the_one_before(SessionState ended, bool failed, string how)
     {
         var (vm, brains, _, ledger) = await BriefedVmAsync();
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
@@ -122,8 +133,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromMinutes(5));
         Outcomes(("docs", "the pages are online"));
         _ledgerTeller.Gate = new TaskCompletionSource();
-        Changes("docs", SessionState.Working, ended);
-        _yard.Now("docs", ended, since: _time.GetUtcNow());
+        TurnEnds("docs", ended, failed);
 
         await AsksInAsync(vm, 0, "What's going on?");
         await AsksInAsync(vm, 2, "is it done?");
@@ -137,6 +147,71 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "and?");
         brains.Windows[Harbor].Asked[^1].ShouldContain($"\"Docs pass\" (id docs) {how} just now");
         brains.Windows[Harbor].Asked[^1].ShouldContain(": the pages are online.]\n");
+    }
+
+    /// <summary>The user answers within seconds of the turn's end, and asks Raven: the entry there is then is of the turn before the last.</summary>
+    [WpfFact]
+    public async Task A_chat_that_works_again_while_its_entry_is_made_is_told_with_no_turn_before()
+    {
+        var (vm, brains, _, ledger) = await BriefedVmAsync();
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten");
+        _time.Advance(TimeSpan.FromMinutes(30));
+        Outcomes(("docs", "the pages are online"));
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        TurnEnds("docs", SessionState.Idle);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        Changes("docs", SessionState.Idle, SessionState.Working);
+        _yard.Now("docs", SessionState.Working, since: _time.GetUtcNow());
+
+        await AsksInAsync(vm, 2, "how far is it?");
+        _ledgerTeller.Gate.SetResult();
+        await Until(() => ledger.Of("docs")?.Outcome == "the pages are online");
+        await AsksInAsync(vm, 2, "and?");
+
+        brains.Windows[Harbor].Asked.Select(q => q.Split('\n')[1]).ShouldBe([
+            "Harbor: \"Docs pass\" (id docs) is working, for 1m.]",
+            "Harbor: \"Docs pass\" (id docs) is working, for 1m; its turn before finished just now: the pages are online.]",
+        ]);
+    }
+
+    /// <summary>What the ledger is making is known without the Yard too: that turn is no more told by the one before it then.</summary>
+    [WpfFact]
+    public async Task A_turn_in_the_making_is_told_as_ended_with_the_Yard_not_read()
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync();
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        _time.Advance(TimeSpan.FromMinutes(30));
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        TurnEnds("docs", SessionState.Idle, failed: true);
+        _yard.Gate = new TaskCompletionSource(); // never answers
+        Type(vm, "What's going on?");
+        await Until(() => vm.State == RavenState.Thinking);
+
+        _time.Advance(TimeSpan.FromSeconds(2));
+        await WithinAsync(vm.PendingAnswers);
+
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(BriefingTests.EveryWindow + BriefingTests.NotRead
+            + "\nChat 2, Harbor: A chat (id docs) failed just now."
+            + "\nNo recent turn and no card in chat 1 Lighthouse, chat 3 Quay.]\nWhat's going on?");
+    }
+
+    /// <summary>The user said yes in the chat, and the end of that turn was told to nobody: what it asked before is answered.</summary>
+    [WpfFact]
+    public async Task A_chat_used_since_its_entry_does_not_wait_for_the_answer_it_has_had()
+    {
+        var (vm, brains, _, ledger) = await BriefedVmAsync();
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _yard.Now("docs", SessionState.Idle, used: _time.GetUtcNow());
+        _time.Advance(TimeSpan.FromMinutes(15));
+
+        await AsksInAsync(vm, 0, "Which chats need me?");
+        await AsksInAsync(vm, 1, "how far is it?");
+
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(BriefingTests.EveryWindow
+            + "\nChat 2, Harbor: \"Docs pass\" (id docs) is idle, last used 15 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 1 Lighthouse, chat 3 Quay.]\nWhich chats need me?");
+        brains.Windows[Lighthouse].Asked.ShouldHaveSingleItem().ShouldStartWith(BriefingTests.ThisWindow + "\nLighthouse: nothing going on.]\n");
     }
 
     [WpfFact]

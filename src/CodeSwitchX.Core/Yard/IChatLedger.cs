@@ -37,6 +37,12 @@ public interface IChatLedger
     IReadOnlyList<ChatLedgerEntry> Entries { get; }
 
     /// <summary>
+    /// The chats' latest turns whose entry is still in the making (#487), each as an entry with nothing yet of what was said in it: that it
+    /// ended, how and when. Until such a chat's entry is made, <see cref="Of"/> and <see cref="Entries"/> have that of a turn before, if any.
+    /// </summary>
+    IReadOnlyList<ChatLedgerEntry> InTheMaking { get; }
+
+    /// <summary>
     /// The entry of the turn that ended then. Waits while it is being made. Null when the ledger has none of it: no turn of the user's
     /// ended then (the chat's claude went while it sat idle), no hook told of the end, the ledger was made after it, or a later turn of
     /// the chat has taken its place. Never throws but for cancellation.

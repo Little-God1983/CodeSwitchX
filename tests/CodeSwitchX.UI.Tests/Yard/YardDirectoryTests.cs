@@ -178,6 +178,47 @@ public sealed class YardDirectoryTests
         chats.Single(c => c.Id == "s-work").NeedsYou.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// #487: its hooks tell a use; a turn taken while the app was closed only its transcript does, by its last request. The request of a
+    /// keep-alive ping (#386) is the app's own, and no use of the chat.
+    /// </summary>
+    /// <param name="hooks">How many minutes ago its hooks told the last use; null for none.</param>
+    /// <param name="request">And when it sent its last request.</param>
+    [Theory]
+    [InlineData(10, 20, false, 10)]
+    [InlineData(20, 10, false, 10)]
+    [InlineData(null, 10, false, 10)]
+    [InlineData(10, null, false, 10)]
+    [InlineData(20, 10, true, 20)]
+    [InlineData(null, null, false, null)]
+    public async Task A_chat_was_last_used_when_its_hooks_or_its_last_request_say(int? hooks, int? request, bool ping, int? used)
+    {
+        static DateTimeOffset? Ago(int? minutes) => minutes is { } m ? Now.AddMinutes(-m) : null;
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s1", _codeSwitchX, SessionState.Idle);
+        _sessions["s1"] = _sessions["s1"] with { LastUseAt = Ago(hooks), LastRequestAt = Ago(request), KeepAliveTurn = ping };
+
+        var chat = (await Directory().ChatsAsync(CancellationToken.None)).ShouldHaveSingleItem();
+
+        chat.LastUsedAt.ShouldBe(Ago(used));
+        chat.KeepAliveTurn.ShouldBe(ping);
+    }
+
+    /// <summary>#487: a turn that ended on an API error leaves the chat idle, which alone would say that it is done.</summary>
+    [Fact]
+    public async Task A_chat_whose_turn_failed_says_so()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-done", _codeSwitchX, SessionState.Idle);
+        Chat("s-failed", _codeSwitchX, SessionState.Idle);
+        _sessions["s-failed"] = _sessions["s-failed"] with { TurnFailed = true };
+
+        var chats = await Directory().ChatsAsync(CancellationToken.None);
+
+        chats.Single(c => c.Id == "s-failed").TurnFailed.ShouldBeTrue();
+        chats.Single(c => c.Id == "s-done").TurnFailed.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_session_that_is_no_chat_is_left_out_like_on_the_board()
     {

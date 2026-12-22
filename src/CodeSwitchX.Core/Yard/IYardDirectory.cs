@@ -44,6 +44,12 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// </param>
 /// <param name="WaitsOnJobs">Its turn is over and only a background job keeps it Working (#332): it sits at its input prompt.</param>
 /// <param name="KeepAliveTurn">Its current or last turn is the app's keep-alive ping (#386), not the user's.</param>
+/// <param name="LastUsedAt">
+/// When it was last used (#487), as its hooks told it, or its transcript of a turn no hook told of (the app was closed), whichever is
+/// later; not by the app's keep-alive ping. Null when no use is known. A chat used after what is known of its last turn has had another.
+/// </param>
+/// <param name="TurnFailed">Its last turn ended on an API error (<see cref="SessionSnapshot.TurnFailed"/>), though it is idle like any that is done.</param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,
-    string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false);
+    string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false,
+    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false);
