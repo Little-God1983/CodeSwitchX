@@ -1004,6 +1004,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             StopCatchUp();
             _soundQueue?.Clear(); // muted, no chat's sound plays (#306)
             _requestedAloud = false; // a card asked for aloud and not read yet: muted now, it is only shown
+            _mutes++;
+            _missions.Quiet(); // and what comes of something handed out before is only written (#489)
         }
         else
         {
@@ -2266,7 +2268,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             {
                 // Its own chat's brain answers it, in its chat, before these words: another chat's brain would act on its
                 // own window, so "stop it" said in chat 3 would stop a chat in the window the user is in now.
-                var again = new Question(waiting.Text, waiting.Chat, waiting.Earlier) { OpenMic = waiting.OpenMic, Aloud = waiting.Aloud, Before = waiting.Before };
+                var again = new Question(waiting.Text, waiting.Chat, waiting.Earlier)
+                {
+                    OpenMic = waiting.OpenMic, Aloud = waiting.Aloud, Mutes = waiting.Mutes, Before = waiting.Before,
+                };
                 again.Entries.AddRange(waiting.Entries);
                 own.Add(again);
             }
@@ -2297,7 +2302,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         var question = new Question(takenText + text, chat, Carried(chat) + takenEarlier + earlier)
         {
-            OpenMic = openMic, Aloud = aloud, Before = [.. takenBefore, .. before ?? []],
+            OpenMic = openMic, Aloud = aloud, Mutes = _mutes, Before = [.. takenBefore, .. before ?? []],
         };
         question.Entries.AddRange(takenEntries);
         if (asked is not null)
@@ -2375,7 +2380,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="Question">The question the turn answers; null in the turn a mission's report started.</param>
     /// <param name="Reported">The mission whose report started the turn, which this is the next step of; null in a question's turn.</param>
     /// <param name="Chat">The Raven chat the report's answer is written in; of a question's the question says it (<see cref="Question.Chat"/>).</param>
-    private sealed record Handout(string CallId, string? To, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat)
+    /// <param name="Mutes">How often Raven had been muted as the question was asked, or as the report's turn told the chat (<see cref="_mutes"/>).</param>
+    private sealed record Handout(string CallId, string? To, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat,
+        int Mutes)
     {
         /// <summary>The Raven chat whose brain hands it out.</summary>
         public RavenChat AskedIn => Question?.AskedIn ?? Reported!.AskedIn;
@@ -2510,14 +2517,23 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             var since = at ?? _time.GetUtcNow();
             handout.Mission = Note(handout.Reported is { } before ? before.Next(chat, handout.Chat, handout.CallId, told, since, working)
-                : MissionOf(handout.Question!, handout.Brain, chat, handout.CallId, told, since, working), handout.Question);
+                : MissionOf(handout.Question!, handout.Brain, chat, handout.CallId, told, since, working), handout.Question, handout.Mutes);
         }
     }
 
+    /// <summary>How often Raven was muted so far: what was asked for before the last time is quiet, if it is noted only later (#489). UI thread.</summary>
+    private int _mutes;
+
     /// <summary>Raven follows up on the mission from now on (#489).</summary>
     /// <param name="question">The question whose turn handed it out: what comes of it is told where that one's answer is. Null in the turn of a report.</param>
-    private Missions.Mission Note(Missions.Mission mission, Question? question)
+    /// <param name="mutes">How often Raven had been muted as it was asked for (<see cref="_mutes"/>).</param>
+    private Missions.Mission Note(Missions.Mission mission, Question? question, int mutes)
     {
+        if (mutes != _mutes)
+        {
+            mission.Quiet();
+        }
+
         question?.HandedOut.Add(mission);
         _logger.LogInformation("Raven follows chat {Id} in {Workspace}, {What}: step {Step}", mission.SessionId, mission.Workspace,
             mission.Sent is null ? "which it watches" : mission.WasWorking ? "given a task while it worked" : "given a task at rest", mission.Step);
@@ -2562,7 +2578,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return "Nothing was noted: no question of the user's is being answered here.";
         }
 
-        SayFollowed(Note(MissionOf(question, brain, chat, callId: null, told: null, _time.GetUtcNow(), working: true), question), question);
+        SayFollowed(Note(MissionOf(question, brain, chat, callId: null, told: null, _time.GetUtcNow(), working: true), question, question.Mutes), question);
         return $"You are told when the {chat.Title} chat's turn ends.";
     }
 
@@ -2811,6 +2827,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>Said, not typed: answered aloud while muted (#242).</summary>
         public bool Aloud { get; init; }
 
+        /// <summary>How often Raven had been muted when it was asked (<see cref="_mutes"/>).</summary>
+        public int Mutes { get; init; }
+
         /// <summary>The news whats_new gave in its turn (#243): read once the answer is heard to its end, or written.</summary>
         public List<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> ToRead { get; } = [];
 
@@ -3048,7 +3067,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489).
                             var followed = BriefedFrom is not null && mission is not { IsLastStep: true };
                             var handout = handouts[call.Id] = new Handout(call.Id, SentText(call.Input, "to"), followed ? SentText(call.Input, "message") : null,
-                                brain, question, mission, chat);
+                                brain, question, mission, chat, question?.Mutes ?? _mutes);
                             handout.Look = FollowMessageAsync(handout);
                         }
 
@@ -3147,19 +3166,34 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// With <paramref name="others"/> waiting, the teller words a remark about them too, said last in a sentence kept for it
     /// (#308); a teller that gives none leaves it unsaid. With a ledger the summaries are its entries (#486), waited for
     /// <see cref="LedgerWait"/> at most, and the teller is asked for the remark alone. A line whose turn a mission tells of is not said here too, or
-    /// the user would hear of it twice (#489), and counts as told. Never faults.
+    /// the user would hear of it twice (#489): it is passed over, for the caller to keep (<see cref="PassOver"/>), and gives its room to the next.
+    /// Never faults.
     /// </summary>
     /// <param name="kind">What it is for, as the teller is told: "Catch-up", "News of the chats".</param>
-    /// <returns>Whether any of it was said, and the lines and warnings told one by one; with <c>Whole</c> unless it was stopped; the remark said, if any.</returns>
-    private async Task<(bool Said, bool Whole, bool Asked, HashSet<ChatNewsLine> Lines, HashSet<RavenLogEntry> Warnings, string? Remark)> TellLinesAsync(
+    /// <param name="known">What the ledger had of a line's turn, where that was known before: by now it may have a later turn's of the chat.</param>
+    /// <returns>
+    /// Whether any of it was said, and the lines and warnings told one by one; with <c>Whole</c> unless it was stopped; the remark said, if any; the
+    /// lines passed over, each with what the ledger has of its turn.
+    /// </returns>
+    private async Task<(bool Said, bool Whole, bool Asked, HashSet<ChatNewsLine> Lines, HashSet<RavenLogEntry> Warnings, string? Remark,
+        Dictionary<ChatNewsLine, ChatLedgerEntry> Reported)> TellLinesAsync(
         string kind, IReadOnlyList<ChatNewsLine> lines, IReadOnlyList<RavenLogEntry> warnings, ISpokenReply spoken, CancellationToken floor,
-        RavenChat chat, IReadOnlyList<WaitingChat>? others = null)
+        RavenChat chat, IReadOnlyList<WaitingChat>? others = null, IReadOnlyDictionary<ChatNewsLine, ChatLedgerEntry>? known = null)
     {
         var began = _time.GetTimestamp();
         others = _teller is null ? [] : others ?? [];
         var order = Pressing(lines);
-        var reported = order.Where(IsReported).ToHashSet(); // what a mission tells, as far as is known by now: it takes up no room here
-        order.RemoveAll(reported.Contains);
+        var reported = new Dictionary<ChatNewsLine, ChatLedgerEntry>(); // those a mission tells of: as far as is known by now, they take up no room here
+        foreach (var line in order)
+        {
+            if (ReportedTurnOf(line) is { } turn)
+            {
+                reported[line] = turn;
+            }
+        }
+
+        order.RemoveAll(reported.ContainsKey);
+        _passedOver.RemoveAll(p => order.Contains(p.Line)); // it is told here after all
         var total = order.Count + warnings.Count;
         var room = SpeechSettings.MaximumSentences - (others.Count > 0 ? 1 : 0); // the remark's sentence
         var each = total > room ? room - 1 : total;
@@ -3167,7 +3201,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var toldWarnings = warnings.Take(each - told.Count).ToList();
         var summed = told.Where(l => _ledger is null ? NeedsSummary(l) : l.Kind != ChatNewsKind.NeedsYou).ToList();
         IReadOnlyList<ChatNewsLine> forTeller = _ledger is null ? summed : []; // the ones the teller sums up: none with a ledger
-        var summaries = new string?[summed.Count]; // by the number the teller gave each line
+        var summaries = summed.ConvertAll(_ => (string?)null); // by the number the teller gave each line
         var loose = new List<string>(); // its lines with no number: theirs in order only if none had one
         var numbered = false;
         var next = 0;
@@ -3205,12 +3239,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 }
 
                 var line = told[next++];
-                if (!reported.Contains(line))
+                if (!reported.ContainsKey(line))
                 {
                     Say(NewsSentence(line, at >= 0 ? summaries[at] : null));
                 }
             }
         }
+
+        HashSet<ChatNewsLine> Spoken(IEnumerable<ChatNewsLine> gone) => [.. gone.Where(l => !reported.ContainsKey(l))]; // those not passed over
 
         var stopped = false;
         var asked = false;
@@ -3220,7 +3256,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (_ledger is not null)
             {
                 // All asked for at once, then taken in the order they are said (#486).
-                var entries = summed.Select(l => _ledger.EntryAsync(l.SessionId, l.At, floor)).ToList();
+                Task<ChatLedgerEntry?> EntryOf(ChatNewsLine line) =>
+                    known?.GetValueOrDefault(line) is { } had ? Task.FromResult<ChatLedgerEntry?>(had) : _ledger.EntryAsync(line.SessionId, line.At, floor);
+                var entries = summed.ConvertAll(EntryOf);
                 for (var i = 0; i < entries.Count; i++)
                 {
                     if (!entries[i].IsCompleted && LedgerWait - _time.GetElapsedTime(began) is var left && left > TimeSpan.Zero)
@@ -3237,7 +3275,20 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                     var entry = entries[i].IsCompleted ? await entries[i] : null;
                     if (entry is not null && IsReported(entry))
                     {
-                        reported.Add(summed[i]); // passed over
+                        reported[summed[i]] = entry; // passed over
+                        // Its room is the next one's, or that chat's news was neither said nor counted. What needs the user comes first and is among
+                        // those told already: each of the rest has a turn to sum up.
+                        total--;
+                        each = total > room ? room - 1 : total;
+                        foreach (var more in order.Skip(told.Count).Take(each - told.Count(l => !reported.ContainsKey(l))).ToList())
+                        {
+                            told.Add(more);
+                            summed.Add(more);
+                            summaries.Add(null);
+                            entries.Add(EntryOf(more));
+                        }
+
+                        toldWarnings = [.. warnings.Take(each - told.Count(l => !reported.ContainsKey(l)))];
                     }
 
                     summaries[i] = entry?.Said ?? ""; // "": it is said without one
@@ -3282,7 +3333,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                     }
 
                     var (number, summary) = Summed(line);
-                    if (number is { } n && n >= 1 && n <= summaries.Length)
+                    if (number is { } n && n >= 1 && n <= summaries.Count)
                     {
                         numbered = true;
                         summaries[n - 1] ??= summary.Length > 0 ? summary : null;
@@ -3330,7 +3381,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
                 if (!numbered)
                 {
-                    for (var i = 0; i < summaries.Length && i < loose.Count; i++)
+                    for (var i = 0; i < summaries.Count && i < loose.Count; i++)
                     {
                         summaries[i] = loose[i]; // a teller that numbered none: its lines in order
                     }
@@ -3355,7 +3406,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             if (others.Count > 0 && reply is not null && next == told.Count && toldWarnings.Count == 0 && total == each)
             {
-                return (true, true, asked, [.. reported, .. told], [], null); // only the remark was still to come: every line was said (#308)
+                return (true, true, asked, Spoken(told), [], null, reported); // only the remark was still to come: every line was said (#308)
             }
 
             if (reply is not null)
@@ -3363,7 +3414,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 reply.Text = reply.Text.TrimEnd() + " (interrupted)";
             }
 
-            return (reply is not null, false, asked, [.. reported, .. told.Take(next)], [], null);
+            return (reply is not null, false, asked, Spoken(told.Take(next)), [], null, reported);
         }
 
         SayReady(all: true);
@@ -3372,7 +3423,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             Say(Sentence(FirstSentence(warning.Text))); // the whole of it is in the log
         }
 
-        if (total > each && reply is not null)
+        if (total > each)
         {
             Say($"And {total - each} more.");
         }
@@ -3393,17 +3444,64 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             Say(remark); // after the chat's own news: never on its own (#308)
         }
 
-        return (reply is not null, true, asked, [.. reported, .. told], [.. toldWarnings], remark.Length > 0 ? remark : null);
+        return (reply is not null, true, asked, Spoken(told), [.. toldWarnings], remark.Length > 0 ? remark : null, reported);
     }
 
-    /// <summary>A mission tells of the turn the news line is of, or has (#489), as far as the ledger has that turn's entry by now.</summary>
-    private bool IsReported(ChatNewsLine line) => _ledger?.Of(line.SessionId) is { } entry && entry.At == line.At && IsReported(entry);
+    /// <summary>
+    /// What the ledger has of the turn the news line is of, when a mission tells of that turn, or has (#489); null when none does, as far as the ledger
+    /// has the turn's entry by now.
+    /// </summary>
+    private ChatLedgerEntry? ReportedTurnOf(ChatNewsLine line) => _ledger?.Of(line.SessionId) is { } entry && entry.At == line.At && IsReported(entry) ? entry : null;
 
     /// <summary>A mission tells of the entry's turn, or has. It is offered first: it may come here before it is announced (<see cref="OnLedgerChanged"/>).</summary>
     private bool IsReported(ChatLedgerEntry entry)
     {
         _missions.Offer(entry);
         return _missions.Tells(entry);
+    }
+
+    /// <summary>A news line a telling did not say, as a mission is to tell of its turn (#489).</summary>
+    /// <param name="Turn">What the ledger had of the turn.</param>
+    /// <param name="Cards">What is read once the turn is told: the cards the line is on, and the lines of each.</param>
+    private sealed record PassedOver(ChatNewsLine Line, ChatLedgerEntry Turn, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> Cards);
+
+    /// <summary>
+    /// The lines passed over whose turn the user has not heard of yet. A report that tells of it makes them read (<see cref="ReadReported"/>); one that
+    /// comes to nothing leaves them for the app to say (<see cref="Unsaid"/>). UI thread.
+    /// </summary>
+    private readonly List<PassedOver> _passedOver = [];
+
+    /// <summary>
+    /// The lines passed over that no mission tells of after all: its brain failed, or did not take the report, the user talked before its first word, or it
+    /// was another turn's end. The news was over by then, and nothing at all was said of the turn. Not one the user has heard in an answer since.
+    /// </summary>
+    private IEnumerable<PassedOver> Unsaid => _passedOver.Where(p => !_missions.Tells(p.Turn) && !p.Cards.Any(c => c.Entry.WasHeard(p.Line)));
+
+    /// <summary>The lines of <see cref="Unsaid"/>, to be said now by the rules of their chats' news, or never: another chat's are only on their cards.</summary>
+    private List<PassedOver> TakeUnsaid()
+    {
+        var unsaid = Unsaid.ToList();
+        _passedOver.RemoveAll(p => !_missions.Tells(p.Turn));
+        return unsaid;
+    }
+
+    /// <summary>Keeps the lines a telling passed over (<see cref="TellLinesAsync"/>): read at once when their turn's report was told before.</summary>
+    private void PassOver(Dictionary<ChatNewsLine, ChatLedgerEntry> reported,
+        Func<ChatNewsLine, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)>> cardsOf)
+    {
+        _passedOver.RemoveAll(p => reported.ContainsKey(p.Line)); // passed over once more, by a catch-up
+        _passedOver.AddRange(reported.Select(r => new PassedOver(r.Key, r.Value, cardsOf(r.Key))));
+        ReadReported();
+    }
+
+    /// <summary>The lines passed over whose turn a report has told of, by a word of it at least, are read.</summary>
+    private void ReadReported()
+    {
+        foreach (var told in _passedOver.Where(p => _missions.HasTold(p.Turn.SessionId, p.Turn.At)).ToList())
+        {
+            _passedOver.Remove(told);
+            MarkRead(told.Cards);
+        }
     }
 
     /// <summary>
@@ -3430,13 +3528,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// something it handed out.
     /// </summary>
     private bool HasSomethingToTell =>
-        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _noQuestionsAloud is not null || HasReport;
+        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _noQuestionsAloud is not null || HasReport || Unsaid.Any();
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
 
     /// <summary>News waits that is told aloud in the chat the user is in: chat 0's for a window the list does not show; none in a muted chat.</summary>
-    private bool HasNewsHere => !CurrentChat.IsMuted && _news is not null && _news.HasNewsFor(id => ChatOf(id) == CurrentChat);
+    private bool HasNewsHere => !CurrentChat.IsMuted
+        && (_news?.HasNewsFor(id => ChatOf(id) == CurrentChat) == true || Unsaid.Any(u => ChatOf(u.Line.WorkspaceId) == CurrentChat));
 
     /// <summary>
     /// Warms the teller when news of the chat the user is in waits to be told (#139); not with a ledger, which has what came of it
@@ -4311,8 +4410,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The digest: one card that lists the news, and the chat the user is in told in a line a chat (<see cref="TellLinesAsync"/>).
-    /// Muted, or with news not to be spoken, only the card is written. Stopped, the rest is dropped: its chats count as told.
-    /// Never faults.
+    /// Muted, or with news not to be spoken, only the card is written. Stopped, the rest is dropped: its chats count as told. A line passed over
+    /// before, whose report came to nothing, is told with them (<see cref="Unsaid"/>, #489). Never faults.
     /// </summary>
     private async Task TellNewsAsync(Task previous, ChatNews news, CancellationToken floor)
     {
@@ -4332,14 +4431,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             var began = _time.GetUtcNow();
             var lines = await news.TakeAsync(CancellationToken.None);
-            if (lines.Count == 0)
+            if (lines.Count == 0 && !Unsaid.Any())
             {
                 return;
             }
 
             var taken = _time.GetUtcNow();
             var appended = WriteNews(lines, taken);
-            var fresh = lines.Where(l => !l.Stale).ToList();
+            var unsaid = floor.IsCancellationRequested ? [] : TakeUnsaid(); // taken by the user meanwhile, it leaves them for the next free one
+            List<ChatNewsLine> fresh = [.. unsaid.Select(u => u.Line), .. lines.Where(l => !l.Stale)];
             // Only for news said aloud, by a voice there to say it: a remark only written mentions nothing (#308).
             if (_teller is not null && SpeakNews && !IsMuted && !CurrentChat.IsMuted && HasVoice
                 && fresh.Any(l => ChatOf(l.WorkspaceId) == CurrentChat))
@@ -4374,17 +4474,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             asking = _time.GetUtcNow();
             // Spoken, the selected chat's news is the announcement: other chats' news is only marked, and mentioned (#308).
             var chat = CurrentChat;
-            var (said, whole, used, toldLines, _, remarked) = await TellLinesAsync("News of the chats", own, [], spoken, floor, chat, others);
+            var (said, whole, used, toldLines, _, remarked, reported) = await TellLinesAsync("News of the chats", own, [], spoken, floor, chat, others,
+                unsaid.ToDictionary(u => u.Line, u => u.Turn));
             remark = remarked;
             asked = used; // only a chat with a last turn to sum up, or others waiting, asks the teller (#303, #308); with a ledger only those (#486)
-            if (whole && appended.TryGetValue(chat, out var told))
+            PassOver(reported, CardsOf);
+            if (said && whole)
             {
                 // Collapsed, the card of the chat talked to is told: once heard to its end its fresh lines no longer count,
                 // nor are told again by a catch-up. Its stale lines are shown, never said: they still count, as do the
                 // lines only counted ("And 2 more.").
-                ReadOnceTold(spoken, said, [(told, [.. own.Where(toldLines.Contains)])]);
+                ReadOnceHeard(spoken, [.. own.Where(toldLines.Contains).SelectMany(CardsOf)]);
             }
 
+            // The card just written, or those a line passed over before is on.
+            IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> CardsOf(ChatNewsLine line) =>
+                unsaid.Find(u => u.Line == line)?.Cards ?? (appended.TryGetValue(chat, out var card) ? [(card, [line])] : []);
         }
         catch (Exception ex)
         {
@@ -4433,7 +4538,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
         }
 
-        foreach (var (id, _) in waiting.Where(w => IsReported((ChatNewsLine)w.Value.Chat.Item)).ToList())
+        foreach (var (id, _) in waiting.Where(w => ReportedTurnOf((ChatNewsLine)w.Value.Chat.Item) is not null).ToList())
         {
             waiting.Remove(id);
         }
@@ -5369,21 +5474,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         Append(new RavenLogEntry(RavenLogKind.Raven, text, _time.GetUtcNow()) { Said = said, SaidMuted = said && IsMuted }, chat);
 
     /// <summary>
-    /// Once <paramref name="spoken"/> is heard to its end, the lines told of each entry no longer count; a reply cut off
+    /// Once <paramref name="spoken"/> is heard to its end, the lines it said of each entry no longer count; a reply cut off
     /// leaves every mark (#179).
     /// </summary>
-    /// <param name="said">
-    /// Any of them was said. Where a mission tells of them all (#489) there is nothing to be heard here, and they are read at once.
-    /// </param>
-    private void ReadOnceTold(ISpokenReply spoken, bool said, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> told)
+    private void ReadOnceHeard(ISpokenReply spoken, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> said)
     {
-        if (!said)
+        if (said.Count > 0)
         {
-            MarkRead(told);
-        }
-        else if (told.Count > 0)
-        {
-            _pendingReads.Add(ReadOnceAsync(spoken, told));
+            _pendingReads.Add(ReadOnceAsync(spoken, said));
         }
     }
 
@@ -5954,20 +6052,24 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             SoundBefore(spoken, c => ChatOf(c.WorkspaceId) == chat && c.Line == SoundLine.News && c.WorkspaceId is { } workspace
                 && _news?.HasNewsFor(id => id == workspace) != true);
             var (lines, warnings) = CatchUpItems(covered);
-            var (said, whole, _, toldLines, toldWarnings, _) = await TellLinesAsync("Catch-up", lines, warnings, spoken, stop, chat);
-            if (whole)
+            var (said, whole, _, toldLines, toldWarnings, _, reported) = await TellLinesAsync("Catch-up", lines, warnings, spoken, stop, chat);
+            PassOver(reported, line => CardsOf(id => id == line.SessionId));
+            if (said && whole)
             {
                 // Collapsed, the catch-up is how the user learns what came (#173): heard to its end, what it told no longer
                 // counts. A cut one leaves the marks, as do the lines only counted ("And 2 more."); the cards blink until
-                // they are read. A chat told once for two cards is read in both.
+                // they are read.
                 var toldChats = toldLines.Select(l => l.SessionId).ToHashSet(StringComparer.Ordinal);
-                ReadOnceTold(spoken, said, [
-                    .. covered.Where(c => c.Lines is not null)
-                        .Select(c => (c.Entry, (IReadOnlyList<ChatNewsLine>?)[.. c.Lines!.Where(l => toldChats.Contains(l.SessionId))]))
-                        .Where(c => c.Item2!.Count > 0),
-                    .. covered.Where(c => c.Lines is null && toldWarnings.Contains(c.Entry)),
-                ]);
+                ReadOnceHeard(spoken, [.. CardsOf(toldChats.Contains), .. covered.Where(c => c.Lines is null && toldWarnings.Contains(c.Entry))]);
             }
+
+            // A chat told once for two cards is read in both.
+            IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> CardsOf(Func<string, bool> told) =>
+            [
+                .. covered.Where(c => c.Lines is not null)
+                    .Select(c => (c.Entry, (IReadOnlyList<ChatNewsLine>?)[.. c.Lines!.Where(l => told(l.SessionId))]))
+                    .Where(c => c.Item2!.Count > 0),
+            ];
         }
         catch (Exception ex)
         {
@@ -6055,6 +6157,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             Chats.Remove(gone);
             _carried.Remove(gone);
             _missions.Forget(m => m.AskedIn == gone || m.WorkspaceId == gone.WorkspaceId); // its brain went, and its chats with the window (#489)
+            _passedOver.RemoveAll(p => p.Line.WorkspaceId == gone.WorkspaceId); // as news of a chat that left the board is not told
         }
 
         for (var i = 0; i < wanted.Count; i++)
@@ -6559,15 +6662,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Tells what came of something Raven handed out (#489): the brain that did is asked with the report, in a turn of its own. Its answer is said
-    /// wherever the user is, in a muted chat too, as they asked for it; Raven muted, only when they did so aloud. It is written where the answer is
-    /// that handed the task out. Told once the brain has the report: an answer the user talks over is not said again. The floor taken before
-    /// that leaves the report due, for as soon as they are done; a brain that does not take it is asked once more, and then the user reads that they
-    /// were not told. One that has it and says nothing, as it failed or the user talked first, leaves the turn to the news. Never faults.
+    /// wherever the user is, in a muted chat too, as they asked for it; Raven muted, only when they did so aloud, and not when they muted it since. It
+    /// is written where the answer is that handed the task out. Told once the brain has the report: an answer the user talks over is not said again.
+    /// The floor taken before that leaves the report due, for as soon as they are done; a brain that does not take it is asked once more, and then the
+    /// user reads that they were not told. One that has it and says nothing, as it failed or the user talked first, leaves the turn to the news, also
+    /// where that had passed it over (<see cref="Unsaid"/>). A task that turns out to have begun a turn of its own waits for that one's end. Never faults.
     /// </summary>
     private async Task TellMissionAsync(Task previous, Missions.Mission mission, CancellationToken floor)
     {
         ISpokenReply? spoken = null;
-        var asked = false;
+        var (asked, told) = (false, false);
         var chat = mission.Chat;
         try
         {
@@ -6600,14 +6704,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             var report = InFront(mission.AskedIn, mission.Brain, chats) + Missions.Report(mission, ended, now);
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
                 mission.SessionId, mission.Workspace, mission.Step, (now - ended.At).TotalSeconds);
-            _voice.Expect(evenMuted: mission.Aloud);
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech });
+            if (!mission.OnlyWritten)
+            {
+                _voice.Expect(evenMuted: mission.Aloud);
+            }
+
+            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || mission.OnlyWritten });
             SoundBefore(spoken, [mission.SessionId]); // it is that chat's news (#306)
             var before = Log.Count == 0 ? null : Log[^1];
-            var told = await StreamAnswerAsync(mission.Brain, report, spoken, floor, chat, mission: mission);
-            if (!told && !_missions.IsDue(mission))
+            told = await StreamAnswerAsync(mission.Brain, report, spoken, floor, chat, mission: mission);
+            if (told)
             {
-                _missions.GiveUp(mission); // its brain had the report
+                _missions.Told(mission);
+                ReadReported();
             }
 
             if (!floor.IsCancellationRequested && EndsOnAQuestion(chat, mission.Brain, before))
@@ -6622,9 +6731,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            // Not counted when the user took the floor: nothing is wrong with the brain then.
-            if (asked && !floor.IsCancellationRequested && _missions.IsDue(mission) && ++mission.Tries >= ReportTries)
+            if (asked && !told && !_missions.IsDue(mission))
             {
+                _missions.GiveUp(mission); // its brain had the report, and not a word of it came
+            }
+            else if (asked && !told && !floor.IsCancellationRequested && ++mission.Tries >= ReportTries)
+            {
+                // Not counted when the user took the floor: nothing is wrong with the brain then.
                 _missions.GiveUp(mission);
                 AddEntry(RavenLogKind.Warning, $"Raven could not tell what came of the \"{mission.Title}\" chat: its news card has it.", chat);
             }
@@ -6709,10 +6822,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// The news whats_new gives of a chat's entries (#243): a news card's lines not heard yet, stale ones too (shown, and
     /// unread, though never said on its own), and a warning not heard.
     /// </summary>
-    private static List<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> UnreadNews(IReadOnlyList<RavenLogEntry> entries) =>
+    /// <param name="told">The lines the user was told of otherwise, which are left out; none for null.</param>
+    private static List<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> UnreadNews(IReadOnlyList<RavenLogEntry> entries,
+        Func<ChatNewsLine, bool>? told = null) =>
     [
         .. entries.Where(e => e.Kind == RavenLogKind.News)
-            .Select(e => (e, (IReadOnlyList<ChatNewsLine>?)(e.Lines ?? []).Where(l => !e.WasHeard(l)).ToList()))
+            .Select(e => (e, (IReadOnlyList<ChatNewsLine>?)(e.Lines ?? []).Where(l => !e.WasHeard(l) && told?.Invoke(l) != true).ToList()))
             .Where(c => c.Item2!.Count > 0),
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
@@ -6731,7 +6846,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then the cards that wait
     /// for the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
     /// the brain acts. The lines count as read once the answer that tells them is heard to its end, or at once when it is only
-    /// written. UI thread.
+    /// written. A line whose turn a report has told of (#489) is not new, though it stays unread on the card of a chat the user is not in. UI thread.
     /// </summary>
     public string WhatsNewForBrain(string? askedIn, int? number)
     {
@@ -6748,7 +6863,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var text = new System.Text.StringBuilder();
         foreach (var chat in chats)
         {
-            var news = UnreadNews([.. unread[chat]]);
+            var news = UnreadNews([.. unread[chat]], told: l => _missions.HasTold(l.SessionId, l.At));
             if (news.Count == 0)
             {
                 continue;

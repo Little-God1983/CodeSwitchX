@@ -419,6 +419,78 @@ public sealed class MissionsTests
         _missions.Tells(entry with { SessionId = "crane" }).ShouldBeFalse("another chat's that ended at the same time");
     }
 
+    /// <summary>A turn is told once a word of it has come: what else would tell of it goes by that, and a brain that is only at it has told nothing yet.</summary>
+    [Fact]
+    public void A_turn_is_told_once_a_word_of_its_report_has_come()
+    {
+        var mission = _missions.Note(Mission());
+        var entry = Ends();
+        _missions.Offer(entry);
+        _missions.HasTold("docs", entry.At).ShouldBeFalse();
+        _missions.Done(mission);
+        _missions.HasTold("docs", entry.At).ShouldBeFalse("its brain has the report, and has said nothing");
+
+        _missions.Told(mission);
+
+        _missions.HasTold("docs", entry.At).ShouldBeTrue();
+        _missions.Tells(entry).ShouldBeTrue();
+        _missions.HasTold("docs", entry.At.AddSeconds(1)).ShouldBeFalse("another turn of the chat");
+        _missions.HasTold("crane", entry.At).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// Two brains are after the same turn, and the report of one comes to nothing. The user has heard of the turn from the other, or is still to: it is no
+    /// news. With neither, it is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_mission_given_up_leaves_the_turn_to_another_s_report(bool told)
+    {
+        var first = _missions.Note(Mission());
+        var second = _missions.Note(Mission(by: new FakeBrain()));
+        var entry = Ends();
+        _missions.Offer(entry);
+        if (told)
+        {
+            _missions.Done(first);
+            _missions.Told(first);
+        }
+
+        _missions.Done(second);
+        _missions.GiveUp(second);
+
+        _missions.Tells(entry).ShouldBeTrue();
+        _missions.HasTold("docs", entry.At).ShouldBe(told);
+        _missions.GiveUp(first);
+        _missions.Tells(entry).ShouldBe(told);
+    }
+
+    /// <summary>
+    /// Raven is muted: all that was asked for before is only written, whatever it waits for by then, and what it leads to as well. Not what is asked for
+    /// after that: muted, words said aloud are answered aloud.
+    /// </summary>
+    [Fact]
+    public void Muting_quiets_every_mission_there_is_and_the_steps_after_it()
+    {
+        var reporting = _missions.Note(Mission(id: "lamp"));
+        _missions.Offer(Ends(id: "lamp"));
+        _missions.Done(reporting);
+        var due = _missions.Note(Mission(id: "crane"));
+        _missions.Offer(Ends(id: "crane"));
+        var replaced = _missions.Note(Mission());
+        var waiting = _missions.Note(Mission(call: "t9"));
+
+        _missions.Quiet();
+        var later = _missions.Note(Mission(id: "pier"));
+
+        new[] { reporting, due, replaced, waiting }.ShouldAllBe(m => !m.Aloud && m.OnlyWritten);
+        (later.Aloud, later.OnlyWritten).ShouldBe((true, false));
+        var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", CodeSwitchX.Core.Sessions.SessionState.Idle, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
+        var step = due.Next(crane, due.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: false);
+        (step.Aloud, step.OnlyWritten).ShouldBe((false, true));
+    }
+
     /// <summary>Its brain did not take the report, or took it and said nothing.</summary>
     [Theory]
     [InlineData(false)]

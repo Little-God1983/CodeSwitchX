@@ -39,8 +39,11 @@ internal sealed class Missions(TimeProvider time)
     /// <summary>The missions not reported yet, in the order they were noted: those whose chat is still at it, and those due.</summary>
     private readonly List<Mission> _missions = [];
 
-    /// <summary>The turns a mission has reported, by their chat and when they ended.</summary>
-    private readonly HashSet<(string SessionId, DateTimeOffset At)> _reported = [];
+    /// <summary>Those whose brain has the report, and has not said a word of it yet (<see cref="Done"/>).</summary>
+    private readonly List<Mission> _reporting = [];
+
+    /// <summary>The turns a report has told of, by their chat and when they ended.</summary>
+    private readonly HashSet<(string SessionId, DateTimeOffset At)> _told = [];
 
     /// <summary>A chat Raven gave a task, or watches for the user, and whom to tell what came of it.</summary>
     /// <param name="CallId">The tool call that sent the task; null for a watch.</param>
@@ -51,7 +54,7 @@ internal sealed class Missions(TimeProvider time)
     /// </param>
     /// <param name="Sent">The task as it was sent; null for a watch.</param>
     /// <param name="Step">1 for what the user asked for; one more for each step taken from a report.</param>
-    /// <param name="Aloud">The user said it, not typed it.</param>
+    /// <param name="Aloud">The user said it, not typed it (<see cref="Aloud"/>).</param>
     /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn, mostly (<see cref="IsInDoubt"/>).</param>
     internal sealed record Mission(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace,
         IConductorBrain Brain, RavenChat Chat, IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool WasWorking)
@@ -70,6 +73,22 @@ internal sealed class Missions(TimeProvider time)
         /// took the place of (<see cref="Note"/>).
         /// </summary>
         public IReadOnlyList<string> UserLines { get; internal set; } = UserLines;
+
+        /// <summary>What comes of it is said while Raven is muted too, as any answer to words said aloud (#242), unless Raven was muted since.</summary>
+        public bool Aloud { get; private set; } = Aloud;
+
+        /// <summary>
+        /// Raven was muted since it was asked for: what comes of it is only written, once Raven speaks again too, as a mute ends any answer on its way for
+        /// good. Asked for before a meeting, it was said into it.
+        /// </summary>
+        public bool OnlyWritten { get; private set; }
+
+        /// <summary>Raven is muted now: what is still to come of it is quiet, and so is the one it took the place of, which may get that back.</summary>
+        internal void Quiet()
+        {
+            (Aloud, OnlyWritten) = (false, true);
+            Replaced?.Quiet();
+        }
 
         /// <summary>What the ledger has of the turn that ended it: it is to be told. Null while its chat is still at it.</summary>
         public ChatLedgerEntry? Due { get; set; }
@@ -102,7 +121,10 @@ internal sealed class Missions(TimeProvider time)
         /// <param name="chat">The chat that is told, as the Yard shows it.</param>
         /// <param name="writtenIn">The Raven chat this one's report is written in: the next one's is too.</param>
         public Mission Next(YardChat chat, RavenChat writtenIn, string callId, string sent, DateTimeOffset at, bool wasWorking) =>
-            new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, Brain, writtenIn, UserLines, sent, at, Step + 1, Aloud, wasWorking) { AskedIn = AskedIn };
+            new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, Brain, writtenIn, UserLines, sent, at, Step + 1, Aloud, wasWorking)
+            {
+                AskedIn = AskedIn, OnlyWritten = OnlyWritten,
+            };
     }
 
     /// <summary>
@@ -248,36 +270,55 @@ internal sealed class Missions(TimeProvider time)
     /// <summary>It is still to be told: due, and neither reported nor forgotten since.</summary>
     internal bool IsDue(Mission mission) => mission.Due is not null && _missions.Exists(m => ReferenceEquals(m, mission));
 
-    /// <summary>A mission tells of the entry's turn, or has: said as news too, the user would hear of it twice.</summary>
-    internal bool Tells(ChatLedgerEntry entry) => _reported.Contains((entry.SessionId, entry.At)) || _missions.Exists(m => IsOf(m.Due, entry));
+    /// <summary>A mission is to tell of the entry's turn, is at it, or has told: said as news too, the user would hear of it twice.</summary>
+    internal bool Tells(ChatLedgerEntry entry) => HasTold(entry.SessionId, entry.At) || _missions.Concat(_reporting).Any(m => IsOf(m.Due, entry));
 
-    /// <summary>Its brain has the report: it is told once, and its turn stays known (<see cref="Tells"/>).</summary>
+    /// <summary>A report has told of the chat's turn that ended then: a word of it has come (<see cref="Told"/>).</summary>
+    internal bool HasTold(string sessionId, DateTimeOffset at) => _told.Contains((sessionId, at));
+
+    /// <summary>Its brain has the report: it is not asked with it again, whatever comes of that (<see cref="Told"/>, <see cref="GiveUp"/>).</summary>
     internal void Done(Mission mission)
+    {
+        Remove(mission);
+        if (mission.Due is not null)
+        {
+            _reporting.Add(mission);
+        }
+    }
+
+    /// <summary>A word of the report has come: the user is told of its turn, which stays known (<see cref="HasTold"/>).</summary>
+    internal void Told(Mission mission)
     {
         Remove(mission);
         if (mission.Due is { } told)
         {
-            _reported.Add((told.SessionId, told.At));
+            _told.Add((told.SessionId, told.At));
         }
     }
 
     /// <summary>
     /// The user does not hear of it from its brain, which did not take the report, or had it and said nothing. It is not tried again: what came of
-    /// its turn is told as news, if that is still to come.
+    /// its turn is told as news, unless the report of another brain, which was after the same turn, has told it or is to.
     /// </summary>
-    internal void GiveUp(Mission mission)
-    {
-        Remove(mission);
-        if (mission.Due is { } untold)
-        {
-            _reported.Remove((untold.SessionId, untold.At));
-        }
-    }
+    internal void GiveUp(Mission mission) => Remove(mission);
 
     /// <summary>Forgets the missions there is nobody left to tell of, or nothing: their Raven chat is gone, or their chat.</summary>
     internal void Forget(Func<Mission, bool> gone) => _missions.RemoveAll(m => gone(m));
 
-    private void Remove(Mission mission) => _missions.RemoveAll(m => ReferenceEquals(m, mission));
+    /// <summary>Raven was muted: what comes of all that was asked for before is only written (<see cref="Mission.OnlyWritten"/>).</summary>
+    internal void Quiet()
+    {
+        foreach (var mission in _missions.Concat(_reporting))
+        {
+            mission.Quiet();
+        }
+    }
+
+    private void Remove(Mission mission)
+    {
+        _missions.RemoveAll(m => ReferenceEquals(m, mission));
+        _reporting.RemoveAll(m => ReferenceEquals(m, mission));
+    }
 
     /// <summary>A turn is known by its chat and when it ended, as its news is.</summary>
     private static bool IsOf(ChatLedgerEntry? due, ChatLedgerEntry entry) => due is not null && due.SessionId == entry.SessionId && due.At == entry.At;
@@ -286,7 +327,8 @@ internal sealed class Missions(TimeProvider time)
     {
         var now = time.GetUtcNow();
         _missions.RemoveAll(m => now - m.NotedAt > KeptFor);
-        _reported.RemoveWhere(r => now - r.At > KeptFor);
+        _reporting.RemoveAll(m => now - m.Due!.At > KeptFor);
+        _told.RemoveWhere(t => now - t.At > KeptFor);
     }
 
     /// <summary>
