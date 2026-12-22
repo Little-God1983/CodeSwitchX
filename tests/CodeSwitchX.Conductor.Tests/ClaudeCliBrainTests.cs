@@ -206,6 +206,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
         var options = _session.Options;
         options.SystemPrompt.ShouldBe(BrainSettings.SystemPrompt);
         options.Cli.Isolation.ShouldBe(ClaudeIsolation.UserSettingsNoHooks, "hooks off, the user's settings kept: as before #314");
+        options.Cli.ExtraArguments.ShouldBe(["--settings", ClaudeCliBrain.CleanSettings], "without the user's CLAUDE.md and output style (#483)");
         options.Cli.Tools.ShouldBe(["SendMessage"]);
         options.Cli.AllowedTools.ShouldBe(["SendMessage"], "with the Yard's server, which the preset allows");
         options.Cli.DisallowedTools.ShouldBeNull();
@@ -226,6 +227,19 @@ public sealed class ClaudeCliBrainTests : IDisposable
         yard.GetProperty("headers").GetProperty(YardMcp.ChatHeader).GetString().ShouldBe(Window3.ToString("D"), "its tools act on its window");
     }
 
+    /// <summary>#483: Claude Code takes the last <c>--settings</c> only, so this one must turn the hooks off itself.</summary>
+    [Fact]
+    public void The_clean_settings_turn_hooks_off_and_leave_the_user_s_style_and_instructions_out()
+    {
+        using var settings = JsonDocument.Parse(ClaudeCliBrain.CleanSettings);
+
+        var root = settings.RootElement;
+        root.EnumerateObject().Select(p => p.Name).ShouldBe(["disableAllHooks", "outputStyle", "claudeMdExcludes"]);
+        root.GetProperty("disableAllHooks").GetBoolean().ShouldBeTrue("the user's hooks would fire for every turn of Raven's");
+        root.GetProperty("outputStyle").GetString().ShouldBe("default");
+        root.GetProperty("claudeMdExcludes").EnumerateArray().Select(e => e.GetString()).ShouldBe(["**/CLAUDE.md"]);
+    }
+
     [Fact]
     public async Task Chat_zero_s_brain_is_the_overview_on_its_own_model_with_no_tool_that_answers_a_card()
     {
@@ -236,6 +250,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
 
         _session.Read[0].Model.ShouldBe("claude-sonnet-5-5");
         _session.Options.SystemPrompt.ShouldBe(BrainSettings.OverviewPrompt);
+        _session.Options.Cli.ExtraArguments.ShouldBe(["--settings", ClaudeCliBrain.CleanSettings]);
         _session.Options.Cli.DisallowedTools.ShouldBe(["mcp__codeswitchx__answer_question", "mcp__codeswitchx__answer_permission"]);
         _session.Options.KeepConversation.ShouldBeTrue("its conversation is kept, as a window chat's is");
         using var servers = JsonDocument.Parse(_session.Read[0].Servers.ShouldNotBeNull());
@@ -275,6 +290,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
         var options = _session.Options;
         options.Cli.Tools.ShouldBe([]);
         options.Cli.AllowedTools.ShouldBeNull();
+        options.Cli.ExtraArguments.ShouldBe(["--settings", ClaudeCliBrain.CleanSettings], "without the user's CLAUDE.md and output style (#483)");
         _session.Read[0].Servers.ShouldBeNull("not even the user's own: strict, with none");
         options.FreshConversationPerTurn.ShouldBeTrue("what one chat said must not reach the next digest or summary");
         options.KeepConversation.ShouldBeFalse();

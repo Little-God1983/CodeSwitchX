@@ -18,7 +18,8 @@ namespace CodeSwitchX.Conductor;
 /// <c>SendMessage</c>, with which it tells a chat running in VS Code something, the Yard's MCP tools from <c>mcp.json</c>
 /// and no others, anything not allowed denied without asking, and a working folder that is no repository. The user's
 /// settings are loaded (a proxy, a base URL or an API key helper in them is how some users reach the API at all), but with
-/// every hook turned off, so their hooks (the Yard's own, RAIVEN's) do not fire for its turns. A process whose model no
+/// every hook turned off, so their hooks (the Yard's own, RAIVEN's) do not fire for its turns, and without their output style
+/// and their CLAUDE.md files, which tell coding chats how to work (<see cref="CleanSettings"/>, #483). A process whose model no
 /// longer is the one set is replaced, and so is one that could not connect to the Yard (a few times) and one left quiet
 /// for <see cref="QuietReset"/>. A Raven chat's brain (<see cref="BrainChat"/>) keeps its conversation as a Claude Code
 /// session: a process rested by the pool or ended with the app is started again with it (<c>--resume</c>) while it is
@@ -101,6 +102,14 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
 
     /// <summary>Hooks off, everything else of the user's settings kept.</summary>
     internal const string NoHooks = """{"disableAllHooks":true}""";
+
+    /// <summary>
+    /// The settings a brain starts with on top of the user's (#483): no hooks, Claude Code's own output style, and no CLAUDE.md
+    /// file. The user writes those files and that style for their coding chats; a brain that got them was told to begin its
+    /// answers with a TL;DR, and read thousands of tokens of rules before each question. Given as the last <c>--settings</c>:
+    /// Claude Code does not merge two, the last one wins, so hooks off is said here again.
+    /// </summary>
+    internal const string CleanSettings = """{"disableAllHooks":true,"outputStyle":"default","claudeMdExcludes":["**/CLAUDE.md"]}""";
 
     /// <summary>
     /// The one built-in tool Raven has: Claude Code's own way for one session to message another on this machine. It
@@ -220,7 +229,7 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
                 BrainRole.Overview => BrainSettings.OverviewPrompt,
                 _ => BrainSettings.SystemPrompt,
             },
-            // The user's settings but no hooks, only the tools given, and nothing else allowed: see the class summary. The
+            // The user's settings but no hooks, style or CLAUDE.md, only the tools given, and nothing else allowed: see the class summary. The
             // teller and the summarizers get no tool and no server, not even the user's own.
             Cli = new ClaudeCliRequestOptions
             {
@@ -229,6 +238,7 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
                 AllowedTools = toolless ? null : [SendTool], // and the Yard's server, which the preset allows
                 DisallowedTools = role == BrainRole.Overview ? OverviewDisallowed : null, // the server refuses them from chat 0 too
                 WorkingDirectory = paths.RavenDirectory,
+                ExtraArguments = ["--settings", CleanSettings], // after the preset's own, which it takes the place of
             },
             KeepConversation = _chat is not null,
             // Each digest stands on its own: what earlier chats said must not stay in the teller's mind to sway the next.
