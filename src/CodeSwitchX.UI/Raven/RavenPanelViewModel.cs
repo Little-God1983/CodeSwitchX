@@ -201,6 +201,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// </summary>
     public static readonly TimeSpan LedgerWait = TimeSpan.FromSeconds(6);
 
+    /// <summary>What the user told Raven to remember (#490): it goes along with every question (<see cref="NotesFor"/>). Null for none.</summary>
+    private readonly IRavenNotes? _notes;
+
+    /// <summary>
+    /// How long a question waits for the notes to be read again (<see cref="RefreshNotesAsync"/>): a slow file, or one held by another program, does not
+    /// hold the question up any longer, and it goes with the notes as last read.
+    /// </summary>
+    public static readonly TimeSpan NotesWait = TimeSpan.FromSeconds(2);
+
     private ITimer? _warmUpTimer;
     private MicrophoneDevice? _recordingMic;
 
@@ -389,15 +398,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <param name="asks">What chats ask, held while the user answers it here; null shows no questions.</param>
     /// <param name="yard">Names the chat that asks, as the Yard shows it.</param>
     /// <param name="ledger">What came of each chat's last turn (#486); null has the teller sum the turns up as they are told.</param>
+    /// <param name="notes">What the user told Raven to remember (#490); null sends no notes with the questions.</param>
     public RavenPanelViewModel(IMicrophoneCatalog catalog, IMicrophoneRecorder recorder, IWhisperTranscriber dictation,
         IWhisperModelStore models, IDictationVocabularyProvider vocabulary, IConductorBrain brain, IReplyVoice voice, ITextToSpeech speech,
         IUiDispatcher dispatcher, TimeProvider time, ILogger<RavenPanelViewModel> logger, ChatNews? news = null,
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatBrains? brains = null, [FromKeyedServices(SummarizerKey)] IConductorBrain? summarizer = null, IChatSounds? sounds = null, SoundPicks? picks = null,
-        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null)
+        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null)
     {
         Speakers = speakers;
         _ledger = ledger;
+        _notes = notes;
         _catalog = catalog;
         _recorder = recorder;
         _dictation = dictation;
@@ -2618,6 +2629,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         try
         {
             await previous;
+            await RefreshNotesAsync();
             if (question.Merged)
             {
                 return; // a later question took it along: the floor is only taken by a question, which merges one not sent
@@ -4523,6 +4535,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <param name="chats">The Yard's chats now; null when they could not be read, or the question goes without them.</param>
     private string WithToldNews(Question question, IConductorBrain brain, IReadOnlyList<YardChat>? chats)
     {
+        var notes = NotesFor(question.Chat); // before all the rest: the user's standing word, then what goes on now (the briefing)
         var now = _time.GetUtcNow();
         _toldNews.RemoveAll(t => now - t.At > ToldNewsLifetime);
         if (IsOverview(brain))
@@ -4530,7 +4543,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
             // Chat 0 is the overview: it is given what every window's chats did, or each window's chat by its summary, and no
             // fact of a card or a chat's news.
             question.Told = [];
-            return (BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now) : Overview(chats))
+            return notes + (BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now) : Overview(chats))
                 + question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
         }
 
@@ -4541,7 +4554,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         question.Told = [.. _toldNews.Where(t => !t.ToldTo.Contains(brain) && (t.Proposer is { } proposer ? proposer == brain
             : t.Window == window || (all && (t.Window is null || Chats.Any(c => c.WorkspaceId == t.Window)))))];
         var text = question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
-        return BriefingOf(window, chats, now) + (question.Told.Count == 0
+        return notes + BriefingOf(window, chats, now) + (question.Told.Count == 0
             ? text
             : "[Chat news the user was given since their last question: " + string.Join("; ", question.Told.Select(t => t.Fact)) + ".]\n" + text);
     }
@@ -4562,6 +4575,48 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         return windows.FirstOrDefault(w => w.WorkspaceId == window) is { } own
             ? Briefing.ForWindow(own, windows, chats, EntriesNow(ledger), now)
             : "";
+    }
+
+    /// <summary>
+    /// The notes are as their file has them now, before a question goes with them (#490): the user may have changed it by hand. Read on a pool thread,
+    /// never the UI thread, which must not wait for a file. Never faults: what keeps them from being read is in the log, and the tools say it.
+    /// </summary>
+    private Task RefreshNotesAsync() => _notes is { } notes ? Task.WhenAny(Task.Run(notes.Refresh), Task.Delay(NotesWait, _time)) : Task.CompletedTask;
+
+    /// <summary>
+    /// The notes that go along with a question asked in <paramref name="chat"/> (#490), taken anew for each: one holds from the question after the one
+    /// it was kept in, which a running brain's system prompt could not have. A window's chat is given its own and those for all; chat 0, which
+    /// speaks for every window, those of all of them. Each says what it is for, in a window's chat too: its brain also hands work to the chats of other
+    /// windows, and one for this window is not for those (review of #490). One of a window that left the Yard is given to neither, until its folder is
+    /// there again (<see cref="RavenNote.IsOf"/>). "" for none.
+    /// </summary>
+    private string NotesFor(RavenChat chat)
+    {
+        if (_notes is null)
+        {
+            return "";
+        }
+
+        // A window that left the list while its question waited has it answered by chat 0's brain (BrainOf), which gets what chat 0 gets.
+        var ofWindow = chat.WorkspaceId is not null && Chats.Contains(chat);
+        var windows = Chats.Where(c => c.WorkspaceId is not null).ToList();
+        var yard = windows.ConvertAll(Noted);
+        List<string> lines = [];
+        foreach (var note in ofWindow ? _notes.For(Noted(chat), yard) : _notes.All)
+        {
+            var about = note.WorkspaceId is null ? "everything" : string.Join(" and ", windows.Where(w => note.IsOf(Noted(w), yard)).Select(w => w.Name));
+            if (about.Length > 0)
+            {
+                lines.Add($"({about}) {note.Text.TrimEnd('.')}");
+            }
+        }
+
+        // On one line and with no bracket of their own, so nothing in them closes the block: a note is kept so, but a window may be called anything,
+        // and the file can be edited by hand.
+        return lines.Count == 0 ? ""
+            : $"[Notes the user told you to keep: {TextCut.OneLine(string.Join("; ", lines)).Replace('[', '(').Replace(']', ')')}.]\n";
+
+        static NoteWorkspace Noted(RavenChat window) => new(window.WorkspaceId!.Value, window.Tile?.RootPath);
     }
 
     /// <summary>

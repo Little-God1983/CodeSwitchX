@@ -111,7 +111,7 @@ public static partial class TranscriptLastReply
     /// "" for an image alone, which is a prompt without words; a tool result's blocks are none. Null for every other line, also
     /// one a tool of the turn put in (a skill's text, loaded in the middle of it) and Claude Code's note on a picture.
     /// </summary>
-    private static string? PromptOf(string line)
+    internal static string? PromptOf(string line)
     {
         // Before parsing: a tool result (often the longest line of all) and a sub-agent's line are no prompt.
         if (!line.Contains("\"type\":\"user\"", StringComparison.Ordinal) || line.Contains("\"tool_result\"", StringComparison.Ordinal)

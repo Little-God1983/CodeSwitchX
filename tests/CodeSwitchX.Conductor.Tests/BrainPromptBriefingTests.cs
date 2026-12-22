@@ -86,7 +86,7 @@ public class BrainPromptBriefingTests
     [InlineData(true)]
     [InlineData(false)]
     public void The_answer_to_what_a_chat_asked_at_the_end_of_its_turn_is_sent_to_the_chat(bool overview) =>
-        Prompt(overview).ShouldContain("Send only what the user asked you to pass on, to the one chat they meant; when two chats fit, ask which. "
+        Prompt(overview).ShouldContain("Send only what the user asked you to pass on and the notes that bear on it, to the one chat they meant; when two chats fit, ask which. "
             + "A chat whose turn is over (the briefing says it \"finished\", and that \"it asks\" or \"it needs\" something) has no card: the user's answer "
             + "(\"yes, merge it\") goes to it with SendMessage, as their word. Never give SendMessage a name that is not a send_to name ");
 

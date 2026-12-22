@@ -9,6 +9,7 @@ using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Telemetry;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
@@ -18,6 +19,7 @@ using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -215,6 +217,70 @@ public class AppHostTests
         replaced.Services.GetRequiredService<EventApiService>();
 
         given.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// #490: the Event API and the Raven panel take the notes as an optional parameter, so without their registration the tools that keep them
+    /// would silently not be served, and no question would carry them.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(EventApiService))]
+    [InlineData(typeof(RavenPanelViewModel))]
+    public void The_Event_API_and_the_panel_are_given_the_notes(Type taker)
+    {
+        var given = false;
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return Substitute.For<IRavenNotes>();
+        }));
+        using var host = builder.Build();
+
+        host.Services.GetRequiredService(taker);
+
+        given.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void What_Raven_is_told_to_remember_is_kept_in_its_folder()
+    {
+        using var host = Builder().Build();
+        var paths = host.Services.GetRequiredService<AppPaths>();
+        try
+        {
+            host.Services.GetRequiredService<IRavenNotes>().Add(null, "answer in short sentences", []);
+
+            File.ReadAllText(Path.Combine(paths.RavenDirectory, "notes.json")).ShouldContain("answer in short sentences");
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
+    /// <summary>Review of #490: the store's logger is optional too, and without it a damaged file would be silent again: every question goes without the notes in it.</summary>
+    [Fact]
+    public void Notes_that_cannot_be_read_are_in_the_app_s_log()
+    {
+        var log = new ListLogger<RavenNotesFile>();
+        var builder = Builder();
+        builder.Services.AddSingleton<ILogger<RavenNotesFile>>(log);
+        using var host = builder.Build();
+        var paths = host.Services.GetRequiredService<AppPaths>();
+        try
+        {
+            Directory.CreateDirectory(paths.RavenDirectory);
+            File.WriteAllText(Path.Combine(paths.RavenDirectory, "notes.json"), "no JSON at all");
+
+            host.Services.GetRequiredService<IRavenNotes>().Refresh().ShouldNotBeNull();
+
+            log.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
     }
 
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>

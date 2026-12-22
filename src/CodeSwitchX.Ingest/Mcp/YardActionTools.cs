@@ -178,7 +178,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     /// <summary>"this chat", "this one?", "the chat I'm in": the chat the call comes from, as when none is named.</summary>
-    private static bool ThisChat(string said) =>
+    internal static bool ThisChat(string said) =>
         string.Join(" ", new string([.. said.ToLowerInvariant().Select(c => char.IsLetter(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))
             is "this" or "this chat" or "this one" or "this window" or "here" or "current" or "current chat" or "the current chat"
             or "current window" or "my chat" or "the chat i m in" or "the chat im in" or "the one i m in" or "the window i m in";
@@ -255,7 +255,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     /// <summary>"all", "all chats", "every window", "everything", "everywhere": no one chat (#243).</summary>
-    private static bool EveryChat(string said) =>
+    internal static bool EveryChat(string said) =>
         string.Join(" ", new string([.. said.ToLowerInvariant().Select(c => char.IsLetter(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))
             is "all" or "all chats" or "all windows" or "every chat" or "every window" or "everything" or "everywhere" or "any" or "anywhere";
 

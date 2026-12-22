@@ -29,30 +29,77 @@ internal static class YardLookup
     }
 
     /// <summary>
-    /// What a name means to a tool that looks at a repository: a workspace, or a folder of one. The lines of its tile count as its folders, matched
-    /// and ranked like those it lists: a repository below a plain folder has a line and is not listed (#398), so <see cref="OneWorkspaceAsync"/>
-    /// does not find it, or takes a workspace for it that only looks like it (review of #488). More than one equally good is a question back here
-    /// too, none an error.
+    /// What a name means to a tool that looks at a repository, or keeps a note about one: a workspace, or a folder of one. The lines of its tile count
+    /// as its folders, matched and ranked like those it lists: a repository below a plain folder has a line and is not listed (#398), so
+    /// <see cref="OneWorkspaceAsync"/> does not find it, or takes a workspace for it that only looks like it (review of #488). More than one equally
+    /// good is a question back here too, none an error.
     /// </summary>
-    /// <param name="folderApart">The folder is named apart, so only the workspace is asked for.</param>
-    /// <returns>Folder is what the tile or the workspace calls the folder that is meant; null for the workspace itself, and always when the folder is named apart.</returns>
+    /// <param name="folderApart">The folder is named apart, or does not matter, so only the workspace is asked for.</param>
+    /// <returns>
+    /// Folder is what the tile or the workspace calls the folder that is meant, or what "Lighthouse in Marina" says it is, which may be none it has;
+    /// null for the workspace itself, and always when the folder is named apart.
+    /// </returns>
     public static async Task<(YardWorkspace Workspace, string? Folder)> OnePlaceAsync(IYardDirectory yard, string name, bool folderApart, CancellationToken ct)
     {
         var workspaces = await yard.WorkspacesAsync(ct).ConfigureAwait(false);
-        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspaces.Select(w => w with { Folders = WithLines(w) })));
 
+        // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question "which one?": given
+        // back as the workspace, it is the folder and then the workspace.
+        const string PlaceIn = " in ";
+        var at = name.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase);
+        var its = at > 0 ? name[(at + PlaceIn.Length)..].Trim() : null;
+        var folder = at > 0 && !folderApart ? name[..at].Trim() : null;
+
+        // It is that before anything else when what follows the "in" is one workspace's full name: a long name makes up most of such a place, which as a
+        // whole looked like that name alone. "docs in LighthouseKeeper" was the workspace, without a word about docs, and a folder that two have was
+        // asked back each time (review of #490). Its name, not its number: "all in one" is no folder of the first. Not when something is called like the
+        // whole in full, "in" and all.
+        if (its is not null && !Best(workspaces, name).Any(InFull)
+            && Best(workspaces.Select(w => w with { Number = 0 }), its).Where(IsOwnInFull).ToList() is [var called])
+        {
+            return (workspaces.First(w => w.Id == called.Workspace.Id), folder);
+        }
+
+        if (Place(workspaces, name, folderApart) is { } place)
+        {
+            return place;
+        }
+
+        if (its is null)
+        {
+            throw NoneFits(name);
+        }
+
+        var (workspace, _) = Place(workspaces, its, folderApart: true) ?? throw NoneFits(its);
+        return (workspace, folder);
+    }
+
+    /// <summary>The one place a name as a whole means; null when none fits, and more than one equally good is a question back.</summary>
+    private static (YardWorkspace Workspace, string? Folder)? Place(IReadOnlyList<YardWorkspace> workspaces, string name, bool folderApart)
+    {
         // In full, a workspace's own name is that workspace, whatever folder of another one is called so too: a repository can be on the Yard as a
         // workspace and on another one's tile, and asked back which is meant, the user could only say the name again.
-        best = Preferring(best, m => m.Score >= 1 && IsOwn(m));
+        var best = Preferring(Best(workspaces, name), IsOwnInFull);
         var fits = best.SelectMany(FoldersMeant, (match, folder) => (match.Workspace, Folder: folder)).ToList();
         return fits switch
         {
             [var one] => (workspaces.First(w => w.Id == one.Workspace.Id), one.Folder),
-            [] => throw NoneFits(name),
+            [] => null,
             _ => throw SeveralFit(name, fits.Select(f => f.Folder is null ? f.Workspace.Name : $"{f.Folder} in {f.Workspace.Name}")),
         };
 
         IEnumerable<string?> FoldersMeant(WorkspaceMatch match) => folderApart || IsOwn(match) ? [null] : Fitting(match.Workspace, name).Select(f => (string?)f.Name);
+    }
+
+    /// <summary>
+    /// What the tile or the workspace calls the folder a name means, for a tool that needs only its name; one it does not have is an error that says
+    /// which it has.
+    /// </summary>
+    public static string FolderName(YardWorkspace workspace, string name)
+    {
+        var folders = WithLines(workspace);
+        return OneFolder(workspace with { Folders = folders }, name)?.Name
+            ?? throw new McpException($"{workspace.Name} has no folder like '{name}'. Its folders: {string.Join(", ", folders.Select(f => f.Name))}.");
     }
 
     /// <summary>The one folder of a workspace a name means; null when none fits, and more than one equally good is a question back.</summary>
@@ -81,8 +128,17 @@ internal static class YardLookup
         return [.. Preferring(best, IsOwn).Select(m => m.Workspace.Folders[0])];
     }
 
+    /// <summary>The workspaces a name fits best, by their own names or their folders', the lines of their tiles among those.</summary>
+    private static IReadOnlyList<WorkspaceMatch> Best(IEnumerable<YardWorkspace> workspaces, string name) =>
+        WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspaces.Select(w => w with { Folders = WithLines(w) })));
+
+    /// <summary>What was said is the whole name, not one that only looks like it.</summary>
+    private static bool InFull(WorkspaceMatch match) => match.Score >= 1;
+
     /// <summary>The match is by the workspace's own name or number, not by a folder's.</summary>
     private static bool IsOwn(WorkspaceMatch match) => match.MatchedName == match.Workspace.Name;
+
+    private static bool IsOwnInFull(WorkspaceMatch match) => InFull(match) && IsOwn(match);
 
     /// <summary>The matches that come first by <paramref name="first"/>, or all of them when none does.</summary>
     private static IReadOnlyList<WorkspaceMatch> Preferring(IReadOnlyList<WorkspaceMatch> matches, Func<WorkspaceMatch, bool> first) =>
@@ -103,12 +159,7 @@ internal static class YardLookup
         ];
     }
 
-    private const string NoneFitsStart = "No workspace matches '";
-
-    private static McpException NoneFits(string? name) => new($"{NoneFitsStart}{name}'. list_workspaces lists them all.");
-
-    /// <summary>The error is that a name fits no workspace, not that it fits several: a caller with another reading of the name may try that.</summary>
-    public static bool SaysNoneFits(McpException error) => error.Message.StartsWith(NoneFitsStart, StringComparison.Ordinal);
+    private static McpException NoneFits(string? name) => new($"No workspace matches '{name}'. list_workspaces lists them all.");
 
     private static McpException SeveralFit(string? name, IEnumerable<string> which) => new($"'{name}' fits {string.Join(" and ", which)} equally. Ask the user which one.");
 }

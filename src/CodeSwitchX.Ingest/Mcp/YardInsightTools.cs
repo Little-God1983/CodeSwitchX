@@ -27,9 +27,6 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     /// <summary>The most items <see cref="GetGitHub"/> gives: more fill the brain's context and nobody listens to them.</summary>
     private const int MostItems = 50;
 
-    /// <summary>Between a folder and its workspace in what the tools call a repository: "Lighthouse in Marina".</summary>
-    private const string PlaceIn = " in ";
-
     private const string WorkspaceText = "The workspace, project or repository as the user named it. It is matched like find_workspace, but with the names of the "
         + "repositories on the tiles too, which find_workspace does not know: do not look it up there first. Named by one of its folders or repositories, "
         + "that one is meant. Left out: the window of the chat the user is in.";
@@ -167,20 +164,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         {
             // Found by the name of one of its folders or lines, a workspace is asked about that one (review of #488), unless another is named
             // apart: else the user hears of another repository than the one they named, or is asked which one they mean.
-            string? named;
-            try
-            {
-                (found, named) = await YardLookup.OnePlaceAsync(yard, workspace, folderApart: !string.IsNullOrWhiteSpace(folder), ct).ConfigureAwait(false);
-            }
-            catch (McpException none) when (YardLookup.SaysNoneFits(none) && string.IsNullOrWhiteSpace(folder)
-                && workspace.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase) is > 0 and var at)
-            {
-                // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question
-                // "which one?": given back as the workspace, it is the folder and then the workspace. Only when the name as a whole fits none.
-                (found, _) = await YardLookup.OnePlaceAsync(yard, workspace[(at + PlaceIn.Length)..].Trim(), folderApart: true, ct).ConfigureAwait(false);
-                named = workspace[..at].Trim();
-            }
-
+            (found, var named) = await YardLookup.OnePlaceAsync(yard, workspace, folderApart: !string.IsNullOrWhiteSpace(folder), ct).ConfigureAwait(false);
             folder = named ?? folder;
         }
 
