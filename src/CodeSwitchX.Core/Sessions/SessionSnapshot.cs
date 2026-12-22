@@ -25,6 +25,18 @@ public sealed record SessionSnapshot
     public DateTimeOffset? LastRequestAt { get; init; }
 
     /// <summary>
+    /// When the chat last sent a request that was a use of it (#487), so none of a keep-alive ping (#386), as the lines of its transcript
+    /// read in this run told. A turn no hook told of, as the app was closed, is known by it. Null while none was read. Not persisted.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="LastRequestAt"/> cannot stand for it: the cache counts from a ping's request too, and once that time comes back from
+    /// the store nothing says whose it was. So what is stored counts for no use, and that has a price: a turn taken wholly while the
+    /// app was closed is known until the app closes again. At the start after that it is forgotten, unless the chat was used in
+    /// between, and the chat is told by what is known of the turn before it.
+    /// </remarks>
+    public DateTimeOffset? LastUseRequestAt { get; init; }
+
+    /// <summary>
     /// The background jobs the chat has open (#332): started by its main agent, with no end seen yet. Any of them keeps it
     /// Working through the end of its turn, with no limit: only their ends, the chat's end, its process going or a new process
     /// takes them away. Persisted.

@@ -185,4 +185,46 @@ public class KeepAliveTests
 
         _engine.Get("s1")!.LastUseAt.ShouldBe(used, "the user did nothing in it: its tile and row stay where they were");
     }
+
+    /// <summary>The chat's transcript is read, with a request sent now.</summary>
+    private DateTimeOffset Requests()
+    {
+        var sent = _time.GetUtcNow();
+        _engine.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = sent, LastActivityAt = sent, LastRequestAt = sent });
+        return sent;
+    }
+
+    /// <summary>
+    /// #487: the cache counts its hour from the ping's request too, but it is no use of the chat. With a background job open the ping's end is the
+    /// last to say that the turn was a ping's, and its lines are read after it: the transcripts are looked at every two seconds only.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_ping_s_request_is_no_use_of_the_chat(bool jobOpen)
+    {
+        _engine.Apply(Prompt("Run the build in the background"));
+        if (jobOpen)
+        {
+            _engine.Apply(JobStarts("job1"));
+        }
+
+        _engine.Apply(Stop());
+        var used = Requests();
+        _engine.Get("s1")!.LastUseRequestAt.ShouldBe(used);
+
+        _time.Advance(TimeSpan.FromMinutes(55));
+        _engine.Apply(Prompt(Ping()));
+        _engine.Apply(Stop());
+        var pinged = Requests();
+
+        _engine.Get("s1")!.LastRequestAt.ShouldBe(pinged, "the cache is warm again");
+        _engine.Get("s1")!.LastUseRequestAt.ShouldBe(used);
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _engine.Apply(Prompt("Now fix the upload retry"));
+        var again = Requests();
+
+        _engine.Get("s1")!.LastUseRequestAt.ShouldBe(again);
+    }
 }

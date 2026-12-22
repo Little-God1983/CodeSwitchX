@@ -179,24 +179,29 @@ public sealed class YardDirectoryTests
     }
 
     /// <summary>
-    /// #487: its hooks tell a use; a turn taken while the app was closed only its transcript does, by its last request. The request of a
-    /// keep-alive ping (#386) is the app's own, and no use of the chat.
+    /// #487: its hooks tell a use; a turn taken while the app was closed only its transcript does, by its last request that was a use. Its very
+    /// last is none when it was a keep-alive ping's (#386), and may be one when all that is known of it comes from the store.
     /// </summary>
     /// <param name="hooks">How many minutes ago its hooks told the last use; null for none.</param>
-    /// <param name="request">And when it sent its last request.</param>
+    /// <param name="request">And when it sent the last request that was a use of it.</param>
+    /// <param name="last">And its very last one.</param>
+    /// <param name="ping">Its last turn is a ping's.</param>
     [Theory]
-    [InlineData(10, 20, false, 10)]
-    [InlineData(20, 10, false, 10)]
-    [InlineData(null, 10, false, 10)]
-    [InlineData(10, null, false, 10)]
-    [InlineData(20, 10, true, 20)]
-    [InlineData(null, null, false, null)]
-    public async Task A_chat_was_last_used_when_its_hooks_or_its_last_request_say(int? hooks, int? request, bool ping, int? used)
+    [InlineData(10, 20, 20, false, 10)]
+    [InlineData(20, 10, 10, false, 10)]
+    [InlineData(null, 10, 10, false, 10)]
+    [InlineData(10, null, null, false, 10)]
+    [InlineData(20, null, 10, true, 20)]
+    [InlineData(30, 20, 10, true, 20)]
+    [InlineData(20, null, 10, false, 20)] // from the store
+    [InlineData(null, null, 10, false, null)]
+    [InlineData(null, null, null, false, null)]
+    public async Task A_chat_was_last_used_when_its_hooks_or_its_last_request_that_was_a_use_say(int? hooks, int? request, int? last, bool ping, int? used)
     {
         static DateTimeOffset? Ago(int? minutes) => minutes is { } m ? Now.AddMinutes(-m) : null;
         await _yard.InitializeAsync(CancellationToken.None);
         Chat("s1", _codeSwitchX, SessionState.Idle);
-        _sessions["s1"] = _sessions["s1"] with { LastUseAt = Ago(hooks), LastRequestAt = Ago(request), KeepAliveTurn = ping };
+        _sessions["s1"] = _sessions["s1"] with { LastUseAt = Ago(hooks), LastUseRequestAt = Ago(request), LastRequestAt = Ago(last), KeepAliveTurn = ping };
 
         var chat = (await Directory().ChatsAsync(CancellationToken.None)).ShouldHaveSingleItem();
 

@@ -74,13 +74,14 @@ public sealed class YardDirectory : IYardDirectory
     }
 
     /// <summary>
-    /// The later of the chat's last use, as its hooks told it, and its last request (<see cref="YardChat.LastUsedAt"/>): a turn taken while the
-    /// app was closed is told by its transcript alone. When its last turn was a keep-alive ping (#386), that request was the ping's, and only the
-    /// hooks count. That a turn was a ping is not stored: after a restart of the app, the request of one before it counts as a use.
+    /// The later of the chat's last use, as its hooks told it, and its last request that was a use, as its transcript did in this run
+    /// (<see cref="YardChat.LastUsedAt"/>): a turn taken while the app was closed is told by its transcript alone. Its very last request can be a
+    /// keep-alive ping's (#386), and after a restart of the app nothing says whether it was: <see cref="SessionSnapshot.LastUseRequestAt"/> leaves
+    /// both out.
     /// </summary>
     private static DateTimeOffset? LastUsedAt(SessionSnapshot? chat)
     {
-        var request = chat?.KeepAliveTurn == true ? null : chat?.LastRequestAt;
+        var request = chat?.LastUseRequestAt;
         return request is null || chat!.LastUseAt > request ? chat?.LastUseAt : request;
     }
 

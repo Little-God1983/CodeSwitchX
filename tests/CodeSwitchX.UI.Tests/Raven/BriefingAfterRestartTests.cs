@@ -63,15 +63,43 @@ public sealed class BriefingAfterRestartTests
         SessionId = id, EventName = name, Signal = signal, At = _time.GetUtcNow(), Cwd = window.RootPath, TranscriptPath = id + ".jsonl", Prompt = prompt,
     });
 
+    /// <summary>The app reads what the chat's transcript has more now; the last request in it was sent then.</summary>
+    private void Reads(string id, DateTimeOffset request) => _engine.Apply(new TranscriptUpdate
+    {
+        SessionId = id, TranscriptPath = id + ".jsonl", ObservedAt = _time.GetUtcNow(), LastActivityAt = request, LastRequestAt = request,
+    });
+
     /// <summary>The user has the chat do something, which takes it two minutes and some steps.</summary>
     private void Turn(Workspace window, string id, string prompt)
     {
         Hook(window, id, "UserPromptSubmit", SessionSignal.PromptSubmit, prompt);
         _time.Advance(TimeSpan.FromMinutes(2));
         Hook(window, id, "PostToolUse", SessionSignal.ToolUse);
-        _time.Advance(TimeSpan.FromSeconds(4));
-        Hook(window, id, "Stop", SessionSignal.Stop);
+        Ends(window, id);
     }
+
+    /// <summary>The app's keep-alive ping (#386), which the chat answers in some seconds.</summary>
+    private void Ping(Workspace window, string id)
+    {
+        Hook(window, id, "UserPromptSubmit", SessionSignal.PromptSubmit,
+            $"<cross-session-message from=\"uds:x\" from-name=\"keepwarm-3f\">\n{KeepAlive.Text}\n</cross-session-message>");
+        Ends(window, id);
+    }
+
+    /// <summary>The turn's last request and its end. Its lines are read after that: the transcripts are looked at every two seconds only.</summary>
+    private void Ends(Workspace window, string id)
+    {
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var request = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromSeconds(3));
+        Hook(window, id, "Stop", SessionSignal.Stop);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Reads(id, request);
+    }
+
+    /// <summary>What the ledger has of the turn the chat has just ended.</summary>
+    private ChatLedgerEntry Entry(Workspace window, string id, string asked, string outcome, string? ask = null) =>
+        new(id, window.Id, LedgerKind.Finished, _engine.Get(id)!.StateSince, asked, outcome, ask);
 
     /// <summary>The briefing for chat 0 now, of what the Yard shows and the ledger has.</summary>
     private async Task<string> BriefAsync(params ChatLedgerEntry[] entries)
@@ -111,6 +139,53 @@ public sealed class BriefingAfterRestartTests
 
         (await BriefAsync()).ShouldBe(BriefingTests.EveryWindow
             + "\nChat 1, Lighthouse: \"Build the export\" (id aaaaaaaa) is idle, last used 2 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 2 Harbor.]\n");
+    }
+
+    /// <summary>
+    /// The last request the store has of a chat kept warm (#386) is a ping's, and that it was is not stored. Counted as a use of the chat, it hid
+    /// what the chat asks the user from the app's restart until the next ping.
+    /// </summary>
+    [Fact]
+    public async Task What_a_chat_asks_is_told_after_a_restart_too_though_the_chat_was_kept_warm_since()
+    {
+        await StartAsync();
+        Turn(_lighthouse, "aaaaaaaa", "Fix the header");
+        var entry = Entry(_lighthouse, "aaaaaaaa", "Fix the header", "the header no longer jumps", "it asks whether to merge it");
+        for (var ping = 1; ping <= 3; ping++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(54));
+            Ping(_lighthouse, "aaaaaaaa");
+        }
+
+        const string told = BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) finished 2 hours ago, it was asked: \"Fix the header\": the header no longer jumps; "
+            + "it asks whether to merge it.\nNothing going on in chat 2 Harbor.]\n";
+        (await BriefAsync(entry)).ShouldBe(told, "10:44, right after the last ping");
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(1));
+
+        (await BriefAsync(entry)).ShouldBe(told, "10:55, after the restart");
+
+        _time.Advance(TimeSpan.FromMinutes(43));
+        Ping(_lighthouse, "aaaaaaaa");
+        (await BriefAsync(entry)).ShouldBe(told.Replace("2 hours", "3 hours"), "11:38, after the next ping");
+    }
+
+    /// <summary>The user answered in VS Code while the app was closed: only the chat's transcript tells, which is read at the next start.</summary>
+    [Fact]
+    public async Task A_turn_taken_while_the_app_was_closed_leaves_what_the_chat_asked_before_it_untold()
+    {
+        await StartAsync();
+        Turn(_lighthouse, "aaaaaaaa", "Fix the header");
+        var entry = Entry(_lighthouse, "aaaaaaaa", "Fix the header", "the header no longer jumps", "it asks whether to merge it");
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(20));
+        Reads("aaaaaaaa", request: _time.GetUtcNow().AddMinutes(-5));
+
+        (await BriefAsync(entry)).ShouldBe(BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
             + "\nNothing going on in chat 2 Harbor.]\n");
     }
 }
