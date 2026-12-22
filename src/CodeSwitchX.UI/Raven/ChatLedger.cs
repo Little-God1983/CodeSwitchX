@@ -310,7 +310,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// could not be read. Begun as the turn ends, not when the teller is free for it: once the user answers, the chat's next turn writes
     /// into the same file, and a last reply written after this turn's end is that turn's, so nothing is known of this one then. A
     /// transcript with no reply since the turn began is read again a few times: Claude Code may still be writing it, and the last reply it
-    /// has, if any, is of the turn before. Never faults; cancelled as the app closes.
+    /// has, if any, is of the turn before; one that is still so after the last read gives nothing, as the turn said nothing of its own.
+    /// Never faults; cancelled as the app closes.
     /// </summary>
     private async Task<LastTurn?> ReadAsync(SessionChanged change)
     {
@@ -334,9 +335,16 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             }
 
             var behind = began is not null && (turn is null || turn.At < began);
-            if (!behind || read == Reads)
+            if (!behind)
             {
                 return turn;
+            }
+
+            if (read == Reads)
+            {
+                // Still the reply of the turn before: this turn wrote none of its own (Esc at a prompt, a stop before its
+                // first word). Told as that turn's outcome under this turn's time, it would be false.
+                return null;
             }
 
             await Task.Delay(ReadAgainAfter, _time, _stop.Token).ConfigureAwait(false);

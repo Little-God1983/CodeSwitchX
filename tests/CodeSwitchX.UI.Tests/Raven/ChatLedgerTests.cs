@@ -546,7 +546,7 @@ public sealed class ChatLedgerTests : IDisposable
     }
 
     [Fact]
-    public async Task After_four_reads_the_last_turn_there_is_taken_as_it_is()
+    public async Task After_four_reads_a_turn_with_no_reply_of_its_own_has_no_words()
     {
         var began = _time.GetUtcNow();
         _turn = _ => new LastTurn("write the docs", "The docs are written.", null, began.AddMinutes(-5));
@@ -558,8 +558,11 @@ public sealed class ChatLedgerTests : IDisposable
         await Task.Delay(50, TestContext.Current.CancellationToken);
         _reads.ShouldBe(1, "the second read is half a second later");
 
-        (await EntryAsync("a", at)).ShouldNotBeNull().Asked.ShouldBe("write the docs");
+        var entry = (await EntryAsync("a", at)).ShouldNotBeNull();
         _reads.ShouldBe(ChatLedger.Reads);
+        entry.Asked.ShouldBeNull("the reply there is the turn before's: its words are not this turn's");
+        entry.Outcome.ShouldBeNull();
+        _teller.Asked.ShouldBeEmpty("nothing to word");
     }
 
     /// <summary>
