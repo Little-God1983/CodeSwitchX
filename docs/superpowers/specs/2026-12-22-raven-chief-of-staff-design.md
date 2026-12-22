@@ -178,5 +178,4 @@ default and `CLAUDE.md` files excluded. The last `--settings` is the one Claude 
 
 - The ledger (step B): the teller is still asked when the news is told.
 - The news line for a chat that needs the user: its notification is told, as today.
-- The package `LittleGod.Llm.ClaudeCli`: its `UserSettingsNoHooks` keeps its meaning; other apps that use it have the
-  same leak and are not changed here.
+- The package `LittleGod.Llm.ClaudeCli`: its `UserSettingsNoHooks` keeps its meaning.
