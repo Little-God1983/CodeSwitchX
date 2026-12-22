@@ -65,8 +65,9 @@ public interface IRavenNotes
     string? Refresh();
 
     /// <summary>
-    /// Keeps the text as a note about the workspace, or about everything with null. A text the same workspace has a note of already, whatever its case,
-    /// adds none and gives that one, which is the newest then: of two that contradict each other the later holds, and this is the user's latest word.
+    /// Keeps the text as a note about the workspace, or about everything with null. A text the same workspace has a note of already, whatever its case and
+    /// with a full stop at its end or without, adds none and gives that one, which is the newest then: of two that contradict each other the later
+    /// holds, and this is the user's latest word.
     /// </summary>
     /// <param name="yard">
     /// The workspaces on the Yard now: every note is saved with the id and the root folder its workspace has there, also one that was added again.
@@ -141,7 +142,7 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         {
             var notes = Current();
             var same = notes.FirstOrDefault(n => (workspace is null ? n.WorkspaceId is null : n.IsOf(workspace, yard))
-                && n.Text.Equals(said, StringComparison.OrdinalIgnoreCase));
+                && Compared(n.Text).Equals(Compared(said), StringComparison.OrdinalIgnoreCase));
             if (same is null && notes.Count >= MostNotes)
             {
                 throw new YardActionException($"{MostNotes} notes are kept already, and no more go along with a question, so nothing was kept. Ask the user "
@@ -288,6 +289,12 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         yard.Where(w => note.IsOf(w, yard)).ToList() is [var its] ? note with { WorkspaceId = its.Id, Root = its.Root ?? note.Root } : note;
 
     private static string NewId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>
+    /// What tells whether two texts are one note: a full stop at the end does not count, as it does not when a note is named to forget it. Told with one
+    /// and without, a wish was two notes, and the same words fitted both (review of #490).
+    /// </summary>
+    private static string Compared(string text) => text.TrimEnd('.');
 
     /// <summary>The text as a note has it: on one line, square brackets as round ones, and too long, cut at a word with "…" after it.</summary>
     private static string Plain(string? text)

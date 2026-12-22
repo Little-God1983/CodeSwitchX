@@ -359,6 +359,17 @@ public sealed class NotesToolsTests : IDisposable
             + $"everything); Push at noon (id {harbors.Id}, for Harbor). Nothing was forgotten. Ask the user which one, and give its id.");
     }
 
+    /// <summary>Review of #490: the two were two notes, and the user was asked which of them.</summary>
+    [Fact]
+    public async Task A_note_told_again_without_its_full_stop_is_forgotten_as_the_one_it_is()
+    {
+        await Tools().Remember("Never delete branches.", "Harbor", Ct);
+        await Tools().Remember("Never delete branches", "Harbor", Ct);
+
+        (await Tools().Forget("never delete branches", Ct)).ShouldBe("Forgotten for Harbor: Never delete branches.");
+        _notes.All.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Words_that_fit_several_notes_are_asked_back_with_their_ids()
     {

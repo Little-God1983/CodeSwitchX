@@ -254,6 +254,23 @@ public sealed class RavenNotesTests : IDisposable
         Start().All.ShouldBe([own, detailed, again]);
     }
 
+    /// <summary>Review of #490: told again without its full stop, a wish was a second note, and what the user said to have it forgotten then fitted two.</summary>
+    [Fact]
+    public void A_full_stop_at_the_end_makes_no_other_note()
+    {
+        var branches = _notes.Add(null, "Never delete branches.").Note;
+        var noon = _notes.Add(null, "Push at noon").Note;
+        _time.Advance(TimeSpan.FromHours(1));
+
+        var again = _notes.Add(null, "never delete branches").Note;
+
+        again.ShouldBe(branches with { At = _time.GetUtcNow() }, "it is the note there is, and the latest now");
+        _notes.All.ShouldBe([noon, again]);
+        _notes.Add(null, "Push at noon.").Note.ShouldBe(noon with { At = _time.GetUtcNow() }, "with one it had not before too");
+        _notes.Add(null, "Push at noon. Or at five").Note.Id.ShouldNotBe(noon.Id, "one that goes on after it is another");
+        _notes.All.Count.ShouldBe(3);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
