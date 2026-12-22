@@ -364,7 +364,7 @@ public partial class App : Application
         services.AddSingleton<PlanLimitsViewModel>();
         services.AddSingleton<PerformanceBarViewModel>();
         services.AddSingleton(sp => new ChatNews(sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<IYardDirectory>(),
-            sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.Read(path), sp.GetRequiredService<TurnStops>().StoppedLately,
+            sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path), sp.GetRequiredService<TurnStops>().StoppedLately,
             sp.GetRequiredService<ChatAsks>().Explains));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();

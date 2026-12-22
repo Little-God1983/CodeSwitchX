@@ -1,6 +1,7 @@
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -16,7 +17,7 @@ public sealed class ChatNewsTests : IDisposable
 
     public ChatNewsTests()
     {
-        _news = new ChatNews(_bus, _yard, _time, path => path is null ? null : $"said in {path}");
+        _news = new ChatNews(_bus, _yard, _time, path => path is null ? null : new LastTurn(null, $"said in {path}", null));
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         _yard.Show("b", "CodeSwitchX", "Release notes");
         _yard.Show("c", "DiffusionNexus", "Speed up the loader");
@@ -131,7 +132,7 @@ public sealed class ChatNewsTests : IDisposable
 
         var lines = await TakeAsync();
 
-        lines.Select(l => (l.Workspace, l.Title, l.Kind, l.Detail, l.LastSaid, l.Stale)).ShouldBe([
+        lines.Select(l => (l.Workspace, l.Title, l.Kind, l.Detail, l.Turn?.Start, l.Stale)).ShouldBe([
             ("ContentAutomatorX", "Fix the upload retry", ChatNewsKind.Finished, (string?)null, (string?)"said in a.jsonl", false),
             ("CodeSwitchX", "Release notes", ChatNewsKind.NeedsYou, "Claude needs your permission to use Bash", null, false),
             ("DiffusionNexus", "Speed up the loader", ChatNewsKind.Failed, null, "said in c.jsonl", false),
@@ -266,7 +267,7 @@ public sealed class ChatNewsTests : IDisposable
     [Fact]
     public void The_teller_is_given_only_what_each_chat_last_said_and_its_numbering_is_taken_off()
     {
-        ChatNewsLine Line(ChatNewsKind kind, string lastSaid) => new("a", Guid.Empty, "W", "Secret title", kind, null, lastSaid, false);
+        ChatNewsLine Line(ChatNewsKind kind, string said) => new("a", Guid.Empty, "W", "Secret title", kind, null, new LastTurn(null, said, null), false);
 
         var prompt = RavenPanelViewModel.SummaryPrompt("News of the chats", [Line(ChatNewsKind.Finished, "All green."), Line(ChatNewsKind.Failed, "Boom.")]);
 
@@ -283,7 +284,7 @@ public sealed class ChatNewsTests : IDisposable
     [Fact]
     public void The_teller_is_given_the_other_waiting_chats_for_a_remark_after_the_lines()
     {
-        ChatNewsLine Line(ChatNewsKind kind, string lastSaid) => new("a", Guid.Empty, "W", "Secret title", kind, null, lastSaid, false);
+        ChatNewsLine Line(ChatNewsKind kind, string said) => new("a", Guid.Empty, "W", "Secret title", kind, null, new LastTurn(null, said, null), false);
         WaitingChat[] others = [new("c", "DiffusionNexus", "finished", new object()), new("d", "RawCutX", "asks for permission", new object())];
 
         var prompt = RavenPanelViewModel.SummaryPrompt("News of the chats", [Line(ChatNewsKind.Finished, "All green.")], others);

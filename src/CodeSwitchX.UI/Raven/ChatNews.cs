@@ -1,6 +1,7 @@
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
 
 namespace CodeSwitchX.UI.Raven;
 
@@ -13,10 +14,10 @@ public enum ChatNewsKind
 
 /// <summary>One chat's news, as the digest card lists it and Raven's brain is told it.</summary>
 /// <param name="Detail">What it needs (its notification), for <see cref="ChatNewsKind.NeedsYou"/>; null otherwise.</param>
-/// <param name="LastSaid">The end of its last reply, for a chat that finished or failed; null when unknown.</param>
+/// <param name="Turn">Its last turn, for a chat that finished or failed; null when unknown.</param>
 /// <param name="Stale">Older than <see cref="ChatNews.MaximumAge"/>: shown, not spoken.</param>
 public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Workspace, string Title, ChatNewsKind Kind, string? Detail,
-    string? LastSaid, bool Stale)
+    LastTurn? Turn, bool Stale)
 {
     /// <summary>What happened, as the card and Raven say it ("finished", "needs you").</summary>
     public string What => Kind switch
@@ -62,7 +63,7 @@ public sealed class ChatNews : IDisposable
 
     private readonly IYardDirectory _yard;
     private readonly TimeProvider _time;
-    private readonly Func<string?, string?> _lastSaid;
+    private readonly Func<string?, LastTurn?> _lastTurn;
     private readonly Func<string, bool> _stoppedOnPurpose;
     private readonly Func<string, DateTimeOffset, bool> _askedHere;
     private readonly IDisposable _subscription;
@@ -70,18 +71,18 @@ public sealed class ChatNews : IDisposable
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Slot> _slots = new(StringComparer.Ordinal);
 
-    /// <param name="lastSaid">The end of a chat's last reply from its transcript path (<c>TranscriptLastReply.Read</c>); called off the UI thread.</param>
+    /// <param name="lastTurn">A chat's last turn from its transcript path (<see cref="TranscriptLastReply.ReadTurn"/>); called off the UI thread.</param>
     /// <param name="stoppedOnPurpose">Whether the chat's turn was just stopped by Raven (<c>TurnStops.StoppedLately</c>): Raven said so already.</param>
     /// <param name="askedHere">
     /// Whether the chat, waiting since then, waits on a question or permission prompt held in Raven's panel
     /// (<c>ChatAsks.Explains</c>): its card tells that it needs the user. Asked when the news comes and again when it is told.
     /// </param>
-    public ChatNews(IEventBus bus, IYardDirectory yard, TimeProvider time, Func<string?, string?> lastSaid, Func<string, bool>? stoppedOnPurpose = null,
+    public ChatNews(IEventBus bus, IYardDirectory yard, TimeProvider time, Func<string?, LastTurn?> lastTurn, Func<string, bool>? stoppedOnPurpose = null,
         Func<string, DateTimeOffset, bool>? askedHere = null)
     {
         _yard = yard;
         _time = time;
-        _lastSaid = lastSaid;
+        _lastTurn = lastTurn;
         _stoppedOnPurpose = stoppedOnPurpose ?? (_ => false);
         _askedHere = askedHere ?? ((_, _) => false);
         _since = time.GetUtcNow();
@@ -179,7 +180,7 @@ public sealed class ChatNews : IDisposable
     /// <summary>
     /// Empties the slots: their news is told now, or never. Each line names the chat as the Yard shows it; a chat gone
     /// from the board is left out, and so is news the chat has moved past since without new news (it needed the user
-    /// and works again, it finished and works again). Oldest first. The chats' last replies are read together.
+    /// and works again, it finished and works again). Oldest first. The chats' last turns are read together.
     /// </summary>
     /// <param name="which">Takes only the news of chats whose workspace (null for none) it takes; the rest waits (#256).
     /// Called on the caller's thread, outside the lock, before anything is awaited.</param>
@@ -223,11 +224,11 @@ public sealed class ChatNews : IDisposable
                 && !(t.Value.Kind == ChatNewsKind.NeedsYou && _askedHere(t.Key, t.Value.At)))
             .Select(t => (Id: t.Key, Slot: t.Value, Chat: chats[t.Key]))
             .ToList();
-        var lastSaid = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou
-            ? Task.FromResult<string?>(null)
-            : Task.Run(() => _lastSaid(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
+        var lastTurns = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou
+            ? Task.FromResult<LastTurn?>(null)
+            : Task.Run(() => _lastTurn(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
         return still.Select((t, i) => new ChatNewsLine(t.Id, t.Chat.WorkspaceId, t.Chat.Workspace, t.Chat.Title, t.Slot.Kind, t.Slot.Detail,
-            lastSaid[i], now - t.Slot.At > MaximumAge)).ToList();
+            lastTurns[i], now - t.Slot.At > MaximumAge)).ToList();
     }
 
     /// <summary>
