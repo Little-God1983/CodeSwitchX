@@ -90,6 +90,16 @@ public static class ChatModels
         return key.Length == 0 ? null : ids.FirstOrDefault(id => WorkspaceMatcher.Squash(DisplayName(id)) == key);
     }
 
+    /// <summary>
+    /// The one of <paramref name="ids"/> of the family said by itself: "Sonnet" is <c>claude-sonnet-5-6</c>. Null when none is of it, and
+    /// for a version or an id said (<see cref="ModelNamed"/>).
+    /// </summary>
+    public static string? FamilyNamed(string? said, IEnumerable<string> ids)
+    {
+        var key = WorkspaceMatcher.Squash(said ?? "");
+        return key.Length == 0 ? null : ids.FirstOrDefault(id => WorkspaceMatcher.Squash(DisplayName(id).Split(' ')[0]) == key);
+    }
+
     /// <summary>The alias whose name it is, said by itself ("opus", "Opus."); null for a version or an id said.</summary>
     public static ModelAlias? AliasNamed(string? said, IReadOnlyList<ModelAlias> aliases)
     {

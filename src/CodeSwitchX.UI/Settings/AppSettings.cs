@@ -593,17 +593,18 @@ public sealed class AppSettings : IAppSettings
     private string CurrentVoiceId() => S.RavenVoiceEngine == nameof(SpeechEngine.Kokoro) ? S.RavenKokoroVoice : S.RavenQwenVoice;
 
     /// <summary>
-    /// The model id a name means for Raven's own brain: an alias, an alias with its version, or the id of one of them or of a
-    /// model the Brain page offers, which no alias may stand for ("Haiku 4.5"). Another id is refused: one Claude does not
+    /// The model id a name means for Raven's own brain. A family alone ("Sonnet") is the model of it the Brain page offers (#487), as the page
+    /// would set it: the alias of that name is what the chats Raven starts run with. Else an alias, an alias with its version, or the id of
+    /// one of them or of a model the page offers, which no alias may stand for ("Haiku 4.5"). Another id is refused: one Claude does not
     /// know would leave Raven unable to answer, and so unable to set it back by voice; it is typed on the page.
     /// </summary>
     private string? SetModel(string value, Action<string> set)
     {
         bool Known(string id) => _chats.Aliases.Any(a => a.Id == id) || SettingsViewModel.KnownBrainModels.Contains(id);
 
-        var id = ChatModels.ResolveModel(value, _chats.Aliases) is { } resolved && Known(resolved)
-            ? resolved
-            : ChatModels.ModelNamed(value, SettingsViewModel.KnownBrainModels) ?? _chats.ModelIdOf(value);
+        var id = ChatModels.FamilyNamed(value, SettingsViewModel.KnownBrainModels)
+            ?? (ChatModels.ResolveModel(value, _chats.Aliases) is { } resolved && Known(resolved) ? resolved
+                : ChatModels.ModelNamed(value, SettingsViewModel.KnownBrainModels) ?? _chats.ModelIdOf(value));
         if (!Known(id))
         {
             throw new YardActionException($"{id} is not a model Raven knows, and Raven could not answer at all with a wrong one: type it on "

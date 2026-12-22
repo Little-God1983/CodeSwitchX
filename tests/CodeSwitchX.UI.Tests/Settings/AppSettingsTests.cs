@@ -276,6 +276,29 @@ public sealed class AppSettingsTests
         _h.Shell.Settings.RavenBrainModel.ShouldBe(id);
     }
 
+    /// <summary>
+    /// #487: the page offers one model of each family for Raven's own, and that is what its name means there. The alias of that name is for the
+    /// chats Raven starts, and may be another version.
+    /// </summary>
+    [Theory]
+    [InlineData("Sonnet", "claude-sonnet-5-6")]
+    [InlineData("opus", "claude-opus-5-6")]
+    [InlineData("Haiku.", "claude-haiku-5-5")]
+    [InlineData("Fable", "claude-fable-5-1")] // none on the page: the alias, as ever
+    public async Task A_family_s_name_alone_is_the_page_s_model_of_it_for_raven_s_own(string said, string id)
+    {
+        await StartAsync();
+        _h.Shell.Settings.RavenModelAliases = "Fable = claude-fable-5-1\nOpus = claude-opus-5-5[1m]\nSonnet = claude-sonnet-5-5";
+        _h.Shell.Settings.RavenBrainModel = _h.Shell.Settings.RavenOverviewModel = "claude-something-1";
+
+        await _settings.SetAsync("Raven's model", said, Ct);
+        await _settings.SetAsync("chat 0's model", said, Ct);
+        await _settings.SetAsync("new chats' model", "Sonnet", Ct);
+
+        (_h.Shell.Settings.RavenBrainModel, _h.Shell.Settings.RavenOverviewModel).ShouldBe((id, id));
+        _h.Chats.DefaultModelId.ShouldBe("claude-sonnet-5-5", "the chats' default goes by the alias table");
+    }
+
     [Fact]
     public async Task An_alias_with_its_version_keeps_the_alias_s_id_for_raven_s_model()
     {

@@ -867,6 +867,81 @@ public partial class SettingsViewModelTests : IDisposable
         _vm.FiveHourBudgetTokens.ShouldBe(5_000_000);
     }
 
+    /// <summary>
+    /// The start moved the models and could not store that it did, so the next one would move them again. What the user sets meanwhile is their
+    /// own, the old default too, and with it the move is over.
+    /// </summary>
+    [Theory]
+    [InlineData(SettingKeys.RavenBrainModel)]
+    [InlineData(SettingKeys.RavenOverviewModel)]
+    public async Task A_model_the_user_sets_ends_a_move_whose_mark_could_not_be_saved(string set)
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+        var locked = true;
+        _store.SetAsync(SettingKeys.RavenModelsMoved, true, Arg.Any<CancellationToken>())
+            .Returns(_ => locked ? Task.FromException(new IOException("database is locked")) : Task.CompletedTask);
+        await _vm.LoadAsync(CancellationToken.None);
+        locked = false;
+        _store.ClearReceivedCalls();
+
+        if (set == SettingKeys.RavenBrainModel)
+        {
+            _vm.RavenBrainModel = "claude-haiku-5-5";
+        }
+        else
+        {
+            _vm.RavenOverviewModel = "claude-haiku-5-5";
+        }
+
+        await FlushAsync();
+        var saved = _store.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(ISettingsStore.SetAsync))
+            .Select(c => (Key: (string)c.GetArguments()[0]!, Value: c.GetArguments()[1])).ToList();
+        saved.Where(s => s.Key == set).ShouldAllBe(s => Equals(s.Value, "claude-haiku-5-5"));
+        saved.ShouldContain((set, "claude-haiku-5-5"));
+        saved[^1].ShouldBe((SettingKeys.RavenModelsMoved, true), "after the models");
+    }
+
+    /// <summary>
+    /// What could not be saved may be the other model's move: marked as made without it, that one would be the old default for good. So the mark
+    /// is stored after both, and not when either still cannot be.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_move_is_marked_only_with_both_models_stored(bool stillLocked)
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+        var locked = true;
+        _store.SetAsync(SettingKeys.RavenOverviewModel, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => locked ? Task.FromException(new IOException("database is locked")) : Task.CompletedTask);
+        await _vm.LoadAsync(CancellationToken.None);
+        locked = stillLocked;
+        _store.ClearReceivedCalls();
+
+        _vm.RavenBrainModel = "claude-opus-5-6";
+        await FlushAsync();
+
+        await _store.Received().SetAsync(SettingKeys.RavenBrainModel, "claude-opus-5-6", Arg.Any<CancellationToken>());
+        await _store.Received().SetAsync(SettingKeys.RavenOverviewModel, "claude-sonnet-5-6", Arg.Any<CancellationToken>());
+        await _store.Received(stillLocked ? 0 : 1).SetAsync(SettingKeys.RavenModelsMoved, true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_move_marked_with_the_load_is_not_marked_again_with_every_change()
+    {
+        await _vm.LoadAsync(CancellationToken.None);
+        _store.ClearReceivedCalls();
+
+        _vm.RavenBrainModel = "claude-opus-5-6";
+        await FlushAsync();
+
+        await _store.Received(1).SetAsync(SettingKeys.RavenBrainModel, "claude-opus-5-6", Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenOverviewModel, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenModelsMoved, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task A_blank_model_typed_in_runs_the_default_without_the_box_being_rewritten()
     {

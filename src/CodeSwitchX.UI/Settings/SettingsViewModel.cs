@@ -807,14 +807,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// Moves a model just loaded that is the old default to the new one, once (#487): one the user sets afterwards stays, the old
     /// default too. Saved here and not on the queue, which takes nothing while the settings load: the models first and the mark last,
     /// so a move the app's end or a failed save cuts short is made again at the next start. Until then the new default is in use all
-    /// the same. When the mark cannot be read nothing moves: the user may have set the small model since.
+    /// the same. When the mark cannot be read nothing moves: the user may have set the small model since. Until the mark is stored, a model
+    /// the user sets stores it (<see cref="EndMove"/>).
     /// </summary>
     private async Task MoveModelsOnceAsync(CancellationToken ct)
     {
+        _moveOpen = true;
         try
         {
             if (await _settings.GetAsync<bool?>(SettingKeys.RavenModelsMoved, ct) == true)
             {
+                _moveOpen = false;
                 return;
             }
 
@@ -838,11 +841,35 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
 
             await _settings.SetAsync(SettingKeys.RavenModelsMoved, true, ct);
+            _moveOpen = false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Moving Raven's models to the new default for good failed; it is tried again at the next start");
         }
+    }
+
+    /// <summary>This start did not store that the models were moved (<see cref="MoveModelsOnceAsync"/>): the next one would move them again.</summary>
+    private bool _moveOpen;
+
+    /// <summary>
+    /// The user has set one of the two models: moved again at the next start, a small one they picked would be taken from them. So a move this
+    /// start left open is over: both models are stored as they are, the other's move with them, and the mark after them.
+    /// </summary>
+    private void EndMove()
+    {
+        if (!_moveOpen)
+        {
+            return;
+        }
+
+        var (model, overview) = (RavenBrainModel, RavenOverviewModel);
+        Persist(SettingKeys.RavenModelsMoved, async ct =>
+        {
+            await _settings.SetAsync(SettingKeys.RavenBrainModel, model, ct).ConfigureAwait(false);
+            await _settings.SetAsync(SettingKeys.RavenOverviewModel, overview, ct).ConfigureAwait(false);
+            await _settings.SetAsync(SettingKeys.RavenModelsMoved, true, ct).ConfigureAwait(false);
+        });
     }
 
     partial void OnRavenPanelOpenChanged(bool value) => Persist(SettingKeys.RavenPanelOpen, value);
@@ -1240,6 +1267,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _brain.Model = value;
         Persist(SettingKeys.RavenBrainModel, value);
+        EndMove();
     }
 
     /// <summary>Stored as the level the brain runs at: blank for Claude Code's default, and for anything that is no level.</summary>
@@ -1260,6 +1288,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _brain.OverviewModel = value;
         Persist(SettingKeys.RavenOverviewModel, value);
+        EndMove();
     }
 
     /// <summary>The models the Settings view offers to pick from; any other id can be typed.</summary>
@@ -1342,7 +1371,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// key's save runs is saved after it, and changes behind that collapse into the latest, so the value stored last is
     /// the one the view shows.
     /// </summary>
-    private void Persist<T>(string key, T value)
+    private void Persist<T>(string key, T value) => Persist(key, ct => _settings.SetAsync(key, value, ct));
+
+    /// <param name="save">What saves the key's value, and whatever has to be stored with it.</param>
+    private void Persist(string key, Func<CancellationToken, Task> save)
     {
         if (_loading)
         {
@@ -1351,7 +1383,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         lock (_saveGate)
         {
-            _pendingSaves[key] = ct => _settings.SetAsync(key, value, ct);
+            _pendingSaves[key] = save;
             if (!_draining)
             {
                 _draining = true;
