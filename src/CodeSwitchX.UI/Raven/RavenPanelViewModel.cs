@@ -190,6 +190,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <summary>What the user told Raven to remember (#490): it goes along with every question (<see cref="NotesFor"/>). Null for none.</summary>
     private readonly IRavenNotes? _notes;
 
+    /// <summary>
+    /// How long a question waits for the notes to be read again (<see cref="RefreshNotesAsync"/>): a slow file, or one held by another program, does not
+    /// hold the question up any longer, and it goes with the notes as last read.
+    /// </summary>
+    public static readonly TimeSpan NotesWait = TimeSpan.FromSeconds(2);
+
     private ITimer? _warmUpTimer;
     private MicrophoneDevice? _recordingMic;
 
@@ -2607,6 +2613,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         try
         {
             await previous;
+            await RefreshNotesAsync();
             if (question.Merged)
             {
                 return; // a later question took it along: the floor is only taken by a question, which merges one not sent
@@ -4524,7 +4531,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The notes that go along with a question asked in <paramref name="chat"/> (#490), read anew for each: one holds from the question after the one
+    /// The notes are as their file has them now, before a question goes with them (#490): the user may have changed it by hand. Read on a pool thread,
+    /// never the UI thread, which must not wait for a file. Never faults: what keeps them from being read is in the log, and the tools say it.
+    /// </summary>
+    private Task RefreshNotesAsync() => _notes is { } notes ? Task.WhenAny(Task.Run(notes.Refresh), Task.Delay(NotesWait, _time)) : Task.CompletedTask;
+
+    /// <summary>
+    /// The notes that go along with a question asked in <paramref name="chat"/> (#490), taken anew for each: one holds from the question after the one
     /// it was kept in, which a running brain's system prompt could not have. A window's chat is given its own and those for all; chat 0, which
     /// speaks for every window, those of all of them, each with its window's name. One of a window that left the Yard is given to neither. "" for none.
     /// </summary>

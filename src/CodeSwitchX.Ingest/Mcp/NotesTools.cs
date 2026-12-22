@@ -43,8 +43,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
-        var kept = notes.Add(about?.Id, note);
-        return $"Kept for {about?.Name ?? Everything}: {kept.Text}";
+        var (kept, saved) = notes.Add(about?.Id, note);
+        return Done($"Kept for {about?.Name ?? Everything}: {kept.Text}", saved);
     });
 
     // Not destructive, and nothing asks for a yes before it: a note is one sentence the user can say again.
@@ -61,7 +61,7 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
             throw new McpException("Say which note: its id from list_notes, or words from it. Nothing was forgotten.");
         }
 
-        var all = notes.All;
+        var all = Read();
         List<RavenNote> byId = said.Length < IdStart ? [] : [.. all.Where(n => n.Id.StartsWith(said, StringComparison.OrdinalIgnoreCase))];
         List<RavenNote> found = byId.Count == 1 ? byId : [.. all.Where(n => n.Text.Contains(said, StringComparison.OrdinalIgnoreCase))];
         var one = found switch
@@ -71,7 +71,7 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
             _ => throw new McpException($"'{note}' fits {found.Count} notes: {await ListedAsync(found, cancellationToken).ConfigureAwait(false)}. "
                 + "Nothing was forgotten. Ask the user which one, and give its id."),
         };
-        return notes.Remove(one.Id) ? $"Forgotten: {one.Text}" : throw NoNoteLike(note); // forgotten in another chat meanwhile
+        return notes.Remove(one.Id) is { } gone ? Done($"Forgotten: {one.Text}", gone.Saved) : throw NoNoteLike(note); // forgotten in another chat meanwhile
     });
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -85,8 +85,18 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     {
         var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
-        return [.. (about is null ? notes.All : notes.For(about.Id)).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
+        var all = Read();
+        return [.. (about is null ? all : notes.For(about.Id)).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
     });
+
+    /// <summary>
+    /// The notes as their file has them now. While it cannot be read, the error is why: "none" would tell the user they had told Raven nothing to keep.
+    /// </summary>
+    private IReadOnlyList<RavenNote> Read() => notes.Refresh() is { } problem ? throw new McpException(problem) : notes.All;
+
+    /// <summary>What was done, for the brain to say; with it that it does not last, when it could not be saved: a restart would undo it unsaid.</summary>
+    private static string Done(string what, bool saved) => saved ? what
+        : $"{what}{(what[^1] is '.' or '!' or '?' or '…' ? "" : ".")} It could not be saved, so it holds only until CodeSwitchX closes.";
 
     /// <summary>
     /// The workspace named, "this" for the window of the chat the user is in; null for none, which is everything. A brain may name that too, as the

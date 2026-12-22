@@ -18,14 +18,24 @@ public sealed partial class RavenPanelViewModelTests
 
         public IReadOnlyList<RavenNote> For(Guid? workspaceId) => [.. _kept.Where(n => n.WorkspaceId is null || n.WorkspaceId == workspaceId)];
 
-        public RavenNote Add(Guid? workspaceId, string text)
+        /// <summary>What a look at the file does: finds an edit by hand, or takes its time.</summary>
+        public Action Refreshing { get; set; } = () => { };
+
+        public string? Refresh()
+        {
+            Refreshing();
+            return null;
+        }
+
+        public RavenNoteChange Add(Guid? workspaceId, string text)
         {
             var note = new RavenNote(Guid.NewGuid().ToString("N")[..8], workspaceId, text, default);
             _kept.Add(note);
-            return note;
+            return new RavenNoteChange(note, Saved: true);
         }
 
-        public bool Remove(string id) => _kept.RemoveAll(n => n.Id == id) > 0;
+        public RavenNoteChange? Remove(string id) =>
+            _kept.Find(n => n.Id == id) is { } note && _kept.Remove(note) ? new RavenNoteChange(note, Saved: true) : null;
     }
 
     private readonly FakeNotes _notes = new();
@@ -127,6 +137,54 @@ public sealed partial class RavenPanelViewModelTests
         await TalkInAsync(vm, 3, "merge it");
 
         brains.Windows[ContentAutomatorX].Sent.Select(q => q.Contains("[Notes the user told you to keep: never delete branches.]")).ShouldBe([false, true, false]);
+    }
+
+    /// <summary>Review of #490: a note changed in the file by hand was not seen for as long as the app ran.</summary>
+    [WpfFact]
+    public async Task A_note_changed_by_hand_goes_along_with_the_next_question_and_is_read_off_the_panel_s_thread()
+    {
+        var (vm, brains, _) = await NotesVmAsync();
+        var panelThread = Environment.CurrentManagedThreadId;
+        List<int> readOn = [];
+        _notes.Refreshing = () =>
+        {
+            readOn.Add(Environment.CurrentManagedThreadId);
+            _notes.Add(null, $"wish {readOn.Count}");
+        };
+
+        await TalkInAsync(vm, 3, "merge it");
+        await TalkInAsync(vm, 3, "push it");
+
+        brains.Windows[ContentAutomatorX].Sent.Select(q => q[..q.IndexOf('\n')])
+            .ShouldBe(["[Notes the user told you to keep: wish 1.]", "[Notes the user told you to keep: wish 1; wish 2.]"]);
+        readOn.ShouldNotContain(panelThread);
+    }
+
+    [WpfFact]
+    public async Task A_file_of_notes_that_takes_its_time_holds_up_neither_the_panel_nor_the_question_for_long()
+    {
+        _notes.Add(null, "answer in short sentences");
+        var (vm, _, _) = await NotesVmAsync();
+        using var let = new ManualResetEventSlim();
+        _notes.Refreshing = () => let.Wait(TimeSpan.FromSeconds(30));
+        try
+        {
+            vm.SelectedChat = vm.YardChat;
+            Type(vm, "What's going on?");
+            await Until(() => vm.State == RavenState.Thinking);
+            await SettleAsync();
+            _brain.Sent.ShouldBeEmpty("it waits for them a moment");
+
+            _time.Advance(RavenPanelViewModel.NotesWait);
+            await WithinAsync(vm.PendingAnswers);
+
+            _brain.Sent.ShouldHaveSingleItem().ShouldStartWith("[Notes the user told you to keep: (everything) answer in short sentences.]\n",
+                customMessage: "as they were last read");
+        }
+        finally
+        {
+            let.Set();
+        }
     }
 
     [WpfFact]

@@ -12,12 +12,14 @@ public sealed class NotesToolsTests : IDisposable
     private static readonly Guid Harbor = Guid.Parse("aaaaaaaa-1111-1111-1111-111111111111");
     private static readonly Guid Marina = Guid.Parse("bbbbbbbb-2222-2222-2222-222222222222");
     private readonly string _root = Directory.CreateTempSubdirectory("csx-notes-tools-").FullName;
+    private readonly string _file;
     private readonly FakeYard _yard = new();
     private readonly RavenNotesFile _notes;
 
     public NotesToolsTests()
     {
-        _notes = new RavenNotesFile(Path.Combine(_root, "notes.json"), TimeProvider.System);
+        _file = Path.Combine(_root, "notes.json");
+        _notes = new RavenNotesFile(_file, TimeProvider.System);
         _yard.Workspaces.Clear();
         OnTheYard(Harbor, "Harbor");
         OnTheYard(Marina, "Marina");
@@ -37,8 +39,8 @@ public sealed class NotesToolsTests : IDisposable
         (await Should.ThrowAsync<McpException>(() => call(Tools(scope)))).Message;
 
     /// <summary>Notes with ids the test knows, as an earlier run left them.</summary>
-    private void Left(params (string Id, string Text)[] notes) => File.WriteAllText(Path.Combine(_root, "notes.json"),
-        "[" + string.Join(",", notes.Select(n => $$"""{ "Id": "{{n.Id}}", "Text": "{{n.Text}}" }""")) + "]");
+    private void Left(params (string Id, string Text)[] notes) =>
+        File.WriteAllText(_file, "[" + string.Join(",", notes.Select(n => $$"""{ "Id": "{{n.Id}}", "Text": "{{n.Text}}" }""")) + "]");
 
     [Fact]
     public async Task What_is_kept_is_said_back_with_what_it_is_about()
@@ -116,6 +118,43 @@ public sealed class NotesToolsTests : IDisposable
         (await RefusedAsync(t => t.Remember("one more", cancellationToken: Ct))).ShouldContain("60 notes are kept already");
     }
 
+    /// <summary>Review of #490: only remember said so. The others answered as if the user had never told Raven anything to keep.</summary>
+    [Fact]
+    public async Task Notes_that_cannot_be_read_are_an_error_in_every_tool_and_never_none()
+    {
+        File.WriteAllText(_file, """[ { "Id": "4f3a91bc", "Text": "Never delete branches" """);
+
+        var said = await RefusedAsync(t => t.ListNotes(cancellationToken: Ct));
+
+        said.ShouldStartWith("The user's notes cannot be read just now (");
+        said.ShouldContain(_file, customMessage: "the user finds it there");
+        (await RefusedAsync(t => t.ListNotes("Harbor", Ct))).ShouldBe(said);
+        (await RefusedAsync(t => t.Forget("Never delete branches", Ct))).ShouldBe(said);
+        (await RefusedAsync(t => t.Remember("Answer in short sentences", cancellationToken: Ct))).ShouldBe(said);
+    }
+
+    /// <summary>Review of #490: it was told as done, and a restart undid it.</summary>
+    [Fact]
+    public async Task What_could_not_be_saved_is_told_so()
+    {
+        const string Unsaved = " It could not be saved, so it holds only until CodeSwitchX closes.";
+        _notes.Add(null, "Push at noon");
+        File.SetAttributes(_file, FileAttributes.ReadOnly);
+        try
+        {
+            (await Tools().Remember("Never delete branches", "Harbor", Ct)).ShouldBe("Kept for Harbor: Never delete branches." + Unsaved);
+            (await Tools().Remember("Say when you are unsure!", cancellationToken: Ct)).ShouldBe("Kept for everything: Say when you are unsure!" + Unsaved);
+            (await Tools().Forget("noon", Ct)).ShouldBe("Forgotten: Push at noon." + Unsaved);
+        }
+        finally
+        {
+            File.SetAttributes(_file, FileAttributes.Normal);
+        }
+
+        (await Tools().ListNotes(cancellationToken: Ct)).Select(n => n.Text).ShouldBe(["Never delete branches", "Say when you are unsure!"], "it holds all the same");
+        (await Tools().Remember("Never delete branches", "Harbor", Ct)).ShouldBe("Kept for Harbor: Never delete branches", "said again, it is saved now");
+    }
+
     [Fact]
     public async Task A_note_is_forgotten_by_its_id_or_by_words_from_it()
     {
@@ -144,9 +183,9 @@ public sealed class NotesToolsTests : IDisposable
     [Fact]
     public async Task Words_that_fit_several_notes_are_asked_back_with_their_ids()
     {
-        var harbors = _notes.Add(Harbor, "Never delete branches");
-        var general = _notes.Add(null, "Push branches at noon");
-        var gone = _notes.Add(Guid.NewGuid(), "Never delete branches");
+        var harbors = _notes.Add(Harbor, "Never delete branches").Note;
+        var general = _notes.Add(null, "Push branches at noon").Note;
+        var gone = _notes.Add(Guid.NewGuid(), "Never delete branches").Note;
 
         (await RefusedAsync(t => t.Forget("Branches", Ct))).ShouldBe($"'Branches' fits 3 notes: Never delete branches (id {harbors.Id}, for Harbor); "
             + $"Push branches at noon (id {general.Id}, for everything); Never delete branches (id {gone.Id}, for a workspace no longer on the Yard). "
@@ -174,8 +213,9 @@ public sealed class NotesToolsTests : IDisposable
     public async Task A_note_forgotten_in_another_chat_meanwhile_is_not_said_to_be_forgotten_now()
     {
         var notes = Substitute.For<IRavenNotes>();
+        notes.Refresh().Returns((string?)null);
         notes.All.Returns([new RavenNote("4f3a91bc", null, "Answer in short sentences", default)]);
-        notes.Remove("4f3a91bc").Returns(false);
+        notes.Remove("4f3a91bc").Returns((RavenNoteChange?)null);
 
         (await Should.ThrowAsync<McpException>(() => new NotesTools(notes, _yard).Forget("short", Ct))).Message.ShouldBe("No note like 'short'. list_notes shows them.");
     }
@@ -183,9 +223,9 @@ public sealed class NotesToolsTests : IDisposable
     [Fact]
     public async Task The_notes_are_listed_with_what_each_is_about()
     {
-        var general = _notes.Add(null, "Answer in short sentences");
-        var harbors = _notes.Add(Harbor, "Never delete branches");
-        var gone = _notes.Add(Guid.NewGuid(), "Push at noon");
+        var general = _notes.Add(null, "Answer in short sentences").Note;
+        var harbors = _notes.Add(Harbor, "Never delete branches").Note;
+        var gone = _notes.Add(Guid.NewGuid(), "Push at noon").Note;
 
         (await Tools().ListNotes(cancellationToken: Ct)).ShouldBe(
         [

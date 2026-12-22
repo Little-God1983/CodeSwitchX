@@ -6,6 +6,7 @@ using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Telemetry;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
@@ -14,6 +15,7 @@ using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Infrastructure;
@@ -188,6 +190,30 @@ public class AppHostTests
             host.Services.GetRequiredService<IRavenNotes>().Add(null, "answer in short sentences");
 
             File.ReadAllText(Path.Combine(paths.RavenDirectory, "notes.json")).ShouldContain("answer in short sentences");
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
+    /// <summary>Review of #490: the store's logger is optional too, and without it a damaged file would be silent again: every question goes without the notes in it.</summary>
+    [Fact]
+    public void Notes_that_cannot_be_read_are_in_the_app_s_log()
+    {
+        var log = new ListLogger<RavenNotesFile>();
+        var builder = Builder();
+        builder.Services.AddSingleton<ILogger<RavenNotesFile>>(log);
+        using var host = builder.Build();
+        var paths = host.Services.GetRequiredService<AppPaths>();
+        try
+        {
+            Directory.CreateDirectory(paths.RavenDirectory);
+            File.WriteAllText(Path.Combine(paths.RavenDirectory, "notes.json"), "no JSON at all");
+
+            host.Services.GetRequiredService<IRavenNotes>().Refresh().ShouldNotBeNull();
+
+            log.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
         }
         finally
         {

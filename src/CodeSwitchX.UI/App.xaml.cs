@@ -306,7 +306,8 @@ public partial class App : Application
         services.AddSingleton<IAppSettings>(sp => new AppSettings(() => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<ChatSettings>()));
         // What the user told Raven to remember (#490): the tools keep and forget it, and the panel sends it along with every question.
-        services.AddSingleton<IRavenNotes>(sp => new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IRavenNotes>(sp => new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<RavenNotesFile>>()));
         // The tiles show the chat tabs open in VS Code (#164), read from what VS Code restores its windows from.
         services.AddSingleton<IVsCodeOpenTabs>(_ => new VsCodeOpenTabs(VsCodeOpenTabs.DefaultDirectory));
         // The open issues and pull requests on the tiles (#335), read through gh for any signed-in account.
