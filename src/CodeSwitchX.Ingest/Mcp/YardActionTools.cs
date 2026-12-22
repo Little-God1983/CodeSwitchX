@@ -649,10 +649,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     /// <summary>The window of the Raven chat the call comes from; null in chat 0, the Yard. One gone from the Yard is an error that says so.</summary>
-    private async Task<YardWorkspace?> WindowAsync(CancellationToken ct) => scope?.WorkspaceId is { } id
-        ? (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id)
-            ?? throw new McpException("The window of the chat the user is in is not on the Yard any more. Ask which workspace they mean.")
-        : null;
+    private Task<YardWorkspace?> WindowAsync(CancellationToken ct) => YardLookup.WindowAsync(yard, scope, ct);
 
     /// <summary>
     /// The one chat of the caller's window that <paramref name="fits"/>: what "stop it" means there. None, or more than one,
@@ -683,17 +680,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     /// <summary>The one workspace a name means; more than one equally good is a question back, none an error.</summary>
-    private async Task<WorkspaceMatch> OneWorkspaceAsync(string? name, CancellationToken ct)
-    {
-        var workspaces = await yard.WorkspacesAsync(ct).ConfigureAwait(false);
-        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name ?? "", workspaces));
-        return best switch
-        {
-            [var one] => one,
-            [] => throw new McpException($"No workspace matches '{name}'. list_workspaces lists them all."),
-            _ => throw new McpException($"'{name}' fits {string.Join(" and ", best.Select(m => m.Workspace.Name))} equally. Ask the user which one."),
-        };
-    }
+    private Task<WorkspaceMatch> OneWorkspaceAsync(string? name, CancellationToken ct) => YardLookup.OneWorkspaceAsync(yard, name, ct);
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);

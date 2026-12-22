@@ -81,6 +81,18 @@ public sealed class YardActionToolsTests
     }
 
     [Fact]
+    public async Task A_repository_that_only_has_a_line_on_a_tile_is_no_place_to_start_a_chat_in()
+    {
+        // #488: the tools that look at a repository find one below a plain folder by its line; a chat starts in a folder the workspace has.
+        _yard.Workspaces.Add(new(Guid.NewGuid(), "Packages", "Apps", @"C:\repo\packages", [new("packages", @"C:\repo\packages")], [new("Tide.Rope", "main", "clean")], Number: 5));
+
+        var error = await Should.ThrowAsync<McpException>(() => Tools.StartChat("Tide Rope", cancellationToken: Ct));
+
+        error.Message.ShouldBe("No workspace matches 'Tide Rope'. list_workspaces lists them all.");
+        _actions.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task What_the_Yard_refuses_reaches_the_brain_in_its_words()
     {
         _actions.Refusal = "'GPT' is no model Raven knows.";

@@ -62,6 +62,15 @@ public sealed partial class PlanLimitsViewModel(IPlanUsageReader reader, IUiDisp
 
     internal static readonly TimeSpan WeekWindow = TimeSpan.FromDays(7);
 
+    /// <summary>
+    /// The limits the bar shows, for Raven to say (#488): null until a reading with figures came, and again once one had none. Being asked
+    /// for them starts no reading. UI thread.
+    /// </summary>
+    public PlanLimits? Limits => _limits;
+
+    /// <summary>When <see cref="Limits"/> were read, which failed readings since leave as it was; null with them. UI thread.</summary>
+    public DateTimeOffset? LimitsReadAt => _limits is null ? null : _readAt;
+
     /// <summary>The reading under way, or the last; it never faults.</summary>
     internal Task PendingRead { get; private set; } = Task.CompletedTask;
 

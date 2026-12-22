@@ -265,6 +265,10 @@ public partial class App : Application
         services.AddSingleton<IYardDirectory>(sp => new YardDirectory(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<SessionEngine>().Get,
             sp.GetRequiredService<IUiDispatcher>(), WorkspaceProbe.FoldersOf, id => sp.GetRequiredService<IYardActions>().StartedByRaven(id),
             sp.GetRequiredService<ClaudeLiveSessions>().NameOf));
+        // What the tiles and the bar show beyond the board (#488), for the tools the Event API serves only when it is given this.
+        services.AddSingleton<IYardInsight>(sp => new YardInsight(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
+            sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<PlanLimitsViewModel>(),
+            sp.GetRequiredService<TelemetryService>(), sp.GetRequiredService<ILogger<YardInsight>>()));
 
         // The chats Raven starts, as tabs of the workspace's VS Code through the companion extension, and what else it does
         // on the Yard through the MCP tools. The shell is asked for when an action first needs it: the Event API that serves

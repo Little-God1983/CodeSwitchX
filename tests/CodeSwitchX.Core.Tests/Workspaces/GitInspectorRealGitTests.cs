@@ -99,6 +99,46 @@ public class GitInspectorRealGitTests : RealGitRepos
     }
 
     [Fact]
+    public async Task The_latest_commits_are_the_checked_out_branchs_alone()
+    {
+        // #488: the graph reads every branch, "the last commit" means this one.
+        await Arrange();
+        await PushToMain(2);
+        await Git(Work, "fetch", "-q");
+        await Git(Work, "commit", "-q", "--allow-empty", "--author=Jürgen Łuk <j@example.com>", "-m", "größer | \"besser\"");
+        var ct = TestContext.Current.CancellationToken;
+
+        var commits = (await new GitInspector().LatestCommitsAsync(Work, 10, ct)).ShouldNotBeNull();
+
+        commits.Select(c => c.Subject).ShouldBe(["größer | \"besser\"", "f.txt: feature", "a.txt: one"]);
+        commits[0].Author.ShouldBe("Jürgen Łuk");
+        commits[0].Hash.ShouldBe(await Git(Work, "rev-parse", "--short", "HEAD"));
+        commits[0].At.ShouldBe(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5));
+        (await new GitInspector().LatestCommitsAsync(Work, 1, ct)).ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(commits[0]);
+    }
+
+    [Fact]
+    public async Task A_branch_without_a_commit_has_no_latest_ones_and_a_folder_in_no_repository_gives_no_answer()
+    {
+        Directory.CreateDirectory(_root);
+        await Git(_root, "init", "-q", "-b", "main", Work);
+        var ct = TestContext.Current.CancellationToken;
+
+        (await new GitInspector().LatestCommitsAsync(Work, 10, ct)).ShouldNotBeNull().ShouldBeEmpty("git fails for it unless told not to: that is no git without an answer");
+        (await new GitInspector().LatestCommitsAsync(_root, 10, ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_folder_called_head_is_not_taken_for_the_branch()
+    {
+        // Windows finds the folder for the name HEAD, and git then asks which of the two is meant.
+        await Arrange();
+        Directory.CreateDirectory(Path.Combine(Work, "head"));
+
+        (await new GitInspector().LatestCommitsAsync(Work, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task A_line_on_a_subfolder_gets_the_paths_from_the_checkouts_top()
     {
         // Porcelain v2 writes paths relative to the folder git runs in (review of #444): a line on a subfolder must still get real paths.

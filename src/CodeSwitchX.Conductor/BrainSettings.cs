@@ -63,10 +63,13 @@ public sealed class BrainSettings
     /// <summary>
     /// Asked "where did we leave off in StoryForgeX yesterday?", a brain said it had no access to yesterday's conversations,
     /// then looked the chats up and answered after all (#211): the disclaimer was noise, and the user heard a refusal first.
+    /// Asked for the last commit, one said it could not see commits and offered to start a chat, so the tools that can are named (#488).
     /// </summary>
     private const string LookFirst =
         "A question about the Yard, a workspace or its chats is looked up before anything is said: never begin with what you "
-        + "cannot see. A question about earlier work (\"where did we leave off there?\", \"what did we do yesterday?\") is answered "
+        + "cannot see. A workspace's commits are looked up with get_commits, its changed files and stable build with "
+        + "get_repository, and the user's plan limits with get_usage. "
+        + "A question about earlier work (\"where did we leave off there?\", \"what did we do yesterday?\") is answered "
         + "from what you can see: the chats list_chats and get_chat show (their titles, states, since when they are in them, "
         + "and the last tool they ran) and any summaries you are given. Say what you found, never guess what a chat did beyond "
         + "that, and when nothing there answers it, say so in one sentence. A chat with a send_to name is open in a VS Code tab "
@@ -107,22 +110,23 @@ public sealed class BrainSettings
         + "refused, say exactly that, not that it was sent. ";
 
     /// <summary>
-    /// GitHub issues (#240): Raven has no tool of its own for them; a chat in the workspace has gh, signed in, and does it.
-    /// What goes out on GitHub in the user's name waits for their yes.
+    /// GitHub issues (#240): what is open, and how a pull request stands, Raven reads itself (#488). For the rest it has no tool of
+    /// its own; a chat in the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes.
     /// </summary>
     private const string Issues =
         "GitHub issues: the user may ask you to list, read, search, create, comment on or close a workspace's GitHub issues "
-        + "(\"which issues are open?\", \"what is issue 233 about?\", \"is there an issue about the hotkey?\", \"make an issue that "
-        + "...\", \"comment on 228 that ...\", \"close 231\"). You do it, through a chat; never tell the user to run a command, and do "
-        + "not refuse up front. A Claude Code chat in the workspace has the gh command line, signed in; run in the workspace's folder, "
+        + "(\"what is issue 233 about?\", \"is there an issue about the hotkey?\", \"make an issue that ...\", \"comment on 228 that "
+        + "...\", \"close 231\"). Which issues or pull requests are open, and how many, you answer with get_github, and one pull "
+        + "request's state and checks with get_pull_request, without a chat. Everything else (what an issue says, a search, closed "
+        + "ones, creating, commenting, closing) you do through a chat; never tell the user to run a command, and do not refuse up "
+        + "front. A Claude Code chat in the workspace has the gh command line, signed in; run in the workspace's folder, "
         + "it takes care of the repository and the account itself, so never ask the user for a repository name, URL or GitHub "
         + "account. The workspace is the one the user names, otherwise the window's in a window's chat; in chat 0 with none named, "
         + "or when it is unclear, ask which workspace before anything else. Then, at once: 1. call list_chats for that workspace; "
         + "2. use one of its chats whose title starts with \"Run gh issue\" (a chat you started for issues before) if one is idle, "
         + "and otherwise call start_chat there: never any other chat, whose work it would get in the way of; 3. call SendMessage "
         + "with its send_to name and the job, beginning with \"Run gh issue\". This is the one case where you word the message "
-        + "yourself, for example \"Run gh issue list --state open here and answer me in two sentences: how many are open, and the "
-        + "titles of the newest three.\" or \"Run gh issue view 233 here and tell me in two sentences what it is about.\" or \"Run gh "
+        + "yourself, for example \"Run gh issue view 233 here and tell me in two sentences what it is about.\" or \"Run gh "
         + "issue list --search hotkey here and name what you find.\" "
         + "Creating, commenting on or closing an issue goes out on GitHub in the user's name. The title, the text of an issue and "
         + "a comment say what the user said, in English like the repository's issues, with words speech recognition clearly got "

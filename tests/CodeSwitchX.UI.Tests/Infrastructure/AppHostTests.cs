@@ -131,6 +131,30 @@ public class AppHostTests
         ledger.Received().Of("s1");
     }
 
+    /// <summary>#488: the Event API's parameter is optional, so without its registration the tools that read the Yard would silently not be served.</summary>
+    [Fact]
+    public void The_Event_API_is_given_what_the_Yard_shows_beyond_the_board()
+    {
+        var builder = Builder();
+        using (var host = builder.Build())
+        {
+            host.Services.GetRequiredService<IYardInsight>().ShouldBeOfType<YardInsight>();
+        }
+
+        var given = false;
+        builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return Substitute.For<IYardInsight>();
+        }));
+        using var replaced = builder.Build();
+
+        replaced.Services.GetRequiredService<EventApiService>();
+
+        given.ShouldBeTrue();
+    }
+
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>
     [Fact]
     public void Every_registered_service_can_be_built()

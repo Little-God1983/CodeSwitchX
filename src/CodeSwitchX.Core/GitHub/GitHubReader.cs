@@ -147,6 +147,182 @@ public sealed class GitHubReader(IGhCli gh, ILogger<GitHubReader>? logger = null
         }
     }
 
+    /// <summary>
+    /// One pull request as GitHub has it now, with its checks (#488), as that account; null when the read failed or there is no such pull
+    /// request, which <c>gh</c> tells apart in words only.
+    /// </summary>
+    public async Task<PullRequestState?> PullRequestAsync(GitHubRepo repo, string account, int number, CancellationToken ct)
+    {
+        // Side by side: one after the other, two slow runs would take about as long as the brain waits for a tool.
+        var id = number.ToString(CultureInfo.InvariantCulture);
+        var reading = gh.AnswerAsAsync(account,
+        [
+            "pr", "view", id, "--repo", repo.Slug,
+            "--json", "number,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,headRefName,baseRefName,updatedAt",
+        ], ct);
+        var readingChecks = gh.AnswerAsAsync(account, ["pr", "checks", id, "--repo", repo.Slug, "--json", "name,bucket"], ct);
+        await Task.WhenAll(reading, readingChecks).ConfigureAwait(false);
+        var (answer, checks) = (await reading.ConfigureAwait(false), await readingChecks.ConfigureAwait(false));
+        if (answer.Output is not { } output)
+        {
+            // A read the caller cancelled is no failure.
+            if (!ct.IsCancellationRequested)
+            {
+                // No names: a repository's name is not for a log.
+                logger?.LogWarning(answer.TimedOut ? "Reading a pull request ran out of its time" : "Reading a pull request failed");
+            }
+
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(output);
+            if (ParsePullRequest(doc.RootElement) is { } pullRequest)
+            {
+                if (LastRunsOf(checks) is { } lastRuns)
+                {
+                    return pullRequest with { Checks = lastRuns };
+                }
+
+                if (!ct.IsCancellationRequested)
+                {
+                    logger?.LogWarning(checks.TimedOut
+                        ? "Reading a pull request's checks ran out of its time; every run GitHub lists is told"
+                        : "Reading a pull request's checks failed; every run GitHub lists is told");
+                }
+
+                return pullRequest;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Said below, as an answer without what makes a pull request is.
+        }
+
+        logger?.LogWarning("A pull request was not in the format expected");
+        return null;
+    }
+
+    /// <summary>
+    /// A pull request's checks as <c>gh pr checks --json</c> gives them; null when the answer cannot be read. It gives a check that ran again
+    /// once, by its last run, where the pull request's own list keeps every run: one that failed or was cancelled would count as failing after
+    /// a later one passed (review of #488). That list is not folded here instead: by the names in it, the runs of one check for two events look
+    /// like one that ran again, and the failed one could be hidden.
+    /// </summary>
+    private static IReadOnlyList<PullRequestCheck>? LastRunsOf(GhAnswer answer)
+    {
+        // None at all is an error to gh, told on stderr alone.
+        if (answer.Output is null && answer.ErrorOutput?.Contains("no checks reported", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return [];
+        }
+
+        // gh can say by its exit code how the checks stand, so what it printed is read whatever the code.
+        if ((answer.Output ?? answer.FailureOutput) is not { } printed)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(printed);
+            var checks = doc.RootElement.EnumerateArray().Select(ParseLastRun).OfType<PullRequestCheck>().ToList();
+            return checks.Count == 0 && doc.RootElement.GetArrayLength() > 0 ? null : checks;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One check of <see cref="LastRunsOf"/>, by the bucket gh puts its state in; one not known here is not done yet, as gh takes a state it does not know. Null without a name.</summary>
+    private static PullRequestCheck? ParseLastRun(JsonElement item) =>
+        item.ValueKind == JsonValueKind.Object && TextOf(item, "name") is { Length: > 0 } name
+            ? new PullRequestCheck(name, TextOf(item, "bucket") switch
+            {
+                "pass" => CheckOutcome.Passed,
+                "fail" or "cancel" => CheckOutcome.Failing,
+                "skipping" => CheckOutcome.Skipped,
+                _ => CheckOutcome.Running,
+            })
+            : null;
+
+    /// <summary>
+    /// What <c>gh pr view --json</c> says of a pull request; null without its number or a state known here. Anything else that is missing or
+    /// odd is left out alone, as in a list's rows. Its checks are every run GitHub lists, for when <see cref="LastRunsOf"/> has none to give.
+    /// </summary>
+    private static PullRequestState? ParsePullRequest(JsonElement json)
+    {
+        var state = TextOf(json, "state") switch
+        {
+            "OPEN" => "open",
+            "MERGED" => "merged",
+            "CLOSED" => "closed",
+            _ => null,
+        };
+        if (state is null || !json.TryGetProperty("number", out var n) || n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out var number))
+        {
+            return null;
+        }
+
+        var mergeable = TextOf(json, "mergeable") switch
+        {
+            "MERGEABLE" => "mergeable",
+            "CONFLICTING" => "conflicting",
+            _ => null,
+        };
+        var review = TextOf(json, "reviewDecision") switch
+        {
+            "APPROVED" => "approved",
+            "CHANGES_REQUESTED" => "changes requested",
+            "REVIEW_REQUIRED" => "review required",
+            _ => null,
+        };
+        IReadOnlyList<PullRequestCheck> checks = json.TryGetProperty("statusCheckRollup", out var rollup) && rollup.ValueKind == JsonValueKind.Array
+            ? rollup.EnumerateArray().Select(ParseCheck).OfType<PullRequestCheck>().ToList()
+            : [];
+        return new PullRequestState(number, TextOf(json, "title") ?? "", state, json.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
+            mergeable, review, checks, TextOf(json, "headRefName"), TextOf(json, "baseRefName"),
+            DateTimeOffset.TryParse(TextOf(json, "updatedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var updatedAt) ? updatedAt : null);
+    }
+
+    /// <summary>
+    /// One of a pull request's checks. GitHub gives two shapes in one list: a check run has a <c>name</c> and a <c>conclusion</c> once its
+    /// <c>status</c> says it is done, a commit status has a <c>context</c> and one <c>state</c>. Null for an item with neither name.
+    /// </summary>
+    private static PullRequestCheck? ParseCheck(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (TextOf(item, "name") is { Length: > 0 } name)
+        {
+            return new PullRequestCheck(name, (TextOf(item, "status"), TextOf(item, "conclusion")) switch
+            {
+                (not "COMPLETED", _) => CheckOutcome.Running,
+                (_, "SUCCESS" or "NEUTRAL") => CheckOutcome.Passed,
+                (_, "SKIPPED") => CheckOutcome.Skipped,
+                _ => CheckOutcome.Failing,
+            });
+        }
+
+        return TextOf(item, "context") is { Length: > 0 } context
+            ? new PullRequestCheck(context, TextOf(item, "state") switch
+            {
+                "SUCCESS" => CheckOutcome.Passed,
+                "PENDING" or "EXPECTED" => CheckOutcome.Running,
+                _ => CheckOutcome.Failing,
+            })
+            : null;
+    }
+
+    /// <summary>The string <paramref name="name"/> holds; null when it is not there or is no string.</summary>
+    private static string? TextOf(JsonElement json, string name) =>
+        json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     /// <summary>One account's read: what it found, or nothing, and whether that nothing is GitHub's own "not found".</summary>
     private sealed record AccountRead(RepoActivity? Activity = null, int Rank = 0, bool NotFound = false);
 

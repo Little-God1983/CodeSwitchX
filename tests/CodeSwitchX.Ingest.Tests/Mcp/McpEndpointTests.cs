@@ -6,10 +6,12 @@ using System.Text;
 using System.Text.Json;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Mcp;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -206,6 +208,52 @@ public sealed class McpEndpointTests : IAsyncLifetime
                 .ShouldBe(["close_chat", "compact_chat"], "closing or compacting a chat may cut off what it is doing; nothing else Raven does on the Yard destroys anything");
             start.IsError.ShouldBe(true);
             start.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text.ShouldContain("VS Code executable not found.");
+        }
+        finally
+        {
+            await api.StopAsync(CancellationToken.None);
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Given_what_the_Yard_shows_beyond_the_board_the_brain_also_sees_the_five_tools_that_read_it()
+    {
+        // #488: by the app's clock and in the window of the chat that asks, both of which reach the tools through the server's services.
+        var paths = new AppPaths(Path.Combine(Path.GetTempPath(), "csx-mcp-" + Guid.NewGuid().ToString("N")));
+        paths.EnsureCreated();
+        var tokens = new AccessTokenStore(paths);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 4, 12, 0, 0, TimeSpan.Zero));
+        var insight = new FakeYardInsight { Commits = [new RecentCommit("c3c3c3c", "Amy", time.GetUtcNow().AddHours(-3), "Fix the retry")] };
+        insight.Repositories[FakeYard.CodeSwitchXId] = [new YardRepository(null, @"C:\repo\harbor", true, "main", "clean", [], null, null)];
+        var api = new EventApiService(paths, new EventBus(NullLogger<EventBus>.Instance), tokens, time, NullLoggerFactory.Instance,
+            new EventApiOptions { PipeName = "csx-test-" + Guid.NewGuid().ToString("N"), LoopbackPort = 0 }, _yard, insight: insight);
+        try
+        {
+            await api.StartAsync(CancellationToken.None);
+            await using var client = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+            {
+                Endpoint = new Uri($"http://127.0.0.1:{api.Endpoint!.Port}{YardMcp.Route}"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string>
+                {
+                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = FakeYard.CodeSwitchXId.ToString("D"),
+                },
+            }), cancellationToken: TestContext.Current.CancellationToken);
+
+            var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+            var commits = await client.CallToolAsync("get_commits", cancellationToken: TestContext.Current.CancellationToken);
+
+            tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "get_chat", "get_commits", "get_github", "get_pull_request", "get_repository", "get_usage",
+                "list_chats", "list_workspaces"]);
+            tools.ShouldAllBe(t => t.ProtocolTool.Annotations!.ReadOnlyHint == true, "a read may run in a turn no question started");
+            tools.Where(t => t.ProtocolTool.Annotations!.OpenWorldHint == true).Select(t => t.Name).ShouldBe(["get_github", "get_pull_request"], ignoreOrder: true, "they reach GitHub");
+            commits.IsError.ShouldNotBe(true);
+            var text = commits.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text;
+            text.ShouldContain("\"repository\":\"CodeSwitchX\"");
+            text.ShouldContain("Fix the retry");
+            text.ShouldContain("3 hours ago, today 09:00");
+            text.ShouldNotContain("note", customMessage: "what has nothing to say is left out, as the descriptions have it");
         }
         finally
         {
