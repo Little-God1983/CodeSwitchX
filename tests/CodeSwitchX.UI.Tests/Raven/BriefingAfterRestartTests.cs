@@ -16,13 +16,13 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// #487: what a brain is told once the app was closed and started again. The chats come back as they were stored, so what their hooks and their
 /// transcripts told of them is known only as far as that goes. The words themselves: <see cref="BriefingTests"/>.
 /// </summary>
-public sealed class BriefingAfterRestartTests
+public sealed class BriefingAfterRestartTests : IDisposable
 {
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero));
     private readonly Track _track = new() { Name = "Coast" };
     private readonly Workspace _lighthouse;
     private readonly Workspace _harbor;
-    private SessionEngine _engine = null!;
+    private SessionEngine? _engine;
     private YardViewModel _yard = null!;
 
     public BriefingAfterRestartTests()
@@ -31,7 +31,11 @@ public sealed class BriefingAfterRestartTests
         _harbor = new Workspace { Name = "Harbor", RootPath = @"C:\Repos\Harbor", TrackId = _track.Id, Number = 2 };
     }
 
-    /// <summary>The app starts, with the chats it had stored.</summary>
+    public void Dispose() => _engine?.Dispose();
+
+    private SessionEngine Engine => _engine.ShouldNotBeNull("the app was not started");
+
+    /// <summary>The app starts, with the chats it had stored: from here the engine looks at them every five seconds, as the time goes by.</summary>
     private async Task StartAsync(params SessionSnapshot[] stored)
     {
         var bus = new EventBus(NullLogger<EventBus>.Instance);
@@ -43,8 +47,10 @@ public sealed class BriefingAfterRestartTests
         var pricing = Substitute.For<IPricingProvider>();
         pricing.Pricing.Returns(PricingTable.Default);
 
+        _engine?.Dispose();
         _engine = new SessionEngine(bus, resolver, _time, NullLogger<SessionEngine>.Instance);
         _engine.Restore(stored);
+        _engine.Start();
         _yard = new YardViewModel(store, new WorkspaceRegistry(store, resolver, bus), _engine, pricing, new GitInspector((_, _, _) => Task.FromResult<string?>(null)),
             bus, new ImmediateDispatcher(), _time, NullLogger<YardViewModel>.Instance);
         await _yard.InitializeAsync(CancellationToken.None);
@@ -53,18 +59,18 @@ public sealed class BriefingAfterRestartTests
     /// <summary>The app closes and starts again: of a chat only what the store keeps comes back.</summary>
     private Task RestartAsync(TimeSpan closedFor)
     {
-        var stored = _engine.Snapshots.Select(SessionRecord.FromSnapshot).ToList();
+        var stored = Engine.Snapshots.Select(SessionRecord.FromSnapshot).ToList();
         _time.Advance(closedFor);
         return StartAsync([.. stored.Select(r => r.ToSnapshot())]);
     }
 
-    private void Hook(Workspace window, string id, string name, SessionSignal signal, string? prompt = null) => _engine.Apply(new HookEvent
+    private void Hook(Workspace window, string id, string name, SessionSignal signal, string? prompt = null) => Engine.Apply(new HookEvent
     {
         SessionId = id, EventName = name, Signal = signal, At = _time.GetUtcNow(), Cwd = window.RootPath, TranscriptPath = id + ".jsonl", Prompt = prompt,
     });
 
     /// <summary>The app reads what the chat's transcript has more now; the last request in it was sent then.</summary>
-    private void Reads(string id, DateTimeOffset request) => _engine.Apply(new TranscriptUpdate
+    private void Reads(string id, DateTimeOffset request) => Engine.Apply(new TranscriptUpdate
     {
         SessionId = id, TranscriptPath = id + ".jsonl", ObservedAt = _time.GetUtcNow(), LastActivityAt = request, LastRequestAt = request,
     });
@@ -99,13 +105,13 @@ public sealed class BriefingAfterRestartTests
 
     /// <summary>What the ledger has of the turn the chat has just ended.</summary>
     private ChatLedgerEntry Entry(Workspace window, string id, string asked, string outcome, string? ask = null) =>
-        new(id, window.Id, LedgerKind.Finished, _engine.Get(id)!.StateSince, asked, outcome, ask);
+        new(id, window.Id, LedgerKind.Finished, Engine.Get(id)!.StateSince, asked, outcome, ask);
 
     /// <summary>The briefing for chat 0 now, of what the Yard shows and the ledger has.</summary>
     private async Task<string> BriefAsync(params ChatLedgerEntry[] entries)
     {
         _yard.Tick(_time.GetUtcNow());
-        var chats = await new YardDirectory(_yard, _engine.Get, new ImmediateDispatcher(), _ => null).ChatsAsync(CancellationToken.None);
+        var chats = await new YardDirectory(_yard, Engine.Get, new ImmediateDispatcher(), _ => null).ChatsAsync(CancellationToken.None);
         Briefing.Window[] windows = [new(1, _lighthouse.Name, _lighthouse.Id, 0), new(2, _harbor.Name, _harbor.Id, 0)];
         return Briefing.ForYard(windows, chats, entries, _time.GetUtcNow());
     }
