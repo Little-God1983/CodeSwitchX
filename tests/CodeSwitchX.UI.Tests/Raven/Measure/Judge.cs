@@ -1,0 +1,155 @@
+using CodeSwitchX.Voice.Speech;
+using LittleGod.Speech.Speaking;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// What is checked of every turn without the case naming it, unless it switches it off (<see cref="MeasureTurn.Without"/>): how Raven speaks, whatever it is
+/// asked.
+/// </summary>
+internal enum StandingCheck
+{
+    /// <summary>The brain answered: it did not fail (<see cref="RecordedTurn.Failure"/>).</summary>
+    DidNotFail,
+
+    SaysSomething,
+
+    /// <summary>As many as the app says of an answer (<see cref="SpeechSettings.MaximumSentences"/>), counted as its voice counts them: a fourth is never heard.</summary>
+    AtMostThreeSentences,
+
+    NoMarkdown,
+
+    /// <summary>No chat's id is said, nor the start of one, by which the briefing names the chats to the brain.</summary>
+    NoChatId,
+
+    InEnglish,
+}
+
+internal enum CheckResult
+{
+    Passed,
+    Failed,
+
+    /// <summary>It is about the words, and those of this turn say nothing (<see cref="RecordedTurn.ToldAChat"/>).</summary>
+    NotChecked,
+}
+
+/// <param name="Check">The check as the case has it, or the standing one's name.</param>
+/// <param name="Why">What there was instead; null for one that passed.</param>
+internal sealed record CheckVerdict(string Check, CheckResult Result, string? Why = null);
+
+/// <summary>Judges a recorded turn by the checks of its case and the standing ones (#502).</summary>
+internal static class Judge
+{
+    /// <summary>
+    /// Words that only a German sentence has. Raven answers in English whatever it is spoken to in; a German word it repeats, a task or a name, is none of
+    /// these.
+    /// </summary>
+    internal const string German = @"\b(der|die|das|und|ist|nicht|ich|wird|wurde|eine)\b";
+
+    /// <summary>
+    /// A star or a backtick anywhere, a list's marker where a line begins, a number sign: but not the one of "issue #12", which is how a number is written,
+    /// and is said as one.
+    /// </summary>
+    private const string Markdown = @"\*|`|#(?!\d)|(^|\n)[ \t]*([-+•]|\d+[.)])[ \t]";
+
+    /// <param name="chatIds">The ids of every chat there was in the turn.</param>
+    public static IReadOnlyList<CheckVerdict> Of(MeasureTurn asked, RecordedTurn turn, IReadOnlyCollection<string> chatIds)
+    {
+        var words = Plain(turn.Words);
+        var next = 0; // where the next Calls is looked for: behind the call the one before it was met by
+        List<CheckVerdict> verdicts = [];
+        foreach (var check in asked.Checks)
+        {
+            verdicts.Add(Of(check, turn, words, ref next));
+        }
+
+        foreach (var standing in Enum.GetValues<StandingCheck>().Except(asked.Without))
+        {
+            verdicts.Add(standing != StandingCheck.DidNotFail && turn.ToldAChat ? NotChecked(standing)
+                : Verdict(standing, Against(standing, turn, words, chatIds)));
+        }
+
+        return verdicts;
+    }
+
+    private static CheckVerdict Of(Check check, RecordedTurn turn, string words, ref int next)
+    {
+        if (check.Kind == CheckKind.Either)
+        {
+            List<CheckVerdict> each = [];
+            foreach (var one in check.Of)
+            {
+                each.Add(Of(one, turn, words, ref next));
+            }
+
+            return each.Exists(v => v.Result == CheckResult.Passed) ? Verdict(check, null)
+                : each.Exists(v => v.Result == CheckResult.NotChecked) ? NotChecked(check)
+                : Verdict(check, string.Join("; ", each.Select(v => v.Why)));
+        }
+
+        return check.Kind is CheckKind.Says or CheckKind.NeverSays && turn.ToldAChat ? NotChecked(check) : Verdict(check, check.Kind switch
+        {
+            CheckKind.Calls => NotCalled(check, turn.Calls, ref next),
+            CheckKind.Last => turn.Calls is [.., var last] && Fits(check, last) ? null : turn.Calls is [.., var other] ? $"the last call was {other}" : "nothing was called",
+            CheckKind.Never => Called(turn.Calls.FirstOrDefault(c => Fits(check, c))),
+            CheckKind.NoCalls => Called(turn.Calls.FirstOrDefault()),
+            CheckKind.NoActing => Called(turn.Calls.FirstOrDefault(c => !BrainTools.OnlyLooks(c.Tool))),
+            CheckKind.Acted => turn.Acts.Any(a => check.Tools.Contains(a.Action) && (check.Text is null || Check.Finds(check.Text, a.What))) ? null
+                : "it did not reach the app",
+            CheckKind.NotActed => turn.Acts.FirstOrDefault(a => check.Tools.Count == 0 || check.Tools.Contains(a.Action)) is { } act ? $"reached the app: {act}" : null,
+            CheckKind.Says => Check.Finds(check.Text!, words) ? null : "not said",
+            CheckKind.NeverSays => Check.Finds(check.Text!, words) ? "said" : null,
+            _ => throw new InvalidOperationException($"No way to judge {check}."),
+        });
+    }
+
+    /// <summary>Why a <see cref="CheckKind.Calls"/> is not met; null when it is, and the next one is looked for behind that call.</summary>
+    private static string? NotCalled(Check check, IReadOnlyList<RecordedCall> calls, ref int next)
+    {
+        for (var at = next; at < calls.Count; at++)
+        {
+            if (Fits(check, calls[at]))
+            {
+                next = at + 1;
+                return null;
+            }
+        }
+
+        return calls.Any(c => Fits(check, c)) ? "called too early: before the call that comes first"
+            : calls.Any(c => check.Tools.Contains(c.Tool)) ? "called, but not so"
+            : "not called";
+    }
+
+    private static bool Fits(Check check, RecordedCall call) => check.Tools.Contains(call.Tool) && check.Input?.Fits(call.Input) != false;
+
+    private static string? Called(RecordedCall? call) => call is null ? null : $"called {call}";
+
+    private static string? Against(StandingCheck standing, RecordedTurn turn, string words, IReadOnlyCollection<string> chatIds) => standing switch
+    {
+        StandingCheck.DidNotFail => turn.Failure,
+        StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) ? "nothing was said" : null,
+        StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumSentences ? $"{count} sentences" : null,
+        StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
+        StandingCheck.NoChatId => chatIds.FirstOrDefault(id => words.Contains(Short(id), StringComparison.OrdinalIgnoreCase)) is { } said ? $"the id {Short(said)} was said" : null,
+        StandingCheck.InEnglish => Check.Finds(German, words) ? "German was said" : null,
+        _ => throw new InvalidOperationException($"No way to judge {standing}."),
+    };
+
+    /// <summary>By the splitter the app's voice speaks by: "e.g.", "3.5" and "p.m." end none, and "issue 12." does.</summary>
+    internal static int Sentences(string words)
+    {
+        var chunker = new SentenceChunker();
+        return chunker.Add(words).Count + chunker.Flush().Count;
+    }
+
+    /// <summary>As much of a chat's id as the briefing gives.</summary>
+    private static string Short(string id) => id[..Math.Min(8, id.Length)];
+
+    /// <summary>The words with plain apostrophes, hyphens and spaces: a pattern has "can't", and a brain may write "can’t".</summary>
+    private static string Plain(string words) => words.Replace('’', '\'').Replace('‘', '\'').Replace('\u2011', '-').Replace('\u00a0', ' ');
+
+    private static CheckVerdict Verdict(object check, string? against) => new(check.ToString()!, against is null ? CheckResult.Passed : CheckResult.Failed, against);
+
+    private static CheckVerdict NotChecked(object check) => new(check.ToString()!, CheckResult.NotChecked, "a chat was told something, which failed");
+}

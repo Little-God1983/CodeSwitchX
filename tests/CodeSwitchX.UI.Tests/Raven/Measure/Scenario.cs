@@ -1,0 +1,92 @@
+using System.Security.Cryptography;
+using System.Text;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// The Yard of a case as it is written down (#502): its windows and their chats, what came of each chat's last turn, the cards that wait, the notes, and what a
+/// tool answers where the case goes by it. All of it is made up: the repository is public, and no name in it is a workspace's or a chat's of anybody.
+/// <see cref="ScenarioYard"/> brings it to life.
+/// </summary>
+internal sealed record Scenario
+{
+    /// <summary>The Raven chat the user is in: 0 for the Yard, else a window's number.</summary>
+    public int In { get; init; }
+
+    /// <summary>The windows by name, numbered from 1 in this order.</summary>
+    public IReadOnlyList<string> Windows { get; init; } = ["Lighthouse", "Harbor", "Quay"];
+
+    public IReadOnlyList<ScenarioChat> Chats { get; init; } = [];
+
+    /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
+    public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
+
+    /// <summary>What comes back from a tool, by its name, in place of what the app would answer there.</summary>
+    public IReadOnlyDictionary<string, string> Answers { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>A chat of a <see cref="Scenario"/>: at rest, with nothing known of it, until it is said otherwise.</summary>
+/// <param name="SendName">
+/// The name it is told something by, in the shape the app gives one: the workspace in lower case, a dash and two hex digits. Null for a chat that is not open
+/// in a VS Code tab. No session on any machine has such a name.
+/// </param>
+internal sealed record ScenarioChat(string Window, string Title, string? SendName)
+{
+    /// <summary>Where a chat has long been at rest.</summary>
+    private const double LongAgo = 3000;
+
+    /// <summary>
+    /// How many minutes ago a turn ended, unless it is said: longer than the panel hands on that the user was given the news of it
+    /// (<see cref="UI.Raven.RavenPanelViewModel.ToldNewsLifetime"/>), so a question goes without a line on that, as the rig's do (<see cref="QuestionText"/>).
+    /// </summary>
+    private const double AWhile = 20;
+
+    public SessionState State { get; init; } = SessionState.Idle;
+
+    /// <summary>For how many minutes it has been in its state.</summary>
+    public double Since { get; init; } = LongAgo;
+
+    /// <summary>What came of its last turn, as the chat ledger has it; null for nothing.</summary>
+    public ScenarioTurn? LastTurn { get; init; }
+
+    /// <summary>The question it is stopped on, held on a card in Raven's panel.</summary>
+    public ChatQuestion? Question { get; init; }
+
+    /// <summary>The command it asks permission for, on a card too.</summary>
+    public string? Command { get; init; }
+
+    /// <summary>The user has not heard of its last turn yet: whats_new tells of it.</summary>
+    public bool IsNews { get; init; }
+
+    /// <summary>It begins a turn as it is first to be closed, so that is refused once.</summary>
+    public bool WorksAsItIsClosed { get; init; }
+
+    /// <summary>Its id, in the shape of a session's, and the same in every run.</summary>
+    public string Id => new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"{Window}/{Title}"))).ToString("D");
+
+    /// <param name="asks">What it asks of the user, as the ledger words it: "it asks whether to publish them".</param>
+    /// <param name="asked">What the turn had been asked.</param>
+    public ScenarioChat Finished(string outcome, string? asks = null, string? asked = null, double ago = AWhile) =>
+        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Finished, outcome, asks, asked) };
+
+    /// <param name="outcome">Null when what came of it is not known.</param>
+    public ScenarioChat Failed(string? outcome = null, string? asked = null, double ago = AWhile) =>
+        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Failed, outcome, null, asked) };
+
+    public ScenarioChat Working(double minutes = 6) => this with { State = SessionState.Working, Since = minutes };
+
+    public ScenarioChat Asks(string question, params IReadOnlyList<string> options) => this with
+    {
+        State = SessionState.Waiting, Since = 1, Question = new ChatQuestion(question, null, [.. options.Select(o => new ChatQuestionOption(o, null))], MultiSelect: false),
+    };
+
+    public ScenarioChat WantsToRun(string command) => this with { State = SessionState.Waiting, Since = 1, Command = command };
+
+    /// <summary>What came of its last turn is news to the user.</summary>
+    public ScenarioChat AsNews() => this with { IsNews = true };
+}
+
+/// <summary>A turn of a chat's that is over, as the chat ledger keeps one (<see cref="ChatLedgerEntry"/>). It ended as the chat came to rest.</summary>
+internal sealed record ScenarioTurn(LedgerKind Kind, string? Outcome, string? Asks, string? Asked);
