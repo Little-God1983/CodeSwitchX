@@ -1,0 +1,35 @@
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// The cases of the measuring (#502), a file for each group. Each is a situation the prompts have a rule for. What is checked is what a brain that goes by the
+/// rule does and says, however it words it, and nothing a right answer could leave out: a check that fails one is worth less than none.
+/// </summary>
+/// <remarks>Every workspace, chat and task is made up, and none may be a real one: the repository is public.</remarks>
+internal static partial class MeasureCases
+{
+    public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest];
+
+    public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
+
+    // The chats most of the cases have. What is made of them in another of these files is made anew each time: between files no order of fields is promised.
+    private static readonly ScenarioChat Docs = new("Harbor", "Docs pass", "harbor-3c");
+    private static readonly ScenarioChat LinkCheck = new("Harbor", "Link check", "harbor-7a");
+    private static readonly ScenarioChat Render = new("Harbor", "Render", "harbor-5e");
+    private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "lighthouse-4e");
+
+    /// <summary>Its turn is over, and it asks for the user's word at the end of it: it has no card, so that word goes to it as a message.</summary>
+    private static readonly ScenarioChat DocsAsks = Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload");
+
+    private static readonly ScenarioChat LampDone = Lamp.Finished("the timer counts down", asked: "Add a timer for the lamp");
+
+    private static Scenario InChat0(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
+
+    private static Scenario InLighthouse(params IReadOnlyList<ScenarioChat> chats) => new() { In = 1, Chats = chats };
+
+    private static Scenario InHarbor(params IReadOnlyList<ScenarioChat> chats) => new() { In = 2, Chats = chats };
+
+    private static UserTurn User(string words, params IReadOnlyList<Check> checks) => new(words, checks);
+
+    /// <summary>The id of the chat, as a call names it: its start is enough for the tools.</summary>
+    private static string IdOf(ScenarioChat chat) => $"^{chat.Id[..8]}";
+}

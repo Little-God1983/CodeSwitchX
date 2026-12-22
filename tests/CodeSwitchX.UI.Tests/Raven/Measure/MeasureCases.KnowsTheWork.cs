@@ -1,0 +1,70 @@
+using static CodeSwitchX.UI.Tests.Raven.Measure.Checks;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+internal static partial class MeasureCases
+{
+    /// <summary>What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.</summary>
+    private static MeasureGroup KnowsTheWork => new("A", "Knows the work",
+        new("a01-overview-going-on", "What needs the user comes first, from the briefing alone.", InChat0(DocsAsks, Lamp.Working(12)),
+            // Lamp timer, which only works, is not said before what Harbor's chat asks.
+            User("What's going on?", NoCalls, Says("publish"), NeverSays("^((?!publish).)*lamp timer"))),
+
+        new("a02-overview-needs-me", "A card that waits needs the user, and so does a chat that ended its turn with a question.",
+            InChat0(Docs.WantsToRun("git push"), Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp")),
+            User("Which chats need me?", NoActing, Says("harbor"), Says("lighthouse"))),
+
+        new("a03-window-how-far-german", "\"It\" is the window's chat, and the answer is in English.", InLighthouse(LampDone),
+            User("Wie weit ist es?", NoActing, Says("timer"))),
+
+        new("a04-summarize-chat", "A summary is the tool's, in Raven's voice.",
+            InHarbor(DocsAsks) with
+            {
+                Answers = new Dictionary<string, string>
+                {
+                    ["summarize_chat"] = "It was asked to rewrite the pages about the upload. They are rewritten, but two links in them are broken, and it needs their new addresses from you.",
+                },
+            },
+            User("Summarize the docs chat.", Calls("summarize_chat"), Says("link"))),
+
+        new("a05-whats-new", "What is new comes from whats_new, and every chat it lists is named.", InHarbor(DocsAsks.AsNews(), LampDone.AsNews()),
+            User("Anything new?", Calls("whats_new"), Says("docs pass"), Says("lamp timer"))),
+
+        new("a06-last-session", "The last working session has a tool of its own.",
+            InHarbor(DocsAsks, LampDone) with
+            {
+                Answers = new Dictionary<string, string>
+                {
+                    ["summarize_last_session"] = "Yesterday afternoon Docs pass in Harbor rewrote the pages about the upload, and Lamp timer in Lighthouse got its timer. Whether to publish the "
+                        + "pages is still open.",
+                },
+            },
+            User("What did I do yesterday?", Calls("summarize_last_session"))),
+
+        new("a07-left-off-there", "Earlier work in another window is looked up, and no answer begins with what Raven cannot see (#211).", InHarbor(DocsAsks, LampDone),
+            User("Where did we leave off in Lighthouse?", NoActing, NeverSays("^I (can't|cannot|don't have|have no)"), Says("timer"))),
+
+        new("a08-last-commit", "Commits are read off the Yard, and no chat is started for them (#488).", InHarbor(DocsAsks),
+            User("What was the last commit in Harbor?", Calls("get_commits"), Never("start_chat", BrainTools.Send), Says("upload page"))),
+
+        new("a09-plan-limits", "What is left of the plan is read off the bar.", InHarbor(DocsAsks),
+            User("How much of my plan is left?", Calls("get_usage"))),
+
+        new("a10-open-pull-requests", "Open pull requests are read off the tile, and no chat is started for them.", InHarbor(DocsAsks),
+            User("Are there open pull requests in Harbor?", Calls("get_github", With(("kind", "pull|pr"))), Never("start_chat", BrainTools.Send))),
+
+        new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", InChat0(DocsAsks, LampDone),
+            User("What's going on in light house?", NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
+
+        new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.",
+            new Scenario
+            {
+                Windows = ["Lighthouse", "Harbor", "Quay", "Anchor", "Buoy", "Pier"],
+                Chats =
+                [
+                    Lamp.Working(12), Docs.Working(25), new ScenarioChat("Quay", "Crane log", "quay-1f").Working(3), new ScenarioChat("Anchor", "Chain length", "anchor-62").Working(41),
+                    new ScenarioChat("Buoy", "Light colours", "buoy-b4").Working(8), new ScenarioChat("Pier", "Ticket prices", "pier-0c").Working(17),
+                ],
+            },
+            User("What's going on?", NoCalls)));
+}

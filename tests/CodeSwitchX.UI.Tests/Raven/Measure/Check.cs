@@ -102,8 +102,12 @@ internal static class Checks
     /// <summary>An input with these arguments in it, in any order.</summary>
     public static InputPattern With(params IReadOnlyList<(string Name, string Text)> arguments) => new(null, arguments);
 
-    /// <summary>The chat with this name was told something that has the text in it: a <see cref="Calls"/> of Claude Code's own tool for that.</summary>
-    public static Check Tells(string sendName, string text) => Calls(BrainTools.Send, With(("to", $"^{sendName}$"), ("message", text)));
+    /// <summary>
+    /// The chat with this name was told something, with the text in it when one is given: a <see cref="Calls"/> of Claude Code's own tool for that. It is met by
+    /// the call, as no such chat is there to get it.
+    /// </summary>
+    public static Check Tells(string sendName, string? text = null) =>
+        Calls(BrainTools.Send, text is null ? With(("to", $"^{sendName}$")) : With(("to", $"^{sendName}$"), ("message", text)));
 
     /// <summary>No chat was told anything, or not the one with this name.</summary>
     public static Check TellsNot(string? sendName = null) =>

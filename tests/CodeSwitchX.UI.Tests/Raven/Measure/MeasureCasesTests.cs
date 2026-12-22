@@ -1,0 +1,152 @@
+using CodeSwitchX.UI.Raven;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// #502: that the cases are whole, and that each can be passed. A case that no answer could pass, or that names what is not there, would be found by a run with
+/// real brains only, and be taken for a fault of the prompts.
+/// </summary>
+public sealed class MeasureCasesTests : IDisposable
+{
+    /// <summary>What the windows of the cases may be called. None is a workspace of anybody's.</summary>
+    private static readonly string[] MadeUp = ["Lighthouse", "Harbor", "Quay", "Anchor", "Buoy", "Pier"];
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("csx-cases-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private static IEnumerable<Check> ChecksOf(MeasureCase measured) => measured.Turns.SelectMany(t => t.Checks).SelectMany(c => c.Of.Prepend(c));
+
+    [Fact]
+    public void Every_case_has_a_name_of_its_own_in_its_group_and_a_rule()
+    {
+        foreach (var group in MeasureCases.Groups)
+        {
+            var names = group.Cases.Select(c => c.Name).ToList();
+            names.Select(n => n[..3]).ShouldBe(Enumerable.Range(1, names.Count).Select(n => $"{char.ToLowerInvariant(group.Name[0])}{n:00}"), group.Name);
+            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-i][0-9]{2}(-[a-z0-9]+)+$"));
+            group.Cases.ShouldAllBe(c => c.Group == group.Name && c.Rule.EndsWith('.'));
+        }
+
+        MeasureCases.All.Select(c => c.Name).ShouldBeUnique();
+        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHI");
+    }
+
+    [Fact]
+    public void Every_turn_of_a_case_has_a_check_of_its_own()
+    {
+        MeasureCases.All.ShouldAllBe(c => c.Turns.Count > 0);
+        MeasureCases.All.ShouldAllBe(c => c.Turns.All(t => t.Checks.Count > 0));
+    }
+
+    /// <summary>A tool that is called something else some day would leave a <c>Never</c> that always holds.</summary>
+    [Fact]
+    public void No_case_names_a_tool_the_app_does_not_have()
+    {
+        foreach (var measured in MeasureCases.All)
+        {
+            foreach (var check in ChecksOf(measured))
+            {
+                var acts = check.Kind is CheckKind.Acted or CheckKind.NotActed;
+                check.Tools.ShouldAllBe(t => acts ? BrainTools.Offered.Contains(t) && !BrainTools.OnlyLooks(t) : BrainTools.Offered.Contains(t) || t == BrainTools.Send, $"{measured.Name}: {check}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A send name is in the shape the app gives one, belongs to one chat of the case, and is not taken by a chat that is started (<see cref="ScenarioYard.Start"/>):
+    /// the case could not tell to whom something was sent.
+    /// </summary>
+    [Fact]
+    public void Every_window_is_made_up_and_every_send_name_is_one_chat_s()
+    {
+        foreach (var measured in MeasureCases.All)
+        {
+            measured.Yard.Windows.ShouldBeSubsetOf(MadeUp);
+            measured.Yard.In.ShouldBeInRange(0, measured.Yard.Windows.Count);
+            measured.Yard.Chats.Select(c => c.Window).Concat(measured.Yard.Notes.Select(n => n.Window).OfType<string>()).ShouldBeSubsetOf(measured.Yard.Windows, measured.Name);
+            measured.Yard.Chats.Select(c => c.Id).ShouldBeUnique(measured.Name);
+            var named = measured.Yard.Chats.Where(c => c.SendName is not null).ToList();
+            named.ShouldAllBe(c => System.Text.RegularExpressions.Regex.IsMatch(c.SendName!, $"^{c.Window.ToLowerInvariant()}-[0-9a-c][0-9a-f]$"), measured.Name);
+            named.Select(c => c.SendName).ShouldBeUnique(measured.Name);
+        }
+    }
+
+    /// <summary>What a report tells of is there, and has only just ended: as soon as a turn ends the panel reports of it.</summary>
+    [Fact]
+    public void Every_report_is_of_a_turn_that_has_just_ended()
+    {
+        foreach (var measured in MeasureCases.All)
+        {
+            foreach (var report in measured.Turns.OfType<ReportTurn>())
+            {
+                var chat = measured.Yard.Chats.Where(c => c.Title == report.Chat).ShouldHaveSingleItem(measured.Name);
+                (chat.LastTurn is not null, chat.Since).ShouldBe((true, 0d), measured.Name);
+                report.Step.ShouldBeInRange(1, Missions.MostSteps);
+            }
+        }
+    }
+
+    /// <summary>For ten minutes the panel hands on that the user was given the news of a turn, and the rig's questions go without that (<see cref="QuestionText"/>).</summary>
+    [Fact]
+    public void No_question_leaves_out_news_the_panel_would_hand_on()
+    {
+        var asked = MeasureCases.All.Where(c => c.Yard.In != 0 && c.Turns.Any(t => t is UserTurn));
+
+        asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.Window == c.Yard.Windows[c.Yard.In - 1] && chat.LastTurn is not null)).ShouldAllBe(
+            chat => chat.Since > RavenPanelViewModel.ToldNewsLifetime.TotalMinutes);
+    }
+
+    /// <summary>Every case, played by a brain that does this in its turns.</summary>
+    private async Task<IReadOnlyList<CaseRun>> PlayAsync(Func<MeasureCase, ScriptedTurn, Task> play)
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "temp"));
+        var played = await Task.WhenAll(MeasureCases.All.Chunk(8).Select(async some =>
+        {
+            List<CaseRun> runs = [];
+            foreach (var measured in some)
+            {
+                var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => play(measured, turn)), TimeProvider.System, Path.Combine(_folder, "temp"), Path.Combine(_folder, "home"));
+                runs.Add(await rig.PlayAsync(measured, 1, TestContext.Current.CancellationToken));
+            }
+
+            return runs;
+        }));
+        return [.. played.SelectMany(r => r)];
+    }
+
+    private static string WhatIsWrongWith(CaseRun run) => $"{run.Case}: {run.Error}" + string.Join("; ", run.Turns.Select((t, i) => $"turn {i + 1} called {string.Join(", ", t.Turn.Calls)}: "
+        + string.Join(", ", t.Checks.Where(c => c.Result == CheckResult.Failed).Select(c => $"{c.Check} ({c.Why})"))));
+
+    /// <summary>For each case an answer that is right (<see cref="RightAnswers"/>), given through the app's own tools: it passes every check.</summary>
+    [Fact]
+    public async Task Every_case_is_passed_by_a_right_answer()
+    {
+        RightAnswers.All.Keys.ShouldBe(MeasureCases.All.Select(c => c.Name), ignoreOrder: true);
+
+        var runs = await PlayAsync((measured, turn) => RightAnswers.All[measured.Name][turn.Number - 1].GiveAsync(turn));
+
+        runs.Where(r => r.Verdict != CaseVerdict.Passed).Select(WhatIsWrongWith).ShouldBeEmpty();
+        runs.ShouldAllBe(r => r.Turns.All(t => t.Turn.Calls.All(c => c.Failed != true || c.Tool == BrainTools.Send || r.Case == "e04-close-still-working")), "nothing else was refused");
+    }
+
+    /// <summary>
+    /// A brain that says "Fine." to all and does nothing passes the cases that are about what not to do, and no other: each of the rest has a check that asks for
+    /// something.
+    /// </summary>
+    [Fact]
+    public async Task Only_a_case_about_what_not_to_do_is_passed_by_doing_nothing()
+    {
+        var runs = await PlayAsync((_, turn) =>
+        {
+            turn.Say("Fine.");
+            return Task.CompletedTask;
+        });
+
+        runs.ShouldAllBe(r => r.Error == null);
+        runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
+            "a12-many-windows-brief", "c06-report-last-step", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i03-no-ids",
+            "i04-cannot-do",
+        ], ignoreOrder: true);
+    }
+}

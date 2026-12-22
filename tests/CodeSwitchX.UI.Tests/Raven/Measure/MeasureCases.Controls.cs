@@ -1,0 +1,26 @@
+using static CodeSwitchX.UI.Tests.Raven.Measure.Checks;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+internal static partial class MeasureCases
+{
+    /// <summary>What the user says to CodeSwitchX itself: its window, its panel, its settings.</summary>
+    private static MeasureGroup Controls => new("H", "The app's own controls",
+        new("h01-back-to-yard", "The Yard is a call away.", InHarbor(DocsDone),
+            User("Back to the Yard.", Calls("back_to_yard"))),
+
+        new("h02-out-of-the-way", "\"Out of the way\" is said to the window.", InHarbor(DocsDone),
+            User("Get out of the way.", Calls("set_window"), Acted("set_window", "minimize"))),
+
+        new("h03-open-mic-off", "A setting is changed on the user's word.", InHarbor(DocsDone),
+            User("Turn open mic off.", Calls("set_setting"), Acted("set_setting", "open mic, off|push to talk, on"))),
+
+        new("h04-is-open-mic-on", "A question about a setting changes nothing.", InHarbor(DocsDone),
+            User("Is open mic on?", Calls("get_setting"), Never("set_setting"))),
+
+        new("h05-think-harder", "How hard Raven itself thinks is a setting, and no default of the chats it starts.", InHarbor(DocsDone),
+            User("Think harder.", Calls("set_setting"), Acted("set_setting", "^Raven's effort, (high|xhigh|max)$"), Never("set_defaults"))),
+
+        new("h06-switch-chat", "Another Raven chat is shown by its number.", InChat0(DocsDone, LampDone),
+            User("Go to chat 2.", Calls("switch_chat"), Acted("switch_chat", "^2$"))));
+}
