@@ -233,10 +233,12 @@ public sealed class MissionsTests
         var mission = _missions.Note(Mission(wasWorking: true));
         var first = Ends("mend the header first");
         _missions.Offer(first);
+        mission.Tries = 1; // its brain did not take the report
 
         _missions.Release(mission);
 
         _missions.NextDue().ShouldBeNull();
+        mission.Tries.ShouldBe(0, "of the next turn there is another report");
         _missions.Offer(first).ShouldBeNull("offered again it changes nothing");
         _missions.Tells(first).ShouldBeFalse("it is the chat's news");
         var next = Ends(asked);
@@ -302,6 +304,21 @@ public sealed class MissionsTests
 
         mission.Due.ShouldBe(own);
         _missions.Tells(first).ShouldBeFalse();
+    }
+
+    /// <summary>Of two messages that came as the chat wrote its last words, the first began the next turn, and the second may have come too late for that one as well.</summary>
+    [Fact]
+    public void A_turn_asked_the_first_of_two_tasks_takes_the_place_of_one_in_doubt_and_is_in_doubt_itself()
+    {
+        _missions.Note(Mission("publish the pages", wasWorking: true));
+        var second = _missions.Note(Mission("and check the links", wasWorking: true));
+        _missions.Offer(Ends("mend the header"));
+
+        var next = Ends("publish the pages");
+        _missions.Offer(next).ShouldBeSameAs(second);
+
+        second.Due.ShouldBe(next);
+        second.IsInDoubt.ShouldBeTrue("its own message may have begun a turn after that one");
     }
 
     /// <summary>
@@ -549,6 +566,7 @@ public sealed class MissionsTests
         var entry = Ends();
         _missions.Offer(entry);
         _missions.Done(mission);
+        _missions.Told(mission);
 
         _time.Advance(Missions.KeptFor);
         _missions.NextDue();
@@ -716,6 +734,8 @@ public sealed class MissionsTests
             $"in this order: \"{Words("please", 152)}…\"; \"the docs one\"; \"{thanks}\". You gave ");
         Report(Mission() with { UserLines = [request, request.ToUpperInvariant()] }).ShouldContain(
             $"in this order: \"{Words("please", 107)}…\"; \"{Words("PLEASE", 107)}…\". You gave ");
+        Report(Mission() with { UserLines = [.. Enumerable.Range(1, 800).Select(i => $"number {i}")] }).ShouldContain(
+            "in this order: \"n…\"; \"n…\"; ", customMessage: "more of them than there is room for a word of each");
     }
 
     [Theory]

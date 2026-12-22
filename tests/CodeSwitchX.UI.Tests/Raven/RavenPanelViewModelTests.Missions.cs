@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
+using LittleGod.Speech.Whisper;
 using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -235,11 +236,18 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"all the pages\"; \"no\"; \"the docs one\"; \"now\".");
     }
 
-    /// <summary>The words that answer Raven's question wait for its brain, and more come: they go as one question, which answers what the first of them did.</summary>
-    [WpfFact]
-    public async Task Words_that_go_along_with_the_answer_to_Raven_s_question_are_of_the_same_request()
+    /// <summary>
+    /// The words that answer Raven's question wait for its brain as the user goes on: there, and both go as one question; or in another chat, or with a yes
+    /// to a prompt, and they are asked again. They answer what they did.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("there", "the docs one and be quick")]
+    [InlineData("in another chat", "the docs one")]
+    [InlineData("with a yes", "the docs one")]
+    public async Task Words_that_answer_Raven_s_question_and_had_to_wait_are_of_the_same_request(string goesOn, string answer)
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (vm, brains, asks, ledger) = await BriefedVmAsync(news: true);
+        _yard.Named("docs", "docs-1a");
         var harbor = (FakeBrain)brains.For(Harbor);
         harbor.Answer = AnswersEach(Says("The docs chat or the pier chat?"), Gives("docs", "publish the pages"));
         await AsksInAsync(vm, 2, ThenTheReaders);
@@ -247,13 +255,70 @@ public sealed partial class RavenPanelViewModelTests
         harbor.BeforeSent = new TaskCompletionSource();
         Type(vm, "the docs one");
         await Until(() => harbor.Asked.Count == 2);
-        Type(vm, "and be quick");
+        if (goesOn == "with a yes")
+        {
+            _ = asks.HoldAsync(PermittingIn("docs", "p1"), CancellationToken.None);
+            await Until(() => vm.OpenQuestions == 1);
+            var proposal = asks.Propose("p1", Harbor);
+            await Until(() => asks.IsHeard(proposal));
+            Type(vm, "yes");
+        }
+        else
+        {
+            vm.SelectedChat = ChatNumbered(vm, goesOn == "there" ? 2 : 3);
+            Type(vm, "and be quick");
+        }
+
         harbor.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"the docs one and be quick\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"{answer}\".");
+    }
+
+    /// <summary>A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request.</summary>
+    [WpfFact]
+    public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.BeforeSent = new TaskCompletionSource();
+        _brain.Answer = Answers(Gives("crane", "log the cranes"));
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        Type(vm, "have the cranes logged");
+        await Until(() => harbor.Asked.Count == 1);
+
+        vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Quay, 3, "Quay")]);
+        Type(vm, "and be quick");
+        await WithinAsync(vm.PendingAnswers);
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"have the cranes logged\"; \"and be quick\".");
+    }
+
+    /// <summary>Said in chat 2, and known only once chat 3's brain has asked something back: the words answer nothing there, and are a request of their own.</summary>
+    [WpfFact]
+    public async Task Words_said_in_one_chat_are_no_answer_to_what_Raven_asked_in_another()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        ((FakeBrain)brains.For(Quay)).Answer = _ => Says("Which crane?");
+        var words = new TaskCompletionSource<WhisperTranscript>();
+        Transcribes(words.Task);
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        var saying = HoldAsync(vm);
+
+        await AsksInAsync(vm, 3, "how far is it?");
+        words.SetResult(Transcript("have the docs published", TimeSpan.FromSeconds(2)));
+        await WithinAsync(saying);
+        await WithinAsync(vm.PendingAnswers);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published\".");
     }
 
     /// <summary>
@@ -971,6 +1036,45 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines.ShouldNotBeNull().Count.ShouldBe(count, "the card has them all");
     }
 
+    /// <summary>
+    /// So it is in a catch-up, whose warnings come after its lines: "And 2 more." was to stand for one more line and a warning, and with one of the lines
+    /// passed over both have room.
+    /// </summary>
+    [WpfFact]
+    public async Task A_line_found_to_be_reported_as_a_catch_up_is_told_gives_its_room_to_a_warning_too()
+    {
+        string[] chats = ["docs", "pier", "mole"];
+        foreach (var id in chats[1..])
+        {
+            _yard.Show(id, "Harbor", $"Task {id}", $"{id}-1a");
+        }
+
+        var (vm, brains, _) = await MissionsVmAsync();
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "sweep up"), Says("The docs are swept."));
+        await AsksInAsync(vm, 2, "have the docs swept");
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        _ledgerTeller.Answer = _ => [new BrainText("1. the docs are swept\n2. the pier is swept\n3. the mole is swept")];
+        _ledgerTeller.Gate = new TaskCompletionSource(); // the catch-up begins before it is known that the docs' turn is a mission's
+        _time.Advance(TimeSpan.FromMinutes(1));
+        foreach (var id in chats)
+        {
+            _askedOf[$"{id}.jsonl"] = "sweep up";
+            Changes(id, SessionState.Working, SessionState.Idle);
+        }
+
+        await TellingAsync(vm);
+        vm.Tell(Harbor, "The broom broke.", failed: true);
+        vm.CatchUp = true;
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await TellingBeginsAsync(vm, () => vm.State == RavenState.Thinking);
+        await SettleAsync();
+        _ledgerTeller.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await TellsAllAsync(vm);
+
+        Said().ShouldBe("Chat Harbor finished: the pier is swept. Chat Harbor finished: the mole is swept. The broom broke. The docs are swept.");
+    }
+
     /// <summary>Another window's chats that wait are mentioned after the news of the chat the user is in (#308): not one they were told of in a report.</summary>
     [WpfFact]
     public async Task The_remark_on_other_chats_leaves_out_what_a_report_tells()
@@ -1149,6 +1253,30 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.Log.Where(e => e.Kind == RavenLogKind.Raven).Select(e => e.Text).ShouldBe(["The docs are published.", "The cranes are logged.", "The lamp is lit."]);
         Said().ShouldBe(mutedBefore ? "The lamp is lit." : "The docs are published. The lamp is lit.");
+    }
+
+    /// <summary>The words wait for their brain as Raven is muted, and are asked again once the user goes on in another chat: they were said before the mute.</summary>
+    [WpfFact]
+    public async Task What_comes_of_a_request_asked_again_after_the_mute_is_only_written()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"), Says("The docs are published."));
+        harbor.BeforeSent = new TaskCompletionSource();
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await SaysAsync(vm, "have the docs published");
+        await Until(() => harbor.Asked.Count == 1);
+        vm.IsMuted = true;
+
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        Type(vm, "how far is the crane?");
+        harbor.BeforeSent.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        LastSaid(vm).Text.ShouldBe("The docs are published.");
+        Said().ShouldBeEmpty();
     }
 
     /// <summary>
@@ -2147,6 +2275,28 @@ public sealed partial class RavenPanelViewModelTests
         ((FakeBrain)brains.For(Quay)).Asked.ShouldHaveSingleItem().ShouldNotContain("A moment ago");
     }
 
+    /// <summary>The user leaves the chat with the report still on its way: what they say as they come back is about something else, as when they left after it.</summary>
+    [WpfFact]
+    public async Task A_report_the_user_went_away_from_is_not_told_in_the_chat_they_left()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"), [new BrainText("The docs are ready."), new BrainText(" It asks for more.")]);
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are ready");
+        harbor.Pause = new TaskCompletionSource();
+        await TellingBeginsAsync(vm, () => vm.Log.Any(e => e.Text == "The docs are ready."));
+
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        harbor.Pause.SetResult();
+        await TellsAllAsync(vm);
+        LastSaid(vm).Text.ShouldBe("The docs are ready. It asks for more.");
+        await AsksInAsync(vm, 3, "go ahead");
+
+        ((FakeBrain)brains.For(Quay)).Asked.ShouldHaveSingleItem().ShouldNotContain("A moment ago");
+    }
+
     /// <summary>Muted, a report is only written, in a chat the user does not look at: nobody has told them anything, and their "go ahead" is for something else.</summary>
     [WpfFact]
     public async Task A_report_only_written_where_the_user_does_not_look_is_not_told_in_the_chat_they_are_in()
@@ -2193,6 +2343,26 @@ public sealed partial class RavenPanelViewModelTests
         quay.Sent.ShouldHaveSingleItem().ShouldEndWith(HeardOfHarbor("The docs are ready.") + InQuay + "go ahead\nand be quick");
         await AsksInAsync(vm, 3, "thank you");
         quay.Sent[^1].ShouldNotContain("A moment ago");
+    }
+
+    /// <summary>Chat 3's brain does not start, so the user's words on what they heard there never go in, and they have gone on to chat 1: its brain is not told of it.</summary>
+    [WpfFact]
+    public async Task What_the_user_heard_in_one_chat_is_not_told_in_another_when_their_words_on_it_were_lost()
+    {
+        var (vm, brains, _) = await ToldInAsync(userIn: 3, "The docs are ready.");
+        var quay = (FakeBrain)brains.For(Quay);
+        quay.BeforeSent = new TaskCompletionSource();
+        quay.FailsBeforeSent = true;
+        Type(vm, "go ahead");
+        await Until(() => quay.Asked.Count == 1);
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        quay.BeforeSent.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+
+        await AsksInAsync(vm, 1, "and here?");
+
+        quay.Asked.ShouldHaveSingleItem().ShouldContain("A moment ago", customMessage: "it was to go with them");
+        ((FakeBrain)brains.For(Lighthouse)).Asked.ShouldHaveSingleItem().ShouldNotContain("A moment ago");
     }
 
     /// <summary>Two reports, one after the other: the user's words may answer either. What Raven said is cut, and nothing in it closes the line.</summary>

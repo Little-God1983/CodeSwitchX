@@ -190,11 +190,6 @@ internal sealed class Missions(TimeProvider time)
                 continue;
             }
 
-            if (mission.Due is { } another)
-            {
-                mission.LetGo = another;
-            }
-
             if (ended.Kind == LedgerKind.Stopped)
             {
                 Remove(mission);
@@ -327,7 +322,6 @@ internal sealed class Missions(TimeProvider time)
     {
         var now = time.GetUtcNow();
         _missions.RemoveAll(m => now - m.NotedAt > KeptFor);
-        _reporting.RemoveAll(m => now - m.Due!.At > KeptFor);
         _told.RemoveWhere(t => now - t.At > KeptFor);
     }
 

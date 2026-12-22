@@ -3221,7 +3221,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         order.RemoveAll(reported.ContainsKey);
-        _passedOver.RemoveAll(p => order.Contains(p.Line)); // it is told here after all
+        _passedOver.RemoveAll(p => lines.Contains(p.Line)); // told here after all, or passed over once more, for the caller to keep anew
         var total = order.Count + warnings.Count;
         var room = SpeechSettings.MaximumSentences - (others.Count > 0 ? 1 : 0); // the remark's sentence
         var each = total > room ? room - 1 : total;
@@ -3517,7 +3517,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private void PassOver(Dictionary<ChatNewsLine, ChatLedgerEntry> reported,
         Func<ChatNewsLine, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)>> cardsOf)
     {
-        _passedOver.RemoveAll(p => reported.ContainsKey(p.Line)); // passed over once more, by a catch-up
         _passedOver.AddRange(reported.Select(r => new PassedOver(r.Key, r.Value, cardsOf(r.Key))));
         ReadReported();
     }
