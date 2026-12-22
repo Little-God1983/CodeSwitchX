@@ -48,14 +48,19 @@ internal static class YardLookup
         const string PlaceIn = " in ";
         var at = name.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase);
         var its = at > 0 ? name[(at + PlaceIn.Length)..].Trim() : null;
+        var folder = at > 0 && !folderApart ? name[..at].Trim() : null;
 
-        // As a whole it comes first, as a workspace's own name can have an "in" in it; unless nothing is called so in full, and what follows the "in" is
-        // the full name of one workspace. A long name in such a place makes up most of it, and it was taken for that name alone: "docs in
-        // LighthouseKeeper" was the workspace, without a word about docs, and a folder that two have was asked back each time (review of #490). By its
-        // name, not by its number: "all in one" is no folder of the first.
-        var saysWhere = its is not null && !Best(workspaces, name).Any(InFull)
-            && Best(workspaces.Select(w => w with { Number = 0 }), its).Where(IsOwnInFull).ToList() is [_];
-        if (!saysWhere && Place(workspaces, name, folderApart) is { } place)
+        // It is that before anything else when what follows the "in" is one workspace's full name: a long name makes up most of such a place, which as a
+        // whole looked like that name alone. "docs in LighthouseKeeper" was the workspace, without a word about docs, and a folder that two have was
+        // asked back each time (review of #490). Its name, not its number: "all in one" is no folder of the first. Not when something is called like the
+        // whole in full, "in" and all.
+        if (its is not null && !Best(workspaces, name).Any(InFull)
+            && Best(workspaces.Select(w => w with { Number = 0 }), its).Where(IsOwnInFull).ToList() is [var called])
+        {
+            return (workspaces.First(w => w.Id == called.Workspace.Id), folder);
+        }
+
+        if (Place(workspaces, name, folderApart) is { } place)
         {
             return place;
         }
@@ -66,7 +71,7 @@ internal static class YardLookup
         }
 
         var (workspace, _) = Place(workspaces, its, folderApart: true) ?? throw NoneFits(its);
-        return (workspace, folderApart ? null : name[..at].Trim());
+        return (workspace, folder);
     }
 
     /// <summary>The one place a name as a whole means; null when none fits, and more than one equally good is a question back.</summary>

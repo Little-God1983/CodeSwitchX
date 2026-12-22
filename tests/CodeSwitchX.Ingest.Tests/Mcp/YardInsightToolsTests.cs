@@ -252,10 +252,12 @@ public sealed class YardInsightToolsTests
     [Theory]
     [InlineData("docs in LighthouseKeeper")]
     [InlineData("Tide.Installer.Sdk in Cab")]
+    [InlineData("docs in Two")] // Marina's number, and this one's name
     public async Task A_place_is_taken_back_however_long_one_of_its_names_is(string place)
     {
         Add("Cab", "docs", "Tide.Installer.Sdk");
         Add("LighthouseKeeper", "docs", "Tide.Installer.Sdk");
+        Add("Two", "docs", "Tide.Installer.Sdk");
         Add("Packages", "LighthouseKeeper", "Kelp"); // it is on the Yard twice; its own name is the workspace all the same
         _insight.Commits = [];
 
