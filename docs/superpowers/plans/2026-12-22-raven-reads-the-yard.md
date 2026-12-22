@@ -274,6 +274,10 @@ resolvable in the web app's services if it is not (`EventApiService` has `_time`
   Its repository is used: its own line, that of a checkout it shares, or those of the repositories below a plain folder; a folder
   with none is the error "{folder} in {workspace} is no repository." The three tools about one repository say in `Repository`
   which one they answered for: "{folder} in {workspace}" on a tile with several, else the workspace's name.
+- Changed in the second review: in these four tools a name is also matched against the names of the tiles' lines, ranked with those of
+  the workspaces and folders (`YardLookup.OnePlaceAsync`), as a repository below a plain folder has no other name; `start_chat` and the
+  rest keep their matching. A workspace's own name in full comes first, and a name that fits two lines equally, given as the workspace or
+  as the folder, is the error "'{name}' fits {folder} in {workspace} and {folder} in {workspace} equally. Ask the user which one."
 - Errors are `McpException`, as in `YardTools`. Wrap the reads in `ToolActs.Act` so a `TimeoutException` from the UI
   thread becomes a tool error in words.
 

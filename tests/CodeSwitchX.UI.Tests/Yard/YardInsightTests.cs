@@ -181,27 +181,47 @@ public sealed class YardInsightTests : IDisposable
         File.WriteAllText(_harbor.WorkspaceFile, """{ "folders": [ { "path": "app", "name": "App" }, { "path": "assets", "name": "Assets" }, { "path": "shop/web" }, { "path": "shop/api" } ] }""");
         await _yard.InitializeAsync(Ct);
         await _yard.CurrentGitRefresh;
+
+        (await CommitsToldOfAsync("App")).ShouldBe("App in Harbor");
+        (await CommitsToldOfAsync("api")).ShouldBe("web in Harbor", "one checkout, one line: that of its first folder");
+        (await CommitsToldOfAsync("Assets")).ShouldBe("Assets in Harbor is no repository.");
+        (await CommitsToldOfAsync("Harbor")).ShouldBe("Harbor has 2 repositories: App, web. Say which one.");
+        LogsRun().ShouldBe([Path.Combine(_disk, "app"), Path.Combine(_disk, "shop", "web")]);
+    }
+
+    [Fact]
+    public async Task The_tools_answer_for_a_repository_below_a_plain_folder_by_the_name_its_tile_gives_it()
+    {
+        // The whole way (second review of #488): the git round finds the two, and no workspace has their names.
+        OnDisk("packages", "Tide.Rope", ".git");
+        OnDisk("packages", "Tide.Sail", ".git");
+        _harbor.RootPath = Path.Combine(_disk, "packages");
+        await _yard.InitializeAsync(Ct);
+        await _yard.CurrentGitRefresh;
+
+        (await CommitsToldOfAsync("Tide Rope")).ShouldBe("Tide.Rope in Harbor");
+        (await CommitsToldOfAsync("Tide")).ShouldBe("'Tide' fits Tide.Rope in Harbor and Tide.Sail in Harbor equally. Ask the user which one.");
+        (await CommitsToldOfAsync("Harbor")).ShouldBe("Harbor has 2 repositories: Tide.Rope, Tide.Sail. Say which one.");
+        LogsRun().ShouldBe([Path.Combine(_disk, "packages", "Tide.Rope")]);
+    }
+
+    /// <summary>Which repository Raven's tool tells the commits of when asked for that name, or what it says instead, with the board and the tiles as they are.</summary>
+    private async Task<string> CommitsToldOfAsync(string workspace)
+    {
         _gitAnswer = ""; // a log without commits: which repository is told is what this is about
         var tools = new YardInsightTools(Insight(), new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), WorkspaceProbe.FoldersOf));
-
-        (await Asked("App")).ShouldBe("App in Harbor");
-        (await Asked("api")).ShouldBe("web in Harbor", "one checkout, one line: that of its first folder");
-        (await Asked("Assets")).ShouldBe("Assets in Harbor is no repository.");
-        (await Asked("Harbor")).ShouldBe("Harbor has 2 repositories: App, web. Say which one.");
-        _ranGit.Where(g => g.Arguments.StartsWith("log ", StringComparison.Ordinal)).Select(g => g.Folder).ShouldBe([Path.Combine(_disk, "app"), Path.Combine(_disk, "shop", "web")]);
-
-        async Task<string> Asked(string workspace)
+        try
         {
-            try
-            {
-                return (await tools.GetCommits(workspace, cancellationToken: Ct)).Repository;
-            }
-            catch (McpException ex)
-            {
-                return ex.Message;
-            }
+            return (await tools.GetCommits(workspace, cancellationToken: Ct)).Repository;
+        }
+        catch (McpException ex)
+        {
+            return ex.Message;
         }
     }
+
+    /// <summary>The folders git was asked for a log in, in order.</summary>
+    private IEnumerable<string> LogsRun() => _ranGit.Where(g => g.Arguments.StartsWith("log ", StringComparison.Ordinal)).Select(g => g.Folder);
 
     [Theory]
     [InlineData(StableFreshness.UpToDate, "1.0.0.5", "up to date")]

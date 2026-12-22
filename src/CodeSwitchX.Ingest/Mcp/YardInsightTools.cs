@@ -27,8 +27,9 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     /// <summary>The most items <see cref="GetGitHub"/> gives: more fill the brain's context and nobody listens to them.</summary>
     private const int MostItems = 50;
 
-    private const string WorkspaceText = "The workspace or project as the user named it, matched like find_workspace; named by one of its folders, that folder's "
-        + "repository is meant. Left out: the window of the chat the user is in.";
+    private const string WorkspaceText = "The workspace, project or repository as the user named it, matched like find_workspace, and with the names of the "
+        + "repositories on the tiles too, which find_workspace does not know; named by one of its folders or repositories, that one is meant. Left out: the "
+        + "window of the chat the user is in.";
 
     private const string FolderText = "The repository's folder as the user named it, only in a workspace with several repositories.";
 
@@ -152,7 +153,6 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         }
 
         YardWorkspace found;
-        YardFolder? meant = null;
         if (string.IsNullOrWhiteSpace(workspace))
         {
             found = await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
@@ -160,11 +160,11 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         }
         else
         {
-            // A workspace found by one of its folders' names is that folder asked about, as start_chat takes it (review of #488): else the
-            // user hears of another repository than the one they named, or is asked which one they mean.
-            var match = await YardLookup.OneWorkspaceAsync(yard, workspace, ct).ConfigureAwait(false);
-            found = match.Workspace;
-            meant = match.MatchedName == found.Name ? null : WorkspaceMatcher.FolderOf(match);
+            // Found by the name of one of its folders or lines, a workspace is asked about that one (review of #488): else the user hears of
+            // another repository than the one they named, or is asked which one they mean.
+            var apart = !string.IsNullOrWhiteSpace(folder);
+            (found, var named) = await YardLookup.OnePlaceAsync(yard, workspace, apart, ct).ConfigureAwait(false);
+            folder = apart ? folder : named;
         }
 
         actions?.ActedOn(scope?.Key, found.Id, tool);
@@ -176,16 +176,12 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
             throw new McpException($"Git has not looked at {found.Name} yet: ask again in a moment.");
         }
 
-        if (!string.IsNullOrWhiteSpace(folder))
-        {
-            meant = FolderNamed(folder, found, lines);
-        }
-
-        if (meant is null)
+        if (string.IsNullOrWhiteSpace(folder))
         {
             return (found, found.Name, lines);
         }
 
+        var meant = FolderNamed(folder, found, lines);
         var name = $"{meant.Name} in {found.Name}";
         return (found, name, await OfFolderAsync(meant, name, lines, ct).ConfigureAwait(false));
     }
@@ -206,14 +202,14 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     }
 
     /// <summary>
-    /// The folder a name means, matched as start_chat matches a workspace's folder (<see cref="WorkspaceMatcher.FindFolder"/>): one the tile
-    /// has a line for, as a repository below a plain folder is on the tile only (#398), or one the workspace lists that has no line.
+    /// The folder a name means (<see cref="YardLookup.OneFolder"/>): one the tile has a line for, as a repository below a plain folder is on the
+    /// tile only (#398), or one the workspace lists that no line is called as.
     /// </summary>
     private static YardFolder FolderNamed(string said, YardWorkspace workspace, IReadOnlyList<YardRepository> lines)
     {
         List<YardFolder> shown = [.. lines.Where(l => l.Folder is not null).Select(l => new YardFolder(l.Folder!, l.Path))];
-        List<YardFolder> folders = [.. shown, .. workspace.Folders.ExceptBy(shown.Select(s => PathNormalizer.Normalize(s.Path)), f => PathNormalizer.Normalize(f.Path))];
-        return WorkspaceMatcher.FindFolder(said, workspace with { Folders = folders })
+        List<YardFolder> folders = [.. shown, .. workspace.Folders.ExceptBy(shown.Select(s => s.Name), f => f.Name)];
+        return YardLookup.OneFolder(workspace with { Folders = folders }, said)
             ?? throw new McpException(folders.Count < 2
                 ? $"{workspace.Name} has one repository, without a folder name: leave folder out."
                 : $"{workspace.Name} has no folder like '{said}'. Its folders: {string.Join(", ", folders.Select(f => f.Name))}.");

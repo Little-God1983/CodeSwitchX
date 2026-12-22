@@ -43,8 +43,20 @@ public sealed class YardInsightToolsTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>The tools as the brain of a window's Raven chat has them; of chat 0 with <see cref="ChatScope.Yard"/>.</summary>
-    private YardInsightTools Tools(ChatScope? scope = null) => new(_insight, _yard, scope ?? ChatScope.Yard, _actions, _time);
+    /// <summary>
+    /// The tools as the brain of a window's Raven chat has them; of chat 0 with <see cref="ChatScope.Yard"/>. The board has the lines the tiles
+    /// have, as in the app, where both are read off the same tile.
+    /// </summary>
+    private YardInsightTools Tools(ChatScope? scope = null)
+    {
+        for (var i = 0; i < _yard.Workspaces.Count; i++)
+        {
+            var workspace = _yard.Workspaces[i];
+            _yard.Workspaces[i] = workspace with { Git = [.. _insight.Repositories.GetValueOrDefault(workspace.Id, []).Select(l => new YardGitLine(l.Folder, l.Branch, l.State))] };
+        }
+
+        return new YardInsightTools(_insight, _yard, scope ?? ChatScope.Yard, _actions, _time);
+    }
 
     private static YardRepository Repository(string path = HarborPath, string? folder = null) => new(folder, path, true, "main", "clean", [], Activity(), null);
 
@@ -73,6 +85,18 @@ public sealed class YardInsightToolsTests
 
     /// <summary>The folders Harbor's workspace file lists, the root first.</summary>
     private void HarborLists(params YardFolder[] folders) => _yard.Workspaces[0] = _yard.Workspaces[0] with { RootPath = folders[0].Path, Folders = folders };
+
+    /// <summary>
+    /// One more workspace on the Yard, a plain folder with repositories one level below it (#398): its tile has a line for each, and the
+    /// workspace lists the folder alone. Without any, the folder is a repository itself, and its one line has no name.
+    /// </summary>
+    private Guid Add(string name, params string[] below)
+    {
+        var (id, folder) = (Guid.NewGuid(), name.ToLowerInvariant());
+        _yard.Workspaces.Add(new(id, name, "Apps", $@"C:\repo\{folder}", [new(folder, $@"C:\repo\{folder}")], [], Number: _yard.Workspaces.Count + 1));
+        _insight.Repositories[id] = below.Length == 0 ? [Repository($@"C:\repo\{folder}")] : [.. below.Select(r => Repository($@"C:\repo\{folder}\{r}", r))];
+        return id;
+    }
 
     [Fact]
     public async Task A_repository_is_told_as_its_tile_shows_it()
@@ -149,6 +173,7 @@ public sealed class YardInsightToolsTests
     public async Task A_folder_that_is_not_there_is_refused_with_the_ones_that_are()
     {
         (await RefusedAsync(t => t.GetRepository("Marina", "Submarine", Ct))).ShouldBe("Marina has no folder like 'Submarine'. Its folders: DockCrane, Lighthouse.");
+        (await RefusedAsync(t => t.GetRepository("Marina", "two", Ct))).ShouldBe("Marina has no folder like 'two'. Its folders: DockCrane, Lighthouse.", "that is Marina's own number");
         (await RefusedAsync(t => t.GetCommits("Harbor", "Submarine", cancellationToken: Ct))).ShouldBe("Harbor has one repository, without a folder name: leave folder out.");
     }
 
@@ -259,6 +284,111 @@ public sealed class YardInsightToolsTests
 
         _insight.Repositories[Harbor] = [Repository(folder: "App"), Repository(@"C:\repo\packages\rope", "rope")];
         (await Tools().GetCommits("Packages", cancellationToken: Ct)).Repository.ShouldBe("rope in Harbor");
+    }
+
+    [Fact]
+    public async Task A_repository_below_a_plain_folder_is_found_by_the_name_on_its_line()
+    {
+        // Second review of #488: it stands on the tile and in list_workspaces, but no workspace has its name and none lists it as a folder.
+        var packages = Add("Packages", "Tide.Rope", "Tide.Sail");
+        _insight.Commits = [];
+        _insight.PullRequest = PullRequest();
+
+        (await Tools().GetCommits("Tide Rope", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope in Packages");
+        (await Tools().GetGitHub("issues", "Tide Sail", cancellationToken: Ct)).Repository.ShouldBe("Tide.Sail in Packages");
+        (await Tools().GetPullRequest(72, "tide sail", cancellationToken: Ct)).Repository.ShouldBe("Tide.Sail in Packages");
+        var view = (await Tools().GetRepository("Tide.Rope", cancellationToken: Ct)).ShouldHaveSingleItem();
+
+        (view.Workspace, view.Folder).ShouldBe(("Packages", "Tide.Rope"));
+        _insight.Asked.ShouldBe([@"10 commits of C:\repo\packages\Tide.Rope", "acme/harbor #72"]);
+        _actions.Acted.Select(a => a.Workspace).ShouldBe([packages, packages, packages, packages], "the user follows the look to the window it is in");
+    }
+
+    [Fact]
+    public async Task A_workspace_that_only_looks_like_the_repository_named_is_not_answered_for_in_its_place()
+    {
+        // Second review of #488: the last commit of Tide.Rope.Samples was told as Tide Rope's.
+        Add("Tide.Rope.Samples");
+        Add("Packages", "Tide.Rope", "Tide.Sail");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Tide Rope", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope in Packages");
+        (await Tools().GetCommits("Tide Rope Samples", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope.Samples");
+
+        _insight.Asked.ShouldBe([@"10 commits of C:\repo\packages\Tide.Rope", @"10 commits of C:\repo\tide.rope.samples"]);
+    }
+
+    [Fact]
+    public async Task A_workspace_s_own_name_still_means_the_workspace()
+    {
+        // The repository is on the Yard twice: Tide.Rope as a workspace and a line of Packages, Lighthouse as one and a folder of Marina. Asked
+        // back which is meant, the user could only say the same name again.
+        Add("Packages", "Packages", "Tide.Rope");
+        Add("Tide.Rope");
+        Add("Lighthouse");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Tide Rope", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope");
+        (await Tools().GetCommits("Lighthouse", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse");
+        (await Tools().GetCommits("Packages", "Tide Rope", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope in Packages", "the other one is named with its workspace");
+        (await Tools().GetRepository("Packages", cancellationToken: Ct)).Count.ShouldBe(2, "all of its tile, not the one line called as it is");
+        (await Tools().GetRepository("Pack", cancellationToken: Ct)).Count.ShouldBe(2, "in part too: it fits that line as well as the workspace");
+    }
+
+    [Fact]
+    public async Task A_name_that_fits_two_lines_equally_is_asked_back()
+    {
+        Add("Packages", "Tide.Rope", "Tide.Sail");
+        _insight.Commits = [];
+
+        (await RefusedByEachAsync("Tide")).ShouldBe("'Tide' fits Tide.Rope in Packages and Tide.Sail in Packages equally. Ask the user which one.");
+        _actions.Acted.ShouldBeEmpty("nothing was looked at");
+
+        Add("Boatyard", "Tide.Rope");
+        (await RefusedByEachAsync("Tide Rope")).ShouldBe("'Tide Rope' fits Tide.Rope in Packages and Tide.Rope in Boatyard equally. Ask the user which one.");
+        (await Tools().GetCommits("Boatyard", "Tide Rope", cancellationToken: Ct)).Repository.ShouldBe("Tide.Rope in Boatyard", "the answer to that");
+
+        Add("Tide.Pole");
+        (await RefusedByEachAsync("Tide")).ShouldBe("'Tide' fits Tide.Pole and Tide.Rope in Packages and Tide.Rope in Boatyard and Tide.Sail in Packages equally. Ask the user which one.",
+            "a workspace that fits no better is one more of them");
+    }
+
+    [Fact]
+    public async Task A_folder_named_apart_is_the_one_meant_and_is_asked_back_when_it_fits_two()
+    {
+        Add("Packages", "Tide.Rope", "Tide.Sail");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Tide", "Tide Sail", cancellationToken: Ct)).Repository.ShouldBe("Tide.Sail in Packages", "both that fit are in Packages, and which one is said");
+        (await RefusedByEachAsync("Packages", "Tide")).ShouldBe("'Tide' fits Tide.Rope in Packages and Tide.Sail in Packages equally. Ask the user which one.");
+    }
+
+    [Fact]
+    public async Task Two_lines_of_one_name_are_not_told_as_one()
+    {
+        // Two folders called alike, as a workspace file can list them: the tile tells them apart by their paths only.
+        HarborLists(new("app", @"C:\repo\web\app"), new("app", @"C:\repo\bank\app"));
+        _insight.Repositories[Harbor] = [Repository(@"C:\repo\web\app", "app"), Repository(@"C:\repo\bank\app", "app")];
+        const string Which = "'app' fits app in Harbor and app in Harbor equally. Ask the user which one.";
+
+        (await RefusedByEachAsync("app")).ShouldBe(Which);
+        (await RefusedByEachAsync("Harbor", "app")).ShouldBe(Which);
+        (await Tools().GetRepository("Harbor", cancellationToken: Ct)).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_folder_is_the_one_its_tile_calls_so_whatever_another_one_is_called_on_the_disk()
+    {
+        // The workspace file calls app-old "app", and app "app new"; it lists docs, which is in no repository, and one below Packages is called so.
+        HarborLists(new("app new", @"C:\repo\app"), new("app", @"C:\repo\app-old"), new("docs", @"C:\repo\docs"), new("Packages", @"C:\repo\packages"));
+        _insight.Repositories[Harbor] = [Repository(@"C:\repo\app", "app new"), Repository(@"C:\repo\app-old", "app"), Repository(@"C:\repo\packages\docs", "docs")];
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("app old", cancellationToken: Ct)).Repository.ShouldBe("app in Harbor", "by its own name, which only the disk has");
+        (await Tools().GetCommits("Harbor", "app", cancellationToken: Ct)).Repository.ShouldBe("app in Harbor");
+        (await Tools().GetCommits("docs", cancellationToken: Ct)).Repository.ShouldBe("docs in Harbor");
+
+        _insight.Asked.ShouldBe([@"10 commits of C:\repo\app-old", @"10 commits of C:\repo\app-old", @"10 commits of C:\repo\packages\docs"]);
     }
 
     [Fact]
