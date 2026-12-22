@@ -16,9 +16,9 @@ public enum CheckOutcome
 /// <param name="Name">The check's name, or a commit status's context.</param>
 public sealed record PullRequestCheck(string Name, CheckOutcome Outcome);
 
-/// <summary>One pull request as GitHub has it (#488): whether it is green and can be merged. Read when asked for; the app keeps none.</summary>
+/// <summary>One pull request as GitHub has it (#488): whether it is green, and what may hold a merge back. Read when asked for; the app keeps none.</summary>
 /// <param name="State">"open", "merged" or "closed".</param>
-/// <param name="Mergeable">"mergeable", "conflicting" or null when GitHub has not worked it out.</param>
+/// <param name="Mergeable">"mergeable": no conflict with <paramref name="BaseBranch"/>, and no more than that; "conflicting"; or null when GitHub has not worked it out.</param>
 /// <param name="Review">"approved", "changes requested", "review required" or null for none asked.</param>
 /// <param name="Checks">The checks of its newest commit, each by its last run; empty when it has none. Every run GitHub lists where <c>gh</c> could not tell the last ones.</param>
 /// <param name="Branch">The branch it brings in; null when it was not read, as <paramref name="BaseBranch"/> and <paramref name="UpdatedAt"/>.</param>
