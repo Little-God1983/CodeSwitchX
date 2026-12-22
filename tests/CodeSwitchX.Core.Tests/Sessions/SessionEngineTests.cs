@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Tests;
@@ -254,6 +255,32 @@ public class SessionEngineTests
 
         _engine.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = first, LastRequestAt = first.AddMinutes(5) });
         _engine.Get("s1")!.LastRequestAt.ShouldBe(first.AddMinutes(5));
+    }
+
+    /// <summary>
+    /// #487: whose the last request before a restart was is not stored, and it may have been a keep-alive ping's. So it is no use of the chat, neither
+    /// as it comes back from the store nor when the transcript is read from its beginning again; one the app has not known is.
+    /// </summary>
+    [Fact]
+    public void Only_a_request_first_read_in_this_run_is_a_use_of_the_chat()
+    {
+        var before = _time.GetUtcNow();
+        _engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit, prompt: "Fix the header"));
+        _engine.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = before, LastRequestAt = before });
+        _engine.Get("s1")!.LastUseRequestAt.ShouldBe(before);
+        var stored = SessionRecord.FromSnapshot(_engine.Get("s1")!);
+        _time.Advance(TimeSpan.FromHours(1));
+        using var next = new SessionEngine(_bus, _resolver, _time, NullLogger<SessionEngine>.Instance);
+
+        next.Restore([stored.ToSnapshot()]);
+        next.Get("s1")!.LastRequestAt.ShouldBe(before);
+        next.Get("s1")!.LastUseRequestAt.ShouldBeNull();
+
+        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = before });
+        next.Get("s1")!.LastUseRequestAt.ShouldBeNull("the transcript was read again from its beginning");
+
+        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = before.AddMinutes(30) });
+        next.Get("s1")!.LastUseRequestAt.ShouldBe(before.AddMinutes(30), "a turn taken while the app was closed");
     }
 
     [Fact]

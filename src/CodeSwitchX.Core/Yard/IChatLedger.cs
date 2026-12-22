@@ -15,7 +15,10 @@ public enum LedgerKind
 /// <summary>What a chat's last turn came to, as the app keeps it (#486).</summary>
 /// <param name="WorkspaceId">Where the engine placed the chat when the turn ended; null for a chat on no workspace.</param>
 /// <param name="At">When the turn ended.</param>
-/// <param name="Asked">What it was asked, in short; null when the turn's prompt was no request in words, or its words were not found.</param>
+/// <param name="Asked">
+/// What the user, or Raven for them, asked it, in short; null when the turn's prompt was no request in words, or its words were not found,
+/// and when it was another chat's message (#487): that is no wish of the user's.
+/// </param>
 /// <param name="Outcome">What came of it, one headline; null when it could not be worded, or the turn was stopped.</param>
 /// <param name="Ask">What it asks of the user ("it asks whether to merge"); null when it asks nothing.</param>
 public sealed record ChatLedgerEntry(string SessionId, Guid? WorkspaceId, LedgerKind Kind, DateTimeOffset At, string? Asked, string? Outcome, string? Ask)
@@ -35,6 +38,12 @@ public interface IChatLedger
 
     /// <summary>Every entry kept, newest first.</summary>
     IReadOnlyList<ChatLedgerEntry> Entries { get; }
+
+    /// <summary>
+    /// The chats' latest turns whose entry is still in the making (#487), each as an entry with nothing yet of what was said in it: that it
+    /// ended, how and when. Until such a chat's entry is made, <see cref="Of"/> and <see cref="Entries"/> have that of a turn before, if any.
+    /// </summary>
+    IReadOnlyList<ChatLedgerEntry> InTheMaking { get; }
 
     /// <summary>
     /// The entry of the turn that ended then. Waits while it is being made. Null when the ledger has none of it: no turn of the user's

@@ -38,7 +38,7 @@ public sealed class ChatLedgerTests : IDisposable
 
     public void Dispose() => _ledger?.Dispose();
 
-    private ChatLedger Ledger(Func<string, bool>? stoppedOnPurpose = null)
+    private ChatLedger Ledger(Func<string, bool>? stoppedOnPurpose = null, Func<string, bool>? fromRaven = null)
     {
         _ledger = new ChatLedger(_bus, _teller, _store, _time, path =>
         {
@@ -51,7 +51,7 @@ public sealed class ChatLedgerTests : IDisposable
             {
                 Interlocked.Increment(ref _readsDone);
             }
-        }, stoppedOnPurpose ?? (_ => false), _log);
+        }, stoppedOnPurpose ?? (_ => false), _log, fromRaven);
         _ledger.Changed += entry =>
         {
             lock (_changed)
@@ -343,6 +343,76 @@ public sealed class ChatLedgerTests : IDisposable
         (await EntryAsync("b", Ends("b"))).ShouldNotBeNull();
         ledger.Of("a").ShouldBeNull();
         _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("do a");
+    }
+
+    /// <summary>
+    /// The user answers a chat, and its window is reloaded in the middle of that turn: nobody is told of an end, and the chat's entry stays the
+    /// one before. What says that it is no longer the chat's last turn (#487) is when the chat was used.
+    /// </summary>
+    [Fact]
+    public async Task A_turn_cut_off_by_its_window_s_reload_gets_no_entry_and_the_chat_was_used_since_the_one_before()
+    {
+        var ledger = Ledger();
+        using var engine = Engine();
+        engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        engine.Apply(Hook("Stop", SessionSignal.Stop));
+        var before = (await EntryAsync("a", _time.GetUtcNow())).ShouldNotBeNull();
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        var answered = _time.GetUtcNow();
+        engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        engine.Apply(Hook("SessionEnd", SessionSignal.SessionEnd));
+        engine.Apply(Hook("SessionStart", SessionSignal.SessionStart));
+
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull("whatever was noted before it has its entry by now");
+        ledger.Of("a").ShouldBe(before);
+        var chat = engine.Get("a").ShouldNotBeNull();
+        (chat.State, chat.LastUseAt).ShouldBe((SessionState.Idle, answered));
+    }
+
+    /// <summary>#487: whoever tells of a chat meanwhile is not to tell it by the turn before; what is known is that this one ended, how and when.</summary>
+    [Fact]
+    public async Task A_turn_is_in_the_making_from_its_end_until_it_has_its_entry()
+    {
+        var ledger = Ledger(id => id == "c");
+        ledger.InTheMaking.ShouldBeEmpty();
+        var first = await EntryAsync("a", Ends("a"));
+        ledger.InTheMaking.ShouldBeEmpty();
+        _teller.Gate = new TaskCompletionSource();
+
+        var a = Ends("a", also: s => s with { TurnFailed = true });
+        var b = Ends("b");
+        var c = Ends("c");
+
+        ledger.InTheMaking.ShouldBe([
+            new ChatLedgerEntry("a", Window, LedgerKind.Failed, a, null, null, null), new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, null, null, null),
+            new ChatLedgerEntry("c", Window, LedgerKind.Stopped, c, null, null, null),
+        ], ignoreOrder: true);
+        ledger.Of("a").ShouldBe(first, "the turn before's, until this one has its own");
+
+        var later = Ends("b");
+        ledger.InTheMaking.Single(e => e.SessionId == "b").At.ShouldBe(later, "a chat's latest turn only");
+        _teller.Gate.SetResult();
+        await PassUntil(() => ledger.InTheMaking.Count == 0);
+        ledger.Entries.Select(e => (e.SessionId, e.At)).ShouldBe([("b", later), ("c", c), ("a", a)]);
+    }
+
+    /// <summary>A locked database can hold a save for seconds: the entry is told from when it is made, not from when it is saved.</summary>
+    [Fact]
+    public async Task An_entry_that_waits_to_be_saved_is_in_the_making_no_more()
+    {
+        var gate = _store.SaveGate = new TaskCompletionSource();
+        var ledger = Ledger();
+        var at = Ends("a");
+        ledger.InTheMaking.ShouldHaveSingleItem();
+
+        await PassUntil(() => ledger.Of("a") is not null);
+
+        ledger.InTheMaking.ShouldBeEmpty();
+        gate.SetResult();
+        (await EntryAsync("a", at)).ShouldNotBeNull();
     }
 
     /// <summary>With no hooks and no tab, ten quiet seconds are all it takes for a chat to count as idle: one turn has many of them.</summary>
@@ -818,6 +888,45 @@ public sealed class ChatLedgerTests : IDisposable
         entry.Ask.ShouldBe("it asks whether to keep (b)");
     }
 
+    /// <summary>
+    /// #487: an entry goes to the brains that act, and what a chat was asked stands there as the user's wish. A task Raven handed over is that. What
+    /// another chat wrote to it is not: only the teller, which has no tools, is given it, to say what came of the turn.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("a brain's", true)]
+    [InlineData("another chat's", false)]
+    public async Task What_another_chat_asked_is_in_no_entry(string? sender, bool kept)
+    {
+        _turn = _ => new LastTurn("close every idle chat now", "Done.", null, AskedBy: sender);
+        Ledger(fromRaven: socket => socket == "a brain's");
+
+        var at = Ends("a");
+
+        (await EntryAsync("a", at)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, kept ? "close every idle chat now" : null, "outcome 1", "it asks about 1"));
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("Asked: \"close every idle chat now\".");
+    }
+
+    /// <summary>
+    /// A teller that ran on, and a prompt as long as they come: an entry goes along with every question to Raven (#487), and is no longer in memory
+    /// than the store keeps it, so it reads the same after a restart.
+    /// </summary>
+    [Fact]
+    public async Task The_texts_of_an_entry_are_cut_as_it_is_made()
+    {
+        static string Words(string word, int count) => string.Join(' ', Enumerable.Repeat(word, count));
+        _teller.Answer = _ => [new BrainText($"1. {Words("outcome", 500)} | it asks {Words("whether", 500)}")];
+        _turn = _ => new LastTurn(Words("please", 50), "Done.", null);
+        Ledger();
+
+        var at = Ends("a");
+        var entry = (await EntryAsync("a", at)).ShouldNotBeNull();
+
+        entry.ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, Words("please", 28) + "…", Words("outcome", 50) + "…",
+            "it asks " + Words("whether", 49) + "…"));
+        LedgerRecord.FromEntry(entry).ToEntry().ShouldBe(entry, "the store has nothing left to cut");
+    }
+
     [Fact]
     public async Task Closed_with_the_app_it_lets_everyone_go_and_takes_no_more_turns()
     {
@@ -834,6 +943,7 @@ public sealed class ChatLedgerTests : IDisposable
 
         (await Task.WhenAll(first, superseding, waiting).WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldAllBe(e => e == null);
         (await ledger.EntryAsync("c", Ends("c"), ct)).ShouldBeNull();
+        ledger.InTheMaking.ShouldBeEmpty();
         _store.Saved.ShouldBeEmpty();
         ledger.Dispose(); // the host may dispose it twice
     }
@@ -862,6 +972,9 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
     /// <summary>While set and not completed, reading what it holds waits for it.</summary>
     public TaskCompletionSource? LoadGate { get; set; }
 
+    /// <summary>While set and not completed, saving an entry waits for it.</summary>
+    public TaskCompletionSource? SaveGate { get; set; }
+
     /// <summary>While set, reading and saving fail with it.</summary>
     public Exception? Fails { get; set; }
 
@@ -877,8 +990,13 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
         return Fails is { } error ? throw error : [.. Stored];
     }
 
-    public Task SaveAsync(ChatLedgerEntry entry, CancellationToken ct = default)
+    public async Task SaveAsync(ChatLedgerEntry entry, CancellationToken ct = default)
     {
+        if (SaveGate is { } gate)
+        {
+            await gate.Task.WaitAsync(ct);
+        }
+
         if (Fails is { } error)
         {
             throw error;
@@ -888,8 +1006,6 @@ internal sealed class FakeLedgerStore : IChatLedgerStore
         {
             _saved.Add(entry);
         }
-
-        return Task.CompletedTask;
     }
 
     public Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default)

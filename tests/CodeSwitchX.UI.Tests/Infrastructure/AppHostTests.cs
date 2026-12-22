@@ -1,4 +1,7 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
@@ -10,12 +13,14 @@ using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
+using CodeSwitchX.UI.Tests.Raven;
 using CodeSwitchX.UI.Yard;
 using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Infrastructure;
@@ -131,6 +136,63 @@ public class AppHostTests
         replaced.Services.GetRequiredService<YardViewModel>().LastTurnTipOf("s1");
 
         ledger.Received().Of("s1");
+    }
+
+    /// <summary>
+    /// #487: how the ledger tells a task of Raven's from another chat's words is an optional parameter too: without it no task Raven handed over
+    /// would be in a briefing. From the transcript and Claude Code's records of its sessions to the entry, as the app puts them together.
+    /// </summary>
+    [Theory]
+    [InlineData("raven", "Run the tests")]
+    [InlineData("harbor", null)]
+    public async Task The_app_s_ledger_keeps_what_a_brain_of_Raven_s_asked_and_not_what_another_chat_did(string folder, string? asked)
+    {
+        var root = Directory.CreateTempSubdirectory("csx-ledger-").FullName;
+        try
+        {
+            var paths = new AppPaths(Path.Combine(root, "app"));
+            var claude = new ClaudeCodePaths(Path.Combine(root, "home"));
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+            var teller = new FakeBrain { Answer = _ => [new BrainText("1. the tests pass")] };
+            var builder = Builder(paths);
+            builder.Services.Replace(ServiceDescriptor.Singleton(claude));
+            builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+            builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(new FakeLedgerStore()));
+            builder.Services.RemoveAllKeyed<IConductorBrain>(ChatLedger.BrainKey);
+            builder.Services.AddKeyedSingleton<IConductorBrain>(ChatLedger.BrainKey, teller);
+            using var host = builder.Build();
+
+            Directory.CreateDirectory(Path.Combine(claude.ClaudeDirectory, "sessions"));
+            File.WriteAllText(Path.Combine(claude.ClaudeDirectory, "sessions", "4711.json"), System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["pid"] = 4711, ["sessionId"] = "sender", ["cwd"] = folder == "raven" ? paths.RavenDirectory : Path.Combine(root, folder), ["procStart"] = "1",
+                ["kind"] = "print", ["entrypoint"] = "sdk-cli", ["messagingSocketPath"] = "cc-msg-1", ["name"] = "raven-72",
+            }));
+            var transcript = Path.Combine(root, "a.jsonl");
+            File.WriteAllLines(transcript, [
+                """{"type":"user","isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from=\"uds:cc-msg-1\" from-name=\"raven-72\">\nRun the tests\n</cross-session-message>"}}""",
+                """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"All green."}]}}"""]);
+            var ledger = host.Services.GetRequiredService<IChatLedger>();
+            SessionSnapshot Chat(SessionState state) =>
+                ChatNewsTests.Chat("a", state, time.GetUtcNow()) with { WorkspaceId = Guid.NewGuid(), HookSeen = true, TranscriptPath = transcript };
+
+            host.Services.GetRequiredService<IEventBus>().Publish(new SessionChanged(Chat(SessionState.Working), Chat(SessionState.Idle)));
+            var made = ledger.EntryAsync("a", time.GetUtcNow(), TestContext.Current.CancellationToken);
+            for (var deadline = DateTime.UtcNow.AddSeconds(5); !made.IsCompleted;)
+            {
+                DateTime.UtcNow.ShouldBeLessThan(deadline, "the entry was never made");
+                time.Advance(TimeSpan.FromMilliseconds(50));
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            }
+
+            var entry = (await made).ShouldNotBeNull();
+            (entry.Asked, entry.Outcome).ShouldBe((asked, "the tests pass"));
+            teller.Asked.ShouldHaveSingleItem().ShouldContain("Asked: \"Run the tests\".", customMessage: "the teller is given it whoever asked");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     /// <summary>#488: the Event API's parameter is optional, so without its registration the tools that read the Yard would silently not be served.</summary>
@@ -249,9 +311,9 @@ public class AppHostTests
     }
 
     /// <summary>The app's builder, validated on build, with the one service that needs a running WPF Application replaced.</summary>
-    private static HostApplicationBuilder Builder()
+    private static HostApplicationBuilder Builder(AppPaths? paths = null)
     {
-        var builder = App.CreateHostBuilder(TempPaths());
+        var builder = App.CreateHostBuilder(paths ?? TempPaths());
         // The WPF dispatcher exists only inside a running Application; the flows are the same with a synchronous one.
         builder.Services.Replace(ServiceDescriptor.Singleton<IUiDispatcher>(new ImmediateDispatcher()));
         builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));

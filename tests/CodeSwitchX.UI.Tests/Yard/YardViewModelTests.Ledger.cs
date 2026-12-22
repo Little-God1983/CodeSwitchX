@@ -21,6 +21,8 @@ public partial class YardViewModelTests
 
         public IReadOnlyList<ChatLedgerEntry> Entries => [.. _entries.Values];
 
+        public IReadOnlyList<ChatLedgerEntry> InTheMaking => [];
+
         public Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct) => Task.FromResult(Of(sessionId));
 
         public event Action<ChatLedgerEntry>? Changed;

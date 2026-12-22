@@ -92,9 +92,10 @@ public interface IYardActions
 
     /// <summary>
     /// What is new for the user (#243): the news not read yet in every window's Raven chat, muted ones too, the chat
-    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; and what waits
-    /// for the user. Facts only, never what a chat said. What it gives counts as read once the answer of the brain that
-    /// asked is heard, or at once when that is only written.
+    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; and the cards that
+    /// wait for the user. The facts, and what came of a turn that ended, as the chat ledger's teller worded it (#487); never what
+    /// a chat said. What it gives counts as read once the answer of the brain that asked is heard, or at once when that is only
+    /// written.
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that
     /// is no Raven chat, whose answer nothing counts as read by (#254).</param>

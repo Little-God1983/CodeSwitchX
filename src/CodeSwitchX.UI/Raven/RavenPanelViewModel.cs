@@ -30,7 +30,8 @@ namespace CodeSwitchX.UI.Raven;
 /// Raven at once and stops a digest; a new question (spoken or typed) takes the floor: the answer is interrupted, and
 /// nothing of it is said later. A press that brings no question (a cough, a mis-tap) leaves the answer to be written.
 /// News waits until the floor is free, then all of it is told at once, worded by a brain of its own that has no tools:
-/// what other chats said never reaches the brain that acts.
+/// what other chats said never reaches a brain that acts. What came of their turns does, in the line the chat ledger's
+/// teller, another brain without tools, made of each (<see cref="Briefing"/>, #487).
 /// </remarks>
 public sealed partial class RavenPanelViewModel : ObservableObject
 {
@@ -108,11 +109,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
     /// <summary>
     /// The chat news the user was given (a card written, a digest told), in facts only (workspace, title, what happened),
-    /// for the brain that acts to know with the user's next question. Never what the chats said. An item goes once the
-    /// brain has it, or once it is older than <see cref="ToldNewsLifetime"/> (UI thread). A card's or news line's fact goes
-    /// to the brain of its own window's chat only (For, #137), with that chat's next question: another window's brain would
-    /// take it for its own window's. A window chat asks its tools about other windows. What became of an allow a brain
-    /// proposed goes to that brain only too.
+    /// for the brain that acts to know with the user's next question. Never what the chats said; what came of their turns the
+    /// briefing before it says (<see cref="Briefing"/>, #487). An item goes once the brain has it, or once it is older than
+    /// <see cref="ToldNewsLifetime"/> (UI thread). A card's or news line's fact goes to the brain of its own window's chat
+    /// only (For, #137), with that chat's next question: another window's brain would take it for its own window's. A window
+    /// chat asks its tools about other windows. What became of an allow a brain proposed goes to that brain only too.
     /// </summary>
     private readonly List<ToldFact> _toldNews = [];
 
@@ -123,7 +124,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// </summary>
     private void Tell(string fact, RavenChat chat, DateTimeOffset? at = null)
     {
-        if (chat.WorkspaceId is null && _summarizer is not null)
+        if (chat.WorkspaceId is null && HasOverview)
         {
             return;
         }
@@ -149,8 +150,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     public const string SummarizerKey = "raven-summarizer";
 
     /// <summary>
-    /// Words the line chat 0 knows a window's chat by (#124). It reads that chat's words and cards and has no tools; chat 0's
-    /// brain gets the line only. Null: chat 0 is given what every chat is, the news facts.
+    /// Words the line chat 0 knows a window's chat by when there is no ledger to brief it from (#124). It reads that chat's
+    /// words and cards and has no tools; chat 0's brain gets the line only. Null with a ledger (#487), and with one brain for
+    /// every chat.
     /// </summary>
     private readonly IConductorBrain? _summarizer;
 
@@ -180,6 +182,18 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// turns up without it, is left the remark on the other waiting chats. Null in tests of the teller's own wording.
     /// </summary>
     private readonly IChatLedger? _ledger;
+
+    /// <summary>
+    /// The ledger every question is briefed from (#487), chat 0's on every window and a window chat's on its own. Null without
+    /// one, and with one brain for every chat, which is told the news facts of every window as before.
+    /// </summary>
+    private IChatLedger? BriefedFrom => _brains is null ? null : _ledger;
+
+    /// <summary>
+    /// Chat 0 is the overview: it has a brain of its own, briefed on every window from the ledger, or without one given each
+    /// window's chat by its summary. Otherwise it is told what every chat is.
+    /// </summary>
+    private bool HasOverview => BriefedFrom is not null || _summarizer is not null;
 
     /// <summary>
     /// How long a telling waits for its chats' entries in the ledger (#486), counted from its start: that of a turn that has just
@@ -402,7 +416,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         _vocabulary = vocabulary;
         _brain = brain;
         _brains = brains;
-        _summarizer = brains is null ? null : summarizer; // with one brain for every chat there is no overview to keep
+        // With one brain for every chat there is no overview to keep; with a ledger chat 0 is briefed from that, and no summary
+        // is made or waited for (#487).
+        _summarizer = brains is null || ledger is not null ? null : summarizer;
         _voice = voice;
         _tts = speech;
         _dispatcher = dispatcher;
@@ -2619,29 +2635,31 @@ public sealed partial class RavenPanelViewModel : ObservableObject
                 return; // a later question took it along: the floor is only taken by a question, which merges one not sent
             }
 
-            var brain = BrainOf(question.Chat);
-            // Chat 0 is told how busy each window is, from the Yard as it is now (#136): a window never talked about has no
-            // summary. Read alongside the wait for summaries, not after it.
-            var reading = IsOverview(brain) ? BusyWindowsAsync() : null;
-            if (IsOverview(brain) && !_summaries.IsCompleted)
+            // Every question is briefed on what the chats do now, as the Yard shows it (#487). Without a ledger only chat 0 is told
+            // how busy each window is (#136): a window never talked about has no summary. Read alongside the wait for summaries,
+            // not after it.
+            var reads = BriefedFrom is not null || IsOverview(BrainOf(question.Chat));
+            var reading = reads ? ChatsNowAsync() : null;
+            if (reads && !_summaries.IsCompleted)
             {
                 var waitedFrom = _time.GetTimestamp();
                 await Task.WhenAny(_summaries, Task.Delay(SummaryWait, _time));
                 if (_time.GetElapsedTime(waitedFrom) > TimeSpan.FromSeconds(1))
                 {
-                    reading = BusyWindowsAsync(); // waited long for a summary: the Yard as it is now, not as it was
+                    reading = ChatsNowAsync(); // waited long for a summary: the Yard as it is now, not as it was
                 }
             }
 
-            var busy = reading is null ? null : await reading;
+            var chats = reading is null ? null : await reading;
             if (question.Merged)
             {
                 return; // words said meanwhile took it along
             }
 
+            var brain = BrainOf(question.Chat); // now, not before the Yard was read: a window gone meanwhile took its brain along
             asked.Value = _time.GetUtcNow();
             var before = Log.Count == 0 ? null : Log[^1];
-            await StreamAnswerAsync(brain, WithToldNews(question, brain, busy), spoken, floor, question.Chat, question, whole: whole);
+            await StreamAnswerAsync(brain, WithToldNews(question, brain, chats), spoken, floor, question.Chat, question, whole: whole);
             whole.Value &= !floor.IsCancellationRequested;
 
             // Its answer ended on a question ("chat 3 or chat 5?"): the user's next words may answer it, even "chat three".
@@ -4498,36 +4516,65 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// </summary>
     private static string Fact(ChatNewsLine line) => $"{line.Workspace}, chat \"{line.Title}\" (chat id {line.SessionId}): {line.What}";
 
+    /// <summary>
+    /// The line's fact as whats_new gives it (#487): with what came of that turn and what it asks, when the ledger has it. Of a
+    /// chat that has ended a turn since, the ledger has the later one's, which is not what this line is of.
+    /// </summary>
+    private string FactWithOutcome(ChatNewsLine line) =>
+        Fact(line) + (BriefedFrom?.Of(line.SessionId) is { Said: { Length: > 0 } said } entry && entry.At == line.At ? $": {said}" : "");
+
     /// <summary>One line of news as the window's summarizer reads it: no id, which it is told never to use (#275).</summary>
     private static string SummaryFact(ChatNewsLine line) => $"{line.Workspace}, chat \"{line.Title}\": {line.What}";
 
     /// <summary>
-    /// The question as it goes to the brain that acts: after the chat news the user was given since its last question,
-    /// so "open the one that needs me" works. The news older than <see cref="ToldNewsLifetime"/> is dropped; what goes
-    /// along is kept until the brain has it, so a question merged into the next or failed before it went loses none.
+    /// The question as it goes to the brain that acts: after its briefing (#487) and the chat news the user was given since
+    /// its last question, so "open the one that needs me" works. The news older than <see cref="ToldNewsLifetime"/> is
+    /// dropped; what goes along is kept until the brain has it, so a question merged into the next or failed before it went
+    /// loses none.
     /// </summary>
-    private string WithToldNews(Question question, IConductorBrain brain, IReadOnlyDictionary<Guid, Busy>? busy)
+    /// <param name="chats">The Yard's chats now; null when they could not be read, or the question goes without them.</param>
+    private string WithToldNews(Question question, IConductorBrain brain, IReadOnlyList<YardChat>? chats)
     {
-        var notes = NotesFor(question.Chat); // before all the rest
+        var notes = NotesFor(question.Chat); // before all the rest: the user's standing word, then what goes on now (the briefing)
         var now = _time.GetUtcNow();
         _toldNews.RemoveAll(t => now - t.At > ToldNewsLifetime);
         if (IsOverview(brain))
         {
-            // Chat 0 is the overview: it is given each window's chat by its summary, and no fact of a card or a chat's news.
+            // Chat 0 is the overview: it is given what every window's chats did, or each window's chat by its summary, and no
+            // fact of a card or a chat's news.
             question.Told = [];
-            return notes + Overview(busy) + question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
+            return notes + (BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now) : Overview(chats))
+                + question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
         }
 
-        // A window's facts go to its chat. Without a summarizer chat 0 is no overview: it is told every listed window's facts,
-        // as before #124 (one brain for every chat is that case too). What became of an allow goes to its proposer alone.
+        // A window's facts go to its chat. When chat 0 is no overview, it is told every listed window's facts, as before #124
+        // (one brain for every chat is that case too). What became of an allow goes to its proposer alone.
         var window = question.Chat.WorkspaceId;
-        var all = _summarizer is null && brain == _brain;
+        var all = !HasOverview && brain == _brain;
         question.Told = [.. _toldNews.Where(t => !t.ToldTo.Contains(brain) && (t.Proposer is { } proposer ? proposer == brain
             : t.Window == window || (all && (t.Window is null || Chats.Any(c => c.WorkspaceId == t.Window)))))];
         var text = question.Earlier + WhereTheUserIs(question.Chat, brain, always: question.Earlier.Length > 0) + question.Text;
-        return notes + (question.Told.Count == 0
+        return notes + BriefingOf(window, chats, now) + (question.Told.Count == 0
             ? text
             : "[Chat news the user was given since their last question: " + string.Join("; ", question.Told.Select(t => t.Fact)) + ".]\n" + text);
+    }
+
+    /// <summary>The windows with their Raven chats, as a briefing names them.</summary>
+    private List<Briefing.Window> BriefedWindows() =>
+        [.. Chats.Where(c => c.WorkspaceId is not null).Select(c => new Briefing.Window(c.Number, c.Name, c.WorkspaceId!.Value, WaitingIn(c)))];
+
+    /// <summary>The briefing of a window chat's question; none without a ledger to brief it from.</summary>
+    private string BriefingOf(Guid? window, IReadOnlyList<YardChat>? chats, DateTimeOffset now)
+    {
+        if (BriefedFrom is not { } ledger)
+        {
+            return "";
+        }
+
+        var windows = BriefedWindows();
+        return windows.FirstOrDefault(w => w.WorkspaceId == window) is { } own
+            ? Briefing.ForWindow(own, windows, chats, EntriesNow(ledger), now)
+            : "";
     }
 
     /// <summary>
@@ -4573,12 +4620,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     }
 
     /// <summary>
-    /// What chat 0 is told of the window chats with each question: each one's number, name, the cards waiting in it, and
-    /// its summary. Never the chat's words or a card's text: those reach the summarizer only.
+    /// The entries a briefing is made from, one a chat. That of a turn which has just ended is in the making for some seconds, and until then
+    /// the ledger has the turn before's: told as the chat's last, it would say the chat asks what the user has answered since. Such a turn is
+    /// told as ended, with nothing of what came of it, and the one before it not at all: a question waits for no entry.
     /// </summary>
-    /// <param name="busy">Each window's chats from the Yard; null when it could not be read: then said once, not per window.</param>
-    private string Overview(IReadOnlyDictionary<Guid, Busy>? busy)
+    private static IReadOnlyList<ChatLedgerEntry> EntriesNow(IChatLedger ledger) =>
+        // The ones in the making first, and read first: an entry made in between is in both, and is told with the next question.
+        [.. ledger.InTheMaking.Concat(ledger.Entries).DistinctBy(e => e.SessionId)];
+
+    /// <summary>
+    /// What chat 0 is told of the window chats with each question when there is no ledger to brief it from: each one's number,
+    /// name, the cards waiting in it, and its summary. Never the chat's words or a card's text: those reach the summarizer only.
+    /// </summary>
+    /// <param name="chats">The Yard's chats now; null when it could not be read: then said once, not per window.</param>
+    private string Overview(IReadOnlyList<YardChat>? chats)
     {
+        var busy = chats is null ? null : BusyWindows(chats);
         List<string> lines = [];
         List<string> quiet = [];
         foreach (var chat in Chats.Where(c => c.WorkspaceId is not null))
@@ -4634,11 +4691,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <param name="Waiting">The ids of the chats that wait on the user.</param>
     internal readonly record struct Busy(int Working, IReadOnlyList<string> Waiting);
 
-    /// <summary>How long chat 0's question waits for the Yard's chats before it goes without their counts.</summary>
-    private static readonly TimeSpan BusyWait = TimeSpan.FromSeconds(2);
+    /// <summary>Each window's working and waiting chats.</summary>
+    private static Dictionary<Guid, Busy> BusyWindows(IReadOnlyList<YardChat> chats) => chats.GroupBy(c => c.WorkspaceId).ToDictionary(g => g.Key,
+        g => new Busy(g.Count(c => c.State is SessionState.Working or SessionState.Starting), [.. g.Where(c => c.NeedsYou).Select(c => c.Id)]));
 
-    /// <summary>Each window's working and waiting chats, as the Yard shows them now; null when it cannot say. Never faults.</summary>
-    private async Task<IReadOnlyDictionary<Guid, Busy>?> BusyWindowsAsync()
+    /// <summary>How long a question waits for the Yard's chats before it goes without them.</summary>
+    private static readonly TimeSpan YardWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>The chats as the Yard shows them now; null when it cannot say in time. Never faults.</summary>
+    private async Task<IReadOnlyList<YardChat>?> ChatsNowAsync()
     {
         if (_yard is null)
         {
@@ -4647,21 +4708,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
         try
         {
-            using var wait = new CancellationTokenSource(BusyWait, _time);
-            // The token bounds the wait itself too: a Yard that does not watch it must not hold chat 0's question.
-            var chats = await _yard.ChatsAsync(wait.Token).WaitAsync(wait.Token);
-            return chats.GroupBy(c => c.WorkspaceId).ToDictionary(g => g.Key, g => new Busy(
-                g.Count(c => c.State is SessionState.Working or SessionState.Starting), [.. g.Where(c => c.NeedsYou).Select(c => c.Id)]));
+            using var wait = new CancellationTokenSource(YardWait, _time);
+            // The token bounds the wait itself too: a Yard that does not watch it must not hold the question.
+            return await _yard.ChatsAsync(wait.Token).WaitAsync(wait.Token);
         }
         catch (Exception ex)
         {
-            _logger.LogInformation(ex, "Chat 0 goes without the windows' chat counts");
+            _logger.LogInformation(ex, "Raven's question goes without what the chats do now");
             return null;
         }
     }
 
-    /// <summary>Chat 0's brain, the overview, when there is one: with no summarizer chat 0 is told what every chat is.</summary>
-    private bool IsOverview(IConductorBrain brain) => _summarizer is not null && brain == _brain;
+    /// <summary>Chat 0's brain, when chat 0 is the overview (<see cref="HasOverview"/>).</summary>
+    private bool IsOverview(IConductorBrain brain) => HasOverview && brain == _brain;
 
     /// <summary>The cards that wait for an answer in the chat.</summary>
     private int WaitingIn(RavenChat chat) => _askCards.Values.Count(c => c.IsOpen && c.ShownIn == chat);
@@ -6224,14 +6283,21 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
 
-    /// <summary>What whats_new says when nothing is new and nothing waits (#243).</summary>
-    internal const string NothingNewLine = "Nothing new: no news the user has not read, and nothing waits for them.";
+    /// <summary>What whats_new says when nothing is new and no card waits (#243).</summary>
+    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits." + AsksAreInTheBriefing;
+
+    /// <summary>
+    /// Goes with every "nothing new" (#487): whats_new knows of news and cards. A chat that ended its turn on a question has no card, and once its
+    /// news is read no news either, but it waits for the user all the same; that nothing does was said beside a briefing which held the question.
+    /// </summary>
+    private const string AsksAreInTheBriefing = " What chats asked at the end of their turns is in the briefing.";
 
     /// <summary>
     /// "What's new?" asked of the brain (whats_new, #243): the news lines not read yet in every window's chat, muted ones too,
-    /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then what waits for
-    /// the user. Facts only, never what a chat said: the brain acts. The lines count as read once the answer that tells them
-    /// is heard to its end, or at once when it is only written. UI thread.
+    /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then the cards that wait
+    /// for the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
+    /// the brain acts. The lines count as read once the answer that tells them is heard to its end, or at once when it is only
+    /// written. UI thread.
     /// </summary>
     public string WhatsNewForBrain(string? askedIn, int? number)
     {
@@ -6259,7 +6325,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
             foreach (var (entry, lines) in news)
             {
                 // A warning's text may carry another session's words: only that there is one (#243).
-                foreach (var line in lines?.Select(Fact) ?? ["a warning, in the panel"])
+                foreach (var line in lines?.Select(FactWithOutcome) ?? ["a warning, in the panel"])
                 {
                     text.Append("- ").Append(line).Append('\n');
                 }
@@ -6279,7 +6345,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
         if (text.Length == 0)
         {
-            return number is { } only ? $"Nothing new in chat {only}: no news there the user has not read, and nothing waits there." : NothingNewLine;
+            return number is { } only
+                ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there.{AsksAreInTheBriefing}"
+                : NothingNewLine;
         }
 
         // Counted read with the answer of the brain that asked: told in another brain's turn, it would be read unheard.

@@ -27,4 +27,21 @@ public static class TextCut
 
         return text[..keep].TrimEnd() + suffix;
     }
+
+    /// <summary>
+    /// <paramref name="text"/> as it is when it has at most <paramref name="max"/> characters; otherwise the whole words that fit, with "…" after
+    /// them: "keep the old…". Where the words before a long one (a path, a link) are less than half of that, it is cut like any text
+    /// (<see cref="Cut"/>): little would be left.
+    /// </summary>
+    public static string CutAtWord(string text, int max)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 2);
+        if (text.Length <= max)
+        {
+            return text;
+        }
+
+        var space = text.LastIndexOf(' ', max - 1); // the one right after what fits too: that ends with a whole word then
+        return space > max / 2 ? text[..space].TrimEnd() + "…" : Cut(text, max);
+    }
 }

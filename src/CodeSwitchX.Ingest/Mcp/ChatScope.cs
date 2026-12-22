@@ -6,7 +6,8 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// <summary>
 /// The Raven chat a tool call comes from: a window's chat names its workspace in <see cref="YardMcp.ChatHeader"/>, and
 /// the tools act on that window when the brain names no other. Chat 0, the Yard, is the overview (#124): no window in
-/// particular, and it knows the window chats by their summaries only, so it is shown no card's text and answers none.
+/// particular, and briefed on what every window's chats did but not on what their cards ask (#487), so it is shown no card's
+/// text and answers none.
 /// </summary>
 /// <param name="Overview">Chat 0's: cards are named, not read, and are answered in their window's chat.</param>
 /// <param name="Unknown">A chat header was sent that names no Raven chat: it acts on no window, and is refused what acts (#193).</param>

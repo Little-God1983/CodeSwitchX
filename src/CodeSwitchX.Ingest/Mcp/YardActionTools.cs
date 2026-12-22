@@ -638,7 +638,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return (await NamedChatAsync(said, open: false, ct).ConfigureAwait(false)).Number ?? throw new McpException(activity);
     }
 
-    /// <summary>Chat 0 knows the windows' chats by their summaries only: a card is answered in its window's chat, which reads it out.</summary>
+    /// <summary>Chat 0 knows how many cards wait in a window, and never what they ask: a card is answered in its window's chat, which reads it out.</summary>
     private void NotFromTheOverview()
     {
         if (scope?.Overview == true)

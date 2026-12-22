@@ -365,8 +365,11 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
     /// <summary>The teller and the summarizers: no tools, no MCP server, no conversation kept.</summary>
     private bool Toolless => _role is BrainRole.Teller or BrainRole.Summarizer or BrainRole.ChatSummarizer or BrainRole.Recapper;
 
-    /// <summary>The model set for its role: chat 0 and the summaries run on the overview's, a small fast one.</summary>
-    private string ModelSet => _role is BrainRole.Overview or BrainRole.Summarizer or BrainRole.ChatSummarizer or BrainRole.Recapper ? _settings.OverviewModel : _settings.Model;
+    /// <summary>
+    /// The model of its role: the brains that answer the user run on the ones set for them; the tellers and summarizers on a small one,
+    /// whatever is set (#487).
+    /// </summary>
+    private string ModelSet => Toolless ? BrainSettings.SmallModel : _role == BrainRole.Overview ? _settings.OverviewModel : _settings.Model;
 
     /// <summary>
     /// What its tool calls send as <see cref="YardMcp.ChatHeader"/>: a window's chat names its window, chat 0 itself the

@@ -44,11 +44,12 @@ public static partial class TranscriptLastReply
             return null;
         }
 
-        var asked = reply.PromptLine is { } line && TranscriptDigest.RequestOf(line) is { } request ? Begin(request, AskedChars) : null;
+        var (request, sender) = reply.PromptLine is { } line ? TranscriptDigest.RequestOf(line) : default;
+        var asked = request is null ? null : Begin(request, AskedChars);
         var at = TranscriptDigest.TimeOf(reply.Line);
         return reply.Said.Length <= WholeChars
-            ? new LastTurn(asked, reply.Said, null, at)
-            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars), at);
+            ? new LastTurn(asked, reply.Said, null, at, sender)
+            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars), at, sender);
     }
 
     /// <summary>
@@ -338,4 +339,9 @@ public static partial class TranscriptLastReply
 /// When the reply's line was written; null for a line without a time. A reply from before the chat's turn began is the turn before
 /// it: the transcript does not have this one's yet (#486).
 /// </param>
-public sealed record LastTurn(string? Asked, string Start, string? End, DateTimeOffset? At = null);
+/// <param name="AskedBy">
+/// Who asked, when it was not the user (#487): the messaging socket of the session whose message the prompt was
+/// (<see cref="CrossSessionMessage.SenderOf"/>), another chat or a brain of Raven's (<see cref="Hooks.RavenMessages.FromRaven"/>). Its name
+/// is no use: a chat in a folder named raven has one like a brain's.
+/// </param>
+public sealed record LastTurn(string? Asked, string Start, string? End, DateTimeOffset? At = null, string? AskedBy = null);

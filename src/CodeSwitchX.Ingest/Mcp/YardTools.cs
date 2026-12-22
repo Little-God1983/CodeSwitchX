@@ -227,7 +227,7 @@ public sealed record ChatView(string Id, string Title, string Workspace, int Wor
 public sealed record ChatDetailView(string Id, string Title, string Workspace, int WorkspaceNumber, string State, string For, DateTimeOffset Since, string? Model,
     string? LastTool, string Context, string? LastNotification, string? Folder, bool StartedByRaven, string? SendTo, string? Asks = null)
 {
-    /// <param name="overview">For chat 0: without the last notification, what the chat said, as chat 0 knows a window's chats by its summary only.</param>
+    /// <param name="overview">For chat 0: without the last notification, which can tell what a card asks: chat 0 is shown no card's text.</param>
     internal static ChatDetailView Of(YardChat chat, string? asks = null, bool overview = false) => new(
         chat.Id, chat.Title, chat.Workspace, chat.WorkspaceNumber, YardTools.StateText(chat), chat.StateFor, chat.StateSince, chat.Model, chat.LastTool,
         YardTools.Percent(chat.ContextFill), overview ? null : chat.LastNotification, chat.Cwd, chat.Voice, chat.SendName, asks);

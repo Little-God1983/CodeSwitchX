@@ -67,9 +67,22 @@ public sealed class YardDirectory : IYardDirectory
                 var snapshot = _sessionOf(r.Row.Id);
                 return new YardChat(r.Row.Id, r.Row.Title, r.Workspace.Id, r.Workspace.Name, r.Row.State, r.Row.NeedsYou, r.Row.StateSince,
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
-                    _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true);
+                    _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
+                    LastUsedAt(snapshot), snapshot?.TurnFailed == true);
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// The later of the chat's last use, as its hooks told it, and its last request that was a use, as its transcript did in this run
+    /// (<see cref="YardChat.LastUsedAt"/>): a turn taken while the app was closed is told by its transcript alone. Its very last request can be a
+    /// keep-alive ping's (#386), and after a restart of the app nothing says whether it was: <see cref="SessionSnapshot.LastUseRequestAt"/> leaves
+    /// both out.
+    /// </summary>
+    private static DateTimeOffset? LastUsedAt(SessionSnapshot? chat)
+    {
+        var request = chat?.LastUseRequestAt;
+        return request is null || chat!.LastUseAt > request ? chat?.LastUseAt : request;
     }
 
     /// <summary>

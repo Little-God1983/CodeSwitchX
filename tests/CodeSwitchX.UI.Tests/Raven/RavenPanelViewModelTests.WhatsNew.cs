@@ -118,12 +118,14 @@ public sealed partial class RavenPanelViewModelTests
         said.ShouldNotContain("Task c");
     }
 
+    // It knows of news and cards: what a chat asked at the end of its turn has no card, and is in the briefing (#487)
     [WpfFact]
-    public async Task Whats_new_with_nothing_new_and_nothing_waiting_says_so()
+    public async Task Whats_new_with_nothing_new_and_no_card_waiting_says_so_and_no_more()
     {
         var (vm, _) = await TrafficVmAsync();
 
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldBe(RavenPanelViewModel.NothingNewLine);
+        vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldBe(
+            "Nothing new: no news the user has not read, and no card waits. What chats asked at the end of their turns is in the briefing.");
     }
 
     [WpfFact]
@@ -258,7 +260,8 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _) = await TrafficVmAsync();
 
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, 2).ShouldStartWith("Nothing new in chat 2");
+        vm.WhatsNewForBrain(YardMcp.OverviewChat, 2).ShouldBe("Nothing new in chat 2: no news there the user has not read, and no card waits there. "
+            + "What chats asked at the end of their turns is in the briefing.");
     }
 
     [WpfFact]

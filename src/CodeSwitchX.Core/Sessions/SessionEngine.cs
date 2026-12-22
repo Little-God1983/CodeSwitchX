@@ -995,6 +995,8 @@ public sealed class SessionEngine : IDisposable
             // Sub-agent transcripts carry usage for their own model and no Model; the parent's context bar keeps the parent's.
             var model = u.Model ?? s.Model;
             var lastEvent = u.LastActivityAt is { } activity && activity > s.LastEventAt ? activity : s.LastEventAt;
+            // One not known before: lines read late, or a transcript read from its beginning again, tell old ones.
+            var newRequest = u.LastRequestAt is { } request && (s.LastRequestAt is not { } known || request > known) ? request : (DateTimeOffset?)null;
             Commit(previous, s with
             {
                 State = state,
@@ -1006,7 +1008,10 @@ public sealed class SessionEngine : IDisposable
                 Model = model,
                 Title = s.TitleLocked ? s.Title : u.Title ?? s.Title,
                 LatestContext = u.LatestContext ?? s.LatestContext,
-                LastRequestAt = u.LastRequestAt is { } request && (s.LastRequestAt is not { } known || request > known) ? request : s.LastRequestAt,
+                LastRequestAt = newRequest ?? s.LastRequestAt,
+                // By the snapshot before, not KeepAliveGoesOn (#487): a ping's lines are read after its Stop, which with a job open is the
+                // last to say that the turn was a ping's.
+                LastUseRequestAt = s.KeepAliveTurn ? s.LastUseRequestAt : newRequest ?? s.LastUseRequestAt,
                 // The step that asked has its result once the waiting agent replied after it: no sweep may take the quiet that
                 // follows for that step still waiting (#401).
                 AwaitingToolResult = !u.Interrupted && !answeredByLines && (u.PendingToolUse ?? s.AwaitingToolResult),

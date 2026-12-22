@@ -57,6 +57,31 @@ public sealed class ChatModelsTests
         (ChatModels.AliasNamed(said, Aliases)?.Name).ShouldBe(name);
     }
 
+    [Theory]
+    [InlineData("Haiku 4.5", "claude-haiku-4-5-20251001")]
+    [InlineData("claude-haiku-4-5", "claude-haiku-4-5-20251001")]
+    [InlineData("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001")]
+    [InlineData("sonnet 5.6", "claude-sonnet-5-6")]
+    [InlineData("Haiku", null)]
+    [InlineData("Haiku 5.5", null)]
+    [InlineData("", null)]
+    public void A_listed_model_is_named_with_its_version_or_by_its_id_with_or_without_its_date(string said, string? id)
+    {
+        ChatModels.ModelNamed(said, ["claude-sonnet-5-6", "claude-haiku-4-5-20251001"]).ShouldBe(id);
+    }
+
+    [Theory]
+    [InlineData("Sonnet", "claude-sonnet-5-6")]
+    [InlineData("haiku.", "claude-haiku-4-5-20251001")]
+    [InlineData("Sonnet 5.6", null)]
+    [InlineData("claude-sonnet-5-6", null)]
+    [InlineData("Opus", null)]
+    [InlineData("", null)]
+    public void A_listed_model_is_named_by_its_family_said_by_itself(string said, string? id)
+    {
+        ChatModels.FamilyNamed(said, ["claude-sonnet-5-6", "claude-haiku-4-5-20251001"]).ShouldBe(id);
+    }
+
     [Fact]
     public void The_table_is_read_one_alias_a_line_and_lines_of_another_shape_are_left_out()
     {

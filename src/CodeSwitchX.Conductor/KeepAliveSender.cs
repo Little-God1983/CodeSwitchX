@@ -36,7 +36,7 @@ public sealed class KeepAliveSender(IChatClient claude, string folder, ILogger<K
     {
         Isolation = ClaudeIsolation.UserSettingsNoHooks,
         DefaultSystemPrompt = SystemPrompt,
-        DefaultModel = BrainSettings.DefaultModel, // the cheapest: passing a message on needs no more
+        DefaultModel = BrainSettings.SmallModel, // the cheapest: passing a message on needs no more
         KeepApiKeyEnvironment = true,
         PersistSessions = false,
         WallClockTimeout = Limit,
