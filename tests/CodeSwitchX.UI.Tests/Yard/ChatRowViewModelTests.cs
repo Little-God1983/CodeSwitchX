@@ -1,11 +1,13 @@
 using System.Globalization;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CodeSwitchX.UI.Tests.Yard;
 
@@ -91,6 +93,40 @@ public class ChatRowViewModelTests
 
         row.LastTurnAt.ShouldBe(began);
     }
+
+    /// <summary>The tip of an entry of the chat's, at noon UTC where the clocks are two hours ahead.</summary>
+    private static string? Tip(DateTimeOffset at, LedgerKind kind = LedgerKind.Finished, string? asked = null, string? outcome = null, string? ask = null)
+    {
+        var time = new FakeTimeProvider(Now);
+        time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Plus two", TimeSpan.FromHours(2), "Plus two", "Plus two"));
+        return ChatRowViewModel.LastTurnTipOf(new ChatLedgerEntry("s1", Guid.NewGuid(), kind, at, asked, outcome, ask), time);
+    }
+
+    private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
+
+    /// <summary>#486: what the title's tooltip says of the chat's last turn.</summary>
+    [Fact]
+    public void The_last_turn_is_told_by_what_it_was_asked_what_came_of_it_and_what_it_asks()
+    {
+        Tip(Now.AddMinutes(-115), asked: "add a retry to the upload", outcome: "the retry backs off and the tests pass", ask: "it asks whether to merge PR 12")
+            .ShouldBe(Lines("Asked: add a retry to the upload", "Finished 12:05: the retry backs off and the tests pass", "It asks whether to merge PR 12"));
+    }
+
+    [Fact]
+    public void What_is_not_known_of_the_last_turn_has_no_line()
+    {
+        Tip(Now, outcome: "the PR is merged").ShouldBe("Finished 14:00: the PR is merged");
+        Tip(Now, asked: "run the tests").ShouldBe(Lines("Asked: run the tests", "Finished 14:00."));
+        Tip(Now, LedgerKind.Failed, ask: "it needs you to log in").ShouldBe(Lines("Failed 14:00.", "It needs you to log in"));
+        Tip(Now, LedgerKind.Stopped, asked: "write the docs").ShouldBe(Lines("Asked: write the docs", "Stopped 14:00."));
+        ChatRowViewModel.LastTurnTipOf(null, TimeProvider.System).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(-13, "01:00")] // still today where the user is, though yesterday in UTC
+    [InlineData(-15, "22 Sep 23:00")]
+    [InlineData(-24 * 21, "2 Sep 14:00")]
+    public void A_last_turn_that_did_not_end_today_is_told_with_its_day(int hours, string when) => Tip(Now.AddHours(hours)).ShouldBe($"Finished {when}.");
 
     private static SessionSnapshot Idle(DateTimeOffset? lastRequest = null) => new()
     {

@@ -1,12 +1,15 @@
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
+using CodeSwitchX.UI.Yard;
 using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -104,6 +107,28 @@ public class AppHostTests
         });
 
         tabs.Received().TabOf("s1");
+    }
+
+    /// <summary>
+    /// #486: the Yard and the Raven panel take the ledger as an optional parameter, so without its registration the rows would silently
+    /// say nothing of a chat's last turn, and the news would ask the teller again.
+    /// </summary>
+    [Fact]
+    public void The_app_keeps_the_chat_ledger_and_its_Yard_reads_it()
+    {
+        using (var host = Builder().Build())
+        {
+            host.Services.GetRequiredService<IChatLedger>().ShouldBeOfType<ChatLedger>();
+        }
+
+        var ledger = Substitute.For<IChatLedger>();
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(ledger));
+        using var replaced = builder.Build();
+
+        replaced.Services.GetRequiredService<YardViewModel>().LastTurnTipOf("s1");
+
+        ledger.Received().Of("s1");
     }
 
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>

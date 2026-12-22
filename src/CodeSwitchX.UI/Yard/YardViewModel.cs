@@ -8,6 +8,7 @@ using CodeSwitchX.Core.Paths;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Hosting;
 using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Telemetry;
@@ -50,6 +51,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>What the Comfy registry holds of the ComfyUI packs on the tiles (#481).</summary>
     private readonly ComfyRegistryActivity? _comfy;
     private ITimer? _comfyTimer;
+
+    /// <summary>What every chat's last turn came to (#486); null where the rows say nothing of it.</summary>
+    private readonly IChatLedger? _ledger;
 
     /// <summary>What runs for each line (#441): the Yard's jobs and its reads of GitHub.</summary>
     private readonly YardBusyLines _busyLines;
@@ -312,8 +316,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null, GitHubActivity? gitHub = null,
         GitHubReader? gitHubReader = null, GitHubBrowsers? gitHubBrowsers = null, ITextClipboard? clipboard = null, IChatRowMenu? rowMenu = null,
         GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null,
-        ComfyRegistryActivity? comfy = null)
+        ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null)
     {
+        _ledger = ledger;
         RowMenu = rowMenu;
         StableBuilds = stableBuilds ?? new StableBuildLauncher();
         Dialogs = dialogs ?? new YardDialogs();
@@ -400,6 +405,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _subscriptions.Add(_bus.Subscribe<WorkspaceRegistered>(m => _ui.Post(() => AddTile(m.Workspace))));
         _subscriptions.Add(_bus.Subscribe<WorkspaceUnregistered>(m => _ui.Post(() => RemoveTile(m.WorkspaceId))));
         _subscriptions.Add(_bus.Subscribe<HostStateChanged>(m => _ui.Post(() => Apply(m))));
+        if (_ledger is not null)
+        {
+            _ledger.Changed += OnLedgerChanged; // before a row is made: it takes the entry there is then, and is told of a later one
+        }
+
         foreach (var snapshot in _engine.Snapshots)
         {
             Apply(snapshot);
@@ -481,6 +491,43 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         foreach (var row in Tiles.SelectMany(t => t.Chats).Where(c => c.SessionId == sessionId))
         {
             row.VoiceLabel = label;
+        }
+    }
+
+    /// <summary>What the chat's row says of its last turn (#486), null for a chat the ledger knows nothing of: a row gets it as it is made.</summary>
+    internal string? LastTurnTipOf(string sessionId) => ChatRowViewModel.LastTurnTipOf(_ledger?.Of(sessionId), _time);
+
+    /// <summary>Raised on any thread.</summary>
+    private void OnLedgerChanged(ChatLedgerEntry entry) => _ui.Post(() => ShowLastTurn(entry));
+
+    /// <summary>
+    /// The chat's row, on whichever tile it is, says what its last turn came to. As the ledger has it now: an entry read from the
+    /// database may be announced after the one of a turn that ended meanwhile.
+    /// </summary>
+    private void ShowLastTurn(ChatLedgerEntry entry)
+    {
+        foreach (var row in Tiles.SelectMany(t => t.Chats).Where(c => c.SessionId == entry.SessionId))
+        {
+            row.LastTurnTip = LastTurnTipOf(entry.SessionId);
+        }
+    }
+
+    /// <summary>The local day the rows' last turns were last worded for (UI thread).</summary>
+    private DateTime _tipsDay;
+
+    /// <summary>A turn that ended today is told by its time alone: once the day is over, every row's is worded with its day.</summary>
+    private void ShowLastTurnsOfNewDay()
+    {
+        var today = _time.GetLocalNow().Date;
+        if (today == _tipsDay)
+        {
+            return;
+        }
+
+        _tipsDay = today;
+        foreach (var row in Tiles.SelectMany(t => t.Chats))
+        {
+            row.LastTurnTip = LastTurnTipOf(row.SessionId);
         }
     }
 
@@ -706,6 +753,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
         // A hook-fed chat proves the hooks work wherever it is shown, including on no tile; so does the installer.
         HooksInferredOnly = !HooksInstalled && Tiles.Any(t => t.HasInferredChats) && !_engine.Snapshots.Any(s => !s.Inferred && SessionStateMachine.IsLive(s.State));
+        ShowLastTurnsOfNewDay();
         Resort(); // a tile leaves Now & today a day after its last use
     }
 
@@ -1860,6 +1908,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         if (tile?.Chats.FirstOrDefault(c => c.SessionId == snapshot.SessionId) is { } row)
         {
             row.VoiceLabel = _voiceLabels.GetValueOrDefault(snapshot.SessionId);
+            row.LastTurnTip = LastTurnTipOf(snapshot.SessionId);
         }
 
         Resort();
@@ -2055,6 +2104,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         if (_comfy is not null)
         {
             _comfy.Changed -= OnComfyChanged;
+        }
+
+        if (_ledger is not null)
+        {
+            _ledger.Changed -= OnLedgerChanged;
         }
 
         GitJobs.Ended -= OnGitJobEnded;
