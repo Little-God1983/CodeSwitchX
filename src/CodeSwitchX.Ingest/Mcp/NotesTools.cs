@@ -20,8 +20,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     private const string Everything = "everything";
 
     /// <summary>
-    /// How much of an id names a note. Less than that is a word or a number the user says of one ("cab", "3D", "72"), which some other note's id
-    /// may begin with by chance.
+    /// How much of an id names a note, when it is not all of it. Less than that is a word or a number the user says of one ("cab", "3D", "72"), which
+    /// some other note's id may begin with by chance.
     /// </summary>
     private const int IdStart = 4;
 
@@ -51,31 +51,41 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     // Not destructive, and nothing asks for a yes before it: a note is one sentence the user can say again.
     [McpServerTool(Name = "forget", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Forgets a note the user told you to keep (\"forget that\", \"forget what I said about the branches\"). " + OnlyTheUser + "Do not ask "
-        + "first: they can say it again. Returns the note forgotten: say so in a few words.")]
+        + "first: they can say it again. Returns the note forgotten and what it was for: say both in a few words, as it can be another window's.")]
     public Task<string> Forget(
-        [Description("The note: its id from list_notes, or words from it as they stand there (\"short sentences\").")] string note,
+        [Description("The note: its id from list_notes, its text, or whole words from it as they stand there (\"short sentences\"). In a window's chat a "
+            + "note that holds there is meant before another window's.")] string note,
         CancellationToken cancellationToken = default) => Act(async () =>
     {
-        var said = TextCut.OneLine(note).TrimEnd('.');
+        var said = Compared(note);
         if (said.Length == 0)
         {
             throw new McpException("Say which note: its id from list_notes, or words from it. Nothing was forgotten.");
         }
 
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
-        var all = Read();
-        List<RavenNote> byId = said.Length < IdStart ? [] : [.. all.Where(n => n.Id.StartsWith(said, StringComparison.OrdinalIgnoreCase))];
-        List<RavenNote> found = byId.Count == 1 ? byId : [.. all.Where(n => n.Text.Contains(said, StringComparison.OrdinalIgnoreCase))];
-        var one = found switch
-        {
-            [var only] => only,
-            [] => throw NoNoteLike(note),
-            _ => throw new McpException($"'{note}' fits {found.Count} notes: {string.Join("; ", found.Select(n => $"{n.Text} (id {n.Id}, for {AboutOf(n, workspaces)})"))}. "
-                + "Nothing was forgotten. Ask the user which one, and give its id."),
-        };
-        return notes.Remove(one.Id, Noted(workspaces)) is { } gone
-            ? Done($"Forgotten: {one.Text}", gone.Saved)
+        var onTheYard = Noted(workspaces);
+
+        // The notes the user's chat is given with a question come first, and the others only when none of them fits (review of #490): "the branch" said
+        // in one window took another one's note.
+        var given = Read().ToLookup(n => IsGiven(n, onTheYard));
+        var one = Meant(given[true]) ?? Meant(given[false]) ?? throw NoNoteLike(note);
+        return notes.Remove(one.Id, onTheYard) is { } gone
+            ? Done($"Forgotten for {AboutOf(one, workspaces)}: {one.Text}", gone.Saved)
             : throw NoNoteLike(note); // forgotten in another chat meanwhile
+
+        // The one of them that was meant, null when none fits; several are a question back.
+        RavenNote? Meant(IEnumerable<RavenNote> among)
+        {
+            var found = Readings(said).Select(fits => among.Where(fits).ToList()).FirstOrDefault(fitting => fitting.Count > 0);
+            return found switch
+            {
+                null => null,
+                [var only] => only,
+                _ => throw new McpException($"'{note}' fits {found.Count} notes: {string.Join("; ", found.Select(n => $"{n.Text} (id {n.Id}, for {AboutOf(n, workspaces)})"))}. "
+                    + "Nothing was forgotten. Ask the user which one, and give its id."),
+            };
+        }
     });
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -97,6 +107,43 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     /// The notes as their file has them now. While it cannot be read, the error is why: "none" would tell the user they had told Raven nothing to keep.
     /// </summary>
     private IReadOnlyList<RavenNote> Read() => notes.Refresh() is { } problem ? throw new McpException(problem) : notes.All;
+
+    /// <summary>
+    /// The ways to take what was said of a note, the first that fits any being the one meant: its id, its text, words in it. A note that says just
+    /// that is not asked back for another that goes on after it: "Never delete branches" beside "Never delete branches on GitHub".
+    /// </summary>
+    private static IEnumerable<Func<RavenNote, bool>> Readings(string said) =>
+    [
+        n => n.Id.Equals(said, StringComparison.OrdinalIgnoreCase) || (said.Length >= IdStart && n.Id.StartsWith(said, StringComparison.OrdinalIgnoreCase)),
+        n => Compared(n.Text).Equals(said, StringComparison.OrdinalIgnoreCase),
+        n => HasWords(Compared(n.Text), said),
+    ];
+
+    /// <summary>What was said of a note, or its text, to compare the two: on one line, and without the full stop at the end of a sentence.</summary>
+    private static string Compared(string? text) => TextCut.OneLine(text).TrimEnd('.');
+
+    /// <summary>The words are in the text as whole words, whatever their case: "PR" is not in "Keep project names short", nor "branch" in "branches".</summary>
+    private static bool HasWords(string text, string words)
+    {
+        for (var at = 0; (at = text.IndexOf(words, at, StringComparison.OrdinalIgnoreCase)) >= 0; at++)
+        {
+            var end = at + words.Length;
+            if (!InOneWord(at) && !InOneWord(end))
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        // Whether a word goes on from the character before this place to the one at it.
+        bool InOneWord(int place) => place > 0 && place < text.Length && IsOfAWord(text[place - 1]) && IsOfAWord(text[place]);
+        static bool IsOfAWord(char c) => char.IsLetterOrDigit(c) || c == '_';
+    }
+
+    /// <summary>The chat the call comes from is given the note with its questions: in a window's chat the general ones and its own, in chat 0 every one.</summary>
+    private bool IsGiven(RavenNote note, List<NoteWorkspace> onTheYard) => scope?.WorkspaceId is not { } window || note.WorkspaceId is null
+        || note.IsOf(onTheYard.Find(w => w.Id == window) ?? new NoteWorkspace(window, null), onTheYard);
 
     /// <summary>What was done, for the brain to say; with it that it does not last, when it could not be saved: a restart would undo it unsaid.</summary>
     private static string Done(string what, bool saved) => saved ? what

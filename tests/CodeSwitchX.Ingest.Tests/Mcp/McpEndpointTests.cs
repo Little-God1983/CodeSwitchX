@@ -331,7 +331,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
 
             asked.Begin(FakeYard.CodeSwitchXId.ToString("D"));
             (await CallAsync("remember", new() { ["note"] = "Never delete branches", ["workspace"] = "this" })).Text.ShouldBe("Kept for CodeSwitchX: Never delete branches");
-            (await CallAsync("forget", new() { ["note"] = kept.Id })).Text.ShouldBe("Forgotten: Answer in short sentences");
+            (await CallAsync("forget", new() { ["note"] = kept.Id })).Text.ShouldBe("Forgotten for everything: Answer in short sentences");
             notes.All.ShouldHaveSingleItem().WorkspaceId.ShouldBe(FakeYard.CodeSwitchXId, "the window's, known by the chat header");
         });
     }

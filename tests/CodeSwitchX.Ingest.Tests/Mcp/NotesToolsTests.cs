@@ -148,7 +148,7 @@ public sealed class NotesToolsTests : IDisposable
         {
             (await Tools().Remember("Never delete branches", "Harbor", Ct)).ShouldBe("Kept for Harbor: Never delete branches." + Unsaved);
             (await Tools().Remember("Say when you are unsure!", cancellationToken: Ct)).ShouldBe("Kept for everything: Say when you are unsure!" + Unsaved);
-            (await Tools().Forget("noon", Ct)).ShouldBe("Forgotten: Push at noon." + Unsaved);
+            (await Tools().Forget("noon", Ct)).ShouldBe("Forgotten for everything: Push at noon." + Unsaved);
         }
         finally
         {
@@ -164,9 +164,9 @@ public sealed class NotesToolsTests : IDisposable
     {
         Left(("4f3a91bc", "Answer in short sentences"), ("9c21ab07", "Never delete branches, see 4f3a91bc"), ("70d4e5f6", "Push at noon"));
 
-        (await Tools().Forget("4F3A91BC", Ct)).ShouldBe("Forgotten: Answer in short sentences", "an id comes before the words of another note");
-        (await Tools().Forget("9c21", Ct)).ShouldBe("Forgotten: Never delete branches, see 4f3a91bc", "its start is enough");
-        (await Tools().Forget(" push\n at NOON.", Ct)).ShouldBe("Forgotten: Push at noon", "as the user said it, with the full stop the sentence ends with");
+        (await Tools().Forget("4F3A91BC", Ct)).ShouldBe("Forgotten for everything: Answer in short sentences", "an id comes before the words of another note");
+        (await Tools().Forget("9c21", Ct)).ShouldBe("Forgotten for everything: Never delete branches, see 4f3a91bc", "its start is enough");
+        (await Tools().Forget(" push\n at NOON.", Ct)).ShouldBe("Forgotten for everything: Push at noon", "as the user said it, with the full stop the sentence ends with");
 
         _notes.All.ShouldBeEmpty();
         (await RefusedAsync(t => t.Forget("4f3a91bc", Ct))).ShouldBe("No note like '4f3a91bc'. list_notes shows them.");
@@ -180,8 +180,80 @@ public sealed class NotesToolsTests : IDisposable
     {
         Left(("cab00001", "one"), ("72a00002", "two"), ("3d000003", "three"), ("11112222", meant));
 
-        (await Tools().Forget(said, Ct)).ShouldBe("Forgotten: " + meant);
+        (await Tools().Forget(said, Ct)).ShouldBe("Forgotten for everything: " + meant);
         _notes.All.Count.ShouldBe(3);
+    }
+
+    /// <summary>A person numbers the notes they write by hand, and the question back gives those ids.</summary>
+    [Fact]
+    public async Task An_id_given_whole_names_its_note_however_short_it_is()
+    {
+        Left(("1", "Push at noon"), ("2", "Push at five"), ("3", "Wait for 2 reviews"));
+
+        (await Tools().Forget("2", Ct)).ShouldBe("Forgotten for everything: Push at five");
+    }
+
+    /// <summary>
+    /// Review of #490: said in one window, "the branch" took another one's note, and nothing told the user so. What holds where they are is meant first,
+    /// and the answer says whose note went.
+    /// </summary>
+    [Fact]
+    public async Task In_a_window_s_chat_a_note_that_holds_there_is_meant_before_another_window_s()
+    {
+        Kept(Marina, "Merge without deleting the branch");
+        Kept(Harbor, "Name the branch after the issue");
+        Kept(null, "Say which branch you are on");
+
+        (await RefusedAsync(t => t.Forget("the branch", Ct))).ShouldStartWith("'the branch' fits 2 notes: Merge without deleting the branch (id ",
+            customMessage: "chat 0 is given both");
+        (await RefusedAsync(t => t.Forget("branch", Ct), new ChatScope(Harbor))).ShouldStartWith("'branch' fits 2 notes: Name the branch after the issue (id ",
+            customMessage: "its own and the one for all");
+
+        (await Tools(new ChatScope(Harbor)).Forget("the branch", Ct)).ShouldBe("Forgotten for Harbor: Name the branch after the issue");
+        (await Tools(new ChatScope(Harbor)).Forget("branch", Ct)).ShouldBe("Forgotten for everything: Say which branch you are on");
+        (await Tools(new ChatScope(Harbor)).Forget("the branch", Ct)).ShouldBe("Forgotten for Marina: Merge without deleting the branch",
+            "none that holds there fits any more, and the user hears that it was another window's");
+    }
+
+    /// <summary>Review of #490: "PR" took "Keep project names short", and "the branch" a note of "the branches".</summary>
+    [Theory]
+    [InlineData("PR", "Keep project names short", false)]
+    [InlineData("the branch", "Never merge the branches by hand", false)]
+    [InlineData("72", "Port 7250 is taken", false)]
+    [InlineData("set", "Ask before set_defaults", false)]
+    [InlineData("PR", "Say the PR's number", true)]
+    [InlineData("pr 72", "Wait for PR 72.", true)]
+    [InlineData("main", "Use (main) not (master)", true)]
+    [InlineData("port", "Import the port list", true)]
+    [InlineData("C#", "Use C# 14", true)]
+    [InlineData("größe", "Größe means size", true)]
+    public async Task Only_whole_words_name_a_note(string said, string text, bool named)
+    {
+        Kept(null, text);
+
+        if (named)
+        {
+            (await Tools().Forget(said, Ct)).ShouldBe("Forgotten for everything: " + text);
+        }
+        else
+        {
+            (await RefusedAsync(t => t.Forget(said, Ct))).ShouldBe($"No note like '{said}'. list_notes shows them.");
+            _notes.All.Count.ShouldBe(1);
+        }
+    }
+
+    /// <summary>Review of #490: it was asked back, as another note goes on after the same words.</summary>
+    [Fact]
+    public async Task A_note_said_in_full_is_that_one()
+    {
+        Kept(Harbor, "Never delete branches on GitHub");
+        Kept(Harbor, "Never delete branches.");
+        var general = Kept(null, "Push at noon");
+        var harbors = Kept(Harbor, "Push at noon");
+
+        (await Tools(new ChatScope(Harbor)).Forget("never delete branches", Ct)).ShouldBe("Forgotten for Harbor: Never delete branches.");
+        (await RefusedAsync(t => t.Forget("Push at noon.", Ct), new ChatScope(Harbor))).ShouldBe($"'Push at noon.' fits 2 notes: Push at noon (id {general.Id}, for "
+            + $"everything); Push at noon (id {harbors.Id}, for Harbor). Nothing was forgotten. Ask the user which one, and give its id.");
     }
 
     [Fact]
@@ -196,7 +268,7 @@ public sealed class NotesToolsTests : IDisposable
             + "Nothing was forgotten. Ask the user which one, and give its id.");
         _notes.All.Count.ShouldBe(3);
 
-        (await Tools().Forget(gone.Id, Ct)).ShouldBe("Forgotten: Never delete branches");
+        (await Tools().Forget(gone.Id, Ct)).ShouldBe("Forgotten for a workspace no longer on the Yard: Never delete branches");
         _notes.All.ShouldBe([harbors, general]);
     }
 
