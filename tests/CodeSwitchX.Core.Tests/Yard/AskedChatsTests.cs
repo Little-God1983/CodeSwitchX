@@ -21,6 +21,31 @@ public sealed class AskedChatsTests
         _asked.IsAsked(Chat).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// #489: the turn a report of the app's starts is no question of the user's. A window's brain made anew may answer the user while the one before it is
+    /// still at a report: the two are counted apart, and what the user asked is asked whatever else runs.
+    /// </summary>
+    [Fact]
+    public void A_report_s_turn_is_counted_apart_from_the_user_s_question()
+    {
+        _asked.BeginReport(Chat);
+        _asked.IsInReport(Chat.ToUpperInvariant()).ShouldBeTrue();
+        _asked.IsAsked(Chat).ShouldBeFalse("nobody asked");
+
+        _asked.Begin(Chat);
+        _asked.IsAsked(Chat).ShouldBeTrue("whatever else runs");
+        _asked.BeginReport(Chat);
+        _asked.EndReport(Chat);
+        _asked.IsInReport(Chat).ShouldBeTrue("until as many ends as begins");
+        _asked.EndReport(Chat);
+        _asked.IsInReport(Chat).ShouldBeFalse();
+        _asked.IsAsked(Chat).ShouldBeTrue("a report's end is not the question's");
+
+        _asked.EndReport(Chat); // one too many is nothing
+        _asked.End(Chat);
+        _asked.IsAsked(Chat).ShouldBeFalse();
+    }
+
     [Fact]
     public void A_chat_is_unverified_until_it_is_not()
     {

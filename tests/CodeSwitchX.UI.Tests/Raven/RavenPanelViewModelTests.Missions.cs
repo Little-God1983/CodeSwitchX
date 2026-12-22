@@ -112,6 +112,30 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines.ShouldNotBeNull().ShouldHaveSingleItem().SessionId.ShouldBe("docs", "its card is written as ever");
     }
 
+    /// <summary>
+    /// No word of the user's starts that turn: the brain is asked with a report, not with a question, in whose turn every tool of its would act on what
+    /// a chat's result asks for. The user's own words are a question as ever, after a report too.
+    /// </summary>
+    [WpfFact]
+    public async Task What_came_of_a_task_is_asked_as_a_report_and_the_user_s_words_as_a_question()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"), Gives("crane", "log the cranes"), Says("The cranes are logged too."));
+
+        await AsksInAsync(vm, 2, "have the docs published, then the cranes logged");
+        harbor.Reported.ShouldBeEmpty();
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        await TellsAllAsync(vm);
+        await AsksInAsync(vm, 2, "thank you");
+
+        harbor.Asked.Count.ShouldBe(4);
+        harbor.Reported.ShouldBe([harbor.Asked[1], harbor.Asked[2]]);
+        harbor.Reported.ShouldAllBe(r => r.Contains("[Report from CodeSwitchX"));
+    }
+
     /// <summary>The user asked for it: neither where they are, nor a muted chat, nor chat news that is only written keeps it from being said.</summary>
     [WpfFact]
     public async Task A_report_is_said_wherever_the_user_is_and_written_where_it_belongs()

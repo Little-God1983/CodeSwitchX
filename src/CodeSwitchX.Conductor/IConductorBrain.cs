@@ -15,6 +15,13 @@ public interface IConductorBrain : IAsyncDisposable
     /// </summary>
     IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct);
 
+    /// <summary>
+    /// Asks one turn with a report of the app's, on what came of something the brain handed out (#489), and streams it as
+    /// <see cref="AskAsync"/> does a question's. No word of the user's started it, so the app lets fewer of the brain's tools act in it.
+    /// </summary>
+    /// <remarks>A method of its own, not a mark on a question: a brain wrapped in another cannot lose it on the way, and be let act as if asked.</remarks>
+    IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct);
+
     /// <summary>Gets ready for a turn that is about to come (the user started talking), so its answer does not wait for a start. Never throws.</summary>
     void WarmUp();
 
@@ -26,7 +33,7 @@ public interface IConductorBrain : IAsyncDisposable
 public abstract record BrainEvent;
 
 /// <summary>
-/// The question has gone in: the brain has it now, in its conversation, whatever becomes of the turn. Comes before any
+/// The question, or the report, has gone in: the brain has it now, in its conversation, whatever becomes of the turn. Comes before any
 /// other event of the turn's but its notices; a turn that ends before it never took the question.
 /// </summary>
 public sealed record BrainQuestionSent : BrainEvent;

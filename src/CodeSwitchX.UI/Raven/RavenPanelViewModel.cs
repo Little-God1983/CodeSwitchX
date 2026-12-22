@@ -2912,7 +2912,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             var cards = new Dictionary<string, RavenLogEntry>(StringComparer.Ordinal);
             var handouts = new Dictionary<string, Handout>(StringComparer.Ordinal); // what it tells chats, by the call, until that has come back
-            await foreach (var e in brain.AskAsync(text, floor))
+            // A report is no word of the user's: asked as one, the brain is let act on little in its turn (AskedChats, #489).
+            await foreach (var e in mission is null ? brain.AskAsync(text, floor) : brain.ReportAsync(text, floor))
             {
                 if (question is not null && e is not (BrainQuestionSent or BrainToolCall or BrainToolResult))
                 {

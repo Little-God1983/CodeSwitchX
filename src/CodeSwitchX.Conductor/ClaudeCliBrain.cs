@@ -157,7 +157,7 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
     /// <summary>Where the turns it takes on its own are told; null tells them nowhere (they are still read).</summary>
     private readonly UnaskedTurns? _unasked;
 
-    /// <summary>Where it says when it is in its user's question (#193); null for nowhere.</summary>
+    /// <summary>Where it says when it is in its user's question (#193), or in the turn of a report (#489); null for nowhere.</summary>
     private readonly AskedChats? _asked;
 
     /// <summary>How the session runs: set up once, with the model, effort and MCP servers set again before every use.</summary>
@@ -183,13 +183,28 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
     /// <summary>Processes replaced in a row because their Yard tools failed; back to 0 once they connect.</summary>
     private int _yardRetries;
 
-    /// <summary>Whether its turn is its user's question, as the session last said. Touched only by the session, one call at a time.</summary>
+    /// <summary>
+    /// Held by the turn that is asked, from before the session is given it until it is over. The session takes one at a time too, but says only that
+    /// one it was given runs, not which: with a report asked behind a question that still runs, the question would be taken for it (#489).
+    /// </summary>
+    private readonly SemaphoreSlim _turns = new(1, 1);
+
+    /// <summary>The turn that holds <see cref="_turns"/> was asked with a report, not with the user's question. Read on the session's thread (<see cref="Follow"/>).</summary>
+    private volatile bool _reporting;
+
+    /// <summary>Whether its turn is one it was asked, as the session last said. Touched only by the session, one call at a time.</summary>
     private ClaudeCliQuestionState _questionState;
+
+    /// <summary>The turn it last said it is in is a report's: it is ended as what it was begun. Touched as <see cref="_questionState"/> is.</summary>
+    private bool _inReport;
 
     /// <param name="role">Raven itself, with the Yard's tools; chat 0's overview; or the teller of chat news or the summarizer, with none.</param>
     /// <param name="chat">The Raven chat it is the brain of: its conversation is kept, and its tools act on its window.</param>
     /// <param name="unasked">Where the turns it takes on its own are told (#181); null for nowhere.</param>
-    /// <param name="asked">Where it says when it is in its user's question, so the Yard's tools act for that only (#193); null for nowhere.</param>
+    /// <param name="asked">
+    /// Where it says when it is in its user's question, so the Yard's tools act for that only (#193), or in the turn of a report, in which few do
+    /// (#489); null for nowhere.
+    /// </param>
     public ClaudeCliBrain(AppPaths paths, BrainSettings settings, ILogger<ClaudeCliBrain> logger, BrainRole role = BrainRole.Raven, BrainChat? chat = null,
         UnaskedTurns? unasked = null, AskedChats? asked = null)
         : this(paths, settings, logger, (options, cli) => new ClaudeSession(new ClaudeCliSession(options, cli)), role, chat, unasked, asked)
@@ -272,7 +287,29 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
 
     public IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct) =>
         // Asked of the session now, though read later: a rest waiting now is dropped.
-        AnswerAsync(_session.AskAsync(text, ct), ct);
+        InTurnAsync(AnswerAsync(_session.AskAsync(text, ct), ct), report: false, ct);
+
+    public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct) =>
+        InTurnAsync(AnswerAsync(_session.AskAsync(report, ct), ct), report: true, ct);
+
+    /// <summary>The turn's answer, once the turn before it is over: from then on it is known whose the session says it is in (<see cref="Follow"/>).</summary>
+    /// <param name="report">It was asked with a report of the app's, not with the user's question (#489).</param>
+    private async IAsyncEnumerable<BrainEvent> InTurnAsync(IAsyncEnumerable<BrainEvent> answer, bool report, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await _turns.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _reporting = report;
+            await foreach (var e in answer.ConfigureAwait(false))
+            {
+                yield return e;
+            }
+        }
+        finally
+        {
+            _turns.Release();
+        }
+    }
 
     private async IAsyncEnumerable<BrainEvent> AnswerAsync(IAsyncEnumerable<ChatResponseUpdate> answer, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -623,8 +660,9 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
     }
 
     /// <summary>
-    /// Says whether it is in its user's question now (#193), and whether the turn answers a question it cannot tell from a
-    /// cancelled one (#199): the Yard's tools that act refuse its chat otherwise. Only what this brain said is taken back:
+    /// Says whether it is in its user's question now (#193), or in the turn of a report (#489), and whether the turn answers a
+    /// question it cannot tell from a cancelled one (#199): the Yard's tools that act refuse its chat otherwise. Told by the same
+    /// echo for both, so what another session's message begins, or joins, is neither. Only what this brain said is taken back:
     /// another for the same window may have said it.
     /// </summary>
     private void Follow(ClaudeCliQuestionState state)
@@ -634,7 +672,14 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
         _questionState = state;
         if (was == ClaudeCliQuestionState.Asked && state != ClaudeCliQuestionState.Asked)
         {
-            _asked!.End(chat);
+            if (_inReport)
+            {
+                _asked!.EndReport(chat);
+            }
+            else
+            {
+                _asked!.End(chat);
+            }
         }
 
         if (was == ClaudeCliQuestionState.Unverified && state != ClaudeCliQuestionState.Unverified)
@@ -644,7 +689,15 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
 
         if (state == ClaudeCliQuestionState.Asked && was != ClaudeCliQuestionState.Asked)
         {
-            _asked!.Begin(chat);
+            _inReport = _reporting; // the turn asked for: none begins while another holds _turns
+            if (_inReport)
+            {
+                _asked!.BeginReport(chat);
+            }
+            else
+            {
+                _asked!.Begin(chat);
+            }
         }
 
         if (state == ClaudeCliQuestionState.Unverified && was != ClaudeCliQuestionState.Unverified)

@@ -51,7 +51,10 @@ public sealed class EventApiService : IHostedService
     /// <param name="asks">Where what chats ask is held while the user answers it here; null leaves every ask to VS Code.</param>
     /// <param name="settings">The app's settings as the brain reads and changes them (#126); null for no settings tools.</param>
     /// <param name="ravenMessages">What a chat is told along with a message from Raven (#181); null tells it nothing.</param>
-    /// <param name="asked">The Raven chats in their user's question now (#193): the tools that act refuse the others; null refuses none.</param>
+    /// <param name="asked">
+    /// The Raven chats in their user's question now (#193): the tools that act refuse the others, but for start_chat in the turn of a report (#489);
+    /// null refuses none.
+    /// </param>
     /// <param name="insight">What the Yard shows beyond the board (#488); null for no tools that read it.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null for no tools that keep it.</param>
     public EventApiService(AppPaths paths, IEventBus bus, AccessTokenStore tokens, TimeProvider time,

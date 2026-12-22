@@ -15,7 +15,8 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// match them; what cannot be done comes back as a tool error in words the brain can repeat. Asked from a window's Raven
 /// chat (<see cref="ChatScope"/>), a tool given no workspace or chat acts on that window: "stop it" there stops the chat
 /// working in it. Naming another one acts on that one. A Raven chat's brain in a turn no question of its user's started (a
-/// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193).
+/// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193);
+/// in the turn of a report of the app's, every one but start_chat (#489).
 /// </summary>
 [McpServerToolType]
 public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null)

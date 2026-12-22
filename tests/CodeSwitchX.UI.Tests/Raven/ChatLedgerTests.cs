@@ -522,6 +522,8 @@ public sealed class ChatLedgerTests : IDisposable
     {
         public IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct) => throw new InvalidOperationException("broken");
 
+        public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct) => AskAsync(report, ct);
+
         public void WarmUp()
         {
         }
