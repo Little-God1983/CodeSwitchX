@@ -31,7 +31,7 @@ public class BrainPromptNotesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("The chats are not given your notes, so one that bears on work you hand to a chat goes into the message to it too, as the user's word:");
+        prompt.ShouldContain("The chats are not given your notes, so one that bears on work you hand to a chat goes into the message too, as the user's word:");
         prompt.ShouldContain("their request in their words and language, without the parts that only say where and with what it runs, and with words speech recognition "
             + "clearly got wrong put right, and the notes that bear on it. Without that message the chat does nothing.", customMessage: "a chat it starts");
         prompt.ShouldContain("Send only what the user asked you to pass on and the notes that bear on it, to the one chat they meant;", customMessage: "a chat it tells something");
@@ -48,9 +48,9 @@ public class BrainPromptNotesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("as the user's word: a workspace's note only to a chat of that workspace, one for everything to any.");
-        prompt.ShouldContain("In a window's chat you are not given another workspace's notes: before you hand work to a chat there, call list_notes with that workspace "
-            + "and use what it returns.");
+        prompt.ShouldContain("as the user's word: a workspace's only to a chat of that workspace, one for everything to any.");
+        prompt.ShouldContain("In a window's chat you are not given another workspace's: before you hand work to a chat there, call list_notes with that workspace and "
+            + "use what it returns.");
     }
 
     /// <summary>Review of #490: "answer in short sentences" was kept, "answer in detail" later too, and both went along as the user's standing word.</summary>
@@ -61,7 +61,24 @@ public class BrainPromptNotesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("When what they say now changes or contradicts a note you were given, forget that note and keep the new one.");
-        prompt.ShouldContain("They are listed oldest first, and of two that contradict each other the later holds.");
+        prompt.ShouldContain("When a wish meant to last changes or contradicts a note, and both are for the same workspace or both for everything, forget that note "
+            + "and keep the new one;");
+        prompt.ShouldContain("They are listed oldest first, and of two that contradict each other the later holds;");
+    }
+
+    /// <summary>
+    /// Review of #490: that had no limit. "Remember that here we delete the branch after merging", said in one window, took "never delete branches" from
+    /// all the others, and "explain this one in detail" could take "answer in short sentences" for good.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_note_for_everything_outlives_a_wish_for_one_workspace_and_one_for_now(bool overview)
+    {
+        var prompt = Prompt(overview);
+
+        prompt.ShouldContain("forget that note and keep the new one; one for a workspace stays beside one for everything.");
+        prompt.ShouldContain("the later holds; but a workspace's note holds there over one for everything, and only there.", customMessage: "how the two are read then");
+        prompt.ShouldContain("What they want just for now (\"this once\", one answer) is no note and changes none.");
     }
 }
