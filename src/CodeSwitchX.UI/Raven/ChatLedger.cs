@@ -359,7 +359,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// <summary>
     /// When the turn that ended began: at the chat's last prompt or, when that was later, at the end of the background job it reacts to:
     /// Claude Code starts such a turn with no prompt. Null when neither was seen. The snapshot before has the job's end: the engine keeps
-    /// it only while the chat waits for that reaction, and takes it off as the turn ends.
+    /// it only while the chat waits for that reaction, until the reaction takes a step or its request is read, and no longer once the turn is
+    /// over. A reaction that took a step therefore counts from the chat's last prompt.
     /// </summary>
     private static DateTimeOffset? BeganAt(SessionChanged change)
     {

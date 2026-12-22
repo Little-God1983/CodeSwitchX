@@ -800,6 +800,7 @@ public sealed class ChatLedgerTests : IDisposable
         (await EntryAsync("a", a)).ShouldNotBeNull();
         (await EntryAsync("b", b)).ShouldNotBeNull();
         (await EntryAsync("c", Ends("c"))).ShouldNotBeNull();
+        await Until(() => Changed().Count == 3); // each is announced to the listeners after the one that fails, too
     }
 
     /// <summary>The entries are to go into a bracketed block: neither a bracket nor a line break may come from a chat.</summary>

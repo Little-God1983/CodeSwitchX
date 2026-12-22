@@ -36,8 +36,10 @@ SessionChanged (a turn ended) -> ChatLedger -> ReadTurn -> teller -> ChatLedgerE
    answers, the chat's next turn writes into the same file. The reply's line carries a time: a reply later than the turn's end
    is not this turn's, and the entry is made without words; a reply older than the turn's start (its prompt, or the end of the
    background job it reacts to, when that was later) is the turn before, so the read is tried again (4 times, half a second
-   apart); one that is still the turn before's after that gives an entry without words, since the turn wrote none of
-   its own (review round 1: told under the new time, the older turn's outcome would be false). Today the transcript is read 1.5 s or more after the turn's end with no such check.
+   apart). After the last read a reply since the chat's last prompt is taken: it is the turn's own, said before a background
+   job that then ended with nothing reacting (review round 2). One from before that prompt gives an entry without words,
+   since the turn wrote none of its own (review round 1: told under the new time, the older turn's outcome would be
+   false). With no prompt seen in this run, what is there is taken. Today the transcript is read 1.5 s or more after the turn's end with no such check.
 6. **A turn Raven stopped gets an entry that says so**, without a teller call: its last words are mid-work.
 7. **Saved in the database, a table of its own, kept 30 days.** A chat's title is stored there already; the entry adds at
    most 200 characters of its last prompt and one line of outcome. It is added to `docs/review/decisions.md`, because
@@ -223,7 +225,8 @@ Constants: `Settle` 250 ms (turns that end within it share a question), `MostPer
   2. Awaits the jobs' reads, each begun by the handler and run off its thread (`Task.Run(() => lastTurn(path))`). A reply with
      a time later than the job's end is no turn of it. With none since the turn's start (the later of `Current.TurnStartedAt`
      and `Previous.JobsEndedAt`, as a reaction to a job's end has no prompt) the read waits `ReadAgainAfter` and reads again,
-     up to `Reads` reads in all; a turn still behind then has no words.
+     up to `Reads` reads in all. Still behind then: a reply since `Current.TurnStartedAt` is taken, one from before it gives
+     no words, and with no `TurnStartedAt` what is there is taken.
   3. Jobs of kind `Stopped`, and jobs with no turn, need no teller. For the rest, one question:
      `RavenPanelViewModel.SummaryPrompt("Turns ended", pairs)` with `What` "finished" or "failed"; the answer is read to its
      end, split into lines, each through `SummedParts`; a numbered line goes to its job, and when none is numbered the lines
@@ -253,7 +256,8 @@ in-memory fake store, `ChatNewsTests.Chat(...)` for snapshots, a `lastTurn` func
 - The turn is read before the teller is free, and its end does not wait for the read. A reply later than the turn's end gives
   an entry without words and no question.
 - A reply older than the turn's start (its prompt, or the later end of the job it reacts to) is read again; after four reads
-  the entry has no words.
+  a reply since the last prompt is taken, one from before it leaves the entry without words, and with no prompt seen what is
+  there is taken.
 - A stopped turn gives kind `Stopped` with no teller question.
 - `EntryAsync` for a turn being made waits and gets it; for an older turn of a chat that has ended a newer one, null; for an
   unknown chat, null; a cancelled wait throws `OperationCanceledException` and the entry is still made.
