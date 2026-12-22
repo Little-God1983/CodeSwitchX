@@ -377,13 +377,36 @@ public sealed class NotesToolsTests : IDisposable
         var general = Kept(null, "Push branches at noon");
         var gone = Kept(Guid.NewGuid(), "Never delete branches");
 
-        (await RefusedAsync(t => t.Forget("Branches", Ct))).ShouldBe($"'Branches' fits 3 notes: Never delete branches (id {harbors.Id}, for Harbor); "
-            + $"Push branches at noon (id {general.Id}, for everything); Never delete branches (id {gone.Id}, for a workspace no longer on the Yard). "
-            + "Nothing was forgotten. Ask the user which one, and give its id.");
+        (await RefusedAsync(t => t.Forget("Branches", Ct))).ShouldBe($"'Branches' fits 2 notes: Never delete branches (id {harbors.Id}, for Harbor); "
+            + $"Push branches at noon (id {general.Id}, for everything). Nothing was forgotten. Ask the user which one, and give its id.");
         _notes.All.Count.ShouldBe(3);
 
-        (await Tools().Forget(gone.Id, Ct)).ShouldBe("Forgotten for a workspace no longer on the Yard: Never delete branches");
+        (await Tools().Forget(gone.Id, Ct)).ShouldBe("Forgotten for a workspace no longer on the Yard: Never delete branches", "its id names that one too");
         _notes.All.ShouldBe([harbors, general]);
+    }
+
+    /// <summary>
+    /// Review of #490: in chat 0 every note there is counted as given with a question. One of a workspace that left the Yard is not, and the user was
+    /// asked back over a note nobody had told them of.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // Harbor was removed and added again: its notes are known by its folder, and are given
+    public async Task In_chat_0_the_notes_of_a_workspace_that_left_the_Yard_are_meant_last(bool addedAgain)
+    {
+        var merge = Kept(Guid.NewGuid(), "Merge without deleting the branch");
+        var keep = Kept(Guid.NewGuid(), "Keep the branch for a week");
+        Kept(Harbor, "Name the branch after the issue");
+        if (addedAgain)
+        {
+            _yard.Workspaces[0] = _yard.Workspaces[0] with { Id = Guid.NewGuid() };
+        }
+
+        (await Tools().Forget("the branch", Ct)).ShouldBe("Forgotten for Harbor: Name the branch after the issue");
+
+        (await RefusedAsync(t => t.Forget("the branch", Ct))).ShouldBe($"'the branch' fits 2 notes: {merge.Text} (id {merge.Id}, for a workspace no longer on the "
+            + $"Yard); {keep.Text} (id {keep.Id}, for a workspace no longer on the Yard). Nothing was forgotten. Ask the user which one, and give its id.",
+            "none that is given fits any more, so now they are looked at");
     }
 
     [Theory]

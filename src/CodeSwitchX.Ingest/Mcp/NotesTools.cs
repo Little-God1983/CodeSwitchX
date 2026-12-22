@@ -153,9 +153,13 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         static bool IsOfAWord(char c) => char.IsLetterOrDigit(c) || c == '_';
     }
 
-    /// <summary>The chat the call comes from is given the note with its questions: in a window's chat the general ones and its own, in chat 0 every one.</summary>
-    private bool IsGiven(RavenNote note, List<NoteWorkspace> onTheYard) => scope?.WorkspaceId is not { } window || note.WorkspaceId is null
-        || note.IsOf(onTheYard.Find(w => w.Id == window) ?? new NoteWorkspace(window, null), onTheYard);
+    /// <summary>
+    /// The chat the call comes from is given the note with its questions, as the panel sends them: every one is given those for everything, a window's
+    /// chat also its own, and chat 0 those of all the workspaces on the Yard, but not of one that left it.
+    /// </summary>
+    private bool IsGiven(RavenNote note, List<NoteWorkspace> onTheYard) => note.WorkspaceId is null || (scope?.WorkspaceId is { } window
+        ? note.IsOf(onTheYard.Find(w => w.Id == window) ?? new NoteWorkspace(window, null), onTheYard)
+        : onTheYard.Exists(w => note.IsOf(w, onTheYard)));
 
     /// <summary>What was done, for the brain to say; with it that it does not last, when it could not be saved: a restart would undo it unsaid.</summary>
     private static string Done(string what, bool saved) => saved ? what
