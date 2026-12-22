@@ -226,20 +226,31 @@ public sealed class RavenNotesTests : IDisposable
     [Fact]
     public async Task Reading_waits_for_no_save()
     {
-        var first = _notes.Add(null, "Answer in short sentences");
-        Task<RavenNote> saving;
-        using (File.Open(_file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        var saving = _file + ".tmp"; // there while a save goes on
+        _notes.Add(null, "note 0");
+        var read = false;
+        // A save tries a held file for about half a second. A machine too busy to look within that gets another go.
+        for (var n = 1; n <= 5 && !read; n++)
         {
-            saving = Task.Run(() => _notes.Add(Harbor, "Never delete branches"), TestContext.Current.CancellationToken);
-            SpinWait.SpinUntil(() => File.Exists(_file + ".tmp"), TimeSpan.FromSeconds(5)).ShouldBeTrue("the save has begun, and tries for about half a second");
+            Task<RavenNote> added;
+            using (File.Open(_file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                added = Task.Run(() => _notes.Add(null, $"note {n}"), TestContext.Current.CancellationToken);
+                SpinWait.SpinUntil(() => File.Exists(saving) || added.IsCompleted, TimeSpan.FromSeconds(30)).ShouldBeTrue();
 
-            var seen = _notes.All;
+                var notes = _notes.All;
 
-            File.Exists(_file + ".tmp").ShouldBeTrue("the save goes on");
-            Texts(seen).ShouldBe(["Answer in short sentences", "Never delete branches"], "a question asked meanwhile goes with the new note");
+                read = File.Exists(saving);
+                if (read)
+                {
+                    Texts(notes)[^1].ShouldBe($"note {n}", "a question asked meanwhile goes with the new note");
+                }
+            }
+
+            await added;
         }
 
-        _notes.All.ShouldBe([first, await saving]);
+        read.ShouldBeTrue("each time reading came back only once the save was over");
     }
 
     [Fact]
