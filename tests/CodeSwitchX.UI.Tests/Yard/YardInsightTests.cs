@@ -1,3 +1,4 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
@@ -184,6 +185,18 @@ public sealed class YardInsightTests : IDisposable
     }
 
     [Fact]
+    public async Task A_list_that_takes_longer_than_the_brain_waits_for_a_tool_is_given_up()
+    {
+        // gh gives a large repository's list two minutes; a brain whose tool is silent that long is stopped, and the user hears that instead.
+        var insight = Insight();
+        insight.ListTimeout.ShouldBeLessThan(ClaudeCliBrain.Silence - TimeSpan.FromSeconds(20));
+        insight.ListTimeout = TimeSpan.FromMilliseconds(50);
+        _gh.ListHangs = true;
+
+        (await insight.OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task The_usage_is_the_limits_as_last_read_and_the_tokens_as_last_summed()
     {
         _usage.GetBucketsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<UsageBucket>>(
@@ -247,9 +260,23 @@ public sealed class YardInsightTests : IDisposable
 
         public List<string> Ran { get; } = [];
 
+        /// <summary>A list never comes; its run ends when it is cancelled, with no answer, as the real one's does.</summary>
+        public bool ListHangs { get; set; }
+
         public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["amy"]));
 
-        public Task<GhAnswer> ListAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => AnswerAsAsync(login, arguments, ct);
+        public async Task<GhAnswer> ListAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            if (ListHangs)
+            {
+                var cancelled = new TaskCompletionSource();
+                await using var registration = ct.Register(cancelled.SetResult);
+                await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+                return new GhAnswer(null);
+            }
+
+            return await AnswerAsAsync(login, arguments, ct);
+        }
 
         public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
         {

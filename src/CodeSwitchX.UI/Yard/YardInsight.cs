@@ -1,3 +1,4 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
@@ -34,6 +35,12 @@ public sealed class YardInsight : IYardInsight
     /// <summary>How long a read waits for the UI thread: a tool call must fail, not hang, when the window is stuck.</summary>
     internal TimeSpan UiTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long a whole list may take: gh is given two minutes for the panel's, and this must stay well under the brain's patience with a
+    /// tool (<see cref="ClaudeCliBrain.Silence"/>). The other reads of git and gh give up long before that by themselves.
+    /// </summary>
+    internal TimeSpan ListTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
     public async Task<IReadOnlyList<YardRepository>> RepositoriesAsync(Guid workspaceId, CancellationToken ct)
     {
         var lines = await _ui.InvokeAsync(() => _yard.FindTile(workspaceId)?.GitLines.ToList() ?? [], UiTimeout, ct).ConfigureAwait(false);
@@ -47,8 +54,12 @@ public sealed class YardInsight : IYardInsight
     public Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct) =>
         Task.Run(() => _git.LatestCommitsAsync(path, count, ct), ct);
 
-    public Task<GitHubList?> OpenItemsAsync(RepoActivity repository, GitHubItemKind kind, CancellationToken ct) =>
-        _github.ListAsync(repository.Repo, repository.Account, kind, ct);
+    public async Task<GitHubList?> OpenItemsAsync(RepoActivity repository, GitHubItemKind kind, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(ListTimeout);
+        return await _github.ListAsync(repository.Repo, repository.Account, kind, limit.Token).ConfigureAwait(false);
+    }
 
     public Task<PullRequestState?> PullRequestAsync(RepoActivity repository, int number, CancellationToken ct) =>
         _github.PullRequestAsync(repository.Repo, repository.Account, number, ct);
