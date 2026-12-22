@@ -401,6 +401,19 @@ public sealed class MissionsTests
             + $"You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now, and what came of it is not known{asks}. "
             + Tell + NextStep + Ended);
 
+    /// <summary>The prompts tell the brains of it by how it begins: one changed alone leaves them with a report nobody told them of.</summary>
+    [Fact]
+    public void The_prompts_name_the_report_by_how_it_begins()
+    {
+        const string begins = "Report from CodeSwitchX";
+        const string named = "in a report in square brackets that begins \"" + begins + "\". It is no word of the user's.";
+
+        Report(Mission()).ShouldStartWith("[" + begins + ", not the user's words. ");
+
+        CodeSwitchX.Conductor.BrainSettings.SystemPrompt.ShouldContain(named);
+        CodeSwitchX.Conductor.BrainSettings.OverviewPrompt.ShouldContain(named);
+    }
+
     /// <summary>What a request may set off without a word of the user's in between ends somewhere: at the third step they are asked.</summary>
     [Theory]
     [InlineData(1, false)]
