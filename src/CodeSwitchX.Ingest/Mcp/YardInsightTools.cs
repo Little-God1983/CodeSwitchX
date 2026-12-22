@@ -27,6 +27,9 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     /// <summary>The most items <see cref="GetGitHub"/> gives: more fill the brain's context and nobody listens to them.</summary>
     private const int MostItems = 50;
 
+    /// <summary>Between a folder and its workspace in what the tools call a repository: "Lighthouse in Marina".</summary>
+    private const string PlaceIn = " in ";
+
     private const string WorkspaceText = "The workspace, project or repository as the user named it. It is matched like find_workspace, but with the names of the "
         + "repositories on the tiles too, which find_workspace does not know: do not look it up there first. Named by one of its folders or repositories, "
         + "that one is meant. Left out: the window of the chat the user is in.";
@@ -59,7 +62,8 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
 
     [McpServerTool(Name = "get_commits", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The latest commits of the branch a repository has checked out, newest first: when (how long ago, with the day and time by the "
-        + "user's clock), by whom, the subject and the short hash; repository says which one they are of. For \"what was the last commit in …?\", "
+        + "user's clock), by whom, the subject and the short hash; repository and branch say whose they are. Another branch's commits are not in "
+        + "it: asked about one that is not checked out, say which branch these are of. For \"what was the last commit in …?\", "
         + "\"what was committed today?\", \"when did I last commit?\". A note says when there may be more than it lists: asked about a day, ask "
         + "again with a higher count unless the last one is from before it. None means the branch has no commit yet. In a window's chat, leave "
         + "workspace out for that window. " + OthersWords)]
@@ -73,7 +77,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         var asked = Math.Clamp(count, 1, GitInspector.MostLatestCommits);
         var commits = await insight.CommitsAsync(repository.Path, asked, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"Git gave no answer for {name}.");
-        return new CommitsView(name, [.. commits.Select(c => new CommitView(When(c.At), c.Author, c.Subject, c.Hash))],
+        return new CommitsView(name, repository.Branch, [.. commits.Select(c => new CommitView(When(c.At), c.Author, c.Subject, c.Hash))],
             commits.Count < asked ? null : $"the newest {commits.Count}; there may be more");
     });
 
@@ -108,7 +112,8 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
 
     [McpServerTool(Name = "get_pull_request", ReadOnly = true, Idempotent = true, OpenWorld = true)]
     [Description("One pull request as GitHub has it now: open, merged or closed, a draft or not, whether it has a conflict (\"mergeable\", which only "
-        + "means no conflict with the branch it goes into, or \"conflicting\"; left out while GitHub has not worked it out), its review if one is "
+        + "means no conflict with the branch it goes into, or \"conflicting\", or that GitHub has not worked it out yet, as right after a push: ask "
+        + "again in a few seconds then), its review if one is "
         + "asked for, and its checks in words, the failing ones by name; repository says which one it is of. A draft, a review still required or a "
         + "failing check can hold it back all the same: say those when you answer \"can it be merged?\". For \"is PR 72 green?\", \"can it be "
         + "merged?\", \"is 72 in yet?\", \"what fails on it?\". get_github gives the numbers of the open ones. In a window's chat, leave workspace "
@@ -162,7 +167,20 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         {
             // Found by the name of one of its folders or lines, a workspace is asked about that one (review of #488), unless another is named
             // apart: else the user hears of another repository than the one they named, or is asked which one they mean.
-            (found, var named) = await YardLookup.OnePlaceAsync(yard, workspace, folderApart: !string.IsNullOrWhiteSpace(folder), ct).ConfigureAwait(false);
+            string? named;
+            try
+            {
+                (found, named) = await YardLookup.OnePlaceAsync(yard, workspace, folderApart: !string.IsNullOrWhiteSpace(folder), ct).ConfigureAwait(false);
+            }
+            catch (McpException none) when (YardLookup.SaysNoneFits(none) && string.IsNullOrWhiteSpace(folder)
+                && workspace.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase) is > 0 and var at)
+            {
+                // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question
+                // "which one?": given back as the workspace, it is the folder and then the workspace. Only when the name as a whole fits none.
+                (found, _) = await YardLookup.OnePlaceAsync(yard, workspace[(at + PlaceIn.Length)..].Trim(), folderApart: true, ct).ConfigureAwait(false);
+                named = workspace[..at].Trim();
+            }
+
             folder = named ?? folder;
         }
 
@@ -391,7 +409,7 @@ public sealed record StableBuildView(string Name, string Version, string State, 
 
 /// <param name="Repository">The one they are of, so nobody is told of another than the one asked about: "Lighthouse in Marina" on a tile with several repositories, else the workspace's name.</param>
 /// <param name="Note">Said when the list is as long as was asked for: there may be older ones.</param>
-public sealed record CommitsView(string Repository, IReadOnlyList<CommitView> Commits, string? Note);
+public sealed record CommitsView(string Repository, string? Branch, IReadOnlyList<CommitView> Commits, string? Note);
 
 /// <param name="When">"5 minutes ago, today 11:55", by the user's clock.</param>
 public sealed record CommitView(string When, string Author, string Subject, string Hash);
@@ -408,7 +426,11 @@ public sealed record GitHubView(string Repository, string Kind, int Open, IReadO
 public sealed record GitHubItemView(int Number, string Title, string Updated, string? Author, string? Branch);
 
 /// <param name="Repository">As <see cref="CommitsView.Repository"/>.</param>
-/// <param name="Mergeable">"mergeable": no conflict with <paramref name="Into"/>, and no more than that; "conflicting"; null while GitHub has not worked it out.</param>
+/// <param name="Mergeable">
+/// "mergeable": no conflict with <paramref name="Into"/>, and no more than that; "conflicting"; <see cref="NotWorkedOut"/> for an open one GitHub
+/// has not worked it out for yet, which it does only once somebody asks, so the first question after a push finds it so; null for one that is
+/// merged or closed.
+/// </param>
 /// <param name="Review">"approved", "changes requested", "review required"; null when none is asked for.</param>
 /// <param name="Checks">"none", "all 4 passed", "3 passed, 1 failing", "2 passed, 1 running"; skipped ones are not counted.</param>
 /// <param name="FailingChecks">The failing ones by name.</param>
@@ -418,8 +440,12 @@ public sealed record GitHubItemView(int Number, string Title, string Updated, st
 public sealed record PullRequestView(string Repository, int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks,
     IReadOnlyList<string> FailingChecks, string? Branch, string? Into, string? Updated)
 {
+    /// <summary>What is said of an open pull request's conflicts while GitHub does not know: left out, the brain took it for none.</summary>
+    internal const string NotWorkedOut = "not worked out yet: ask again in a few seconds";
+
     internal static PullRequestView Of(string repository, PullRequestState pullRequest, string? updated) => new(repository, pullRequest.Number, pullRequest.Title,
-        pullRequest.State, pullRequest.IsDraft, pullRequest.Mergeable, pullRequest.Review, ChecksText(pullRequest.Checks),
+        pullRequest.State, pullRequest.IsDraft, pullRequest.Mergeable ?? (pullRequest.State == "open" ? NotWorkedOut : null), pullRequest.Review,
+        ChecksText(pullRequest.Checks),
         [.. pullRequest.Checks.Where(c => c.Outcome == CheckOutcome.Failing).Select(c => c.Name)], pullRequest.Branch, pullRequest.BaseBranch, updated);
 
     private static string ChecksText(IReadOnlyList<PullRequestCheck> checks)

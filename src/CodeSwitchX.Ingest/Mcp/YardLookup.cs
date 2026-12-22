@@ -103,7 +103,12 @@ internal static class YardLookup
         ];
     }
 
-    private static McpException NoneFits(string? name) => new($"No workspace matches '{name}'. list_workspaces lists them all.");
+    private const string NoneFitsStart = "No workspace matches '";
+
+    private static McpException NoneFits(string? name) => new($"{NoneFitsStart}{name}'. list_workspaces lists them all.");
+
+    /// <summary>The error is that a name fits no workspace, not that it fits several: a caller with another reading of the name may try that.</summary>
+    public static bool SaysNoneFits(McpException error) => error.Message.StartsWith(NoneFitsStart, StringComparison.Ordinal);
 
     private static McpException SeveralFit(string? name, IEnumerable<string> which) => new($"'{name}' fits {string.Join(" and ", which)} equally. Ask the user which one.");
 }

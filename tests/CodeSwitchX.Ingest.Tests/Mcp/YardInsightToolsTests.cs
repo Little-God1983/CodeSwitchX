@@ -229,6 +229,30 @@ public sealed class YardInsightToolsTests
         _insight.Asked.ShouldBe([@"10 commits of C:\repo\lighthouse", @"10 commits of C:\repo\dock-crane", "acme/harbor #72", @"10 commits of C:\repo\dock-crane"]);
     }
 
+    /// <summary>Review round 3 of #488: the tools call a repository "Lighthouse in Marina", in their answers and in "which one?", and take that back.</summary>
+    [Fact]
+    public async Task A_place_as_the_tools_name_it_is_taken_back()
+    {
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Lighthouse in Marina", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina");
+        (await Tools().GetGitHub("issues", "DockCrane in Marina", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina");
+        (await Tools().GetRepository("lighthouse IN marina", cancellationToken: Ct)).ShouldHaveSingleItem().Folder.ShouldBe("Lighthouse");
+        (await Tools().GetCommits("Lighthouse", " ", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina", "a blank folder is one left out");
+
+        (await RefusedAsync(t => t.GetCommits("Lighthouse in Nowhere", cancellationToken: Ct))).ShouldBe("No workspace matches 'Nowhere'. list_workspaces lists them all.");
+        (await RefusedAsync(t => t.GetCommits("Nothing in Marina", cancellationToken: Ct))).ShouldStartWith("Marina has no folder like 'Nothing'.");
+    }
+
+    /// <summary>Review round 3 of #488: the commits are the checked-out branch's, and the answer says which that is.</summary>
+    [Fact]
+    public async Task The_commits_say_which_branch_they_are_of()
+    {
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Branch.ShouldBe("main");
+    }
+
     [Fact]
     public async Task A_folder_in_no_repository_is_never_answered_for_with_another_one_s()
     {
@@ -675,6 +699,22 @@ public sealed class YardInsightToolsTests
         view.FailingChecks.ShouldBe(["check 2"]);
         (view.Branch, view.Into, view.Updated).ShouldBe(("feature/retry", "main", "3 hours ago, today 09:00"));
         _insight.Asked.ShouldBe(["acme/harbor #72"]);
+    }
+
+    /// <summary>
+    /// Review round 3 of #488: GitHub works out whether a pull request has a conflict only once somebody asks, so right after a push it does
+    /// not know. Left out, the brain took that for no conflict.
+    /// </summary>
+    [Theory]
+    [InlineData("open", null, PullRequestView.NotWorkedOut)]
+    [InlineData("open", "conflicting", "conflicting")]
+    [InlineData("merged", null, null)]
+    [InlineData("closed", null, null)]
+    public async Task An_open_pull_request_whose_conflicts_are_not_worked_out_yet_says_so(string state, string? mergeable, string? said)
+    {
+        _insight.PullRequest = PullRequest() with { State = state, Mergeable = mergeable };
+
+        (await Tools().GetPullRequest(72, "Harbor", cancellationToken: Ct)).Mergeable.ShouldBe(said);
     }
 
     [Theory]

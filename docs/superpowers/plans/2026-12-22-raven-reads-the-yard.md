@@ -167,7 +167,7 @@ public interface IYardInsight
 public sealed record YardRepository(string? Folder, string Path, bool IsRepository, string? Branch, string? State,
     IReadOnlyList<ChangedFile>? ChangedFiles, RepoActivity? GitHub, YardStableBuild? Stable);
 
-/// <param name="State">"up to date", "3 commits newer", "no build yet", as the row says it.</param>
+/// <param name="State">"up to date", "outdated", "no stable build" or "not compared with GitHub yet", as the row says it.</param>
 /// <param name="BuildBlocked">Why a build cannot run now; null when it can.</param>
 public sealed record YardStableBuild(string Name, string? Version, string State, string? BuildBlocked);
 
