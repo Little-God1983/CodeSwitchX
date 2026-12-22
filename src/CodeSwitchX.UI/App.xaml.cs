@@ -234,7 +234,8 @@ public partial class App : Application
         });
         // What a brain says in a turn of its own (a chat messaged it, #181), shown in its Raven chat.
         services.AddSingleton<UnaskedTurns>();
-        // Which Raven chats are in their user's question: the Yard's tools act for those only (#193).
+        // Which Raven chats are in their user's question: the Yard's tools act for those only (#193). And which are in the turn of a report of the
+        // app's, in which start_chat does too (#489).
         services.AddSingleton<AskedChats>();
         services.AddSingleton<IChatBrains>(sp => sp.GetRequiredService<ChatBrains>());
         services.AddSingleton<IConductorBrain>(sp => sp.GetRequiredService<ChatBrains>().For(null));

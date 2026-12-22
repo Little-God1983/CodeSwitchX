@@ -6716,7 +6716,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // As for a question (AnswerInTurnAsync): what goes in front of it, as it is now.
             await RefreshNotesAsync();
             var chats = await ChatsNowAsync();
-            _missions.Forget(m => IsGone(m, chats));
+            if (IsGone(mission, chats))
+            {
+                _missions.Forget(m => ReferenceEquals(m, mission)); // this one alone: where the others' chats are is asked as each is to be told
+                return;
+            }
+
             if (floor.IsCancellationRequested || !_missions.IsDue(mission) || mission.Due is not { } ended)
             {
                 return;

@@ -153,6 +153,21 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         }
     }
 
+    /// <summary>To watch a chat sounds like looking, and is not (#489): what it notes starts a turn of the brain later on, which only the user may ask for.</summary>
+    [Fact]
+    public async Task Watch_chat_is_a_tool_that_acts()
+    {
+        await using var client = await ConnectAsync(InCodeSwitchX);
+        (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "watch_chat").ProtocolTool.Annotations.ShouldNotBeNull().ReadOnlyHint.ShouldBe(false);
+
+        Text(await client.CallToolAsync("watch_chat", cancellationToken: Ct)).ShouldContain(ToolActs.NotAsked);
+        _actions.Watched.ShouldBeNull("a chat's message has nothing watched");
+
+        _asked.Begin(InCodeSwitchX);
+        (await client.CallToolAsync("watch_chat", cancellationToken: Ct)).IsError.ShouldNotBe(true);
+        _actions.Watched.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+    }
+
     [Fact]
     public async Task Once_the_report_s_turn_is_over_start_chat_is_refused_like_the_others()
     {

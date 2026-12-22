@@ -1908,6 +1908,29 @@ public sealed partial class RavenPanelViewModelTests
         Reports(harbor).ShouldBeEmpty();
     }
 
+    /// <summary>One look at the board, for the report that is next, says nothing of the chats of the others: one is off it for a moment as its tab opens again.</summary>
+    [WpfFact]
+    public async Task A_report_is_told_though_its_chat_was_off_the_Yard_as_another_s_was_looked_for()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")], Says("The cranes are logged."));
+        await AsksInAsync(vm, 2, "have the docs published and the cranes logged");
+        vm.PressMic(TalkInput.MicButton);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        _yard.Gone("docs");
+        _yard.Gone("crane");
+        _time.Advance(Hold);
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await GraceAsync(vm);
+
+        _yard.Show("crane", "Quay", "Crane log", "crane-1a");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("\"Crane log\" in Quay this task");
+    }
+
     /// <summary>A Yard that does not answer says nothing of the chat: the report is told, with what is known without it.</summary>
     [WpfFact]
     public async Task A_Yard_that_does_not_answer_in_time_holds_no_report_back()
