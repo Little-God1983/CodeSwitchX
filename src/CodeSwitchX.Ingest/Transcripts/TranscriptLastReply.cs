@@ -101,7 +101,8 @@ public static partial class TranscriptLastReply
 
     /// <summary>
     /// The prompt of a main-chat user line: its content is one string, or blocks with text in them (a prompt with an image),
-    /// "" for an image alone, which is a prompt without words; a tool result's blocks are none. Null for every other line.
+    /// "" for an image alone, which is a prompt without words; a tool result's blocks are none. Null for every other line, also
+    /// one a tool of the turn put in (a skill's text, loaded in the middle of it).
     /// </summary>
     private static string? PromptOf(string line)
     {
@@ -119,6 +120,9 @@ public static partial class TranscriptLastReply
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("type", out var type) || type.GetString() != "user"
                 || (root.TryGetProperty("isSidechain", out var side) && side.ValueKind == JsonValueKind.True)
+                // What a tool of the turn put in, a skill's text say, is no prompt: the turn's own is before it (#483). A line of
+                // Claude Code's own that no tool brought ("continue where you left off") does begin a turn, with no request in words.
+                || (root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True && root.TryGetProperty("sourceToolUseID", out _))
                 || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
                 || !message.TryGetProperty("content", out var content))
             {

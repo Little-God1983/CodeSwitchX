@@ -4319,13 +4319,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     }
 
     /// <summary>
-    /// A part of a summary without the full stop at its end. Past <paramref name="maxWords"/> it ends at the last comma or
+    /// A part of a summary: its first sentence, without the full stop at its end. Past <paramref name="maxWords"/> it ends at the last comma or
     /// semicolon within them (#301): Haiku keeps to the words it is allowed for several chats, not always for one. With no
     /// clause to end at, it is kept whole rather than cut in a phrase.
     /// </summary>
     private static string Clauses(string part, int maxWords)
     {
-        var text = part.Trim();
+        // Its first sentence only: a second one before the question would end the line there when it is said, and the question
+        // would go unheard (#483).
+        var text = FirstSentence(part);
         text = text.EndsWith('.') ? text[..^1].TrimEnd() : text;
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length <= maxWords)

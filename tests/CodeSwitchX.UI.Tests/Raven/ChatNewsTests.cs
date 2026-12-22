@@ -332,6 +332,17 @@ public sealed class ChatNewsTests : IDisposable
             .ShouldBe("Chat W finished: the tests pass; it asks whether to merge.");
     }
 
+    /// <summary>A teller that writes two sentences before the question: the second would end the spoken line before the question.</summary>
+    [Fact]
+    public void A_second_sentence_of_the_outcome_does_not_cost_the_question()
+    {
+        var line = new ChatNewsLine("a", Guid.Empty, "W", "T", ChatNewsKind.Finished, null, null, false);
+
+        RavenPanelViewModel.NewsSentence(line, RavenPanelViewModel.Summed("1. the tests pass. It is pushed too | it asks whether to merge").Summary)
+            .ShouldBe("Chat W finished: the tests pass; it asks whether to merge.");
+        RavenPanelViewModel.Summed("v1.2 is out and 3.5x faster").Summary.ShouldBe("v1.2 is out and 3.5x faster", "a dot inside a word ends no sentence");
+    }
+
     /// <summary>#308: with other chats waiting, the teller is given each by its workspace and what it waits for, and asked for a remark after the lines.</summary>
     [Fact]
     public void The_teller_is_given_the_other_waiting_chats_for_a_remark_after_the_lines()

@@ -203,6 +203,18 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "The retry now backs off.", null));
     }
 
+    /// <summary>A skill loaded in the middle of a turn puts its text in as a user line that names the tool call it came from: the turn's prompt is before it.</summary>
+    [Fact]
+    public void The_prompt_of_a_turn_is_found_past_a_skill_s_text()
+    {
+        File.WriteAllLines(_path, [Prompt("Write the plan"), Assistant("I load the skill."), ToolUse,
+            """{"type":"user","isSidechain":false,"isMeta":true,"sourceToolUseID":"t","message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: C:/skills/plans"}]}}""",
+            Assistant("The plan is written.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Write the plan", "The plan is written.", null));
+        TranscriptLastReply.Read(_path).ShouldBe("The plan is written.");
+    }
+
     [Fact]
     public void A_turn_answered_before_a_keep_alive_ping_is_the_last_one()
     {
