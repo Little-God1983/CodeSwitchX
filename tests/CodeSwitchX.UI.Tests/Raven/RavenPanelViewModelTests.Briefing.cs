@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -30,7 +31,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>Three windows, each with an idle chat; the user is in chat 0.</summary>
     /// <param name="stopped">Whether Raven stopped the chat's turn; it stopped none, without it.</param>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
-        IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null)
+        IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null)
     {
         _yard.Show("lamp", "Lighthouse", "Lamp timer");
         _yard.Show("docs", "Harbor", "Docs pass");
@@ -42,7 +43,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => [new BrainText("Yard answer.")];
         var told = news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null;
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
+            log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null, ledger: ledger, notes: notes);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started

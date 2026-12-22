@@ -2377,6 +2377,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="Chat">The Raven chat the report's answer is written in; of a question's the question says it (<see cref="Question.Chat"/>).</param>
     private sealed record Handout(string CallId, string? To, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat)
     {
+        /// <summary>The Raven chat whose brain hands it out.</summary>
+        public RavenChat AskedIn => Question?.AskedIn ?? Reported!.AskedIn;
+
         /// <summary>The look at the Yard for the chat as it was told; never faults.</summary>
         public Task Look { get; set; } = Task.CompletedTask;
 
@@ -2417,24 +2420,24 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The call that tells a chat something has come back (#489). Failed, nothing was handed out, and nothing is followed. Otherwise the user reads
-    /// that the chat is; one the Yard did not show as it was told, just started, is looked for once more: it shows once its first prompt has
-    /// reached it. Never faults. UI thread.
+    /// that the chat is; one the Yard did not show as it was told, just started, is looked for until it does (<see cref="FollowStartedAsync"/>).
+    /// Never faults. UI thread.
     /// </summary>
     private async Task HandedOutAsync(Handout handout, bool failed)
     {
         if (failed)
         {
-            handout.Failed = true; // the Yard may still be read for it
-            _missions.Drop(handout.CallId);
+            NotHandedOut(handout);
             return;
         }
 
+        var back = _time.GetUtcNow();
         try
         {
             await handout.Look;
-            if (handout is { Told: not null, Mission: null } && await ChatToldAsync(handout) is { } started)
+            if (handout is { To: not null, Told: not null, Mission: null })
             {
-                Note(handout, started, working: false);
+                await FollowStartedAsync(handout, back);
             }
 
             if (handout.Mission is { } mission)
@@ -2448,17 +2451,66 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Nothing was handed out, or not as far as is known: nothing is followed.</summary>
+    private void NotHandedOut(Handout handout)
+    {
+        handout.Failed = true; // the Yard may still be read for it
+        _missions.Drop(handout.CallId);
+    }
+
+    /// <summary>How often a chat that was told something, and is not on the Yard, is looked for (<see cref="FollowStartedAsync"/>), and for how long.</summary>
+    internal static readonly TimeSpan StartedLook = TimeSpan.FromMilliseconds(250), StartedWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Follows a chat Raven has just started. The Yard shows it once the app has heard of its first prompt, which the message is: a moment after the
+    /// call has come back, more often than not, so it is looked for until then. It was at rest, whatever it is by now, and its turn may be over already
+    /// as it is found: what the ledger has of it is offered.
+    /// </summary>
+    /// <param name="back">When the call came back: from then on the chat has the task.</param>
+    private async Task FollowStartedAsync(Handout handout, DateTimeOffset back)
+    {
+        var began = _time.GetTimestamp();
+        while (true)
+        {
+            if (await ChatToldAsync(handout) is { } started)
+            {
+                if (!Chats.Contains(handout.AskedIn))
+                {
+                    return; // its window went meanwhile, and its brain: nobody is left to be told
+                }
+
+                Note(handout, started, working: false, back);
+                if (_ledger?.Of(started.Id) is { } ended && _missions.Offer(ended) is not null)
+                {
+                    ScheduleNews();
+                }
+
+                return;
+            }
+
+            if (_time.GetElapsedTime(began) >= StartedWait)
+            {
+                _logger.LogInformation("Raven gave {Name} a task, and {Seconds:0} s later the Yard shows no such chat: it is not followed", handout.To, StartedWait.TotalSeconds);
+                return;
+            }
+
+            await Task.Delay(StartedLook, _time);
+        }
+    }
+
     /// <summary>The chat the message goes to, as the Yard shows it now; null for none.</summary>
     private async Task<YardChat?> ChatToldAsync(Handout handout) =>
         _yard is null || handout.To is not { } name ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == name);
 
     /// <summary>What the chat was told is followed up on, for the user's question or as the next step of the mission whose report the turn answers.</summary>
-    private void Note(Handout handout, YardChat chat, bool working)
+    /// <param name="at">When the chat was told; now for null.</param>
+    private void Note(Handout handout, YardChat chat, bool working, DateTimeOffset? at = null)
     {
         if (handout is { Told: { } told, Failed: false })
         {
-            handout.Mission = Note(handout.Reported is { } before ? before.Next(chat, handout.Chat, handout.CallId, told, _time.GetUtcNow(), working)
-                : MissionOf(handout.Question!, handout.Brain, chat, handout.CallId, told, working), handout.Question);
+            var since = at ?? _time.GetUtcNow();
+            handout.Mission = Note(handout.Reported is { } before ? before.Next(chat, handout.Chat, handout.CallId, told, since, working)
+                : MissionOf(handout.Question!, handout.Brain, chat, handout.CallId, told, since, working), handout.Question);
         }
     }
 
@@ -2473,8 +2525,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The first step of what the user asked: the chat was given the task, or is watched with none.</summary>
-    private Missions.Mission MissionOf(Question question, IConductorBrain brain, YardChat chat, string? callId, string? told, bool working) =>
-        new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, brain, question.Chat, question.Lines, told, _time.GetUtcNow(), Step: 1, question.Aloud, working)
+    private Missions.Mission MissionOf(Question question, IConductorBrain brain, YardChat chat, string? callId, string? told, DateTimeOffset at, bool working) =>
+        new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, brain, question.Chat, question.Lines, told, at, Step: 1, question.Aloud, working)
         {
             AskedIn = question.AskedIn,
         };
@@ -2510,7 +2562,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return "Nothing was noted: no question of the user's is being answered here.";
         }
 
-        SayFollowed(Note(MissionOf(question, brain, chat, callId: null, told: null, working: true), question), question);
+        SayFollowed(Note(MissionOf(question, brain, chat, callId: null, told: null, _time.GetUtcNow(), working: true), question), question);
         return $"You are told when the {chat.Title} chat's turn ends.";
     }
 
@@ -2930,10 +2982,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // read-back, a brain steered by a chat's words could ask "Say yes." to something else, in speech or in writing.
         var proposed = false;
         bool Proposed() => proposed |= _asks?.Proposed is { } standing && standing.At >= began;
+        var handouts = new Dictionary<string, Handout>(StringComparer.Ordinal); // what it tells chats, by the call, until that has come back
         try
         {
             var cards = new Dictionary<string, RavenLogEntry>(StringComparer.Ordinal);
-            var handouts = new Dictionary<string, Handout>(StringComparer.Ordinal); // what it tells chats, by the call, until that has come back
             // A report is no word of the user's: asked as one, the brain is let act on little in its turn (AskedChats, #489).
             await foreach (var e in mission is null ? brain.AskAsync(text, floor) : brain.ReportAsync(text, floor))
             {
@@ -3067,6 +3119,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (reply is not null)
             {
                 reply.Text = reply.Text.TrimEnd() + " (interrupted)";
+            }
+
+            // A call takes up to some seconds to reach the chat (#489): cut off before it came back, the message has most likely not gone out, and
+            // whatever a chat at work does next would be told as what came of it.
+            foreach (var open in handouts.Values)
+            {
+                NotHandedOut(open);
             }
         }
         catch (Exception ex)
@@ -6527,6 +6586,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            if (mission.IsInDoubt && chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended))
+            {
+                _missions.Release(mission);
+                _logger.LogInformation("Chat {Id} in {Workspace} is in a turn since the one that was to be reported: the task has begun one of its own", mission.SessionId,
+                    mission.Workspace);
+                return;
+            }
+
             asked = true;
             chat = Chats.Contains(mission.Chat) ? mission.Chat : YardChat; // now: its window may have left the list since
             var now = _time.GetUtcNow();
@@ -6567,6 +6634,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             UpdateState();
         }
     }
+
+    /// <summary>
+    /// Whether the chat is in a turn that began after the one of the entry was over (#489): it works or waits for the user, and has since then. Not by a
+    /// background job alone, which holds a chat whose turn is over, nor by the app's own keep-alive ping (#386): no message began either.
+    /// </summary>
+    private static bool IsInTurnSince(YardChat chat, ChatLedgerEntry ended) =>
+        (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting) && chat.StateSince > ended.At && !chat.WaitsOnJobs && !chat.KeepAliveTurn;
 
     /// <summary>
     /// Whether there is nobody left to tell of the mission, or nothing (#489): the Raven chat it was asked in is gone, its brain with it, or its chat

@@ -201,6 +201,153 @@ public sealed class MissionsTests
         _missions.Offer(Ends("mend the header first")).ShouldBeSameAs(mission);
     }
 
+    /// <summary>
+    /// The chat was writing its last words as the message came: that turn is over, and the task has begun one of its own. Only the first turn after the
+    /// send that was asked something else can be such a one, and only for a task.
+    /// </summary>
+    [Fact]
+    public void A_mission_due_with_a_turn_that_was_asked_something_else_is_in_doubt()
+    {
+        Missions.Mission Due(Missions.Mission mission, string? asked)
+        {
+            _missions.Note(mission);
+            _missions.Offer(Ends(asked)).ShouldBeSameAs(mission);
+            _missions.Done(mission);
+            return mission;
+        }
+
+        Due(Mission(wasWorking: true), "mend the header first").IsInDoubt.ShouldBeTrue();
+        Due(Mission(wasWorking: true), "publish the pages").IsInDoubt.ShouldBeFalse("the task's own turn");
+        Due(Mission(wasWorking: true), asked: null).IsInDoubt.ShouldBeFalse("nothing says it was asked something else");
+        Due(Mission(), "publish the pages").IsInDoubt.ShouldBeFalse();
+        Due(Mission(sent: null), "mend the header first").IsInDoubt.ShouldBeFalse("a watch has no task that could begin a turn");
+        _missions.Note(Mission(wasWorking: true)).IsInDoubt.ShouldBeFalse("nothing has ended yet");
+    }
+
+    /// <summary>As its report was to be told, the chat was in another turn: the one before it is news, and the mission's is the next to end.</summary>
+    [Theory]
+    [InlineData("publish the pages")]
+    [InlineData(null)]
+    public void A_turn_let_go_is_nobody_s_and_the_chat_s_next_one_is_the_mission_s(string? asked)
+    {
+        var mission = _missions.Note(Mission(wasWorking: true));
+        var first = Ends("mend the header first");
+        _missions.Offer(first);
+
+        _missions.Release(mission);
+
+        _missions.NextDue().ShouldBeNull();
+        _missions.Offer(first).ShouldBeNull("offered again it changes nothing");
+        _missions.Tells(first).ShouldBeFalse("it is the chat's news");
+        var next = Ends(asked);
+        _missions.Offer(next).ShouldBeSameAs(mission);
+        mission.Due.ShouldBe(next);
+        mission.IsInDoubt.ShouldBeFalse();
+        _missions.Tells(first).ShouldBeFalse();
+        _missions.Tells(next).ShouldBeTrue();
+    }
+
+    /// <summary>The turn the chat was found in was one the user began right after: the message had gone into the one before it after all.</summary>
+    [Theory]
+    [InlineData(LedgerKind.Finished)]
+    [InlineData(LedgerKind.Stopped)]
+    public void A_turn_let_go_was_the_mission_s_after_all_when_the_next_one_was_asked_something_else(LedgerKind how)
+    {
+        var mission = _missions.Note(Mission(wasWorking: true));
+        var first = Ends("mend the header first");
+        _missions.Offer(first);
+        _missions.Release(mission);
+
+        var next = Ends("write the notes", how);
+        _missions.Offer(next).ShouldBeSameAs(mission, "it is due through it");
+
+        mission.Due.ShouldBe(first);
+        mission.IsInDoubt.ShouldBeFalse("it is not let go again");
+        _missions.Tells(first).ShouldBeTrue();
+        _missions.Tells(next).ShouldBeFalse("it is the chat's news");
+        _missions.Offer(Ends("publish the pages")).ShouldBeNull("its turn is settled");
+        mission.Due.ShouldBe(first);
+    }
+
+    [Fact]
+    public void A_task_whose_own_turn_was_stopped_is_over_with_nothing_to_tell()
+    {
+        var mission = _missions.Note(Mission(wasWorking: true));
+        _missions.Offer(Ends("mend the header first"));
+        _missions.Release(mission);
+
+        _missions.Offer(Ends("publish the pages", LedgerKind.Stopped)).ShouldBeNull();
+
+        _missions.NextDue().ShouldBeNull();
+        _missions.Offer(Ends("publish the pages")).ShouldBeNull("the mission is over");
+    }
+
+    /// <summary>The user talks on, and the report waits: by then the task's own turn is over too. The one before it was not the task's, and nobody needs to look.</summary>
+    [Fact]
+    public void The_task_s_own_turn_takes_the_place_of_one_in_doubt_that_was_not_told_yet()
+    {
+        var mission = _missions.Note(Mission(wasWorking: true));
+        var settled = _missions.Note(Mission("write the notes", id: "crane"));
+        var first = Ends("mend the header first");
+        _missions.Offer(first);
+        _missions.Offer(Ends("write the notes", id: "crane"));
+        _missions.Offer(Ends("write the notes", id: "crane")).ShouldBeNull("its own turn was the first");
+        settled.LetGo.ShouldBeNull();
+
+        _missions.Offer(Ends("write the notes")).ShouldBeNull("a turn asked something else again says nothing of the first");
+        mission.Due.ShouldBe(first);
+        _missions.Offer(Ends(asked: null)).ShouldBeNull("nor one whose prompt could not be read");
+        var own = Ends();
+        _missions.Offer(own).ShouldBeSameAs(mission);
+
+        mission.Due.ShouldBe(own);
+        _missions.Tells(first).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// "Have the docs published and the links checked", sent as two messages in one go: the chat is at rest for both, the first begins the turn, and the
+    /// second comes into it. Its end is the end of both.
+    /// </summary>
+    [Fact]
+    public void For_an_idle_chat_the_turn_that_was_asked_a_task_whose_place_was_taken_counts_too()
+    {
+        _missions.Note(Mission("publish the pages"));
+        _missions.Note(Mission("and check the links"));
+        var third = _missions.Note(Mission("and mend them"));
+
+        _missions.Offer(Ends("mend the header")).ShouldBeNull("the user's own turn in between is none of them");
+        _missions.Offer(Ends("publish the pages")).ShouldBeSameAs(third);
+
+        third.IsInDoubt.ShouldBeTrue("its own message may have begun a turn after that one");
+    }
+
+    /// <summary>Two messages for a chat that was writing its last words: the first of them begins the next turn, which is no turn of the user's.</summary>
+    [Fact]
+    public void After_a_turn_let_go_one_asked_a_task_whose_place_was_taken_is_the_mission_s_too()
+    {
+        _missions.Note(Mission("publish the pages", wasWorking: true));
+        var second = _missions.Note(Mission("and check the links", wasWorking: true));
+        _missions.Offer(Ends("mend the header"));
+        _missions.Release(second);
+
+        var next = Ends("publish the pages");
+        _missions.Offer(next).ShouldBeSameAs(second);
+
+        second.Due.ShouldBe(next);
+    }
+
+    [Fact]
+    public void The_turn_asked_a_task_that_never_went_out_is_not_that_of_the_one_after_it()
+    {
+        _missions.Note(Mission("publish the pages", call: "t8"));
+        var second = _missions.Note(Mission("and check the links"));
+        _missions.Drop("t8");
+
+        _missions.Offer(Ends("publish the pages")).ShouldBeNull("somebody else asked that");
+
+        _missions.Offer(Ends("and check the links")).ShouldBeSameAs(second);
+    }
+
     [Fact]
     public void A_watch_takes_the_next_turn_to_end_whatever_it_was_asked()
     {

@@ -52,7 +52,7 @@ internal sealed class Missions(TimeProvider time)
     /// <param name="Sent">The task as it was sent; null for a watch.</param>
     /// <param name="Step">1 for what the user asked for; one more for each step taken from a report.</param>
     /// <param name="Aloud">The user said it, not typed it.</param>
-    /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn.</param>
+    /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn, mostly (<see cref="IsInDoubt"/>).</param>
     internal sealed record Mission(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace,
         IConductorBrain Brain, RavenChat Chat, IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool WasWorking)
     {
@@ -73,6 +73,19 @@ internal sealed class Missions(TimeProvider time)
 
         /// <summary>What the ledger has of the turn that ended it: it is to be told. Null while its chat is still at it.</summary>
         public ChatLedgerEntry? Due { get; set; }
+
+        /// <summary>
+        /// The turn it was due with, and is no more: as its report was to be told, the chat was found in a turn begun since (<see cref="Release"/>). Null
+        /// for none.
+        /// </summary>
+        internal ChatLedgerEntry? LetGo { get; set; }
+
+        /// <summary>
+        /// The turn it is due with was asked something else. That one took the message in, mostly; but one that comes as the chat writes its last words
+        /// begins a turn of its own, and then this turn says nothing of the task. Which it was, the chat shows as the report is to be told. Asked of one
+        /// turn only: where the next one was not the task's either, the one let go had been it.
+        /// </summary>
+        public bool IsInDoubt => LetGo is null && Sent is { } task && Due is { Asked: { } asked } && !IsTask(asked, task);
 
         /// <summary>How often its brain was asked with the report and did not take it.</summary>
         public int Tries { get; set; }
@@ -140,36 +153,78 @@ internal sealed class Missions(TimeProvider time)
     }
 
     /// <summary>
-    /// The mission whose turn the entry is of (<see cref="Ends"/>), due from now on; null for none. Two brains may have one each, and both are due
-    /// then. A turn Raven stopped ends its mission with nothing to tell: the user asked for that, and its news is told as ever. Offered again,
-    /// the entry changes nothing and gives the same answer while its mission is due, and null once that is reported.
+    /// The mission the entry ends (<see cref="EndOf"/>), due from now on; null for none. Two brains may have one each, and both are due then. A turn
+    /// Raven stopped ends its mission with nothing to tell: the user asked for that, and its news is told as ever. Offered again, the entry changes
+    /// nothing and gives the same answer while its mission is due, and null once that is reported.
     /// </summary>
     internal Mission? Offer(ChatLedgerEntry entry)
     {
         Prune();
-        foreach (var ended in _missions.Where(m => m.Due is null && Ends(entry, m)).ToList())
+        Mission? due = null;
+        foreach (var mission in _missions.ToList())
         {
-            if (entry.Kind == LedgerKind.Stopped)
+            if (EndOf(mission, entry) is not { } ended)
             {
-                Remove(ended);
+                continue;
+            }
+
+            if (mission.Due is { } another)
+            {
+                mission.LetGo = another;
+            }
+
+            if (ended.Kind == LedgerKind.Stopped)
+            {
+                Remove(mission);
             }
             else
             {
-                ended.Due = entry;
+                mission.Due = ended;
+                due ??= mission;
             }
         }
 
-        return _missions.Find(m => IsOf(m.Due, entry));
+        return due ?? _missions.Find(m => IsOf(m.Due, entry));
     }
 
     /// <summary>
-    /// Whether the entry's turn is the mission's. It ended after the task was sent. A chat that was in a turn then was given the task in that one,
-    /// which goes on with it whatever it was asked before; any other began a turn for it, told from one the user began in between by what it was
-    /// asked. One whose prompt could not be read counts. A watch takes the next turn to end.
+    /// The turn that ends the mission, now that the entry's is over; null while none has, or none other than the one it is due with. It ended after the
+    /// task was sent. A chat that was in a turn then was given the task in that one, which goes on with it whatever it was asked before; any other began
+    /// a turn for it, told from one the user began in between by what it was asked. So is a turn that was asked a task whose place this one took: two
+    /// messages sent in one go find the chat at rest both, the first begins the turn, and the second comes into it. One whose prompt could not be
+    /// read counts. A watch takes the next turn to end.
     /// </summary>
-    private static bool Ends(ChatLedgerEntry entry, Mission mission) =>
-        entry.SessionId == mission.SessionId && entry.At > mission.NotedAt
-        && (mission.WasWorking || mission.Sent is not { } task || entry.Asked is not { } asked || IsTask(asked, task));
+    private static ChatLedgerEntry? EndOf(Mission mission, ChatLedgerEntry entry)
+    {
+        if (entry.SessionId != mission.SessionId || entry.At <= mission.NotedAt || entry.At <= (mission.Due ?? mission.LetGo)?.At)
+        {
+            return null;
+        }
+
+        var its = mission.Sent is not { } task || entry.Asked is not { } asked || IsTask(asked, task) || IsReplacedTask(asked, mission.Replaced);
+        if (mission.Due is not null)
+        {
+            // Not told yet, and here is the turn that was asked the task: the one before it was not the mission's.
+            return mission.IsInDoubt && its && entry.Asked is not null ? entry : null;
+        }
+
+        if (mission.LetGo is { } another)
+        {
+            return its ? entry : another; // the turn the chat was found in was not asked the task: the one let go had taken it in after all
+        }
+
+        return its || mission.WasWorking ? entry : null;
+    }
+
+    /// <summary>Whether the turn was asked the task of the mission another took the place of, or of the one that had taken its own.</summary>
+    private static bool IsReplacedTask(string asked, Mission? replaced) =>
+        replaced is not null && ((replaced.Sent is { } task && IsTask(asked, task)) || IsReplacedTask(asked, replaced.Replaced));
+
+    /// <summary>
+    /// The chat is in a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
+    /// follows, and the mission waits for the chat's next turn to end (<see cref="EndOf"/>).
+    /// </summary>
+    internal void Release(Mission mission) => (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
 
     /// <summary>
     /// Whether what the ledger kept of a turn's prompt is the task, by how the two begin. The ledger keeps only the start of a long one, which can be
