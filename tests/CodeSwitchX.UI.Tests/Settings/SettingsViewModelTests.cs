@@ -746,25 +746,125 @@ public partial class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task No_stored_model_for_chat_zero_means_haiku()
+    public async Task No_stored_model_for_chat_zero_means_the_default()
     {
         await _vm.LoadAsync(CancellationToken.None);
 
         _vm.RavenOverviewModel.ShouldBe(BrainSettings.DefaultOverviewModel);
-        _brain.OverviewModel.ShouldBe("claude-haiku-5-5");
+        _brain.OverviewModel.ShouldBe("claude-sonnet-5-6");
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public async Task No_stored_model_means_the_fast_default(string? stored)
+    public async Task No_stored_model_means_the_default(string? stored)
     {
         _store.GetAsync<string>(SettingKeys.RavenBrainModel, Arg.Any<CancellationToken>()).Returns(Task.FromResult(stored));
 
         await _vm.LoadAsync(CancellationToken.None);
 
         _vm.RavenBrainModel.ShouldBe(BrainSettings.DefaultModel);
-        _brain.Model.ShouldBe(BrainSettings.DefaultModel);
+        _brain.Model.ShouldBe("claude-sonnet-5-6");
+    }
+
+    private void Stored(string key, string? model) => _store.GetAsync<string>(key, Arg.Any<CancellationToken>()).Returns(Task.FromResult(model));
+
+    private void Moved(bool? moved) => _store.GetAsync<bool?>(SettingKeys.RavenModelsMoved, Arg.Any<CancellationToken>()).Returns(Task.FromResult(moved));
+
+    /// <summary>
+    /// #487: the old default, stored by an earlier change of it, would keep the new one from whoever has it. Both are written before the load
+    /// is over, whatever closes the app then, and the mark that says so last.
+    /// </summary>
+    [Fact]
+    public async Task The_old_default_stored_becomes_the_new_one_and_that_is_saved_with_the_load()
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+
+        await _vm.LoadAsync(CancellationToken.None);
+
+        (_vm.RavenBrainModel, _vm.RavenOverviewModel).ShouldBe(("claude-sonnet-5-6", "claude-sonnet-5-6"));
+        (_brain.Model, _brain.OverviewModel).ShouldBe(("claude-sonnet-5-6", "claude-sonnet-5-6"));
+        Received.InOrder(() =>
+        {
+            _store.SetAsync(SettingKeys.RavenBrainModel, "claude-sonnet-5-6", Arg.Any<CancellationToken>());
+            _store.SetAsync(SettingKeys.RavenOverviewModel, "claude-sonnet-5-6", Arg.Any<CancellationToken>());
+            _store.SetAsync(SettingKeys.RavenModelsMoved, true, Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Moved_once_the_small_model_stays_where_the_user_sets_it()
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+        Moved(true);
+
+        await _vm.LoadAsync(CancellationToken.None);
+        await FlushAsync();
+
+        (_vm.RavenBrainModel, _vm.RavenOverviewModel).ShouldBe(("claude-haiku-5-5", "claude-haiku-5-5"));
+        (_brain.Model, _brain.OverviewModel).ShouldBe(("claude-haiku-5-5", "claude-haiku-5-5"));
+        await _store.DidNotReceive().SetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenModelsMoved, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Whatever was found, the move is over: a small model set tomorrow is the user's own.</summary>
+    [Theory]
+    [InlineData("claude-opus-5-6", "claude-opus-5-6")]
+    [InlineData(null, "claude-sonnet-5-6")]
+    public async Task Another_model_stored_or_none_stays_and_the_move_is_over(string? stored, string runs)
+    {
+        Stored(SettingKeys.RavenBrainModel, stored);
+
+        await _vm.LoadAsync(CancellationToken.None);
+        await FlushAsync();
+
+        _vm.RavenBrainModel.ShouldBe(runs);
+        await _store.Received(1).SetAsync(SettingKeys.RavenModelsMoved, true, Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Each_model_moves_by_itself()
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-opus-5-6");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+
+        await _vm.LoadAsync(CancellationToken.None);
+
+        (_vm.RavenBrainModel, _vm.RavenOverviewModel).ShouldBe(("claude-opus-5-6", "claude-sonnet-5-6"));
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenBrainModel, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A move that is not all written is no move: it is made again at the next start, and this run has the new default all the same.</summary>
+    [Fact]
+    public async Task A_move_that_cannot_be_saved_is_not_marked_as_made()
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
+        _store.SetAsync(SettingKeys.RavenOverviewModel, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new IOException("database is locked")));
+
+        await _vm.LoadAsync(CancellationToken.None);
+
+        (_vm.RavenBrainModel, _vm.RavenOverviewModel).ShouldBe(("claude-sonnet-5-6", "claude-sonnet-5-6"));
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenModelsMoved, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        _vm.LastMessage.ShouldBeNull();
+        _vm.FiveHourBudgetTokens.ShouldBe(5_000_000, "the settings after it are read all the same");
+    }
+
+    /// <summary>Whether it was made before is not known: a small model the user set since must not be taken from them.</summary>
+    [Fact]
+    public async Task A_mark_that_cannot_be_read_moves_nothing()
+    {
+        Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
+        _store.GetAsync<bool?>(SettingKeys.RavenModelsMoved, Arg.Any<CancellationToken>()).Returns(Task.FromException<bool?>(new IOException("database is locked")));
+
+        await _vm.LoadAsync(CancellationToken.None);
+
+        _vm.RavenBrainModel.ShouldBe("claude-haiku-5-5");
+        await _store.DidNotReceive().SetAsync(SettingKeys.RavenModelsMoved, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        _vm.FiveHourBudgetTokens.ShouldBe(5_000_000);
     }
 
     [Fact]

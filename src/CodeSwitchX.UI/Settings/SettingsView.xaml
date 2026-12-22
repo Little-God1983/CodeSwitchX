@@ -1058,7 +1058,7 @@
                 <ComboBox IsEditable="True" FontFamily="{StaticResource Mono}" FontSize="13.5" AutomationProperties.Name="Chat 0 model"
                           ItemsSource="{Binding KnownBrainModels, Mode=OneTime}"
                           Text="{Binding RavenOverviewModel, UpdateSourceTrigger=PropertyChanged, Delay=600}"
-                          ToolTip="Chat 0 knows each window's chat by a short summary, worded with this model too. A small model is enough." />
+                          ToolTip="Chat 0 answers for every window, from what the app knows of all their chats. A full model id. Pick one or type another." />
               </ContentControl>
               <TextBlock Style="{StaticResource Label}" Text="Effort" Margin="0,18,0,6" />
               <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding EffortChoices, Mode=OneTime}" SelectedItem="{Binding RavenEffort}"

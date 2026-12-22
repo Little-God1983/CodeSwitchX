@@ -5,17 +5,20 @@ namespace CodeSwitchX.Conductor;
 /// <summary>How the brain runs; Settings changes it while the app runs. Read at the start of every turn.</summary>
 public sealed class BrainSettings
 {
-    /// <summary>Fast enough to answer while the user still looks at the panel.</summary>
-    public const string DefaultModel = "claude-haiku-5-5";
-
-    /// <summary>Chat 0's: it answers from short summaries, so a small model does (#124).</summary>
-    public const string DefaultOverviewModel = "claude-haiku-5-5";
-
     /// <summary>
-    /// The models Settings offers, and Raven takes by voice; any other id can be typed in. Haiku 4.5, the default before, stays
-    /// on it as the way back.
+    /// A window chat's: a middle model weighs the briefing a question comes with (#487). The small one answered later, 4.4 s against 2.7 s
+    /// in the middle of seven questions, and got two facts of the briefing wrong.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownModels = [DefaultModel, "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5-20251001"];
+    public const string DefaultModel = "claude-sonnet-5-6";
+
+    /// <summary>Chat 0's: as a window chat's, with every window to weigh.</summary>
+    public const string DefaultOverviewModel = "claude-sonnet-5-6";
+
+    /// <summary>What the tellers and summarizers run on: they pass short texts on, once per finished turn, and need no more (#487).</summary>
+    public const string SmallModel = "claude-haiku-5-5";
+
+    /// <summary>The models Settings offers, and Raven takes by voice; any other id can be typed in.</summary>
+    public static readonly IReadOnlyList<string> KnownModels = [DefaultModel, "claude-opus-5-6", SmallModel];
 
     private volatile string _model = DefaultModel;
     private volatile string _overviewModel = DefaultOverviewModel;
@@ -28,10 +31,7 @@ public sealed class BrainSettings
         set => _model = string.IsNullOrWhiteSpace(value) ? DefaultModel : value.Trim();
     }
 
-    /// <summary>
-    /// Chat 0's model, the overview's; the chat summaries it is given are worded with it too. Blank means
-    /// <see cref="DefaultOverviewModel"/>.
-    /// </summary>
+    /// <summary>Chat 0's model, the overview's. Blank means <see cref="DefaultOverviewModel"/>.</summary>
     public string OverviewModel
     {
         get => _overviewModel;

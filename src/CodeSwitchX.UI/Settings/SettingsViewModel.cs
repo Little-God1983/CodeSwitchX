@@ -97,7 +97,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The model Raven's brain answers with; a change takes effect with the next question, which starts a new conversation.</summary>
     [ObservableProperty] private string _ravenBrainModel = BrainSettings.DefaultModel;
 
-    /// <summary>The model chat 0, the overview, answers with, and its chat summaries are worded with (#124).</summary>
+    /// <summary>The model chat 0, the overview, answers with (#124).</summary>
     [ObservableProperty] private string _ravenOverviewModel = BrainSettings.DefaultOverviewModel;
 
     /// <summary>
@@ -587,6 +587,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             RavenOverviewModel = await LoadOrDefaultAsync<string>(SettingKeys.RavenOverviewModel, "chat 0's model", ct) is { Length: > 0 } overview
                 ? overview
                 : BrainSettings.DefaultOverviewModel;
+            await MoveModelsOnceAsync(ct);
             RavenEffort = OrDefault(ChatModels.ResolveEffort(await LoadOrDefaultAsync<string>(SettingKeys.RavenEffort, "Raven's effort", ct)));
             RavenModelAliases = await LoadOrDefaultAsync<string>(SettingKeys.RavenModelAliases, "the model aliases", ct) is { Length: > 0 } aliases
                 ? aliases
@@ -793,6 +794,54 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _logger.LogWarning(ex, "Reading {Setting} failed; its default applies", what);
             return default;
+        }
+    }
+
+    /// <summary>
+    /// The default of both of Raven's models until #487. An earlier change of the default stored it as if the user had picked it, so
+    /// another default alone would not reach whoever has it stored.
+    /// </summary>
+    private const string OldDefaultModel = "claude-haiku-5-5";
+
+    /// <summary>
+    /// Moves a model just loaded that is the old default to the new one, once (#487): one the user sets afterwards stays, the old
+    /// default too. Saved here and not on the queue, which takes nothing while the settings load: the models first and the mark last,
+    /// so a move the app's end or a failed save cuts short is made again at the next start. Until then the new default is in use all
+    /// the same. When the mark cannot be read nothing moves: the user may have set the small model since.
+    /// </summary>
+    private async Task MoveModelsOnceAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await _settings.GetAsync<bool?>(SettingKeys.RavenModelsMoved, ct) == true)
+            {
+                return;
+            }
+
+            List<(string Key, string Model)> moved = [];
+            if (RavenBrainModel == OldDefaultModel)
+            {
+                RavenBrainModel = BrainSettings.DefaultModel;
+                moved.Add((SettingKeys.RavenBrainModel, RavenBrainModel));
+            }
+
+            if (RavenOverviewModel == OldDefaultModel)
+            {
+                RavenOverviewModel = BrainSettings.DefaultOverviewModel;
+                moved.Add((SettingKeys.RavenOverviewModel, RavenOverviewModel));
+            }
+
+            foreach (var (key, model) in moved)
+            {
+                await _settings.SetAsync(key, model, ct);
+                _logger.LogInformation("{Key} moved from {Old}, the default before, to {Model}", key, OldDefaultModel, model);
+            }
+
+            await _settings.SetAsync(SettingKeys.RavenModelsMoved, true, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Moving Raven's models to the new default for good failed; it is tried again at the next start");
         }
     }
 

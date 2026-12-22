@@ -496,7 +496,7 @@ public sealed class AppSettings : IAppSettings
             new(new("Raven's model", Title(SettingsPage.Brain), "The model Raven's window chats think with; the next question starts a new "
                     + "conversation with it.", SettingsViewModel.KnownBrainModels), SettingsPage.Brain, ["brain model", "raven model", "your model"],
                 () => S.RavenBrainModel, v => SetModel(v, m => S.RavenBrainModel = m)),
-            new(new("chat 0's model", Title(SettingsPage.Brain), "The model chat 0, the overview, answers with and words its chat summaries with.",
+            new(new("chat 0's model", Title(SettingsPage.Brain), "The model chat 0, the overview, answers with.",
                     SettingsViewModel.KnownBrainModels), SettingsPage.Brain, ["overview model", "chat zero model", "yard model"],
                 () => S.RavenOverviewModel, v => SetModel(v, m => S.RavenOverviewModel = m)),
             new(new("Raven's effort", Title(SettingsPage.Brain), "How hard all of Raven's chats think before they answer (\"default\": Claude "

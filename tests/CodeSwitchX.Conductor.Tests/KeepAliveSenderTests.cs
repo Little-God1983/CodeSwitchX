@@ -53,7 +53,7 @@ public sealed class KeepAliveSenderTests : IDisposable
         var options = KeepAliveSender.Options();
 
         options.Isolation.ShouldBe(ClaudeIsolation.UserSettingsNoHooks, "with hooks it would show as a chat on the Yard");
-        options.DefaultModel.ShouldBe(BrainSettings.DefaultModel, "the cheapest, as the brain's: passing a message on needs no more");
+        options.DefaultModel.ShouldBe(BrainSettings.SmallModel, "the cheapest, as the tellers': passing a message on needs no more");
         options.DefaultSystemPrompt.ShouldNotBeNullOrWhiteSpace("Claude Code's own prompt would be read, and paid for, at every ping");
         options.PersistSessions.ShouldBeFalse();
         options.WallClockTimeout.ShouldBe(KeepAliveSender.Limit);

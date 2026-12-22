@@ -258,6 +258,41 @@ public sealed class ClaudeCliBrainTests : IDisposable
             .ShouldBe(YardMcp.OverviewChat, "the tools show chat 0 no card's text");
     }
 
+    /// <summary>
+    /// #487: the brains that answer the user weigh a briefing, and follow the settings; whoever only words or sums up short texts runs on the
+    /// small model, whatever the user sets for them.
+    /// </summary>
+    [Theory]
+    [InlineData(BrainRole.Raven, "claude-opus-5-6")]
+    [InlineData(BrainRole.Overview, "claude-fable-5-1")]
+    [InlineData(BrainRole.Teller, "claude-haiku-5-5")]
+    [InlineData(BrainRole.Summarizer, "claude-haiku-5-5")]
+    [InlineData(BrainRole.ChatSummarizer, "claude-haiku-5-5")]
+    [InlineData(BrainRole.Recapper, "claude-haiku-5-5")]
+    public async Task Each_role_runs_on_its_model(BrainRole role, string model)
+    {
+        _settings.Model = "claude-opus-5-6";
+        _settings.OverviewModel = "claude-fable-5-1";
+        var brain = Brain(role);
+
+        await AskAsync(brain);
+
+        _session.Read[0].Model.ShouldBe(model);
+    }
+
+    [Theory]
+    [InlineData(BrainRole.Raven)]
+    [InlineData(BrainRole.Overview)]
+    public async Task With_nothing_set_the_brains_that_answer_the_user_run_on_the_middle_model(BrainRole role)
+    {
+        var brain = Brain(role);
+
+        await AskAsync(brain);
+
+        _session.Read[0].Model.ShouldBe("claude-sonnet-5-6");
+        BrainSettings.KnownModels.ShouldBe(["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"], "what Settings offers, the default first");
+    }
+
     [Fact]
     public async Task A_brain_of_no_chat_has_the_app_s_servers_as_they_are_and_keeps_nothing()
     {
@@ -298,7 +333,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
         options.UnaskedTurn.ShouldBeNull();
         options.QuestionStateChanged.ShouldBeNull();
         options.ConversationChanged.ShouldBeNull();
-        _session.Read[0].Model.ShouldBe(role == BrainRole.Teller ? "claude-opus-5-5" : BrainSettings.DefaultOverviewModel);
+        _session.Read[0].Model.ShouldBe(BrainSettings.SmallModel, "not the one the user set for the brains that answer them (#487)");
         options.SystemPrompt.ShouldBe(role switch
         {
             BrainRole.Teller => ClaudeCliBrain.TellerPrompt,
