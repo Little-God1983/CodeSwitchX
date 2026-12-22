@@ -373,7 +373,7 @@ internal sealed class Missions(TimeProvider time)
     }
 
     /// <summary>The text on one line, with no quote or square bracket in it: nothing in it ends the quotes around it, or the report.</summary>
-    private static string Plain(string text) => Unbracketed(TextCut.OneLine(text)).Replace('"', '\'');
+    internal static string Plain(string text) => Unbracketed(TextCut.OneLine(text)).Replace('"', '\'');
 
     private static string Unbracketed(string text) => text.Replace('[', '(').Replace(']', ')');
 }
