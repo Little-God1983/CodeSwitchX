@@ -32,7 +32,8 @@ public sealed record SessionSnapshot
     /// <see cref="LastRequestAt"/> cannot stand for it: the cache counts from a ping's request too, and once that time comes back from
     /// the store nothing says whose it was. So what is stored counts for no use, and that has a price: a turn taken wholly while the
     /// app was closed is known until the app closes again. At the start after that it is forgotten, unless the chat was used in
-    /// between, and the chat is told by what is known of the turn before it.
+    /// between, and the chat is told by what is known of the turn before it. The same holds for a turn no hook told of while the app
+    /// ran (a background command's end or a Monitor event that the chat only replies to): it is forgotten at the next start already.
     /// </remarks>
     public DateTimeOffset? LastUseRequestAt { get; init; }
 
