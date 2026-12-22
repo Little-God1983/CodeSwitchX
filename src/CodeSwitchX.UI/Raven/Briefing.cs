@@ -95,7 +95,7 @@ internal static class Briefing
         var name = window.Name + (window.Cards > 0 ? $" ({Count(window.Cards, "card")} waiting)" : "");
         return sentences.Count == 0 ? $"{name}."
             : $"{name}: {string.Join(" ", sentences.Take(MostPerWindow))}"
-                + (sentences.Count > MostPerWindow ? $" And {sentences.Count - MostPerWindow} more {(sentences.Count == MostPerWindow + 1 ? "chat" : "chats")}." : "");
+                + (sentences.Count > MostPerWindow ? $" And {Count(sentences.Count - MostPerWindow, "more chat")}." : "");
     }
 
     /// <summary>Where a chat stands among its window's: in this order they are told.</summary>
