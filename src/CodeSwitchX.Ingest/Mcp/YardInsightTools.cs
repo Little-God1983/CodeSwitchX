@@ -27,9 +27,9 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     /// <summary>The most items <see cref="GetGitHub"/> gives: more fill the brain's context and nobody listens to them.</summary>
     private const int MostItems = 50;
 
-    private const string WorkspaceText = "The workspace, project or repository as the user named it, matched like find_workspace, and with the names of the "
-        + "repositories on the tiles too, which find_workspace does not know; named by one of its folders or repositories, that one is meant. Left out: the "
-        + "window of the chat the user is in.";
+    private const string WorkspaceText = "The workspace, project or repository as the user named it. It is matched like find_workspace, but with the names of the "
+        + "repositories on the tiles too, which find_workspace does not know: do not look it up there first. Named by one of its folders or repositories, "
+        + "that one is meant. Left out: the window of the chat the user is in.";
 
     private const string FolderText = "The repository's folder as the user named it, only in a workspace with several repositories.";
 
@@ -160,11 +160,10 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         }
         else
         {
-            // Found by the name of one of its folders or lines, a workspace is asked about that one (review of #488): else the user hears of
-            // another repository than the one they named, or is asked which one they mean.
-            var apart = !string.IsNullOrWhiteSpace(folder);
-            (found, var named) = await YardLookup.OnePlaceAsync(yard, workspace, apart, ct).ConfigureAwait(false);
-            folder = apart ? folder : named;
+            // Found by the name of one of its folders or lines, a workspace is asked about that one (review of #488), unless another is named
+            // apart: else the user hears of another repository than the one they named, or is asked which one they mean.
+            (found, var named) = await YardLookup.OnePlaceAsync(yard, workspace, folderApart: !string.IsNullOrWhiteSpace(folder), ct).ConfigureAwait(false);
+            folder = named ?? folder;
         }
 
         actions?.ActedOn(scope?.Key, found.Id, tool);

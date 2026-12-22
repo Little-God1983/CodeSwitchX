@@ -29,84 +29,79 @@ internal static class YardLookup
     }
 
     /// <summary>
-    /// What a name means to a tool that looks at a repository: a workspace, a folder it lists, or a line of its tile. A repository below a plain
-    /// folder has a line and is no folder of the workspace's (#398): <see cref="OneWorkspaceAsync"/> does not find it, or takes a workspace for it
-    /// that only looks like it (review of #488). All are matched and ranked alike, and as there more than one equally good is a question back, none
-    /// an error.
+    /// What a name means to a tool that looks at a repository: a workspace, or a folder of one. The lines of its tile count as its folders, matched
+    /// and ranked like those it lists: a repository below a plain folder has a line and is not listed (#398), so <see cref="OneWorkspaceAsync"/>
+    /// does not find it, or takes a workspace for it that only looks like it (review of #488). More than one equally good is a question back here
+    /// too, none an error.
     /// </summary>
-    /// <param name="folderApart">The folder is named apart: of one workspace, which of its folders and lines the name fits does not matter then.</param>
-    /// <returns>Folder is the name of the folder or line that is meant; null for the workspace itself.</returns>
+    /// <param name="folderApart">The folder is named apart, so only the workspace is asked for.</param>
+    /// <returns>Folder is what the tile or the workspace calls the folder that is meant; null for the workspace itself, and always when the folder is named apart.</returns>
     public static async Task<(YardWorkspace Workspace, string? Folder)> OnePlaceAsync(IYardDirectory yard, string name, bool folderApart, CancellationToken ct)
     {
-        var places = (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).SelectMany(PlacesOf).ToList();
-        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, places.Select(p => p.ToMatch)));
-        var fits = best.Select(m => places.First(p => ReferenceEquals(p.ToMatch, m.Workspace))).ToList();
+        var workspaces = await yard.WorkspacesAsync(ct).ConfigureAwait(false);
+        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspaces.Select(w => w with { Folders = WithLines(w) })));
 
-        // A workspace's own name is the workspace. In full it comes before whatever else is called so: a repository can be on the Yard as a workspace
-        // and as a line of another one, and asked back which is meant, the user could only say the name again. In part, before what is in it.
-        var own = fits.Where(p => p.Folder is null).ToList();
-        if (own.Count > 0)
-        {
-            fits = best[0].Score >= 1 ? own : [.. fits.Where(p => p.Folder is null || own.All(o => o.Workspace.Id != p.Workspace.Id))];
-        }
-
-        if (folderApart)
-        {
-            fits = [.. fits.DistinctBy(p => p.Workspace.Id)];
-        }
-
+        // In full, a workspace's own name is that workspace, whatever folder of another one is called so too: a repository can be on the Yard as a
+        // workspace and on another one's tile, and asked back which is meant, the user could only say the name again.
+        best = Preferring(best, m => m.Score >= 1 && IsOwn(m));
+        var fits = best.SelectMany(FoldersMeant, (match, folder) => (match.Workspace, Folder: folder)).ToList();
         return fits switch
         {
-            [var one] => (one.Workspace, one.Folder),
+            [var one] => (workspaces.First(w => w.Id == one.Workspace.Id), one.Folder),
             [] => throw NoneFits(name),
-            _ => throw SeveralFit(name, fits.Select(p => p.Folder is null ? p.Workspace.Name : $"{p.Folder} in {p.Workspace.Name}")),
+            _ => throw SeveralFit(name, fits.Select(f => f.Folder is null ? f.Workspace.Name : $"{f.Folder} in {f.Workspace.Name}")),
         };
+
+        IEnumerable<string?> FoldersMeant(WorkspaceMatch match) => folderApart || IsOwn(match) ? [null] : Fitting(match.Workspace, name).Select(f => (string?)f.Name);
     }
 
-    /// <summary>
-    /// The one of <paramref name="workspace"/>'s folders a name means, matched and ranked as <see cref="OnePlaceAsync"/> has it; null when none
-    /// fits, and more than one equally good is a question back.
-    /// </summary>
-    public static YardFolder? OneFolder(YardWorkspace workspace, string name)
+    /// <summary>The one folder of a workspace a name means; null when none fits, and more than one equally good is a question back.</summary>
+    public static YardFolder? OneFolder(YardWorkspace workspace, string name) => Fitting(workspace, name) switch
     {
-        // Called exactly so, before one that is called so on the disk only: this is the name the tile shows and the tools give out.
-        var fits = workspace.Folders.Where(f => f.Name == name).ToList();
-        if (fits.Count == 0)
+        [var one] => one,
+        [] => null,
+        var several => throw SeveralFit(name, several.Select(f => $"{f.Name} in {workspace.Name}")),
+    };
+
+    /// <summary>
+    /// The folders of a workspace a name fits best, matched and ranked as workspaces are. One called exactly so stands alone, so a name the tools
+    /// gave out, in a question too, leads back to its folder. Of those that fit alike, the ones shown by that name come before the ones that only
+    /// have it on the disk.
+    /// </summary>
+    private static IReadOnlyList<YardFolder> Fitting(YardWorkspace workspace, string name)
+    {
+        var exact = workspace.Folders.Where(f => f.Name == name).ToList();
+        if (exact.Count > 0)
         {
-            fits = [.. WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspace.Folders.Select(f => AsWorkspace(workspace, f.Name, [f])))).Select(m => m.Workspace.Folders[0])];
+            return exact;
         }
 
-        return fits switch
-        {
-            [var one] => one,
-            [] => null,
-            _ => throw SeveralFit(name, fits.Select(f => $"{f.Name} in {workspace.Name}")),
-        };
+        // To the matcher each is a workspace that has the folder's name for its own; the number is not the folder's.
+        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspace.Folders.Select(f => workspace with { Name = f.Name, Folders = [f], Number = 0 })));
+        return [.. Preferring(best, IsOwn).Select(m => m.Workspace.Folders[0])];
     }
 
-    /// <summary>Something on the Yard a name can mean.</summary>
-    /// <param name="Folder">The name of a folder or line of the workspace; null for the workspace itself.</param>
-    /// <param name="ToMatch">It as the matcher takes it, which knows workspaces only: one that goes by its names and no others.</param>
-    private sealed record Place(YardWorkspace Workspace, string? Folder, YardWorkspace ToMatch);
+    /// <summary>The match is by the workspace's own name or number, not by a folder's.</summary>
+    private static bool IsOwn(WorkspaceMatch match) => match.MatchedName == match.Workspace.Name;
+
+    /// <summary>The matches that come first by <paramref name="first"/>, or all of them when none does.</summary>
+    private static IReadOnlyList<WorkspaceMatch> Preferring(IReadOnlyList<WorkspaceMatch> matches, Func<WorkspaceMatch, bool> first) =>
+        matches.Where(first).ToList() is { Count: > 0 } preferred ? preferred : matches;
 
     /// <summary>
-    /// The workspace, by its own name or its number; each line of its tile that has a name; and each folder it lists that no line is called as. A
-    /// folder goes by the name the workspace file gives it, which its line has too, and by its own.
+    /// A workspace's folders with the lines of its tile among them, to match a name with: each line that has a name, as the folder listed by that
+    /// name where there is one (it may have another on the disk), and each folder listed that no line is called as. The board does not say where a
+    /// line that is not listed is, so that one has no path.
     /// </summary>
-    private static IEnumerable<Place> PlacesOf(YardWorkspace workspace)
+    private static IReadOnlyList<YardFolder> WithLines(YardWorkspace workspace)
     {
         var lines = workspace.Git.Select(l => l.Folder).OfType<string>().ToList();
         return
         [
-            new(workspace, null, workspace with { Folders = [] }),
-            .. lines.Concat(workspace.Folders.Select(f => f.Name).Except(lines))
-                .Select(name => new Place(workspace, name, AsWorkspace(workspace, name, [.. workspace.Folders.Where(f => f.Name == name)]))),
+            .. lines.Select(line => workspace.Folders.FirstOrDefault(f => f.Name == line) ?? new YardFolder(line, "")),
+            .. workspace.Folders.ExceptBy(lines, f => f.Name),
         ];
     }
-
-    /// <summary>A folder or line for the matcher: a workspace of that name, without the number, which means the workspace it is in.</summary>
-    private static YardWorkspace AsWorkspace(YardWorkspace workspace, string name, IReadOnlyList<YardFolder> folders) =>
-        workspace with { Name = name, Folders = folders, Number = 0 };
 
     private static McpException NoneFits(string? name) => new($"No workspace matches '{name}'. list_workspaces lists them all.");
 
