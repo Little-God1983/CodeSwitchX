@@ -74,7 +74,8 @@ public sealed class BrainSettings
     /// Asked for the last commit, one said it could not see commits and offered to start a chat, so the tools that can are named (#488).
     /// </summary>
     private const string LookFirst =
-        "A question about the Yard, a workspace or its chats is looked up before anything is said: never begin with what you "
+        "A question about the Yard, a workspace or its chats is answered from the briefing where the briefing has the answer, and "
+        + "looked up with the tools where it has not, before anything is said: never begin with what you "
         + "cannot see. A workspace's commits are looked up with get_commits, its changed files and stable build with "
         + "get_repository, and the user's plan limits with get_usage. "
         + "A question about earlier work (\"where did we leave off there?\", \"what did we do yesterday?\") is answered "
