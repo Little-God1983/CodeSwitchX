@@ -110,7 +110,7 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
     /// <summary>The notes the file has, as last read or saved; where <see cref="_notes"/> differs, the change could not be saved. Under the lock.</summary>
     private IReadOnlyList<RavenNote> _inFile = [];
 
-    /// <summary>How the file was (<see cref="Look"/>) when it was last read, found damaged or saved; null before that. Under the lock.</summary>
+    /// <summary>How the file was (<see cref="Look"/>) when it was last read, found damaged or saved; null to read it in any case. Under the lock.</summary>
     private (DateTime WrittenAt, long Length)? _seen;
 
     /// <summary>As it was then, no notes can be read from it. Under the lock.</summary>
@@ -177,14 +177,14 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
     private bool ReadIfChanged()
     {
         var now = Look(); // before it is read: if it changes in between, it is read once more
-        if (now == _seen)
+        if (now is not null && now == _seen)
         {
             return !_damaged;
         }
 
         try
         {
-            IReadOnlyList<RavenNote> read = now.Length < 0 ? [] : Parsed(File.ReadAllText(file));
+            IReadOnlyList<RavenNote> read = now is { Length: < 0 } ? [] : Parsed(File.ReadAllText(file));
             _notes = WithUnsaved(read);
             _inFile = read;
             _damaged = false;
@@ -204,11 +204,22 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         return !_damaged;
     }
 
-    /// <summary>When the file was last written, and how long it is, which tells one edited within the clock's tick; a length of -1 when there is none.</summary>
-    private (DateTime WrittenAt, long Length) Look()
+    /// <summary>
+    /// When the file was last written, and how long it is, which tells one edited within the clock's tick; a length of -1 when there is none, and null
+    /// when that cannot be told. Exists alone says false then too: the notes would be taken for gone, and the next one written over them.
+    /// </summary>
+    private (DateTime WrittenAt, long Length)? Look()
     {
-        var info = new FileInfo(file);
-        return info.Exists ? (info.LastWriteTimeUtc, info.Length) : (default, -1);
+        try
+        {
+            var info = new FileInfo(file);
+            var writtenAt = info.LastWriteTimeUtc; // throws when the file system gives no answer; a file that is not there has a time too
+            return info.Exists ? (writtenAt, info.Length) : (default, -1);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

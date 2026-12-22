@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using Microsoft.Extensions.Logging;
@@ -417,6 +419,49 @@ public sealed class RavenNotesTests : IDisposable
         _notes.Refresh().ShouldBeNull();
         _notes.All.ShouldBeEmpty("taken away by hand, they are no longer the user's word");
         Warnings().ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A file system that gives no answer does not say that the file is gone. Taken for that, the notes would be missing from the next question, and the
+    /// next one kept would be written over them.
+    /// </summary>
+    [Fact]
+    public void A_file_that_cannot_be_looked_at_is_not_taken_for_one_that_is_gone()
+    {
+        var kept = _notes.Add(null, "Answer in short sentences").Note;
+
+        Hidden(true);
+        try
+        {
+            File.Exists(_file).ShouldBeFalse("which is all that Exists says of it");
+            _notes.Refresh().ShouldNotBeNull();
+            _notes.All.ShouldBe([kept]);
+            Should.Throw<YardActionException>(() => _notes.Add(null, "Push at noon"));
+        }
+        finally
+        {
+            Hidden(false);
+        }
+
+        _notes.Refresh().ShouldBeNull();
+        Start().All.ShouldBe([kept]);
+    }
+
+    /// <summary>To look at a file one must be allowed to read its attributes, or to list its folder: with neither, nobody can say if it is there.</summary>
+    private void Hidden(bool on)
+    {
+        var user = WindowsIdentity.GetCurrent().User!;
+        var (file, folder) = (new FileInfo(_file), new DirectoryInfo(Path.GetDirectoryName(_file)!));
+        var (ofFile, ofFolder) = (file.GetAccessControl(), folder.GetAccessControl());
+        foreach (var (security, right) in new (FileSystemSecurity, FileSystemRights)[]
+            { (ofFile, FileSystemRights.ReadAttributes), (ofFolder, FileSystemRights.ListDirectory) })
+        {
+            security.ModifyAccessRule(on ? AccessControlModification.Add : AccessControlModification.Remove,
+                new FileSystemAccessRule(user, right, AccessControlType.Deny), out _);
+        }
+
+        file.SetAccessControl(ofFile);
+        folder.SetAccessControl(ofFolder);
     }
 
     [Fact]
