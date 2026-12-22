@@ -56,6 +56,22 @@ public sealed class YardInsightToolsTests
     private async Task<string> RefusedAsync(Func<YardInsightTools, Task> call, ChatScope? scope = null) =>
         (await Should.ThrowAsync<McpException>(() => call(Tools(scope)))).Message;
 
+    /// <summary>What each tool about a workspace says of one it cannot look at.</summary>
+    private async Task<string> RefusedByEachAsync(string? workspace, string? folder = null)
+    {
+        string[] said =
+        [
+            await RefusedAsync(t => t.GetRepository(workspace, folder, Ct)),
+            await RefusedAsync(t => t.GetCommits(workspace, folder, cancellationToken: Ct)),
+            await RefusedAsync(t => t.GetGitHub("issues", workspace, folder, cancellationToken: Ct)),
+            await RefusedAsync(t => t.GetPullRequest(72, workspace, folder, Ct)),
+        ];
+        return said.Distinct().ShouldHaveSingleItem("each tool finds its repository alike");
+    }
+
+    /// <summary>The folders Harbor's workspace file lists, the root first.</summary>
+    private void HarborLists(params YardFolder[] folders) => _yard.Workspaces[0] = _yard.Workspaces[0] with { RootPath = folders[0].Path, Folders = folders };
+
     [Fact]
     public async Task A_repository_is_told_as_its_tile_shows_it()
     {
@@ -131,12 +147,20 @@ public sealed class YardInsightToolsTests
     }
 
     [Fact]
+    public async Task A_tile_git_has_not_looked_at_yet_is_not_told_as_one_without_a_repository()
+    {
+        // Review of #488: right after a start no git round has been there, and "no repository" sent the user looking for one.
+        _insight.Repositories.Remove(Harbor);
+        _insight.Repositories.Remove(Marina);
+
+        (await RefusedByEachAsync("Harbor")).ShouldBe("Git has not looked at Harbor yet: ask again in a moment.");
+        (await RefusedByEachAsync("Marina", "Lighthouse")).ShouldBe("Git has not looked at Marina yet: ask again in a moment.");
+        (await RefusedByEachAsync("Lighthouse")).ShouldBe("Git has not looked at Marina yet: ask again in a moment.");
+    }
+
+    [Fact]
     public async Task A_tile_that_shows_no_repository_says_so()
     {
-        _insight.Repositories.Remove(Harbor);
-        (await RefusedAsync(t => t.GetRepository("Harbor", cancellationToken: Ct))).ShouldBe("Harbor shows no repository on its tile.");
-        (await RefusedAsync(t => t.GetCommits("Harbor", cancellationToken: Ct))).ShouldBe("Harbor shows no repository on its tile.");
-
         // A plain folder: its tile shows "no git", which get_repository tells and the others have nothing to read from.
         _insight.Repositories[Harbor] = [new(null, HarborPath, false, null, null, null, null, null)];
         (await RefusedAsync(t => t.GetCommits("Harbor", cancellationToken: Ct))).ShouldBe("Harbor shows no repository on its tile.");
@@ -151,10 +175,80 @@ public sealed class YardInsightToolsTests
         _insight.Commits = [];
         _insight.Repositories[Harbor] = [new("Assets", @"C:\repo\assets", false, null, null, null, null, null), Repository(folder: "App")];
 
-        await Tools().GetCommits("Harbor", cancellationToken: Ct);
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Repository.ShouldBe("App in Harbor");
 
         _insight.Asked.ShouldBe([$"10 commits of {HarborPath}"]);
-        (await RefusedAsync(t => t.GetCommits("Harbor", "Assets", cancellationToken: Ct))).ShouldBe("Assets in Harbor shows no repository on its tile.");
+        (await RefusedByEachAsync("Harbor", "Assets")).ShouldBe("Assets in Harbor is no repository.");
+    }
+
+    [Fact]
+    public async Task A_workspace_named_by_one_of_its_folders_means_that_folder_s_repository()
+    {
+        // Review of #488: "what was the last commit in Lighthouse?" was asked back which of Marina's repositories is meant.
+        _insight.Commits = [];
+        _insight.PullRequest = PullRequest();
+
+        (await Tools().GetCommits("Lighthouse", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina");
+        (await Tools().GetCommits("Dock Crane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "the root's folder is one as well");
+        (await Tools().GetGitHub("issues", "Lighthouse", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina");
+        (await Tools().GetPullRequest(72, "Lighthouse", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina");
+        (await Tools().GetRepository("Lighthouse", cancellationToken: Ct)).ShouldHaveSingleItem().Folder.ShouldBe("Lighthouse");
+        (await Tools().GetCommits("Lighthouse", "DockCrane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "a folder named apart is the one meant");
+
+        _insight.Asked.ShouldBe([@"10 commits of C:\repo\lighthouse", @"10 commits of C:\repo\dock-crane", "acme/harbor #72", @"10 commits of C:\repo\dock-crane"]);
+    }
+
+    [Fact]
+    public async Task A_folder_in_no_repository_is_never_answered_for_with_another_one_s()
+    {
+        // Review of #488: Harbor lists App, a repository, and Assets, a plain folder, whose tile has the one line, without a folder's name.
+        // Asked for Assets, the tool gave App's commits and did not say so.
+        HarborLists(new("App", HarborPath), new("Assets", @"C:\repo\assets"));
+        _insight.Commits = [];
+
+        (await RefusedByEachAsync("Assets")).ShouldBe("Assets in Harbor is no repository.");
+        (await RefusedByEachAsync("Harbor", "Assets")).ShouldBe("Assets in Harbor is no repository.", "named apart from its workspace, it is the same folder");
+        _insight.Asked.ShouldBeEmpty();
+
+        (await Tools().GetCommits("App", cancellationToken: Ct)).Repository.ShouldBe("Harbor", "the one repository on its tile needs no folder's name");
+        (await Tools().GetCommits("Harbor", "App", cancellationToken: Ct)).Repository.ShouldBe("Harbor");
+        (await RefusedByEachAsync("Harbor", "Submarine")).ShouldBe("Harbor has no folder like 'Submarine'. Its folders: App, Assets.");
+
+        // The root's own folder has a line all the same: "no git".
+        HarborLists(new("Assets", @"C:\repo\assets"), new("App", HarborPath));
+        _insight.Repositories[Harbor] = [new("Assets", @"C:\repo\assets", false, null, null, null, null, null), Repository(folder: "App")];
+        (await RefusedByEachAsync("Assets")).ShouldBe("Assets in Harbor is no repository.");
+    }
+
+    [Fact]
+    public async Task A_folder_that_shares_its_checkout_with_another_is_in_that_one_s_repository()
+    {
+        // Two folders of one repository: the tile shows a checkout once, under the first of them.
+        HarborLists(new("web", @"C:\repo\harbor\web"), new("api", @"C:\repo\harbor\api"));
+        _insight.Repositories[Harbor] = [Repository(@"C:\repo\harbor\web")];
+        _insight.Checkouts[@"C:\repo\harbor\api"] = @"C:\repo\harbor\web";
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("api", cancellationToken: Ct)).Repository.ShouldBe("Harbor");
+        (await Tools().GetCommits("Harbor", "api", cancellationToken: Ct)).Repository.ShouldBe("Harbor");
+
+        _insight.Asked.ShouldBe([@"10 commits of C:\repo\harbor\web", @"10 commits of C:\repo\harbor\web"]);
+    }
+
+    [Fact]
+    public async Task A_plain_folder_stands_for_the_repositories_its_tile_shows_below_it()
+    {
+        // A folder of package repositories has a line for each of them and none of its own (#398).
+        HarborLists(new("App", HarborPath), new("Packages", @"C:\repo\packages"));
+        _insight.Repositories[Harbor] = [Repository(folder: "App"), Repository(@"C:\repo\packages\rope", "rope"), Repository(@"C:\repo\packages\sail", "sail")];
+        _insight.Commits = [];
+
+        (await Tools().GetRepository("Packages", cancellationToken: Ct)).Select(r => r.Folder).ShouldBe(["rope", "sail"]);
+        (await RefusedAsync(t => t.GetCommits("Packages", cancellationToken: Ct))).ShouldBe("Packages in Harbor has 2 repositories: rope, sail. Say which one.");
+        (await Tools().GetCommits("Harbor", "sail", cancellationToken: Ct)).Repository.ShouldBe("sail in Harbor");
+
+        _insight.Repositories[Harbor] = [Repository(folder: "App"), Repository(@"C:\repo\packages\rope", "rope")];
+        (await Tools().GetCommits("Packages", cancellationToken: Ct)).Repository.ShouldBe("rope in Harbor");
     }
 
     [Fact]
@@ -210,7 +304,8 @@ public sealed class YardInsightToolsTests
 
         var commits = await Tools().GetCommits("Harbor", count: 2, cancellationToken: Ct);
 
-        commits.ShouldBe([new CommitView("5 minutes ago", "Amy", "Fix the retry", "c3c3c3c"), new CommitView("2 days ago", "Bob", "Add a dock", "b2b2b2b")]);
+        commits.Repository.ShouldBe("Harbor");
+        commits.Commits.ShouldBe([new CommitView("5 minutes ago", "Amy", "Fix the retry", "c3c3c3c"), new CommitView("2 days ago", "Bob", "Add a dock", "b2b2b2b")]);
         _insight.Asked.ShouldBe([$"2 commits of {HarborPath}"]);
     }
 
@@ -230,7 +325,7 @@ public sealed class YardInsightToolsTests
     {
         _insight.Commits = [new("c3c3c3c", "Amy", Now.AddMinutes(-minutes), "Fix the retry")];
 
-        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).ShouldHaveSingleItem().When.ShouldBe(said);
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.ShouldHaveSingleItem().When.ShouldBe(said);
     }
 
     [Fact]
@@ -240,9 +335,10 @@ public sealed class YardInsightToolsTests
         const string Which = "Marina has 2 repositories: DockCrane, Lighthouse. Say which one.";
 
         (await RefusedAsync(t => t.GetCommits("Marina", cancellationToken: Ct))).ShouldBe(Which);
+        (await RefusedAsync(t => t.GetCommits("number two", cancellationToken: Ct))).ShouldBe(Which, "by its number, as by its own name");
         (await RefusedAsync(t => t.GetGitHub("issues", "Marina", cancellationToken: Ct))).ShouldBe(Which);
         (await RefusedAsync(t => t.GetPullRequest(72, "Marina", cancellationToken: Ct))).ShouldBe(Which);
-        (await Tools().GetCommits("Marina", "Lighthouse", cancellationToken: Ct)).ShouldBeEmpty("a branch without commits is no error");
+        (await Tools().GetCommits("Marina", "Lighthouse", cancellationToken: Ct)).Commits.ShouldBeEmpty("a branch without commits is no error");
         _insight.Asked.ShouldBe([@"10 commits of C:\repo\lighthouse"]);
     }
 
@@ -261,7 +357,7 @@ public sealed class YardInsightToolsTests
         var issues = await Tools().GetGitHub("issues", "Harbor", cancellationToken: Ct);
         var pullRequests = await Tools().GetGitHub("pull_requests", "Harbor", cancellationToken: Ct);
 
-        (issues.Kind, issues.Open, issues.Note).ShouldBe(("issues", 12, "the newest 5 of 12; ask with all true for every one"));
+        (issues.Repository, issues.Kind, issues.Open, issues.Note).ShouldBe(("Harbor", "issues", 12, "the newest 5 of 12; ask with all true for every one"));
         issues.Items.Select(i => i.Number).ShouldBe([1, 2, 3, 4, 5]);
         issues.Items[0].ShouldBe(new GitHubItemView(1, "Fix the retry 1", "1 hour ago", null, null));
         (pullRequests.Kind, pullRequests.Open, pullRequests.Note).ShouldBe(("pull_requests", 1, null));
@@ -328,7 +424,7 @@ public sealed class YardInsightToolsTests
 
         var view = await Tools().GetPullRequest(72, "Harbor", cancellationToken: Ct);
 
-        (view.Number, view.Title, view.State, view.Draft, view.Mergeable, view.Review).ShouldBe((72, "Fix the retry", "open", false, "mergeable", "approved"));
+        (view.Repository, view.Number, view.Title, view.State, view.Draft, view.Mergeable, view.Review).ShouldBe(("Harbor", 72, "Fix the retry", "open", false, "mergeable", "approved"));
         view.Checks.ShouldBe("3 passed, 1 failing", "a skipped one says nothing of it");
         view.FailingChecks.ShouldBe(["check 2"]);
         (view.Branch, view.Into, view.Updated).ShouldBe(("feature/retry", "main", "3 hours ago"));

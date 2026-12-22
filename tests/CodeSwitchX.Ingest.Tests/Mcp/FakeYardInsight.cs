@@ -11,6 +11,9 @@ internal sealed class FakeYardInsight : IYardInsight
     /// <summary>The repositories each workspace's tile shows; a workspace without an entry shows none.</summary>
     public Dictionary<Guid, IReadOnlyList<YardRepository>> Repositories { get; } = [];
 
+    /// <summary>Folders without a line of their own that are in a line's checkout: the folder, and that line's path.</summary>
+    public Dictionary<string, string> Checkouts { get; } = [];
+
     public IReadOnlyList<RecentCommit>? Commits { get; set; }
 
     public GitHubList? OpenItems { get; set; }
@@ -27,6 +30,9 @@ internal sealed class FakeYardInsight : IYardInsight
 
     public Task<IReadOnlyList<YardRepository>> RepositoriesAsync(Guid workspaceId, CancellationToken ct) =>
         Read(Repositories.GetValueOrDefault(workspaceId, []));
+
+    public Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct) =>
+        Read(repositories.FirstOrDefault(r => r.Path == Checkouts.GetValueOrDefault(folder)));
 
     public Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct) => Read(Commits, $"{count} commits of {path}");
 

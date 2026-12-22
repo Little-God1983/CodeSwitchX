@@ -25,6 +25,7 @@ public sealed class YardInsightTests : IDisposable
     private static readonly GitHubRepo Repo = new("acme", "harbor");
     private static readonly RepoActivity Activity = new(Repo, "amy", 1, 0, [new GitHubItem(7, "Fix the retry", "u", Now, [])], []);
 
+    private readonly string _disk = Path.Combine(Path.GetTempPath(), "csx-insight-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(Now);
     private readonly Workspace _harbor = new() { Name = "Harbor", RootPath = Root, TrackId = Guid.NewGuid(), Number = 1 };
     private readonly List<(string Folder, string Arguments)> _ranGit = [];
@@ -65,7 +66,14 @@ public sealed class YardInsightTests : IDisposable
         _telemetry.Dispose();
         _limits.Dispose();
         _yard.Dispose();
+        if (Directory.Exists(_disk))
+        {
+            Directory.Delete(_disk, recursive: true);
+        }
     }
+
+    /// <summary>A folder on the disk, made with all above it.</summary>
+    private string OnDisk(params string[] names) => Directory.CreateDirectory(Path.Combine([_disk, .. names])).FullName;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -136,6 +144,25 @@ public sealed class YardInsightTests : IDisposable
         repositories[0].State.ShouldBeNull();
         repositories[0].ChangedFiles.ShouldBeNull();
         (repositories[1].IsRepository, repositories[1].Branch, repositories[1].State).ShouldBe((false, null, null), "a folder in no repository");
+    }
+
+    [Fact]
+    public async Task A_folder_without_a_line_is_in_the_repository_whose_checkout_it_shares()
+    {
+        // The tile shows a checkout once, under the first of its folders (web); a repository within it (lib) has a line of its own.
+        OnDisk("harbor", ".git");
+        OnDisk("harbor", "lib", ".git");
+        YardRepository[] lines =
+        [
+            new("web", OnDisk("harbor", "web"), true, "main", "clean", [], null, null),
+            new("lib", OnDisk("harbor", "lib"), true, "main", "clean", [], null, null),
+            new("notes", OnDisk("notes"), false, null, null, null, null, null),
+        ];
+
+        (await Insight().RepositoryOfAsync(OnDisk("harbor", "api"), lines, Ct)).ShouldBeSameAs(lines[0]);
+        (await Insight().RepositoryOfAsync(OnDisk("harbor", "lib", "src"), lines, Ct)).ShouldBeSameAs(lines[1]);
+        (await Insight().RepositoryOfAsync(OnDisk("assets"), lines, Ct)).ShouldBeNull("a plain folder, though the tile has another one");
+        _ranGit.ShouldBeEmpty("a file or two read, no process");
     }
 
     [Theory]

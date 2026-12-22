@@ -50,6 +50,12 @@ public sealed class YardInsight : IYardInsight
             l.ChangedFiles?.Files, l.GitHub, StableOf(l)))];
     }
 
+    // By the git directory, as the tile tells two checkouts apart: a file or two read for each folder, off the caller's thread as below.
+    public Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct) => Task.Run(
+        () => _git.GitDirOf(folder) is { } checkout
+            ? repositories.FirstOrDefault(r => string.Equals(_git.GitDirOf(r.Path), checkout, StringComparison.OrdinalIgnoreCase))
+            : null, ct);
+
     // Off the caller's thread: starting git in a folder on an offline share blocks for about 20 s.
     public Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct) =>
         Task.Run(() => _git.LatestCommitsAsync(path, count, ct), ct);

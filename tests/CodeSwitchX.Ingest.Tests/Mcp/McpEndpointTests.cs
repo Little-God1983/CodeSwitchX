@@ -250,6 +250,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
             tools.Where(t => t.ProtocolTool.Annotations!.OpenWorldHint == true).Select(t => t.Name).ShouldBe(["get_github", "get_pull_request"], ignoreOrder: true, "they reach GitHub");
             commits.IsError.ShouldNotBe(true);
             var text = commits.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text;
+            text.ShouldContain("\"repository\":\"CodeSwitchX\"");
             text.ShouldContain("Fix the retry");
             text.ShouldContain("3 hours ago");
         }

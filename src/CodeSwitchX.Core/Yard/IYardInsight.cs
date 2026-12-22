@@ -15,6 +15,12 @@ public interface IYardInsight
     /// <summary>The repositories of a workspace as its tile shows them now, the root's first; empty when the workspace is not on the Yard, or its folders have not been looked at yet.</summary>
     Task<IReadOnlyList<YardRepository>> RepositoriesAsync(Guid workspaceId, CancellationToken ct);
 
+    /// <summary>
+    /// The one of a workspace's <paramref name="repositories"/> that a folder without a line of its own is in: a tile shows a checkout once,
+    /// under the first of its folders. Null for a folder in none of them.
+    /// </summary>
+    Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct);
+
     /// <summary>A repository's latest commits on its checked-out branch, newest first (one git process); null when git gave no answer.</summary>
     Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct);
 

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using CodeSwitchX.Core.GitHub;
+using CodeSwitchX.Core.Paths;
 using CodeSwitchX.Core.Usage;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
@@ -26,7 +27,8 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     /// <summary>The most items <see cref="GetGitHub"/> gives: more fill the brain's context and nobody listens to them.</summary>
     private const int MostItems = 50;
 
-    private const string WorkspaceText = "The workspace or project as the user named it, matched like find_workspace. Left out: the window of the chat the user is in.";
+    private const string WorkspaceText = "The workspace or project as the user named it, matched like find_workspace; named by one of its folders, that folder's "
+        + "repository is meant. Left out: the window of the chat the user is in.";
 
     private const string FolderText = "The repository's folder as the user named it, only in a workspace with several repositories.";
 
@@ -45,33 +47,33 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         + "stableBuild it installs none. In a window's chat, leave workspace out for that window.")]
     public Task<IReadOnlyList<RepositoryView>> GetRepository(
         [Description(WorkspaceText)] string? workspace = null,
-        [Description(FolderText + " Left out: all of them.")] string? folder = null,
+        [Description(FolderText + " Left out: all of them, or the one workspace names.")] string? folder = null,
         CancellationToken cancellationToken = default) => Act<IReadOnlyList<RepositoryView>>(async () =>
     {
-        var (found, repositories) = await RepositoriesAsync(workspace, folder, "get_repository", cancellationToken).ConfigureAwait(false);
+        var (found, _, repositories) = await RepositoriesAsync(workspace, folder, "get_repository", cancellationToken).ConfigureAwait(false);
         return repositories.Select(r => RepositoryView.Of(found.Name, r)).ToList();
     });
 
     [McpServerTool(Name = "get_commits", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The latest commits of the branch a repository has checked out, newest first: when, by whom, the subject and the short hash. "
-        + "For \"what was the last commit in …?\", \"what was committed today?\", \"when did I last commit?\". None means the branch has no "
+    [Description("The latest commits of the branch a repository has checked out, newest first: when, by whom, the subject and the short hash; "
+        + "repository says which one they are of. For \"what was the last commit in …?\", \"what was committed today?\", \"when did I last commit?\". None means the branch has no "
         + "commit yet. In a window's chat, leave workspace out for that window. " + OthersWords)]
-    public Task<IReadOnlyList<CommitView>> GetCommits(
+    public Task<CommitsView> GetCommits(
         [Description(WorkspaceText)] string? workspace = null,
         [Description(FolderText)] string? folder = null,
         [Description("How many, 30 at most.")] int count = 10,
-        CancellationToken cancellationToken = default) => Act<IReadOnlyList<CommitView>>(async () =>
+        CancellationToken cancellationToken = default) => Act(async () =>
     {
         var (name, repository) = await OneRepositoryAsync(workspace, folder, "get_commits", cancellationToken).ConfigureAwait(false);
         var commits = await insight.CommitsAsync(repository.Path, count, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"Git gave no answer for {name}.");
-        return commits.Select(c => new CommitView(Ago(c.At), c.Author, c.Subject, c.Hash)).ToList();
+        return new CommitsView(name, [.. commits.Select(c => new CommitView(Ago(c.At), c.Author, c.Subject, c.Hash))]);
     });
 
     // Of the open world for the list it reads from GitHub with all; without, it is what the tile holds.
     [McpServerTool(Name = "get_github", ReadOnly = true, Idempotent = true, OpenWorld = true)]
     [Description("The open issues or pull requests of a repository on GitHub: how many there are, and the newest five by title, as the tile "
-        + "shows them. With all true every one of them, 50 at most, read from GitHub now, which can take some seconds. For \"which pull "
+        + "shows them; repository says which one they are of. With all true every one of them, 50 at most, read from GitHub now, which can take some seconds. For \"which pull "
         + "requests are open?\", \"how many issues does … have?\", \"are there open issues?\". What an issue says, closed ones and a search "
         + "are not in it. In a window's chat, leave workspace out for that window. " + OthersWords)]
     public Task<GitHubView> GetGitHub(
@@ -87,20 +89,20 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         var (open, newest) = wanted == GitHubItemKind.Issue ? (activity.OpenIssues, activity.NewestIssues) : (activity.OpenPullRequests, activity.NewestPullRequests);
         if (!all)
         {
-            return ViewOf(wanted, open, newest, newest.Count < open ? $"the newest {newest.Count} of {open}; ask with all true for every one" : null);
+            return ViewOf(name, wanted, open, newest, newest.Count < open ? $"the newest {newest.Count} of {open}; ask with all true for every one" : null);
         }
 
         var list = await insight.OpenItemsAsync(activity, wanted, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"GitHub could not be read for {name} just now.");
         var total = list.TotalGiven(open);
         var shown = list.Items.Take(MostItems).ToList();
-        return ViewOf(wanted, total, shown, shown.Count < total ? $"the newest {shown.Count} of {total}; more are not given" : null);
+        return ViewOf(name, wanted, total, shown, shown.Count < total ? $"the newest {shown.Count} of {total}; more are not given" : null);
     });
 
     [McpServerTool(Name = "get_pull_request", ReadOnly = true, Idempotent = true, OpenWorld = true)]
     [Description("One pull request as GitHub has it now: open, merged or closed, a draft or not, whether it can be merged (\"mergeable\", or "
         + "\"conflicting\" with the branch it goes into; left out while GitHub has not worked it out), its review if one is asked for, and its "
-        + "checks in words, the failing ones by name. For \"is PR 72 green?\", \"can it be merged?\", \"is 72 in yet?\", \"what fails on it?\". "
+        + "checks in words, the failing ones by name; repository says which one it is of. For \"is PR 72 green?\", \"can it be merged?\", \"is 72 in yet?\", \"what fails on it?\". "
         + "get_github gives the numbers of the open ones. In a window's chat, leave workspace out for that window. " + OthersWords)]
     public Task<PullRequestView> GetPullRequest(
         [Description("Its number, as the user said it or get_github gives it.")] int number,
@@ -111,7 +113,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         var (name, repository) = await OneRepositoryAsync(workspace, folder, "get_pull_request", cancellationToken).ConfigureAwait(false);
         var pullRequest = await insight.PullRequestAsync(OnGitHub(name, repository), number, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"Pull request {number} of {name} could not be read: it is not there, or GitHub did not answer.");
-        return PullRequestView.Of(pullRequest, pullRequest.UpdatedAt is { } at ? Ago(at) : null);
+        return PullRequestView.Of(name, pullRequest, pullRequest.UpdatedAt is { } at ? Ago(at) : null);
     });
 
     [McpServerTool(Name = "get_usage", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -127,10 +129,12 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     });
 
     /// <summary>
-    /// The workspace a tool is about, by its name or as the window of the chat that asks, and its repositories: all of them, or the one in
-    /// the folder named. The user follows the look to that window's chat. Whatever is not there is an error that says what is.
+    /// The workspace a tool is about, by its name or as the window of the chat that asks, and the lines of its tile that are meant: all of
+    /// them, or those of one folder (<see cref="OfFolderAsync"/>), named as such or the one the workspace was found by. The user follows the
+    /// look to that window's chat. Whatever is not there is an error that says what is.
     /// </summary>
-    private async Task<(YardWorkspace Workspace, IReadOnlyList<YardRepository> Repositories)> RepositoriesAsync(string? workspace, string? folder, string tool, CancellationToken ct)
+    /// <returns>Name is what an error calls the workspace, or the folder in it.</returns>
+    private async Task<(YardWorkspace Workspace, string Name, IReadOnlyList<YardRepository> Repositories)> RepositoriesAsync(string? workspace, string? folder, string tool, CancellationToken ct)
     {
         if (string.Equals(workspace?.Trim(), YardTools.AllWorkspaces, StringComparison.OrdinalIgnoreCase))
         {
@@ -139,55 +143,92 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
             throw new McpException("This looks at one workspace at a time. Name one; list_workspaces gives the branch and state of every one.");
         }
 
-        var found = string.IsNullOrWhiteSpace(workspace)
-            ? await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
-                ?? throw new McpException("Say which workspace: the user is in chat 0, the Yard, no window in particular.")
-            : (await YardLookup.OneWorkspaceAsync(yard, workspace, ct).ConfigureAwait(false)).Workspace;
-        actions?.ActedOn(scope?.Key, found.Id, tool);
-
-        var repositories = await insight.RepositoriesAsync(found.Id, ct).ConfigureAwait(false);
-        if (repositories.Count == 0)
+        YardWorkspace found;
+        YardFolder? meant = null;
+        if (string.IsNullOrWhiteSpace(workspace))
         {
-            throw ShowsNone(found.Name);
+            found = await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
+                ?? throw new McpException("Say which workspace: the user is in chat 0, the Yard, no window in particular.");
+        }
+        else
+        {
+            // A workspace found by one of its folders' names is that folder asked about, as start_chat takes it (review of #488): else the
+            // user hears of another repository than the one they named, or is asked which one they mean.
+            var match = await YardLookup.OneWorkspaceAsync(yard, workspace, ct).ConfigureAwait(false);
+            found = match.Workspace;
+            meant = match.MatchedName == found.Name ? null : WorkspaceMatcher.FolderOf(match);
         }
 
-        return string.IsNullOrWhiteSpace(folder) ? (found, repositories) : (found, [InFolder(folder, found, repositories)]);
+        actions?.ActedOn(scope?.Key, found.Id, tool);
+
+        var lines = await insight.RepositoriesAsync(found.Id, ct).ConfigureAwait(false);
+        if (lines.Count == 0)
+        {
+            // A folder in no repository has a line that says so. Without any, no git round has looked at the tile yet, or it just left the Yard.
+            throw new McpException($"Git has not looked at {found.Name} yet: ask again in a moment.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            meant = FolderNamed(folder, found, lines);
+        }
+
+        if (meant is null)
+        {
+            return (found, found.Name, lines);
+        }
+
+        var name = $"{meant.Name} in {found.Name}";
+        return (found, name, await OfFolderAsync(meant, name, lines, ct).ConfigureAwait(false));
     }
 
     /// <summary>
-    /// The one repository a tool is about, with what an error calls it. A folder in no repository beside it is none to choose from; with
-    /// several repositories and no folder named, the error asks which.
+    /// The one repository a tool is about, with what its answer and an error call it. A folder in no repository beside it is none to choose
+    /// from; with several repositories and no folder named, the error asks which.
     /// </summary>
     private async Task<(string Name, YardRepository Repository)> OneRepositoryAsync(string? workspace, string? folder, string tool, CancellationToken ct)
     {
-        var (found, lines) = await RepositoriesAsync(workspace, folder, tool, ct).ConfigureAwait(false);
+        var (found, name, lines) = await RepositoriesAsync(workspace, folder, tool, ct).ConfigureAwait(false);
         return lines.Where(r => r.IsRepository).ToList() switch
         {
-            [var one] => (NameOf(one), one),
-            [] => throw ShowsNone(lines.Count == 1 ? NameOf(lines[0]) : found.Name),
-            var several => throw new McpException($"{found.Name} has {several.Count} repositories: {string.Join(", ", several.Select(r => r.Folder))}. Say which one."),
+            [var one] => (one.Folder is null ? found.Name : $"{one.Folder} in {found.Name}", one),
+            [] => throw new McpException($"{name} shows no repository on its tile."),
+            var several => throw new McpException($"{name} has {several.Count} repositories: {string.Join(", ", several.Select(r => r.Folder))}. Say which one."),
         };
-
-        string NameOf(YardRepository line) => line.Folder is null ? found.Name : $"{line.Folder} in {found.Name}";
     }
 
-    private static McpException ShowsNone(string name) => new($"{name} shows no repository on its tile.");
+    /// <summary>
+    /// The folder a name means, matched as start_chat matches a workspace's folder (<see cref="WorkspaceMatcher.FindFolder"/>): one the tile
+    /// has a line for, as a repository below a plain folder is on the tile only (#398), or one the workspace lists that has no line.
+    /// </summary>
+    private static YardFolder FolderNamed(string said, YardWorkspace workspace, IReadOnlyList<YardRepository> lines)
+    {
+        List<YardFolder> shown = [.. lines.Where(l => l.Folder is not null).Select(l => new YardFolder(l.Folder!, l.Path))];
+        List<YardFolder> folders = [.. shown, .. workspace.Folders.Where(f => !shown.Any(s => PathNormalizer.Normalize(s.Path) == PathNormalizer.Normalize(f.Path)))];
+        return WorkspaceMatcher.FindFolder(said, workspace with { Folders = folders })
+            ?? throw new McpException(folders.Count < 2
+                ? $"{workspace.Name} has one repository, without a folder name: leave folder out."
+                : $"{workspace.Name} has no folder like '{said}'. Its folders: {string.Join(", ", folders.Select(f => f.Name))}.");
+    }
 
     /// <summary>
-    /// The repository whose folder a name means, matched as start_chat matches a workspace's folder (<see cref="WorkspaceMatcher.FindFolder"/>).
-    /// Matched against the tile's lines, not the workspace's folders: a repository below a plain folder is on the tile only (#398).
+    /// The lines that tell of one folder: that of the repository it is in, which may stand under another folder of the same checkout
+    /// (<see cref="IYardInsight.RepositoryOfAsync"/>). For a folder in none, those of the repositories below it, which the tile shows in its
+    /// place (#398); without any, it is an error, never the line of another folder.
     /// </summary>
-    private static YardRepository InFolder(string folder, YardWorkspace workspace, IReadOnlyList<YardRepository> repositories)
+    /// <param name="name">What the error calls the folder.</param>
+    private async Task<IReadOnlyList<YardRepository>> OfFolderAsync(YardFolder folder, string name, IReadOnlyList<YardRepository> lines, CancellationToken ct)
     {
-        List<YardFolder> folders = [.. repositories.Where(r => r.Folder is not null).Select(r => new YardFolder(r.Folder!, r.Path))];
-        if (folders.Count == 0)
+        var path = PathNormalizer.Normalize(folder.Path);
+        var line = lines.FirstOrDefault(l => PathNormalizer.Normalize(l.Path) == path)
+            ?? await insight.RepositoryOfAsync(folder.Path, lines, ct).ConfigureAwait(false);
+        if (line is { IsRepository: true })
         {
-            throw new McpException($"{workspace.Name} has one repository, without a folder name: leave folder out.");
+            return [line];
         }
 
-        return WorkspaceMatcher.FindFolder(folder, workspace with { Folders = folders }) is { } match
-            ? repositories.First(r => r.Path == match.Path)
-            : throw new McpException($"{workspace.Name} has no folder like '{folder}'. Its folders: {string.Join(", ", folders.Select(f => f.Name))}.");
+        var below = lines.Where(l => l.IsRepository && PathNormalizer.IsWithin(PathNormalizer.Normalize(l.Path), path)).ToList();
+        return below.Count > 0 ? below : throw new McpException($"{name} is no repository.");
     }
 
     private static RepoActivity OnGitHub(string name, YardRepository repository) =>
@@ -201,8 +242,9 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         _ => throw new McpException($"kind is \"{PullRequests}\" or \"{Issues}\", not '{kind}'."),
     };
 
-    private GitHubView ViewOf(GitHubItemKind kind, int open, IReadOnlyList<GitHubItem> items, string? note) => new(kind == GitHubItemKind.Issue ? Issues : PullRequests, open,
-        [.. items.Select(i => new GitHubItemView(i.Number, i.Title, Ago(i.UpdatedAt), i.Author, i.Branch))], note);
+    private GitHubView ViewOf(string repository, GitHubItemKind kind, int open, IReadOnlyList<GitHubItem> items, string? note) =>
+        new(repository, kind == GitHubItemKind.Issue ? Issues : PullRequests, open,
+            [.. items.Select(i => new GitHubItemView(i.Number, i.Title, Ago(i.UpdatedAt), i.Author, i.Branch))], note);
 
     /// <summary>"5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago": as one says it, never more exact than that.</summary>
     private string Ago(DateTimeOffset at)
@@ -308,30 +350,35 @@ public sealed record RepositoryView(string Workspace, string? Folder, string Bra
 /// <param name="BuildBlocked">Why a new build cannot run now; null when it can.</param>
 public sealed record StableBuildView(string Name, string Version, string State, string? BuildBlocked);
 
+/// <param name="Repository">The one they are of, so nobody is told of another than the one asked about: "Lighthouse in Marina" on a tile with several repositories, else the workspace's name.</param>
+public sealed record CommitsView(string Repository, IReadOnlyList<CommitView> Commits);
+
 /// <param name="When">"5 minutes ago".</param>
 public sealed record CommitView(string When, string Author, string Subject, string Hash);
 
+/// <param name="Repository">As <see cref="CommitsView.Repository"/>.</param>
 /// <param name="Kind">"pull_requests" or "issues".</param>
 /// <param name="Open">How many are open, whatever number of them <paramref name="Items"/> holds.</param>
 /// <param name="Note">Said when there are more than it holds.</param>
-public sealed record GitHubView(string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note);
+public sealed record GitHubView(string Repository, string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note);
 
 /// <param name="Author">Pull requests only.</param>
 /// <param name="Branch">Pull requests only: the branch it brings in.</param>
 public sealed record GitHubItemView(int Number, string Title, string Updated, string? Author, string? Branch);
 
+/// <param name="Repository">As <see cref="CommitsView.Repository"/>.</param>
 /// <param name="Mergeable">"mergeable", "conflicting"; null while GitHub has not worked it out.</param>
 /// <param name="Review">"approved", "changes requested", "review required"; null when none is asked for.</param>
 /// <param name="Checks">"none", "all 4 passed", "3 passed, 1 failing", "2 passed, 1 running"; skipped ones are not counted.</param>
 /// <param name="FailingChecks">The failing ones by name.</param>
 /// <param name="Branch">The branch it brings in.</param>
 /// <param name="Into">The branch it goes into.</param>
-public sealed record PullRequestView(int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks, IReadOnlyList<string> FailingChecks,
-    string? Branch, string? Into, string? Updated)
+public sealed record PullRequestView(string Repository, int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks,
+    IReadOnlyList<string> FailingChecks, string? Branch, string? Into, string? Updated)
 {
-    internal static PullRequestView Of(PullRequestState pullRequest, string? updated) => new(pullRequest.Number, pullRequest.Title, pullRequest.State, pullRequest.IsDraft,
-        pullRequest.Mergeable, pullRequest.Review, ChecksText(pullRequest.Checks), [.. pullRequest.Checks.Where(c => c.Outcome == CheckOutcome.Failing).Select(c => c.Name)],
-        pullRequest.Branch, pullRequest.BaseBranch, updated);
+    internal static PullRequestView Of(string repository, PullRequestState pullRequest, string? updated) => new(repository, pullRequest.Number, pullRequest.Title,
+        pullRequest.State, pullRequest.IsDraft, pullRequest.Mergeable, pullRequest.Review, ChecksText(pullRequest.Checks),
+        [.. pullRequest.Checks.Where(c => c.Outcome == CheckOutcome.Failing).Select(c => c.Name)], pullRequest.Branch, pullRequest.BaseBranch, updated);
 
     private static string ChecksText(IReadOnlyList<PullRequestCheck> checks)
     {

@@ -147,6 +147,8 @@ public interface IYardInsight
 {
     /// The repositories of a workspace as its tile shows them now, the root's first; empty when the workspace is not on the Yard.
     Task<IReadOnlyList<YardRepository>> RepositoriesAsync(Guid workspaceId, CancellationToken ct);
+    /// The one of a workspace's repositories that a folder without a line of its own is in: a tile shows a checkout once. Null for a folder in none.
+    Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct);
     /// A repository's latest commits on its checked-out branch (one git process); null when git gave no answer.
     Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct);
     /// Every open issue or pull request of a repository, read from GitHub now; null when it could not be read.
@@ -181,6 +183,8 @@ map off it; `UiTimeout` 5 s)
   `GitLine` with no `Path` is left out. `State` is `GitLine.GitStateText`. `Stable` for a line comes from the line's own
   stable data (`GitLine.Stable`, `GitLine.StableBuild`) with `StableBuildCheck.BuildBlock(line)` as `BuildBlocked`; a line
   with no stable build has null. Take the words for `State` from `StableBuildStatus.Label`.
+- `RepositoryOfAsync` (added in the review): the repository with the folder's git directory (`GitInspector.GitDirOf`, a file or
+  two read), off the caller's thread.
 - `CommitsAsync`: `Task.Run(() => _git.LatestCommitsAsync(path, count, ct), ct)` (starting git in a folder on an offline
   share blocks, as `GraphTabViewModel` notes).
 - `OpenItemsAsync`: `_github.ListAsync(repository.Repo, repository.Account, kind, ct)`.
@@ -259,11 +263,17 @@ app's services if it is not (`EventApiService` has `_time`).
 - `workspace` given: `YardLookup.OneWorkspaceAsync`. Left out: `YardLookup.WindowAsync`; null there (chat 0) is the tool
   error "Say which workspace: the user is in chat 0, the Yard, no window in particular."
 - Then `actions?.ActedOn(scope?.Key, workspace.Id, "<tool name>")`.
-- `insight.RepositoriesAsync(workspace.Id, ct)`. None: error "{name} shows no repository on its tile."
+- `insight.RepositoriesAsync(workspace.Id, ct)`. None: no git round has looked at the tile yet, error "Git has not looked at
+  {name} yet: ask again in a moment." Lines, and none of them a repository: error "{name} shows no repository on its tile."
 - `folder` given: the repository whose `Folder` matches it, ignoring case (`WorkspaceMatcher.FindFolder` is the pattern for
   matching a folder name; a repository on a one-repository tile has a null `Folder` and matches nothing but an empty
   `folder`). No match: error naming the folders there are. `folder` left out: all repositories for `get_repository`; for
   the other three the one repository, or with several the error "{name} has {n} repositories: {folders}. Say which one."
+- Changed in the review: a workspace found by one of its folders' names, with no `folder` given, is that folder asked about, as
+  `start_chat` takes it (`WorkspaceMatcher.FolderOf`), and a folder the workspace lists is matched whether or not it has a line.
+  Its repository is used: its own line, that of a checkout it shares, or those of the repositories below a plain folder; a folder
+  with none is the error "{folder} in {workspace} is no repository." The three tools about one repository say in `Repository`
+  which one they answered for: "{folder} in {workspace}" on a tile with several, else the workspace's name.
 - Errors are `McpException`, as in `YardTools`. Wrap the reads in `ToolActs.Act` so a `TimeoutException` from the UI
   thread becomes a tool error in words.
 
@@ -278,12 +288,13 @@ app's services if it is not (`EventApiService` has `_time`).
      (the words of `ChangedFileRow.StateText`, which is in the UI project: say the same words here).
    - `OpenOnGitHub`: "4 issues, 1 pull request" from `RepoActivity`; null when not on GitHub or not read yet.
    - `StableBuildView(string Name, string Version, string State, string? BuildBlocked)`; `Version` is "none" without one.
-2. `get_commits(workspace?, folder?, count = 10)` returns a list of `CommitView(string When, string Author, string Subject, string Hash)`.
+2. `get_commits(workspace?, folder?, count = 10)` returns `CommitsView(string Repository, IReadOnlyList<CommitView> Commits)` with
+   `CommitView(string When, string Author, string Subject, string Hash)`.
    `When` is "5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago", from one private helper used by every tool here.
    Null from git: error "Git gave no answer for {name}."
 3. `get_github(kind, workspace?, folder?, all = false)`; `kind` is "pull_requests" or "issues" (also "prs", "pull requests",
    "pulls", "issue"; anything else is an error naming the two). Returns
-   `GitHubView(string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note)` with
+   `GitHubView(string Repository, string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note)` with
    `GitHubItemView(int Number, string Title, string Updated, string? Author, string? Branch)`.
    - A repository with `GitHub` null: error "{name} is not on GitHub, or GitHub has not been read for it yet."
    - `all` false: the count and the newest five from `RepoActivity`; `Note` is "the newest 5 of 12; ask with all true for
@@ -291,7 +302,7 @@ app's services if it is not (`EventApiService` has `_time`).
    - `all` true: `insight.OpenItemsAsync`; at most 50 items returned, `Note` saying so when there are more; null: error
      "GitHub could not be read for {name} just now."
 4. `get_pull_request(number, workspace?, folder?)` returns
-   `PullRequestView(int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks, IReadOnlyList<string> FailingChecks, string? Branch, string? Into, string? Updated)`.
+   `PullRequestView(string Repository, int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks, IReadOnlyList<string> FailingChecks, string? Branch, string? Into, string? Updated)`.
    `Checks` in words: "none", "all 4 passed", "3 passed, 1 failing", "2 passed, 1 running"; skipped ones are not counted.
    Null: error "Pull request {number} of {name} could not be read: it is not there, or GitHub did not answer."
 5. `get_usage()` returns `UsageView(string? FiveHours, string? Week, string? LimitsRead, string TokensToday, string TokensLastFiveHours)`.
