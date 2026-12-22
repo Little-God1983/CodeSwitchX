@@ -491,22 +491,23 @@ public sealed class RavenNotesTests : IDisposable
               { "Id": "22222222", "Text": " " },
               { "Text": "no id" },
               { "Id": "4f3a91bc", "Text": "Never delete branches" },
-              { "Id": "4F3A91BC", "Text": "copied from the one before" },
+              { "Id": "4f3a91bc", "Text": "copied from the one before" },
+              { "Id": "4F3A91BC", "Text": "copied, and typed in capitals" },
               { "id": "9c21ab07", "workspaceid": "aaaaaaaa-1111-1111-1111-111111111111", "text": "Push at noon", "at": "2026-12-20T08:00:00+00:00", "root": "C:\\repo\\Harbor" }
             ]
             """);
 
         _notes.Refresh().ShouldBeNull();
 
-        Texts(_notes.All).ShouldBe(["no id", "Never delete branches", "copied from the one before", "Push at noon"]);
+        Texts(_notes.All).ShouldBe(["no id", "Never delete branches", "copied from the one before", "copied, and typed in capitals", "Push at noon"]);
         _notes.All[1].ShouldBe(new RavenNote("4f3a91bc", null, "Never delete branches", default));
-        _notes.All[3].ShouldBe(new RavenNote("9c21ab07", Harbor.Id, "Push at noon", new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero), @"C:\repo\Harbor"));
+        _notes.All[4].ShouldBe(new RavenNote("9c21ab07", Harbor.Id, "Push at noon", new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero), @"C:\repo\Harbor"));
         _notes.All.Select(n => n.Id.Length).ShouldAllBe(length => length == 8);
-        _notes.All.Select(n => n.Id).ShouldBeUnique();
+        _notes.All.Select(n => n.Id.ToLowerInvariant()).ShouldBeUnique("forget takes an id in any case");
 
         var kept = _notes.All;
         _notes.Remove(kept[2].Id).ShouldNotBeNull().Note.ShouldBe(kept[2]);
-        Start().All.ShouldBe([kept[0], kept[1], kept[3]], "each is saved with the id it was given");
+        Start().All.ShouldBe([kept[0], kept[1], kept[3], kept[4]], "each is saved with the id it was given");
     }
 
     /// <summary>Review of #490: it was told as done, and after a restart the forgotten note was back and the new one gone.</summary>
