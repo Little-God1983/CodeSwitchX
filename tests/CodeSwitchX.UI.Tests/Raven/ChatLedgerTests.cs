@@ -2,6 +2,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Tests;
@@ -9,6 +10,7 @@ using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -61,19 +63,37 @@ public sealed class ChatLedgerTests : IDisposable
     private static string Lines(string question) =>
         string.Join('\n', Enumerable.Range(1, question.Split('\n').Count(l => l.Contains(". Asked: \""))).Select(n => $"{n}. outcome {n} | it asks about {n}"));
 
+    /// <summary>The chat changes, as the engine tells it of one whose hooks speak.</summary>
+    /// <param name="also">What else is so of the chat, before the change and after it.</param>
     private void Publish(string id, SessionState from, SessionState to, Func<SessionSnapshot, SessionSnapshot>? also = null)
     {
-        SessionSnapshot Now(SessionState state) => (also ?? (s => s))(ChatNewsTests.Chat(id, state, _time.GetUtcNow()) with { WorkspaceId = Window });
+        SessionSnapshot Now(SessionState state) =>
+            (also ?? (s => s))(ChatNewsTests.Chat(id, state, _time.GetUtcNow()) with { WorkspaceId = Window, HookSeen = true });
         _bus.Publish(new SessionChanged(Now(from), Now(to)));
     }
 
-    /// <summary>The chat's turn ends now, a second after whatever was before. When it did.</summary>
-    private DateTimeOffset Ends(string id, SessionState to = SessionState.Idle, Func<SessionSnapshot, SessionSnapshot>? also = null)
+    /// <summary>The chat's turn ends now, a millisecond after whatever was before. When it did.</summary>
+    private DateTimeOffset Ends(string id, SessionState to = SessionState.Idle, Func<SessionSnapshot, SessionSnapshot>? also = null,
+        SessionState from = SessionState.Working)
     {
         _time.Advance(TimeSpan.FromMilliseconds(1)); // two turns of a chat never end at one time
-        Publish(id, SessionState.Working, to, also);
+        Publish(id, from, to, also);
         return _time.GetUtcNow();
     }
+
+    /// <summary>The app's own engine, which puts every chat on <see cref="Window"/>: what it publishes is what the ledger hears in the app.</summary>
+    private SessionEngine Engine()
+    {
+        var workspaces = Substitute.For<IWorkspaceResolver>();
+        workspaces.Resolve(default).ReturnsForAnyArgs(Window);
+        return new SessionEngine(_bus, workspaces, _time, NullLogger<SessionEngine>.Instance);
+    }
+
+    /// <summary>What the indexer tells of new lines in chat "a"'s transcript, the last of them written now.</summary>
+    private TranscriptUpdate Written() => new()
+    {
+        SessionId = "a", TranscriptPath = "a.jsonl", ObservedAt = _time.GetUtcNow(), LastActivityAt = _time.GetUtcNow(), Title = "Run the long build",
+    };
 
     private static async Task Until(Func<bool> condition, string what = "the condition never came true")
     {
@@ -155,11 +175,93 @@ public sealed class ChatLedgerTests : IDisposable
         Publish("closed", SessionState.Working, SessionState.Ended);
         Publish("silent", SessionState.Working, SessionState.Idle, s => s with { Title = null });
         Ends("loose", also: s => s with { WorkspaceId = null }); // on no tile: a terminal's, or Raven's own conversation
+        Ends("unheard", also: s => s with { HookSeen = false }); // it is quiet, which is all that is known
+        Ends("opens", from: SessionState.Starting);
         var at = Ends("a");
         await EntryAsync("a", at);
 
         ledger.Entries.Select(e => e.SessionId).ShouldBe(["a"]);
         _teller.Asked.ShouldHaveSingleItem().ShouldContain("exactly 1 line,");
+    }
+
+    /// <summary>
+    /// The news tells of a chat whose claude goes, and of a keep-alive ping that failed (#386). Neither is a turn of the user's: the last one
+    /// is still the one the chat's entry has, and it did not fail.
+    /// </summary>
+    [Theory]
+    [InlineData(SessionState.Idle, SessionState.Errored, false, false)]
+    [InlineData(SessionState.Stale, SessionState.Errored, false, false)]
+    [InlineData(SessionState.Working, SessionState.Idle, true, true)]
+    [InlineData(SessionState.Working, SessionState.Errored, true, false)]
+    [InlineData(SessionState.Waiting, SessionState.Idle, true, false)]
+    public async Task What_is_no_turn_of_the_user_s_leaves_the_entry_of_their_last_one(SessionState from, SessionState to, bool ping, bool failed)
+    {
+        var ledger = Ledger();
+        var made = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+
+        var at = Ends("a", to, s => s with { KeepAliveTurn = ping, TurnFailed = failed }, from);
+
+        (await EntryAsync("a", at)).ShouldBeNull("its news is told without an outcome");
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull("whatever was noted before it has its entry by now");
+        ledger.Of("a").ShouldBe(made);
+        _teller.Asked.Count.ShouldBe(2, "once for a's turn and once for b's");
+        _store.Saved.Select(e => e.SessionId).ShouldBe(["a", "b"]);
+    }
+
+    /// <summary>
+    /// The user denies a permission prompt and the chat answers in words and stops, or they press Esc at it: the chat never works again
+    /// before its turn is over.
+    /// </summary>
+    [Theory]
+    [InlineData(SessionState.Idle, false, LedgerKind.Finished)]
+    [InlineData(SessionState.Idle, true, LedgerKind.Failed)]
+    [InlineData(SessionState.Errored, false, LedgerKind.Failed)]
+    public async Task A_turn_that_ends_while_the_chat_waits_is_its_last_one_too(SessionState to, bool failed, LedgerKind kind)
+    {
+        var ledger = Ledger();
+        await EntryAsync("a", Ends("a"));
+        _turn = _ => new LastTurn("delete the old files", "I left them as they are.", null);
+
+        var at = Ends("a", to, s => s with { TurnFailed = failed }, SessionState.Waiting);
+
+        (await EntryAsync("a", at)).ShouldBe(new ChatLedgerEntry("a", Window, kind, at, "delete the old files", "outcome 1", "it asks about 1"));
+        ledger.Of("a").ShouldNotBeNull().At.ShouldBe(at);
+    }
+
+    /// <summary>The app was closed while the chat worked: that it is idle now is what the start makes of it, and its last words are mid-work.</summary>
+    [Fact]
+    public async Task A_chat_that_worked_when_the_app_was_closed_gets_no_entry_at_the_next_start()
+    {
+        var ledger = Ledger();
+        using var engine = Engine();
+
+        engine.Restore([ChatNewsTests.Chat("a", SessionState.Working, _time.GetUtcNow().AddMinutes(-5)) with { WorkspaceId = Window }]);
+
+        engine.Get("a").ShouldNotBeNull().State.ShouldBe(SessionState.Idle);
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull();
+        ledger.Of("a").ShouldBeNull();
+        _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("do a");
+    }
+
+    /// <summary>With no hooks and no tab, ten quiet seconds are all it takes for a chat to count as idle: one turn has many of them.</summary>
+    [Fact]
+    public async Task The_pauses_of_a_chat_no_hook_tells_of_are_no_ends()
+    {
+        var ledger = Ledger();
+        using var engine = Engine();
+
+        for (var pause = 0; pause < 3; pause++)
+        {
+            engine.Apply(Written() with { InferredSignal = SessionSignal.ToolUse });
+            engine.Get("a").ShouldNotBeNull().State.ShouldBe(SessionState.Working);
+            _time.Advance(TimeSpan.FromSeconds(10));
+            engine.SweepStale();
+            engine.Get("a").ShouldNotBeNull().State.ShouldBe(SessionState.Idle);
+        }
+
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull();
+        ledger.Of("a").ShouldBeNull();
+        _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("do a");
     }
 
     [Fact]

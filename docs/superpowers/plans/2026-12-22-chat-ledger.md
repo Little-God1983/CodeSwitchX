@@ -31,7 +31,7 @@ SessionChanged (a turn ended) -> ChatLedger -> ReadTurn -> teller -> ChatLedgerE
    about other waiting chats and long permission commands; one brain takes one question at a time, and the two must not
    wait on each other.
 4. **Turns that end together share one question.** The teller's question already takes several chats, and several chats
-   ending at once (a restart, a limit) would otherwise start a queue.
+   ending at once (a usage limit) would otherwise start a queue.
 5. **The transcript is read at once, and again if it is behind.** The reply's line carries a time; a reply older than the
    turn's start is the turn before, so the read is tried again (4 times, half a second apart) before it is taken as it is.
    Today the transcript is read 1.5 s or more after the turn's end with no such check.
@@ -182,8 +182,7 @@ Depends on Tasks 1 and 2.
 
 **Files**
 - Create: `src/CodeSwitchX.UI/Raven/ChatLedger.cs`
-- Change: `src/CodeSwitchX.UI/Raven/ChatNews.cs` (`KindOf` becomes `internal static`, nothing else),
-  `src/CodeSwitchX.UI/Raven/RavenPanelViewModel.cs` (two small additions to the static wording, below)
+- Change: `src/CodeSwitchX.UI/Raven/RavenPanelViewModel.cs` (two small additions to the static wording, below)
 - Test: `tests/CodeSwitchX.UI.Tests/Raven/ChatLedgerTests.cs`
 
 **Wording, reused**
@@ -206,11 +205,14 @@ Constants: `Settle` 250 ms (turns that end within it share a question), `MostPer
 
 - **At construction**: subscribes to `SessionChanged`; starts the load (not awaited, failures logged): `PruneAsync(now - KeptFor)`,
   `LoadAsync`, each loaded entry kept unless the chat already has a newer one, `Changed` raised for each kept.
-- **The handler** (runs under the engine's lock: it must only take the ledger's own lock, note the job and return):
-  `ChatNews.KindOf(change)` gives `Finished` or `Failed` for a turn that ended (it already leaves out keep-alive turns,
-  unchanged states and chats the Yard does not show); anything else is ignored. A turn for which `stoppedOnPurpose(sessionId)`
-  is true is kind `Stopped`. The job is `(Current snapshot, kind)`; it becomes the chat's pending turn, keyed by
-  `Current.StateSince`, with a `Task<ChatLedgerEntry?>` that `EntryAsync` hands out.
+- **The handler** (runs under the engine's lock: it must only take the ledger's own lock, note the job and return): a turn
+  ended when the chat was `Working` or `Waiting` and is `Idle` or `Errored` now, a hook has spoken for it in this run
+  (`HookSeen`), it is no keep-alive turn, failed or not, and the chat shows on a workspace; anything else is ignored. This is a
+  rule of its own, not `ChatNews.KindOf`: a chat whose claude goes while it sits idle is news but no turn, and a turn that ends
+  while the chat waits (a prompt denied, Esc) is a turn but no news. `Errored` or `TurnFailed` is kind `Failed`, else
+  `Finished`; a turn for which `stoppedOnPurpose(sessionId)` is true is kind `Stopped`. The job is `(Current snapshot, kind)`;
+  it becomes the chat's pending turn, keyed by `Current.StateSince`, with a `Task<ChatLedgerEntry?>` that `EntryAsync` hands
+  out.
 - **One worker at a time** (a loop started when a job is noted and none runs; pattern for a single runner:
   `RavenPanelViewModel.Summarize`/`SummarizeAllAsync`, but here thread-safe under the ledger's lock):
   1. Waits `Settle` (with the `TimeProvider`), then takes up to `MostPerQuestion` jobs, oldest first. A job whose chat has
@@ -237,7 +239,9 @@ Constants: `Settle` 250 ms (turns that end within it share a question), `MostPer
 **Tests** (`ChatLedgerTests`, plain `[Fact]`: no panel involved; `FakeBrain` as the teller, `FakeTimeProvider`, an
 in-memory fake store, `ChatNewsTests.Chat(...)` for snapshots, a `lastTurn` function the test controls)
 - A turn that ends gives an entry with what was asked, the outcome and what it asks, saved once, `Changed` raised once.
-- A keep-alive turn, a chat going from Idle to Working, and a chat that waits for the user give none.
+- A keep-alive turn, a chat going from Idle to Working, and a chat that waits for the user give none; nor do a keep-alive turn
+  that fails, an idle chat whose claude goes (its entry stays), and an end no hook told of (a restore, a pause). A turn that
+  ends while the chat waits gives one.
 - Two turns ending within `Settle` are one question with "exactly 2 lines", and each chat gets its own line.
 - Seven turns at once are two questions.
 - A teller that fails, and one that answers one line for two chats: every job ends; the unanswered has no outcome but its

@@ -5,7 +5,7 @@ public enum LedgerKind
 {
     Finished,
 
-    /// <summary>It ended on an API error, or the chat's claude went.</summary>
+    /// <summary>It ended on an API error, or the chat's claude went in the middle of it.</summary>
     Failed,
 
     /// <summary>Raven stopped it.</summary>
@@ -37,8 +37,9 @@ public interface IChatLedger
     IReadOnlyList<ChatLedgerEntry> Entries { get; }
 
     /// <summary>
-    /// The entry of the turn that ended then. Waits while it is being made. Null when nothing is known of that turn (the ledger
-    /// was made after it), or a later turn of the chat has taken its place. Never throws but for cancellation.
+    /// The entry of the turn that ended then. Waits while it is being made. Null when the ledger has none of it: no turn of the user's
+    /// ended then (the chat's claude went while it sat idle), no hook told of the end, the ledger was made after it, or a later turn of
+    /// the chat has taken its place. Never throws but for cancellation.
     /// </summary>
     Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct);
 

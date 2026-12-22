@@ -27,7 +27,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// </summary>
     public const string BrainKey = "raven-ledger";
 
-    /// <summary>Turns that end within this share a question: a restart or a usage limit ends several chats' at once.</summary>
+    /// <summary>Turns that end within this share a question: a usage limit ends several chats' at once.</summary>
     internal static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(250);
 
     /// <summary>The most turns in one question.</summary>
@@ -121,7 +121,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
 
             if (!_pending.TryGetValue(sessionId, out var job) || job.At != turnEndedAt)
             {
-                return Task.FromResult<ChatLedgerEntry?>(null); // a later turn took its place, or it ended before the ledger was made
+                return Task.FromResult<ChatLedgerEntry?>(null); // a later turn took its place, or the ledger noted none then
             }
 
             made = job.Done.Task;
@@ -162,21 +162,36 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>
-    /// Notes a turn that ended, as the news has it (<see cref="ChatNews.KindOf"/>): not a keep-alive ping's. Nor one of a chat on no
-    /// workspace: it is on no tile and its news is told nowhere, and Raven's own conversations are such chats. Runs while the engine
-    /// holds its lock: it only notes the turn and starts the wait.
+    /// How the change ended a turn of the user's; null when it ended none. A rule of its own, not the news' (<see cref="ChatNews"/>), which is
+    /// what the user should hear of: a chat whose claude goes while it sits idle and a keep-alive ping that failed (#386) are news, but no
+    /// turn, and an entry of them would take the place of the last turn's and call it failed. A turn that ends while the chat waits (a
+    /// permission denied, then its answer; Esc at the prompt) is no news, but it is the chat's last one. An end counts only for a chat a
+    /// hook has spoken for in this run, as on the tile: that any other is idle is what the app's start made of it, or ten quiet seconds in
+    /// the middle of its turn. Nor for one on no workspace: it is on no tile and its news is told nowhere, and Raven's own conversations
+    /// are such chats.
     /// </summary>
+    private static LedgerKind? EndOf(SessionChanged change)
+    {
+        var chat = change.Current;
+        if (change.Previous?.State is not (SessionState.Working or SessionState.Waiting) || chat.State is not (SessionState.Idle or SessionState.Errored)
+            || !chat.HookSeen || chat.KeepAliveTurn || !chat.ShowsAsChat || chat.WorkspaceId is null)
+        {
+            return null;
+        }
+
+        return chat.State == SessionState.Errored || chat.TurnFailed ? LedgerKind.Failed : LedgerKind.Finished;
+    }
+
+    /// <summary>Notes a turn that ended (<see cref="EndOf"/>). Runs while the engine holds its lock: it only notes the turn and starts the wait.</summary>
     private void Note(SessionChanged change)
     {
-        var ended = ChatNews.KindOf(change);
-        if (ended is not (ChatNewsKind.Finished or ChatNewsKind.Failed) || change.Current.WorkspaceId is null)
+        if (EndOf(change) is not { } ended)
         {
             return;
         }
 
         // Asked now: the chat's next turn takes the mark back.
-        var kind = _stoppedOnPurpose(change.Current.SessionId) ? LedgerKind.Stopped : ended == ChatNewsKind.Failed ? LedgerKind.Failed : LedgerKind.Finished;
-        var job = new Job(change.Current, kind);
+        var job = new Job(change.Current, _stoppedOnPurpose(change.Current.SessionId) ? LedgerKind.Stopped : ended);
         lock (_lock)
         {
             if (_disposed)

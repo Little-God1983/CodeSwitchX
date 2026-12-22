@@ -155,8 +155,7 @@ public sealed class ChatNews : IDisposable
         Noted?.Invoke(this, (kind, current.SessionId, current.WorkspaceId));
     }
 
-    /// <summary>What the change is news of; null for one that is none. The chat ledger notes the turns that ended by it too (#486).</summary>
-    internal static ChatNewsKind? KindOf(SessionChanged change)
+    private static ChatNewsKind? KindOf(SessionChanged change)
     {
         if (change.Previous is not { } previous || !change.Current.ShowsAsChat || previous.State == change.Current.State)
         {

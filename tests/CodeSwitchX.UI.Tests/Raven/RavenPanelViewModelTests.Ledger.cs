@@ -131,6 +131,24 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.Warning);
     }
 
+    /// <summary>No turn ended with it, so the ledger has nothing of it: what came of the last one is not what failed.</summary>
+    [WpfFact]
+    public async Task A_chat_whose_claude_goes_after_its_turn_is_told_as_failed_without_that_turn_s_outcome()
+    {
+        Outcomes(("b", "the tests pass"));
+        var (vm, _) = await LedgerVmAsync();
+        Changes("b", SessionState.Working, SessionState.Idle);
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+
+        Changes("b", SessionState.Idle, SessionState.Errored);
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+
+        Said().ShouldBe("Chat CodeSwitchX finished: the tests pass. Chat CodeSwitchX failed.");
+        _ledgerTeller.Asked.ShouldHaveSingleItem();
+    }
+
     [WpfFact]
     public async Task Two_chats_are_told_each_with_its_own_outcome_the_most_pressing_first()
     {
