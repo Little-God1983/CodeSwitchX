@@ -6228,13 +6228,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
 
-    /// <summary>What whats_new says when nothing is new and nothing waits (#243).</summary>
-    internal const string NothingNewLine = "Nothing new: no news the user has not read, and nothing waits for them.";
+    /// <summary>What whats_new says when nothing is new and no card waits (#243).</summary>
+    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits." + AsksAreInTheBriefing;
+
+    /// <summary>
+    /// Goes with every "nothing new" (#487): whats_new knows of news and cards. A chat that ended its turn on a question has no card, and once its
+    /// news is read no news either, but it waits for the user all the same; that nothing does was said beside a briefing which held the question.
+    /// </summary>
+    private const string AsksAreInTheBriefing = " What chats asked at the end of their turns is in the briefing.";
 
     /// <summary>
     /// "What's new?" asked of the brain (whats_new, #243): the news lines not read yet in every window's chat, muted ones too,
-    /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then what waits for
-    /// the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
+    /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then the cards that wait
+    /// for the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
     /// the brain acts. The lines count as read once the answer that tells them is heard to its end, or at once when it is only
     /// written. UI thread.
     /// </summary>
@@ -6284,7 +6290,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
         if (text.Length == 0)
         {
-            return number is { } only ? $"Nothing new in chat {only}: no news there the user has not read, and nothing waits there." : NothingNewLine;
+            return number is { } only
+                ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there.{AsksAreInTheBriefing}"
+                : NothingNewLine;
         }
 
         // Counted read with the answer of the brain that asked: told in another brain's turn, it would be read unheard.

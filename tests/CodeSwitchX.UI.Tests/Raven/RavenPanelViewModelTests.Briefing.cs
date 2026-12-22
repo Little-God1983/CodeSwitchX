@@ -376,6 +376,37 @@ public sealed partial class RavenPanelViewModelTests
         vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldBe("New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished");
     }
 
+    /// <summary>
+    /// The user has heard that a chat asks something, has not answered it yet, and asks what is new. Nothing is, and no card waits: that nothing
+    /// waits for them was said beside a briefing which held the question.
+    /// </summary>
+    [WpfFact]
+    public async Task Whats_new_with_nothing_new_leaves_what_a_chat_still_asks_to_the_briefing()
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        await GraceAsync(vm);
+        await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News));
+        await SettleVoiceAsync();
+        await WithinAsync(vm.PendingHeardCheck);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        List<string> given = [];
+        _brain.Answer = _ => Tells();
+        IEnumerable<BrainEvent> Tells()
+        {
+            given.Add(vm.WhatsNewForBrain(YardMcp.OverviewChat, null));
+            yield return new BrainText("Nothing new, but Docs pass still asks whether to publish the pages.");
+        }
+
+        await AsksInAsync(vm, 0, "What's new?");
+
+        _brain.Asked.ShouldHaveSingleItem().ShouldContain("(id docs) finished 10 minutes ago, it was asked: \"do docs.jsonl\": the pages are rewritten; "
+            + "it asks whether to publish them.");
+        given.ShouldHaveSingleItem().ShouldBe(
+            "Nothing new: no news the user has not read, and no card waits. What chats asked at the end of their turns is in the briefing.");
+    }
+
     /// <summary>One brain for every chat has no overview to give: it is told what it was told before there were briefings.</summary>
     [WpfFact]
     public async Task With_one_brain_for_every_chat_a_ledger_briefs_nobody()
