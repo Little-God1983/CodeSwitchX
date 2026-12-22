@@ -239,9 +239,61 @@ public sealed class YardInsightToolsTests
         (await Tools().GetGitHub("issues", "DockCrane in Marina", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina");
         (await Tools().GetRepository("lighthouse IN marina", cancellationToken: Ct)).ShouldHaveSingleItem().Folder.ShouldBe("Lighthouse");
         (await Tools().GetCommits("Lighthouse", " ", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina", "a blank folder is one left out");
+        (await Tools().GetCommits("Lighthouse in Marina", "DockCrane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "a folder named apart is the one meant");
 
         (await RefusedAsync(t => t.GetCommits("Lighthouse in Nowhere", cancellationToken: Ct))).ShouldBe("No workspace matches 'Nowhere'. list_workspaces lists them all.");
         (await RefusedAsync(t => t.GetCommits("Nothing in Marina", cancellationToken: Ct))).ShouldStartWith("Marina has no folder like 'Nothing'.");
+    }
+
+    /// <summary>
+    /// Review of #490: a long name makes up most of such a place, which as a whole was taken for that name. The first of these was the workspace, and
+    /// asked back which of its repositories is meant; the second was the folder, and asked back which of the two workspaces that have it.
+    /// </summary>
+    [Theory]
+    [InlineData("docs in LighthouseKeeper")]
+    [InlineData("Tide.Installer.Sdk in Cab")]
+    [InlineData("docs in Two")] // Marina's number, and this one's name
+    public async Task A_place_is_taken_back_however_long_one_of_its_names_is(string place)
+    {
+        Add("Cab", "docs", "Tide.Installer.Sdk");
+        Add("LighthouseKeeper", "docs", "Tide.Installer.Sdk");
+        Add("Two", "docs", "Tide.Installer.Sdk");
+        Add("Packages", "LighthouseKeeper", "Kelp"); // it is on the Yard twice; its own name is the workspace all the same
+        _insight.Commits = [];
+
+        (await Tools().GetCommits(place, cancellationToken: Ct)).Repository.ShouldBe(place);
+        (await Tools().GetCommits(place, "Tide.Installer.Sdk", cancellationToken: Ct)).Repository
+            .ShouldBe($"Tide.Installer.Sdk in {place.Split(' ')[^1]}", "a folder named apart is the one meant, in the workspace said");
+    }
+
+    [Fact]
+    public async Task A_name_that_only_looks_like_a_place_is_still_that_name()
+    {
+        // There is a Marina and a Harbor too, but in full these are the names of a workspace and of a line.
+        Add("Boats in Marina");
+        Add("Packages", "Rope in Harbor", "Kelp");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("boats in marina", cancellationToken: Ct)).Repository.ShouldBe("Boats in Marina");
+        (await Tools().GetCommits("Rope in Harbor", cancellationToken: Ct)).Repository.ShouldBe("Rope in Harbor in Packages");
+        (await Tools().GetCommits("Rope in Harbor in Packages", cancellationToken: Ct)).Repository.ShouldBe("Rope in Harbor in Packages", "as the answer has it");
+
+        Add("Tide in Port");
+        Add("Ports");
+        Add("All in One Tools");
+        (await Tools().GetCommits("tied in port", cancellationToken: Ct)).Repository.ShouldBe("Tide in Port", "misheard, and no workspace is called port");
+        (await Tools().GetCommits("all in one", cancellationToken: Ct)).Repository.ShouldBe("All in One Tools", "one is Harbor's number, not its name");
+    }
+
+    [Fact]
+    public async Task A_place_in_one_of_two_workspaces_of_a_name_is_the_one_that_has_it()
+    {
+        // Which Packages is meant only the folder can tell, so the place is matched as a whole: asked back for the two, the user could say no more.
+        Add("Packages", "Kelp", "Seagull");
+        Add("Packages", "Tide.Installer.Sdk", "Kelp");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("Tide.Installer.Sdk in Packages", cancellationToken: Ct)).Repository.ShouldBe("Tide.Installer.Sdk in Packages");
     }
 
     /// <summary>Review round 3 of #488: the commits are the checked-out branch's, and the answer says which that is.</summary>

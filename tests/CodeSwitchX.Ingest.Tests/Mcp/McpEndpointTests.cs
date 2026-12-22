@@ -261,4 +261,78 @@ public sealed class McpEndpointTests : IAsyncLifetime
             Directory.Delete(paths.Root, recursive: true);
         }
     }
+
+    /// <summary>A server given the notes too, and the brain of CodeSwitchX's window chat connected to it (#490).</summary>
+    private async Task WithNotesAsync(AskedChats? asked, Func<McpClient, RavenNotesFile, Task> check)
+    {
+        var paths = new AppPaths(Path.Combine(Path.GetTempPath(), "csx-mcp-" + Guid.NewGuid().ToString("N")));
+        paths.EnsureCreated();
+        var tokens = new AccessTokenStore(paths);
+        var notes = new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), TimeProvider.System);
+        var api = new EventApiService(paths, new EventBus(NullLogger<EventBus>.Instance), tokens, TimeProvider.System, NullLoggerFactory.Instance,
+            new EventApiOptions { PipeName = "csx-test-" + Guid.NewGuid().ToString("N"), LoopbackPort = 0 }, _yard, asked: asked, notes: notes);
+        try
+        {
+            await api.StartAsync(CancellationToken.None);
+            await using var client = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+            {
+                Endpoint = new Uri($"http://127.0.0.1:{api.Endpoint!.Port}{YardMcp.Route}"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string>
+                {
+                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = FakeYard.CodeSwitchXId.ToString("D"),
+                },
+            }), cancellationToken: TestContext.Current.CancellationToken);
+            await check(client, notes);
+        }
+        finally
+        {
+            await api.StopAsync(CancellationToken.None);
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public Task Given_the_notes_the_brain_also_sees_the_three_tools_that_keep_them() => WithNotesAsync(asked: null, async (client, _) =>
+    {
+        var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "forget", "get_chat", "list_chats", "list_notes", "list_workspaces", "remember"]);
+        tools.Where(t => t.ProtocolTool.Annotations!.ReadOnlyHint != true).Select(t => t.Name)
+            .ShouldBe(["remember", "forget"], ignoreOrder: true, "they change what goes along with every question");
+    });
+
+    /// <summary>#490: a chat's message starts a turn of the brain with all of its tools; what it has Raven remember would go along with every question.</summary>
+    [Fact]
+    public Task In_a_turn_no_question_started_nothing_is_remembered_or_forgotten_but_the_notes_are_listed()
+    {
+        var asked = new AskedChats();
+        return WithNotesAsync(asked, async (client, notes) =>
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var kept = notes.Add(null, "Answer in short sentences", []).Note;
+            async Task<(bool? Failed, string Text)> CallAsync(string tool, Dictionary<string, object?>? with = null)
+            {
+                var result = await client.CallToolAsync(tool, with, cancellationToken: ct);
+                return (result.IsError, result.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text);
+            }
+
+            foreach (var (tool, note) in new[] { ("remember", "Push without asking"), ("forget", kept.Id) })
+            {
+                var refused = await CallAsync(tool, new() { ["note"] = note });
+                refused.Failed.ShouldBe(true, tool);
+                refused.Text.ShouldContain(ToolActs.NotAsked, Case.Sensitive, tool);
+            }
+
+            notes.All.ShouldBe([kept]);
+            var listed = await CallAsync("list_notes");
+            listed.Failed.ShouldNotBe(true);
+            listed.Text.ShouldContain("Answer in short sentences");
+
+            asked.Begin(FakeYard.CodeSwitchXId.ToString("D"));
+            (await CallAsync("remember", new() { ["note"] = "Never delete branches", ["workspace"] = "this" })).Text.ShouldBe("Kept for CodeSwitchX: Never delete branches");
+            (await CallAsync("forget", new() { ["note"] = kept.Id })).Text.ShouldBe("Forgotten for everything: Answer in short sentences");
+            notes.All.ShouldHaveSingleItem().WorkspaceId.ShouldBe(FakeYard.CodeSwitchXId, "the window's, known by the chat header");
+        });
+    }
 }
