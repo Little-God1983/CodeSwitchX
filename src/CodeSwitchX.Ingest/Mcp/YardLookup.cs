@@ -42,21 +42,29 @@ internal static class YardLookup
     public static async Task<(YardWorkspace Workspace, string? Folder)> OnePlaceAsync(IYardDirectory yard, string name, bool folderApart, CancellationToken ct)
     {
         var workspaces = await yard.WorkspacesAsync(ct).ConfigureAwait(false);
-        if (Place(workspaces, name, folderApart) is { } place)
+
+        // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question "which one?": given
+        // back as the workspace, it is the folder and then the workspace.
+        const string PlaceIn = " in ";
+        var at = name.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase);
+        var its = at > 0 ? name[(at + PlaceIn.Length)..].Trim() : null;
+
+        // As a whole it comes first, as a workspace's own name can have an "in" in it; unless nothing is called so in full, and what follows the "in" is
+        // the full name of one workspace. A long name in such a place makes up most of it, and it was taken for that name alone: "docs in
+        // LighthouseKeeper" was the workspace, without a word about docs, and a folder that two have was asked back each time (review of #490). By its
+        // name, not by its number: "all in one" is no folder of the first.
+        var saysWhere = its is not null && !Best(workspaces, name).Any(InFull)
+            && Best(workspaces.Select(w => w with { Number = 0 }), its).Where(IsOwnInFull).ToList() is [_];
+        if (!saysWhere && Place(workspaces, name, folderApart) is { } place)
         {
             return place;
         }
 
-        // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question "which one?": given
-        // back as the workspace, it is the folder and then the workspace. Only when the name as a whole fits none.
-        const string PlaceIn = " in ";
-        var at = name.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase);
-        if (at <= 0)
+        if (its is null)
         {
             throw NoneFits(name);
         }
 
-        var its = name[(at + PlaceIn.Length)..].Trim();
         var (workspace, _) = Place(workspaces, its, folderApart: true) ?? throw NoneFits(its);
         return (workspace, folderApart ? null : name[..at].Trim());
     }
@@ -64,11 +72,9 @@ internal static class YardLookup
     /// <summary>The one place a name as a whole means; null when none fits, and more than one equally good is a question back.</summary>
     private static (YardWorkspace Workspace, string? Folder)? Place(IReadOnlyList<YardWorkspace> workspaces, string name, bool folderApart)
     {
-        var best = WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspaces.Select(w => w with { Folders = WithLines(w) })));
-
         // In full, a workspace's own name is that workspace, whatever folder of another one is called so too: a repository can be on the Yard as a
         // workspace and on another one's tile, and asked back which is meant, the user could only say the name again.
-        best = Preferring(best, m => m.Score >= 1 && IsOwn(m));
+        var best = Preferring(Best(workspaces, name), IsOwnInFull);
         var fits = best.SelectMany(FoldersMeant, (match, folder) => (match.Workspace, Folder: folder)).ToList();
         return fits switch
         {
@@ -117,8 +123,17 @@ internal static class YardLookup
         return [.. Preferring(best, IsOwn).Select(m => m.Workspace.Folders[0])];
     }
 
+    /// <summary>The workspaces a name fits best, by their own names or their folders', the lines of their tiles among those.</summary>
+    private static IReadOnlyList<WorkspaceMatch> Best(IEnumerable<YardWorkspace> workspaces, string name) =>
+        WorkspaceMatcher.Best(WorkspaceMatcher.Find(name, workspaces.Select(w => w with { Folders = WithLines(w) })));
+
+    /// <summary>What was said is the whole name, not one that only looks like it.</summary>
+    private static bool InFull(WorkspaceMatch match) => match.Score >= 1;
+
     /// <summary>The match is by the workspace's own name or number, not by a folder's.</summary>
     private static bool IsOwn(WorkspaceMatch match) => match.MatchedName == match.Workspace.Name;
+
+    private static bool IsOwnInFull(WorkspaceMatch match) => InFull(match) && IsOwn(match);
 
     /// <summary>The matches that come first by <paramref name="first"/>, or all of them when none does.</summary>
     private static IReadOnlyList<WorkspaceMatch> Preferring(IReadOnlyList<WorkspaceMatch> matches, Func<WorkspaceMatch, bool> first) =>

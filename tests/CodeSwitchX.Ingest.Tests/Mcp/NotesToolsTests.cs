@@ -109,11 +109,17 @@ public sealed class NotesToolsTests : IDisposable
     }
 
     /// <summary>Harbor as a .code-workspace of these folders, its own first, each a repository on its tile.</summary>
-    private void HarborHas(params string[] folders) => _yard.Workspaces[0] = _yard.Workspaces[0] with
+    private void HarborHas(params string[] folders) => Has("Harbor", folders);
+
+    private void Has(string workspace, params string[] folders)
     {
-        Folders = [.. folders.Prepend("Harbor").Select(f => new YardFolder(f, $@"C:\repo\{f}"))],
-        Git = [.. folders.Prepend("Harbor").Select(f => new YardGitLine(f, "main", "clean"))],
-    };
+        var at = _yard.Workspaces.FindIndex(w => w.Name == workspace);
+        _yard.Workspaces[at] = _yard.Workspaces[at] with
+        {
+            Folders = [.. folders.Prepend(workspace).Select(f => new YardFolder(f, $@"C:\repo\{f}"))],
+            Git = [.. folders.Prepend(workspace).Select(f => new YardGitLine(f, "main", "clean"))],
+        };
+    }
 
     /// <summary>
     /// Review of #490: "in Tide SDK, push straight to main" was kept for Harbor, which has Tide.Sdk among its folders, and nothing said that it was
@@ -165,6 +171,39 @@ public sealed class NotesToolsTests : IDisposable
         _notes.All.Count.ShouldBe(1);
 
         (await Tools().ListNotes("Tide", Ct)).Count.ShouldBe(1, "each of them is in Harbor, whose notes they are");
+    }
+
+    /// <summary>
+    /// Review of #490: the answer to "which one?" was matched as a whole first, and a long name makes up most of it. So this was kept for all of
+    /// LighthouseKeeper, without a word about docs.
+    /// </summary>
+    [Fact]
+    public async Task A_folder_in_a_workspace_with_a_long_name_is_not_dropped()
+    {
+        OnTheYard(Guid.NewGuid(), "Cab");
+        OnTheYard(Guid.NewGuid(), "LighthouseKeeper");
+        Has("Cab", "docs");
+        Has("LighthouseKeeper", "docs");
+        (await RefusedAsync(t => t.Remember("Write in English", "docs", Ct))).ShouldBe("'docs' fits docs in Cab and docs in LighthouseKeeper equally. Ask the user which one.");
+
+        (await Tools().Remember("Write in English", "docs in LighthouseKeeper", Ct)).ShouldBe("Kept for docs in LighthouseKeeper: Write in English");
+
+        _notes.All.ShouldHaveSingleItem().Text.ShouldBe("docs: Write in English");
+    }
+
+    /// <summary>Review of #490: the folder's name fitted both workspaces that have it, so the answer was asked back each time.</summary>
+    [Fact]
+    public async Task A_folder_with_a_long_name_is_not_asked_back_again_once_its_workspace_is_said()
+    {
+        const string Sdk = "Tide.Installer.Sdk";
+        Has("Harbor", Sdk);
+        Has("Marina", Sdk);
+        (await RefusedAsync(t => t.Remember("Push at noon", Sdk, Ct))).ShouldBe($"'{Sdk}' fits {Sdk} in Harbor and {Sdk} in Marina equally. Ask the user which one.");
+
+        (await Tools().Remember("Push at noon", $"{Sdk} in Harbor", Ct)).ShouldBe($"Kept for {Sdk} in Harbor: Push at noon");
+
+        (await Tools().ListNotes($"{Sdk} in Marina", Ct)).ShouldBeEmpty("where only the workspace matters, it is known as well");
+        (await Tools().ListNotes($"{Sdk} in Harbor", Ct)).ShouldHaveSingleItem().Text.ShouldBe($"{Sdk}: Push at noon");
     }
 
     [Fact]
