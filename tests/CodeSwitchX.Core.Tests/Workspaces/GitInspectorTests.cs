@@ -238,6 +238,60 @@ public class GitInspectorTests : IDisposable
         ran.ShouldBe([$"{Probe} 715bed9"]);
     }
 
+    /// <summary>One line of the log <see cref="GitInspector.LatestCommitsAsync"/> asks for.</summary>
+    private static string LogLine(string hash, string author, string at, string subject) => string.Join('\x1f', hash, author, at, subject);
+
+    private Task<IReadOnlyList<RecentCommit>?> LatestCommits(string? output, int count = 10, List<string>? ran = null) =>
+        Scripted(ran ?? [], ("log ", output)).LatestCommitsAsync(_root, count, CancellationToken.None);
+
+    [Fact]
+    public async Task The_latest_commits_come_newest_first_with_who_made_them_when_and_what_they_say()
+    {
+        // #488: "what was the last commit?"
+        var commits = await LatestCommits(LogLine("c3c3c3c", "Jürgen", "2026-11-03T09:15:00+01:00", "Fix the retry") + "\n"
+            + LogLine("b2b2b2b", "Amy", "2026-11-02T10:00:00Z", "Add \"harbor\" | dock and 'pier'") + "\r\n"
+            + LogLine("a1a1a1a", "Amy", "2026-11-01T10:00:00+00:00", "") + "\n");
+
+        commits.ShouldBe(
+        [
+            new RecentCommit("c3c3c3c", "Jürgen", new DateTimeOffset(2026, 11, 3, 9, 15, 0, TimeSpan.FromHours(1)), "Fix the retry"),
+            new RecentCommit("b2b2b2b", "Amy", new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero), "Add \"harbor\" | dock and 'pier'"),
+            new RecentCommit("a1a1a1a", "Amy", new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.Zero), ""),
+        ]);
+    }
+
+    [Theory]
+    [InlineData("gpg: Signature made last tuesday")]
+    [InlineData("b2b2b2b\x1f" + "Amy\x1f" + "2026-11-02T10:00:00Z")]
+    [InlineData("b2b2b2b\x1f" + "Amy\x1f" + "last tuesday\x1f" + "Fix the retry")]
+    public async Task A_line_that_is_no_commit_costs_none_of_the_others(string odd)
+    {
+        var commits = await LatestCommits($"{LogLine("c3c3c3c", "Amy", "2026-11-03T10:00:00Z", "Third")}\n{odd}\n{LogLine("a1a1a1a", "Amy", "2026-11-01T10:00:00Z", "First")}\n");
+
+        commits.ShouldNotBeNull().Select(c => c.Subject).ShouldBe(["Third", "First"]);
+    }
+
+    [Fact]
+    public async Task A_git_that_gives_no_answer_is_no_branch_without_commits()
+    {
+        (await LatestCommits(null)).ShouldBeNull();
+        (await LatestCommits("")).ShouldNotBeNull().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(3, 3)]
+    [InlineData(99, 30)]
+    public async Task From_one_to_thirty_commits_are_asked_for_of_the_checked_out_branch(int count, int asked)
+    {
+        var ran = new List<string>();
+
+        await LatestCommits("", count, ran);
+
+        ran.ShouldBe([$"log -n {asked} --no-show-signature --encoding=UTF-8 --format=%h%x1f%an%x1f%aI%x1f%s --ignore-missing HEAD --"]);
+    }
+
     [Fact]
     public async Task Inspect_without_git_available_still_reports_the_branch_but_no_dirty_count()
     {

@@ -556,6 +556,30 @@ public sealed partial class GitInspector
     public async Task<IReadOnlyList<GraphCommit>?> HistoryAsync(string root, CancellationToken ct) =>
         await _runGit(root, GitHistory.Arguments, ct).ConfigureAwait(false) is { } output ? GitHistory.Parse(output) : null;
 
+    /// <summary>The most commits <see cref="LatestCommitsAsync"/> gives: more than anybody wants to be told.</summary>
+    private const int MostLatestCommits = 30;
+
+    /// <summary>
+    /// The latest commits of the checked-out branch, newest first (#488); null when git gave no answer, empty for a branch with none.
+    /// Not cut out of <see cref="HistoryAsync"/>, whose newest commit can be another branch's: "the last commit" means the one checked out.
+    /// </summary>
+    /// <param name="count">How many, from 1 to 30; another number is pulled into that range.</param>
+    public async Task<IReadOnlyList<RecentCommit>?> LatestCommitsAsync(string root, int count, CancellationToken ct)
+    {
+        // HEAD is named, and may be missing: git log alone fails on a branch without a commit, and "none" would look like "no answer". "--" so
+        // a folder called head is no question. The fields are apart by U+001F, which nobody types into a subject.
+        var output = await _runGit(root, $"log -n {Math.Clamp(count, 1, MostLatestCommits)} --no-show-signature --encoding=UTF-8 --format=%h%x1f%an%x1f%aI%x1f%s --ignore-missing HEAD --", ct)
+            .ConfigureAwait(false);
+        return output?.Split('\n').Select(RecentCommitOf).OfType<RecentCommit>().ToList();
+    }
+
+    /// <summary>One line of <see cref="LatestCommitsAsync"/>'s log; null for a line that is no commit.</summary>
+    private static RecentCommit? RecentCommitOf(string line) =>
+        line.TrimEnd('\r').Split('\x1f', 4) is [var hash, var author, var at, var subject]
+        && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.None, out var written)
+            ? new RecentCommit(hash, author, written, subject)
+            : null;
+
     public static async Task<string?> RunGitAsync(string workingDirectory, string arguments, CancellationToken ct)
     {
         var result = await RunProcessAsync(GitStartInfo(workingDirectory, arguments), DefaultTimeout, ct).ConfigureAwait(false);

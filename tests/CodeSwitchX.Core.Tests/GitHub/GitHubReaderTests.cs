@@ -829,6 +829,151 @@ public class GitHubReaderTests
         gh.Asked.ShouldBe(["acme"]);
     }
 
+    /// <summary>What <c>gh pr view --json</c> prints of a pull request, with <paramref name="fields"/> in place of the usual ones of the same name.</summary>
+    private static string PullRequestJson(params (string Name, string Json)[] fields)
+    {
+        var all = new Dictionary<string, string>
+        {
+            ["number"] = "72", ["title"] = "\"Fix the retry\"", ["state"] = "\"OPEN\"", ["isDraft"] = "false", ["mergeable"] = "\"MERGEABLE\"",
+            ["reviewDecision"] = "\"\"", ["statusCheckRollup"] = "[]", ["headRefName"] = "\"feature/retry\"", ["baseRefName"] = "\"main\"",
+            ["updatedAt"] = "\"2026-11-01T10:00:00Z\"",
+        };
+        foreach (var (name, json) in fields)
+        {
+            all[name] = json;
+        }
+
+        return "{" + string.Join(",", all.Select(f => $"\"{f.Key}\":{f.Value}")) + "}";
+    }
+
+    private static Task<PullRequestState?> PullRequest(string? output, ILogger<GitHubReader>? log = null) =>
+        new GitHubReader(new FakeGh([], (_, _) => output), log).PullRequestAsync(Repo, "amy", 72, CancellationToken.None);
+
+    [Fact]
+    public async Task A_pull_request_is_read_as_that_account_with_its_checks()
+    {
+        // #488: "is PR 72 green, and can it be merged?"
+        var gh = new FakeGh([], (_, _) => PullRequestJson(("isDraft", "true"), ("mergeable", "\"CONFLICTING\""), ("reviewDecision", "\"CHANGES_REQUESTED\""),
+            ("statusCheckRollup", """
+                [{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"},
+                 {"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"NEUTRAL"},
+                 {"__typename":"StatusContext","context":"deploy/preview","state":"FAILURE","targetUrl":"https://ci.example.com/1"}]
+                """)));
+
+        var pullRequest = (await new GitHubReader(gh).PullRequestAsync(Repo, "amy", 72, CancellationToken.None)).ShouldNotBeNull();
+
+        gh.Asked.ShouldBe(["amy"]);
+        gh.Commands.ShouldHaveSingleItem().ShouldBe(["pr", "view", "72", "--repo", "acme/tool", "--json",
+            "number,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,headRefName,baseRefName,updatedAt"]);
+        gh.ListCommands.ShouldBeEmpty("a single read, with a single read's time");
+        pullRequest.Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed), new PullRequestCheck("lint", CheckOutcome.Passed),
+            new PullRequestCheck("deploy/preview", CheckOutcome.Failing)]);
+        (pullRequest with { Checks = [] }).ShouldBe(new PullRequestState(72, "Fix the retry", "open", IsDraft: true, "conflicting", "changes requested", [],
+            "feature/retry", "main", new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.Zero)));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public async Task A_merged_pull_request_without_checks_has_none(string checks)
+    {
+        var pullRequest = (await PullRequest(PullRequestJson(("state", "\"MERGED\""), ("mergeable", "\"UNKNOWN\""), ("reviewDecision", "\"APPROVED\""), ("statusCheckRollup", checks)))).ShouldNotBeNull();
+
+        pullRequest.State.ShouldBe("merged");
+        pullRequest.IsDraft.ShouldBeFalse();
+        pullRequest.Checks.ShouldBeEmpty();
+        pullRequest.Mergeable.ShouldBeNull("GitHub has not worked it out");
+        pullRequest.Review.ShouldBe("approved");
+    }
+
+    [Theory]
+    [InlineData("OPEN", "MERGEABLE", "REVIEW_REQUIRED", "open", "mergeable", "review required")]
+    [InlineData("CLOSED", "UNKNOWN", "", "closed", null, null)]
+    [InlineData("OPEN", "SOMETHING_NEW", "SOMETHING_NEW", "open", null, null)]
+    public async Task GitHubs_words_for_a_pull_request_are_said_plainly(string state, string mergeable, string review, string saidState, string? saidMergeable, string? saidReview)
+    {
+        var pullRequest = (await PullRequest(PullRequestJson(("state", $"\"{state}\""), ("mergeable", $"\"{mergeable}\""), ("reviewDecision", $"\"{review}\"")))).ShouldNotBeNull();
+
+        (pullRequest.State, pullRequest.Mergeable, pullRequest.Review).ShouldBe((saidState, saidMergeable, saidReview));
+    }
+
+    [Theory]
+    [InlineData("COMPLETED", "SUCCESS", CheckOutcome.Passed)]
+    [InlineData("COMPLETED", "NEUTRAL", CheckOutcome.Passed)]
+    [InlineData("COMPLETED", "SKIPPED", CheckOutcome.Skipped)]
+    [InlineData("COMPLETED", "FAILURE", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "TIMED_OUT", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "CANCELLED", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "ACTION_REQUIRED", CheckOutcome.Failing)]
+    [InlineData("IN_PROGRESS", "", CheckOutcome.Running)]
+    [InlineData("QUEUED", "", CheckOutcome.Running)]
+    public async Task A_check_run_counts_by_its_conclusion_once_it_is_done(string status, string conclusion, CheckOutcome outcome)
+    {
+        var checks = $$"""[{"name":"build","status":"{{status}}","conclusion":"{{conclusion}}"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", outcome)]);
+    }
+
+    [Theory]
+    [InlineData("SUCCESS", CheckOutcome.Passed)]
+    [InlineData("PENDING", CheckOutcome.Running)]
+    [InlineData("EXPECTED", CheckOutcome.Running)]
+    [InlineData("FAILURE", CheckOutcome.Failing)]
+    [InlineData("ERROR", CheckOutcome.Failing)]
+    public async Task A_status_counts_by_its_state(string state, CheckOutcome outcome)
+    {
+        var checks = $$"""[{"context":"deploy/preview","state":"{{state}}"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("deploy/preview", outcome)]);
+    }
+
+    [Fact]
+    public async Task A_check_without_a_name_is_left_out()
+    {
+        var checks = """[{"status":"COMPLETED","conclusion":"FAILURE"},7,null,{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed)]);
+    }
+
+    [Fact]
+    public async Task A_pull_request_with_only_the_fields_that_matter_is_still_read()
+    {
+        var pullRequest = (await PullRequest("""{"number":72,"title":null,"state":"OPEN","updatedAt":"last tuesday"}""")).ShouldNotBeNull();
+
+        (pullRequest with { Checks = [] }).ShouldBe(new PullRequestState(72, "", "open", false, null, null, [], null, null, null));
+        pullRequest.Checks.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("not json at all")]
+    [InlineData("")]
+    [InlineData("[]")]
+    [InlineData("""{"title":"Fix the retry","state":"OPEN"}""")]
+    [InlineData("""{"number":"72","title":"Fix the retry","state":"OPEN"}""")]
+    [InlineData("""{"number":72,"title":"Fix the retry"}""")]
+    [InlineData("""{"number":72,"title":"Fix the retry","state":"SOMETHING_NEW"}""")]
+    public async Task A_pull_request_that_cannot_be_read_is_none_and_logged_without_names(string output)
+    {
+        var log = new Lines();
+
+        (await PullRequest(output, log)).ShouldBeNull();
+
+        log.Warnings.ShouldBe(["Warning: A pull request was not in the format expected"]);
+    }
+
+    [Fact]
+    public async Task A_pull_request_gh_gives_nothing_of_is_none_and_logged_unless_the_caller_cancelled()
+    {
+        var log = new Lines();
+        (await PullRequest(null, log)).ShouldBeNull();
+        log.Warnings.ShouldBe(["Warning: Reading a pull request failed"]);
+
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+        (await new GitHubReader(new FakeGh([], (_, _) => null), log).PullRequestAsync(Repo, "amy", 72, stop.Token)).ShouldBeNull();
+        log.Warnings.Count.ShouldBe(1, "a read the caller cancelled is no failure");
+    }
+
     private static string IssueNode(int number, string title, string labels = "") =>
         "{\"number\":" + number + ",\"title\":\"" + title + "\",\"url\":\"https://github.com/acme/tool/issues/" + number
         + "\",\"updatedAt\":\"2026-11-01T10:00:00Z\",\"labels\":{\"nodes\":[" + labels + "]}}";
