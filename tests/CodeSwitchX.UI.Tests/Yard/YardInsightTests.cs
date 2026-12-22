@@ -8,9 +8,11 @@ using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Mcp;
 using CodeSwitchX.Telemetry;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Telemetry;
 using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol;
@@ -35,6 +37,8 @@ public sealed class YardInsightTests : IDisposable
     private readonly IUsageStore _usage = Substitute.For<IUsageStore>();
     private readonly IPlanUsageReader _plan = Substitute.For<IPlanUsageReader>();
     private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
+    private readonly ListLogger<YardInsight> _log = new();
+    private readonly ListLogger<GitHubReader> _readerLog = new();
     private readonly GitInspector _git;
     private readonly YardViewModel _yard;
     private readonly PlanLimitsViewModel _limits;
@@ -79,7 +83,7 @@ public sealed class YardInsightTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private YardInsight Insight(IUiDispatcher? ui = null) => new(_yard, ui ?? new ImmediateDispatcher(), _git, new GitHubReader(_gh), _limits, _telemetry);
+    private YardInsight Insight(IUiDispatcher? ui = null) => new(_yard, ui ?? new ImmediateDispatcher(), _git, new GitHubReader(_gh, _readerLog), _limits, _telemetry, _log);
 
     /// <summary>The tile with these lines, as a git round leaves them.</summary>
     private async Task ShowAsync(params GitLine[] lines)
@@ -271,7 +275,7 @@ public sealed class YardInsightTests : IDisposable
     }
 
     [Fact]
-    public async Task A_list_that_takes_longer_than_the_brain_waits_for_a_tool_is_given_up()
+    public async Task A_list_that_takes_longer_than_the_brain_waits_for_a_tool_is_given_up_and_that_is_logged()
     {
         // gh gives a large repository's list two minutes; a brain whose tool is silent that long is stopped, and the user hears that instead.
         var insight = Insight();
@@ -280,6 +284,35 @@ public sealed class YardInsightTests : IDisposable
         _gh.ListHangs = true;
 
         (await insight.OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldBeNull();
+
+        // Second review of #488: to the reader its caller cancelled the read, so it logs nothing, and no line anywhere said why there was no list.
+        _readerLog.Entries.ShouldBeEmpty();
+        _log.Entries.ShouldBe([(LogLevel.Warning, "Reading a whole GitHub list for Raven was given up after 0.05 s")], "without the repository's name, as the reader's lines are");
+    }
+
+    [Fact]
+    public async Task A_list_that_came_or_failed_or_whose_caller_left_is_not_logged_as_given_up()
+    {
+        _gh.Answer = "[]";
+        (await Insight().OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldNotBeNull();
+
+        _gh.ListHangs = true; // and comes in just as its time runs out
+        var insight = Insight();
+        insight.ListTimeout = TimeSpan.FromMilliseconds(50);
+        (await insight.OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldNotBeNull();
+
+        _gh.Answer = null;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var asked = Insight().OpenItemsAsync(Activity, GitHubItemKind.Issue, caller.Token);
+        await caller.CancelAsync();
+        (await asked).ShouldBeNull();
+        _readerLog.Entries.ShouldBeEmpty();
+
+        _gh.ListHangs = false;
+        (await Insight().OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldBeNull();
+        _readerLog.Entries.ShouldHaveSingleItem("a read that failed is the reader's to log, once");
+
+        _log.Entries.ShouldBeEmpty();
     }
 
     [Fact]
@@ -346,7 +379,7 @@ public sealed class YardInsightTests : IDisposable
 
         public List<string> Ran { get; } = [];
 
-        /// <summary>A list never comes; its run ends when it is cancelled, with no answer, as the real one's does.</summary>
+        /// <summary>A list's run ends only when it is cancelled: with no answer, as the real one's does, unless <see cref="Answer"/> came in at that very moment.</summary>
         public bool ListHangs { get; set; }
 
         public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["amy"]));
@@ -358,7 +391,7 @@ public sealed class YardInsightTests : IDisposable
                 var cancelled = new TaskCompletionSource();
                 await using var registration = ct.Register(cancelled.SetResult);
                 await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-                return new GhAnswer(null);
+                return new GhAnswer(Answer);
             }
 
             return await AnswerAsAsync(login, arguments, ct);

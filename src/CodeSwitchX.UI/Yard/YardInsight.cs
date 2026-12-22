@@ -5,6 +5,7 @@ using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Telemetry;
+using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Yard;
 
@@ -21,8 +22,10 @@ public sealed class YardInsight : IYardInsight
     private readonly GitHubReader _github;
     private readonly PlanLimitsViewModel _limits;
     private readonly TelemetryService _telemetry;
+    private readonly ILogger<YardInsight> _logger;
 
-    public YardInsight(YardViewModel yard, IUiDispatcher ui, GitInspector git, GitHubReader github, PlanLimitsViewModel limits, TelemetryService telemetry)
+    public YardInsight(YardViewModel yard, IUiDispatcher ui, GitInspector git, GitHubReader github, PlanLimitsViewModel limits, TelemetryService telemetry,
+        ILogger<YardInsight> logger)
     {
         _yard = yard;
         _ui = ui;
@@ -30,6 +33,7 @@ public sealed class YardInsight : IYardInsight
         _github = github;
         _limits = limits;
         _telemetry = telemetry;
+        _logger = logger;
     }
 
     /// <summary>How long a read waits for the UI thread: a tool call must fail, not hang, when the window is stuck.</summary>
@@ -64,7 +68,14 @@ public sealed class YardInsight : IYardInsight
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(ListTimeout);
-        return await _github.ListAsync(repository.Repo, repository.Account, kind, limit.Token).ConfigureAwait(false);
+        var list = await _github.ListAsync(repository.Repo, repository.Account, kind, limit.Token).ConfigureAwait(false);
+        if (list is null && limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            // To the reader its caller cancelled the read, which is no failure and which it does not log. No names, as there.
+            _logger.LogWarning("Reading a whole GitHub list for Raven was given up after {Seconds} s", ListTimeout.TotalSeconds);
+        }
+
+        return list;
     }
 
     public Task<PullRequestState?> PullRequestAsync(RepoActivity repository, int number, CancellationToken ct) =>

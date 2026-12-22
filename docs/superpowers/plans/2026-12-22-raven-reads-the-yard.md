@@ -188,6 +188,8 @@ map off it; `UiTimeout` 5 s)
 - `CommitsAsync`: `Task.Run(() => _git.LatestCommitsAsync(path, count, ct), ct)` (starting git in a folder on an offline
   share blocks, as `GraphTabViewModel` notes).
 - `OpenItemsAsync`: `_github.ListAsync(repository.Repo, repository.Account, kind, ct)`.
+  - Changed in the reviews: given up after 60 s, before the brain gives up on the tool. That is logged here, one warning without names
+    (hence an `ILogger<YardInsight>` in the constructor): the reader takes it for a read its caller cancelled and logs nothing.
 - `PullRequestAsync`: `_github.PullRequestAsync(repository.Repo, repository.Account, number, ct)`.
 - `UsageAsync`: limits and read time from `PlanLimitsViewModel` on the UI thread; tokens from `TelemetryService.Current`
   (`Today.Tokens`, `FiveHours.Tokens`), which any thread may read.
