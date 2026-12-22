@@ -77,4 +77,28 @@ public class BrainPromptBriefingTests
         BrainSettings.SystemPrompt.ShouldNotContain("For what needs the user");
         BrainSettings.OverviewPrompt.ShouldNotContain("needs_me");
     }
+
+    /// <summary>
+    /// The briefing names what a chat asked at the end of its turn, and neither prompt said how the user's "yes, merge it" gets there. Such a chat has no
+    /// card: answer_question found nothing to answer, and next_question no question.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_answer_to_what_a_chat_asked_at_the_end_of_its_turn_is_sent_to_the_chat(bool overview) =>
+        Prompt(overview).ShouldContain("Send only what the user asked you to pass on, to the one chat they meant; when two chats fit, ask which. "
+            + "A chat whose turn is over (the briefing says it \"finished\", and that \"it asks\" or \"it needs\" something) has no card: the user's answer "
+            + "(\"yes, merge it\") goes to it with SendMessage, as their word. Never give SendMessage a name that is not a send_to name ");
+
+    /// <summary>The other asking the briefing names, told apart from that one by its words: a chat stopped in its turn has a card, and is not sent its answer.</summary>
+    [Fact]
+    public void What_a_chat_is_stopped_on_is_answered_by_its_card()
+    {
+        BrainSettings.SystemPrompt.ShouldContain("Answering a chat's question: a chat that stops in the middle of its turn to ask something (the briefing says it "
+            + "\"waits for the user\") waits in the panel, and you are told its question and options with the user's words (list_chats shows it under asks too). ");
+        BrainSettings.SystemPrompt.ShouldContain("Such a chat waits for answer_question, not for SendMessage. ");
+        BrainSettings.OverviewPrompt.ShouldContain("You do not answer cards: a question or permission prompt that a chat is stopped on (the briefing says it \"waits "
+            + "for the user\") is answered in its window's Raven chat, where it is read out, or with a click on the card. ");
+        BrainSettings.OverviewPrompt.ShouldNotContain("answer_question", customMessage: "chat 0 is refused it");
+    }
 }

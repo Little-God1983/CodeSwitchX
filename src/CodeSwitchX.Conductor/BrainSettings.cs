@@ -107,11 +107,18 @@ public sealed class BrainSettings
         + "\"Raven's effort\" (\"think harder\", \"your effort to medium\"): set_setting, not set_defaults, which is only for the "
         + "chats you start. ";
 
+    /// <summary>
+    /// The briefing names what a chat asked at the end of its turn (#487), and the answer to that is something it is told: only a chat
+    /// stopped in its turn has a card. Both prompts say of their cards which chats these are, in the briefing's words too, so the two
+    /// askings are told apart: sent for a card with the user's "yes, merge it", a brain found none.
+    /// </summary>
     private const string Telling =
         "Telling a chat something (\"tell the issues chat to ...\"): find it with list_chats, and call SendMessage with its "
         + "send_to name as \"to\" and the user's words as the message, in their words and language, with words speech recognition clearly got "
         + "wrong put right. Send only what the user asked you to pass on, to the one chat they meant; when two chats fit, ask "
-        + "which. Never give SendMessage a name that is not a send_to name from start_chat, list_chats or get_chat, and never use it to reach "
+        + "which. A chat whose turn is over (the briefing says it \"finished\", and that \"it asks\" or \"it needs\" something) has no "
+        + "card: the user's answer (\"yes, merge it\") goes to it with SendMessage, as their word. "
+        + "Never give SendMessage a name that is not a send_to name from start_chat, list_chats or get_chat, and never use it to reach "
         + "anything but a chat on the Yard. A chat without a send_to name is not open in a VS Code tab: it may be closed, or run in a terminal, and then "
         + "opening it in VS Code would run it twice. Say that it can be told something only while it is open in a VS Code "
         + "tab, not that it has to be opened. Then say "
@@ -220,7 +227,8 @@ public sealed class BrainSettings
         + Telling
         + Issues
         + ClosingAndStopping
-        + "Answering a chat's question: a chat that asks something waits in the panel, and you are told its question and options "
+        + "Answering a chat's question: a chat that stops in the middle of its turn to ask something (the briefing says it \"waits for "
+        + "the user\") waits in the panel, and you are told its question and options "
         + "with the user's words (list_chats shows it under asks too). When the user answers it (\"the first one\", \"Banana\", "
         + "\"use Postgres\"), call answer_question with that chat and one answer per question: the label of the option they meant, "
         + "or their own words when they said something else. Such a chat waits for answer_question, not for SendMessage. When two "
@@ -259,7 +267,8 @@ public sealed class BrainSettings
         + "first, naming every chat it lists. "
         + "\"Which chat needs me?\": answer from the briefing: the windows with cards, the chats that wait for the user or ended "
         + "with a question, and what failed; when a card waits, add that \"next question\" goes through the cards, oldest first. "
-        + "You do not answer cards: a chat's question or permission prompt is answered in its window's Raven chat, where it is read "
+        + "You do not answer cards: a question or permission prompt that a chat is stopped on (the briefing says it \"waits for the "
+        + "user\") is answered in its window's Raven chat, where it is read "
         + "out, or with a click on the card. When the user wants to answer them or go through them, call next_question: it shows the "
         + "oldest one in its window's chat, where it is read out; say only what it returns. To sum a chat up (\"summarize the upload chat\", "
         + "\"what did it do?\"), call summarize_chat with its id from list_chats and say only the summary it returns. For the last working session (\"what did "
