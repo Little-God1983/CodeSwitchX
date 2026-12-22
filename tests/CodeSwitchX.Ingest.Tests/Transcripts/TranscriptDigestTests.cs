@@ -102,6 +102,27 @@ public sealed class TranscriptDigestTests : IDisposable
         TranscriptDigest.Read(_path).ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nUser: Now the docs.\nClaude: Written.");
     }
 
+    /// <summary>
+    /// Review of #485: a turn can begin with a line that has no step of its own (a sub-agent's hand-back, a picture alone, a slash
+    /// command). What the chat does after it is its work again, not its answer to the ping before.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"type":"user","isSidechain":false,"isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<agent-message from=\"helper\">Here is what I found.</agent-message>"}}""")]
+    [InlineData("""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}}""")]
+    [InlineData("""{"type":"user","isSidechain":false,"message":{"role":"user","content":"<command-name>/review</command-name>"}}""")]
+    public void After_a_ping_the_chat_s_work_is_told_again_from_the_next_line_that_begins_a_turn(string begins)
+    {
+        File.WriteAllLines(_path, [
+            User("Fix the upload."), Assistant("Fixed it."),
+            User(Ping, ""","isMeta":true"""), Assistant("ok"),
+            begins,
+            Tool("Edit", """{"file_path":"src/Upload.cs","old_string":"a","new_string":"b"}"""), ToolResult,
+            Assistant("Both bugs are fixed."),
+        ]);
+
+        TranscriptDigest.Read(_path).ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nChanged a file: src/Upload.cs\nClaude: Both bugs are fixed.");
+    }
+
     [Fact]
     public void A_chat_that_only_answered_pings_has_no_steps()
     {

@@ -98,7 +98,7 @@ public static class TranscriptDigest
         foreach (var line in tail.Split('\n'))
         {
             var id = IdOf(line);
-            if ((id is not null && !seen.Add(id)) || StepOf(line) is not { } step || pings.Leaves(line, step))
+            if ((id is not null && !seen.Add(id)) || pings.Kept(line, StepOf(line)) is not { } step)
             {
                 continue;
             }
@@ -154,7 +154,7 @@ public static class TranscriptDigest
 
                 // A resumed conversation writes its history again, under the same ids: each step counts once.
                 // Only the lines of that time are parsed, a long conversation's others are not: a ping right before it may leave its "ok" in.
-                if (at >= from && at <= to && (IdOf(line) is not { } id || seen.Add(id)) && StepOf(line) is { } step && !pings.Leaves(line, step))
+                if (at >= from && at <= to && (IdOf(line) is not { } id || seen.Add(id)) && pings.Kept(line, StepOf(line)) is { } step)
                 {
                     steps.Add(step);
                 }
@@ -513,28 +513,20 @@ public static class TranscriptDigest
 
     /// <summary>
     /// Leaves the keep-alive pings out of a digest (#485), with what the chat did for them: a ping is no word of the user's, and
-    /// its "ok" is no work of the chat's. From a ping on, the chat's own lines are left out until its next user line.
+    /// its "ok" is no work of the chat's. From a ping on, the chat's lines are left out until the next line that begins a turn:
+    /// one with a step or without (a sub-agent's hand-back, a picture alone, a slash command), as what follows it is the chat's
+    /// work again. It is shown every line, also one with no step, for that.
     /// </summary>
     private sealed class Pings
     {
         private bool _answering;
 
-        /// <summary>Whether the step of <paramref name="line"/> is a ping's, or the chat's answer to one.</summary>
-        public bool Leaves(string line, string step)
+        /// <summary>The line's step when it is kept; null for none, for a ping's, and for what the chat answers a ping with.</summary>
+        public string? Kept(string line, string? step)
         {
-            if (ReferenceEquals(step, PingStep) || step == PingStep)
-            {
-                _answering = true;
-                return true;
-            }
-
-            // A tool's result is a user line too, with no step: only a line that has one ends the answer.
-            if (line.Contains("\"type\":\"user\"", StringComparison.Ordinal))
-            {
-                _answering = false;
-            }
-
-            return _answering;
+            // What begins a turn is told as the last reply tells it: not a tool's result, a skill's text or a picture's note.
+            _answering = step == PingStep || (_answering && TranscriptLastReply.PromptOf(line) is null);
+            return _answering ? null : step;
         }
     }
 
