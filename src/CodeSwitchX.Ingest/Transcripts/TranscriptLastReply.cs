@@ -172,9 +172,9 @@ public static partial class TranscriptLastReply
 
             return own && PictureNote(text.ToString()) ? null : text.Length > 0 || pictured ? text.ToString() : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return null;
+            return null; // not JSON, or a string that is not text (half an emoji): no line of the chat's
         }
     }
 
@@ -215,9 +215,9 @@ public static partial class TranscriptLastReply
             var said = text.ToString();
             return string.IsNullOrWhiteSpace(said) ? null : said;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return null;
+            return null; // not JSON, or a string that is not text (half an emoji): no line of the chat's
         }
     }
 

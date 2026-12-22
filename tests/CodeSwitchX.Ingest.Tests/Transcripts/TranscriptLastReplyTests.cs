@@ -264,6 +264,16 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "Fixed.", null));
     }
 
+    /// <summary>Half an emoji in a line (a lone surrogate) is no text: the line is passed over, and nothing throws.</summary>
+    [Fact]
+    public void A_line_with_half_an_emoji_is_passed_over()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Prompt("""half \ud83d emoji"""), Assistant("""half \ud83d reply"""), Assistant("Fixed.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "Fixed.", null));
+        TranscriptLastReply.Read(_path).ShouldBe("Fixed.");
+    }
+
     [Fact]
     public void Text_the_user_pasted_is_their_prompt()
     {
