@@ -102,7 +102,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Lists the notes the user told you to keep, oldest first: each with its id, what it is about (a workspace, or everything) and its "
-        + "text. For \"what do you remember?\", \"what did I tell you about …?\", and to find the one to forget. Say them briefly, without the ids; "
+        + "text. For \"what do you remember?\", \"what did I tell you about …?\", to find the one to forget, and, with the workspace, before you "
+        + "hand work to a chat of another window than yours: its notes go into that message. Asked for them, say them briefly, without the ids; "
         + "none means the user told you nothing to keep.")]
     public Task<IReadOnlyList<NoteView>> ListNotes(
         [Description("Only the notes that hold for one workspace, its own and those about everything: its name as the user said it, or \"this\" for "
