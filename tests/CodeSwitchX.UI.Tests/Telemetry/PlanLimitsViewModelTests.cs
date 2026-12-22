@@ -461,6 +461,37 @@ public sealed class PlanLimitsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_limits_themselves_are_given_with_when_they_were_read()
+    {
+        // #488: Raven says them, by the reading the bar shows.
+        _vm.Limits.ShouldBeNull();
+        _vm.LimitsReadAt.ShouldBeNull();
+        var reading = Reading();
+        await StartedAsync(reading);
+
+        _vm.Limits.ShouldBe(reading.Limits);
+        _vm.LimitsReadAt.ShouldBe(Start);
+
+        _reader.Next = new PlanReading(PlanReadingKind.Failed);
+        await PassAsync(PlanLimitsViewModel.ReadInterval);
+        _vm.Limits.ShouldBe(reading.Limits, "a failed reading leaves the last figures standing");
+        _vm.LimitsReadAt.ShouldBe(Start, "and says how old they are");
+
+        _reader.Next = new PlanReading(PlanReadingKind.NoFigures);
+        await PassAsync(PlanLimitsViewModel.ReadInterval);
+        _vm.Limits.ShouldBeNull();
+        _vm.LimitsReadAt.ShouldBeNull("there are none any more");
+    }
+
+    [Fact]
+    public async Task A_window_that_ended_is_given_as_the_bar_shows_it()
+    {
+        await StartedAsync(Reading(inFive: TimeSpan.FromHours(-3)));
+
+        _vm.Limits.ShouldNotBeNull().FiveHour.ShouldBe(new PlanLimit(0, null), "not the old percent beside the bar's 0%");
+    }
+
+    [Fact]
     public async Task A_limit_that_cannot_be_read_hides_only_itself()
     {
         await StartedAsync(new PlanReading(PlanReadingKind.Read, new PlanLimits(null, new PlanLimit(38, Start.AddDays(5)))));

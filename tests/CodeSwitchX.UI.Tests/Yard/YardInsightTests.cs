@@ -1,0 +1,260 @@
+using CodeSwitchX.Core.GitHub;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Usage;
+using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Telemetry;
+using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Telemetry;
+using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+
+namespace CodeSwitchX.UI.Tests.Yard;
+
+/// <summary>What the tiles show beyond the board, read for Raven (#488).</summary>
+public sealed class YardInsightTests : IDisposable
+{
+    private const string Root = @"C:\repo\harbor";
+    private const string Pier = @"C:\repo\pier";
+    private static readonly DateTimeOffset Now = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
+    private static readonly GitHubRepo Repo = new("acme", "harbor");
+    private static readonly RepoActivity Activity = new(Repo, "amy", 1, 0, [new GitHubItem(7, "Fix the retry", "u", Now, [])], []);
+
+    private readonly FakeTimeProvider _time = new(Now);
+    private readonly Workspace _harbor = new() { Name = "Harbor", RootPath = Root, TrackId = Guid.NewGuid(), Number = 1 };
+    private readonly List<(string Folder, string Arguments)> _ranGit = [];
+    private readonly FakeGh _gh = new();
+    private readonly IUsageStore _usage = Substitute.For<IUsageStore>();
+    private readonly IPlanUsageReader _plan = Substitute.For<IPlanUsageReader>();
+    private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
+    private readonly GitInspector _git;
+    private readonly YardViewModel _yard;
+    private readonly PlanLimitsViewModel _limits;
+    private readonly TelemetryService _telemetry;
+    private string? _gitAnswer;
+
+    public YardInsightTests()
+    {
+        var store = Substitute.For<IWorkspaceStore>();
+        store.GetTracksAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Track>>([]));
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Workspace>>([_harbor]));
+        var resolver = new WorkspaceResolver();
+        var pricing = Substitute.For<IPricingProvider>();
+        pricing.Pricing.Returns(PricingTable.Default);
+        _git = new GitInspector((folder, arguments, _) =>
+        {
+            _ranGit.Add((folder, arguments));
+            return Task.FromResult(_gitAnswer);
+        });
+        _yard = new YardViewModel(store, new WorkspaceRegistry(store, resolver, _bus), new SessionEngine(_bus, resolver, _time, NullLogger<SessionEngine>.Instance),
+            pricing, _git, _bus, new ImmediateDispatcher(), _time, NullLogger<YardViewModel>.Instance);
+        _limits = new PlanLimitsViewModel(_plan, new ImmediateDispatcher(), _time, NullLogger<PlanLimitsViewModel>.Instance);
+        var settings = Substitute.For<ISettingsStore>();
+        settings.GetPricingAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<PricingRule>>([]));
+        _usage.GetBucketsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<UsageBucket>>([]));
+        _telemetry = new TelemetryService(_usage, settings, _bus, _time, NullLogger<TelemetryService>.Instance);
+    }
+
+    public void Dispose()
+    {
+        _telemetry.Dispose();
+        _limits.Dispose();
+        _yard.Dispose();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private YardInsight Insight(IUiDispatcher? ui = null) => new(_yard, ui ?? new ImmediateDispatcher(), _git, new GitHubReader(_gh), _limits, _telemetry);
+
+    /// <summary>The tile with these lines, as a git round leaves them.</summary>
+    private async Task ShowAsync(params GitLine[] lines)
+    {
+        await _yard.InitializeAsync(Ct);
+        await _yard.CurrentGitRefresh; // its "no git" line would land over the ones shown here
+        _yard.FindTile(_harbor.Id)!.ShowGit(lines);
+    }
+
+    private static GitLine Line(string path = Root, string? folder = null, int? dirty = 0) => new(folder, "main", dirty, path, IsRepository: true);
+
+    private static GitLine StableLine(StableBuildStatus stable, int dirty = 0) =>
+        Line(dirty: dirty) with { StableBuild = new StableBuildRepo(Root, "Harbor.lnk", MarkerPath: @"E:\Stable\Harbor\harbor-install.json"), Stable = stable };
+
+    [Fact]
+    public async Task A_tile_with_one_repository_gives_all_its_line_and_its_stable_row_show()
+    {
+        ChangedFile[] files = [new("docs/a.md", Root + @"\docs\a.md", ChangeKind.New), new("src/App.cs", Root + @"\src\App.cs", ChangeKind.Edited)];
+        await ShowAsync(StableLine(new StableBuildStatus(StableFreshness.UpToDate, "1.0.0.5", 0, "main"), dirty: 2) with
+        {
+            Behind = new GitBehind(12), ChangedFiles = new ChangedFileList(files), GitHub = Activity,
+        });
+
+        var repository = (await Insight().RepositoriesAsync(_harbor.Id, Ct)).ShouldHaveSingleItem();
+
+        repository.Folder.ShouldBeNull("a lone repository needs no name");
+        repository.Path.ShouldBe(Root);
+        repository.IsRepository.ShouldBeTrue();
+        repository.Branch.ShouldBe("main");
+        repository.State.ShouldBe("2 changed, 12 behind");
+        repository.ChangedFiles.ShouldBe(files);
+        repository.GitHub.ShouldBeSameAs(Activity);
+        repository.Stable.ShouldBe(new YardStableBuild("harbor", "1.0.0.5", "up to date", "2 uncommitted changes - commit or stash first"));
+    }
+
+    [Fact]
+    public async Task A_tile_with_two_repositories_gives_both_the_root_s_first_by_their_folders()
+    {
+        await ShowAsync(Line(folder: "Harbor", dirty: 3), Line(Pier, "Pier app") with { Branch = "develop" });
+
+        var repositories = await Insight().RepositoriesAsync(_harbor.Id, Ct);
+
+        repositories.Select(r => (r.Folder, r.Path, r.Branch, r.State)).ShouldBe([("Harbor", Root, "main", "3 changed"), ("Pier app", Pier, "develop", "clean")]);
+        repositories.ShouldAllBe(r => r.GitHub == null && r.Stable == null);
+    }
+
+    [Fact]
+    public async Task A_workspace_that_is_not_on_the_Yard_or_not_looked_at_yet_has_no_repositories()
+    {
+        await ShowAsync(GitLine.Unknown);
+
+        (await Insight().RepositoriesAsync(_harbor.Id, Ct)).ShouldBeEmpty("no git round has looked at its folder yet");
+        (await Insight().RepositoriesAsync(Guid.NewGuid(), Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_git_could_not_tell_is_not_made_up()
+    {
+        await ShowAsync(Line(dirty: null), new GitLine("Assets", null, null, @"C:\repo\assets"));
+
+        var repositories = await Insight().RepositoriesAsync(_harbor.Id, Ct);
+
+        repositories[0].IsRepository.ShouldBeTrue();
+        repositories[0].State.ShouldBeNull();
+        repositories[0].ChangedFiles.ShouldBeNull();
+        (repositories[1].IsRepository, repositories[1].Branch, repositories[1].State).ShouldBe((false, null, null), "a folder in no repository");
+    }
+
+    [Theory]
+    [InlineData(StableFreshness.UpToDate, "1.0.0.5", "up to date")]
+    [InlineData(StableFreshness.Outdated, "1.0.0.5", "outdated")]
+    [InlineData(StableFreshness.NoBuild, null, "no stable build")]
+    [InlineData(StableFreshness.Unknown, "1.0.0.5", "not compared with GitHub yet")]
+    public async Task A_stable_build_is_said_as_its_row_says_it(StableFreshness freshness, string? version, string state)
+    {
+        await ShowAsync(StableLine(new StableBuildStatus(freshness, version)));
+
+        var repository = (await Insight().RepositoriesAsync(_harbor.Id, Ct)).ShouldHaveSingleItem();
+
+        repository.Stable.ShouldBe(new YardStableBuild("harbor", version, state, BuildBlocked: null));
+    }
+
+    [Fact]
+    public async Task The_commits_are_git_s_own_for_that_folder_and_no_answer_is_none()
+    {
+        _gitAnswer = "c3c3c3c\x1f" + "Amy\x1f" + "2026-11-03T10:00:00Z\x1f" + "Fix the retry\n";
+
+        var commits = await Insight().CommitsAsync(Pier, 5, Ct);
+
+        commits.ShouldBe([new RecentCommit("c3c3c3c", "Amy", new DateTimeOffset(2026, 11, 3, 10, 0, 0, TimeSpan.Zero), "Fix the retry")]);
+        var (folder, arguments) = _ranGit.ShouldHaveSingleItem();
+        folder.ShouldBe(Pier);
+        arguments.ShouldStartWith("log -n 5 ");
+
+        _gitAnswer = null;
+        (await Insight().CommitsAsync(Pier, 5, Ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GitHub_is_asked_as_the_account_that_reads_the_repository()
+    {
+        _gh.Answer = """[{"number":9,"title":"Add a dock","url":"u","updatedAt":"2026-11-01T10:00:00Z","labels":[]}]""";
+        (await Insight().OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldNotBeNull().Items.ShouldHaveSingleItem().Number.ShouldBe(9);
+
+        _gh.Answer = """{"number":9,"title":"Add a dock","state":"OPEN"}""";
+        (await Insight().PullRequestAsync(Activity, 9, Ct)).ShouldNotBeNull().Title.ShouldBe("Add a dock");
+
+        _gh.Answer = null;
+        (await Insight().OpenItemsAsync(Activity, GitHubItemKind.PullRequest, Ct)).ShouldBeNull();
+        (await Insight().PullRequestAsync(Activity, 9, Ct)).ShouldBeNull();
+
+        _gh.Ran.ShouldBe(["amy: issue list acme/harbor", "amy: pr view acme/harbor", "amy: pr list acme/harbor", "amy: pr view acme/harbor"]);
+    }
+
+    [Fact]
+    public async Task The_usage_is_the_limits_as_last_read_and_the_tokens_as_last_summed()
+    {
+        _usage.GetBucketsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<UsageBucket>>(
+        [
+            new UsageBucket { SessionId = "a", Model = "claude-sonnet-5", MinuteUtc = Now.AddHours(-1), Input = 1000, CacheRead = 200 },
+            new UsageBucket { SessionId = "a", Model = "claude-sonnet-5", MinuteUtc = Now.AddHours(-8), Output = 30 },
+        ]));
+        _time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        await _telemetry.StartAsync(Ct);
+
+        var before = await Insight().UsageAsync(Ct);
+
+        before.Limits.ShouldBeNull();
+        before.LimitsReadAt.ShouldBeNull();
+        before.TokensToday.ShouldBe(new TokenUsage(1000, 30, 0, 200, 0));
+        before.TokensLastFiveHours.ShouldBe(new TokenUsage(1000, 0, 0, 200, 0));
+        await _plan.DidNotReceive().ReadAsync(Arg.Any<CancellationToken>()); // being asked starts no reading
+
+        var limits = new PlanLimits(new PlanLimit(54, Now.AddHours(2)), new PlanLimit(38, Now.AddDays(3)));
+        _plan.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(new PlanReading(PlanReadingKind.Read, limits)));
+        _limits.Start();
+        await _limits.PendingRead;
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        var after = await Insight().UsageAsync(Ct);
+
+        after.Limits.ShouldBe(limits);
+        after.LimitsReadAt.ShouldBe(Now);
+    }
+
+    [Fact]
+    public async Task A_UI_thread_that_never_answers_fails_what_is_read_from_the_tiles_and_nothing_else()
+    {
+        await _yard.InitializeAsync(Ct);
+        _gitAnswer = "";
+        _gh.Answer = "[]";
+        var insight = Insight(new NeverDispatcher());
+        insight.UiTimeout = TimeSpan.FromMilliseconds(50);
+
+        await Should.ThrowAsync<TimeoutException>(() => insight.RepositoriesAsync(_harbor.Id, Ct));
+        await Should.ThrowAsync<TimeoutException>(() => insight.UsageAsync(Ct));
+        (await insight.CommitsAsync(Root, 5, Ct)).ShouldNotBeNull().ShouldBeEmpty();
+        (await insight.OpenItemsAsync(Activity, GitHubItemKind.Issue, Ct)).ShouldNotBeNull();
+    }
+
+    private sealed class NeverDispatcher : IUiDispatcher
+    {
+        public void Post(Action action)
+        {
+        }
+
+        public void Post<T>(Action<T> action, T state)
+        {
+        }
+    }
+
+    /// <summary>gh that gives one answer to everything, and keeps who asked what of which repository.</summary>
+    private sealed class FakeGh : IGhCli
+    {
+        public string? Answer { get; set; }
+
+        public List<string> Ran { get; } = [];
+
+        public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["amy"]));
+
+        public Task<GhAnswer> ListAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => AnswerAsAsync(login, arguments, ct);
+
+        public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            Ran.Add($"{login}: {arguments[0]} {arguments[1]} {arguments.Single(a => a.Contains('/'))}");
+            return Task.FromResult(new GhAnswer(Answer));
+        }
+    }
+}
