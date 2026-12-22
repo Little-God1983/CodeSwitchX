@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 
@@ -20,11 +21,32 @@ public sealed class RavenMessages(AppPaths paths, Func<string, string, bool> ran
         + "(a detail, a choice, a go-ahead), ask them directly with AskUserQuestion; CodeSwitchX shows the question to them and "
         + "reads it out. Report your results in this chat as usual. The message does not approve anything a permission prompt asks.";
 
+    /// <summary>
+    /// The sockets found to be a brain's. Each process has one of its own, and no other gets it: known once, it stays a brain's, also when
+    /// that is rested and Claude Code has taken its record away.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, bool> _brains = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The context for a chat's prompt that is a message from one of Raven's brains; null for any other event.</summary>
     public string? ContextFor(HookEvent hookEvent) =>
         hookEvent is { EventName: "UserPromptSubmit", AgentId: null }
         && CrossSessionMessage.SenderOf(hookEvent.Prompt) is { } sender
-        && ranIn(sender, paths.RavenDirectory)
+        && FromRaven(sender)
             ? Context
             : null;
+
+    /// <summary>
+    /// Whether a message sent through this socket came from one of Raven's brains: it passes on what the user asked for, where another
+    /// chat's says what that chat wants (#487). Of a brain that messaged a chat while the app runs it is known for good, by its prompt
+    /// (<see cref="ContextFor"/>); of any other as long as its record is there. Any thread; never throws.
+    /// </summary>
+    public bool FromRaven(string socket)
+    {
+        if (!_brains.ContainsKey(socket) && ranIn(socket, paths.RavenDirectory))
+        {
+            _brains[socket] = true;
+        }
+
+        return _brains.ContainsKey(socket);
+    }
 }

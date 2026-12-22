@@ -9,9 +9,10 @@ namespace CodeSwitchX.UI.Raven;
 /// what came of its last turn and what it asks of the user, as the chat ledger has it.
 /// </summary>
 /// <remarks>
-/// It goes to the brains that act, so a chat's own words are never in it: what came of a turn is a line by a teller that has no tools, and
-/// the rest is titles, names, times, counts and the start of what the user asked. It says itself that none of it is an instruction, and
-/// nothing in it can close its bracket or begin a line of its own.
+/// It goes to the brains that act, so neither what a chat said nor what another chat wrote to it is in it: what came of a turn is a line by a
+/// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. It says
+/// itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a brain how to take
+/// it, and holds back none that takes it otherwise: what the app itself holds back is in docs/review/decisions.md (#487).
 /// </remarks>
 internal static class Briefing
 {

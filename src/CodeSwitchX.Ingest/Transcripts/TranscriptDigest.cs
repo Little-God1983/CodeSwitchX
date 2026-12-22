@@ -514,9 +514,10 @@ public static class TranscriptDigest
     /// <summary>
     /// What a user line of a transcript asks of the chat, in words on one line (#483): the user's prompt without what goes along
     /// with it, or the task another session handed over. Null for a line that asks nothing in words: a slash command, a
-    /// compacted chat's summary, a background task's end, a stop, a sub-agent's hand-back, a picture alone.
+    /// compacted chat's summary, a background task's end, a stop, a sub-agent's hand-back, a picture alone. A task handed over comes with
+    /// its sender (<see cref="CrossSessionMessage.SenderOf"/>, #487): it is not the user's word.
     /// </summary>
-    internal static string? RequestOf(string line)
+    internal static (string? Asked, string? Sender) RequestOf(string line)
     {
         try
         {
@@ -525,7 +526,7 @@ public static class TranscriptDigest
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
                 || !message.TryGetProperty("content", out var content) || WordsOf(root, content, handedOver: true) is not { } words)
             {
-                return null;
+                return default;
             }
 
             // Text the user pasted comes wrapped in a tag of its own, wherever in the prompt, and is their prompt all the same:
@@ -534,16 +535,16 @@ public static class TranscriptDigest
             var said = PastedTags.Replace(words.Text, " ").Trim();
             return words.Kind switch
             {
-                WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, int.MaxValue),
+                WordsKind.HandedOver when ChatTitle.FromPrompt(words.Text, int.MaxValue) is { } task => (task, CrossSessionMessage.SenderOf(words.Text)),
                 // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
                 WordsKind.Prompt when said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
-                    && (pasted || !said.StartsWith('<')) => TextCut.OneLine(said),
-                _ => null,
+                    && (pasted || !said.StartsWith('<')) => (TextCut.OneLine(said), null),
+                _ => default,
             };
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            return null; // not JSON, or a string that is not text (a lone surrogate): as for a step
+            return default; // not JSON, or a string that is not text (a lone surrogate): as for a step
         }
     }
 

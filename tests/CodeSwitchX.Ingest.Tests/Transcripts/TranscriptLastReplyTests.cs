@@ -242,15 +242,28 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn(null, "Two findings.", null));
     }
 
+    /// <summary>Without its wrapping, and with who sent it (#487): whose words they are, nothing else in the turn says.</summary>
     [Fact]
-    public void A_task_from_another_session_is_given_without_its_wrapping()
+    public void A_task_from_another_session_is_given_without_its_wrapping_and_with_its_sender()
     {
         // Marked as Claude Code's own line, as it writes a message from another session.
-        File.WriteAllLines(_path, [
-            """{"type":"user","isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests\n</cross-session-message>"}}""",
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("Fixed."),
+            """{"type":"user","isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from=\"uds:\\\\.\\pipe\\LOCAL\\cc-msg-1\" from-name=\"raven-72\" from-mode=\"prompting\">\nRun the tests\n</cross-session-message>"}}""",
             Assistant("All green.")]);
 
-        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Run the tests", "All green.", null));
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Run the tests", "All green.", null, AskedBy: @"\\.\pipe\LOCAL\cc-msg-1"));
+    }
+
+    /// <summary>A prompt that tells of a message, or quotes one, is the user's own.</summary>
+    [Fact]
+    public void A_prompt_that_quotes_a_message_is_the_user_s()
+    {
+        File.WriteAllLines(_path, [Prompt("""Why did it get <cross-session-message from=\"uds:x\">?"""), Assistant("Another chat sent it.")]);
+
+        var turn = TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull();
+
+        turn.Asked.ShouldBe("""Why did it get <cross-session-message from="uds:x">?""");
+        turn.AskedBy.ShouldBeNull();
     }
 
     /// <summary>Claude Code notes a picture in a line of its own: after the prompt that has it, or after a tool that read one.</summary>

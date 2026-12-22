@@ -15,7 +15,10 @@ public enum LedgerKind
 /// <summary>What a chat's last turn came to, as the app keeps it (#486).</summary>
 /// <param name="WorkspaceId">Where the engine placed the chat when the turn ended; null for a chat on no workspace.</param>
 /// <param name="At">When the turn ended.</param>
-/// <param name="Asked">What it was asked, in short; null when the turn's prompt was no request in words, or its words were not found.</param>
+/// <param name="Asked">
+/// What the user, or Raven for them, asked it, in short; null when the turn's prompt was no request in words, or its words were not found,
+/// and when it was another chat's message (#487): that is no wish of the user's.
+/// </param>
 /// <param name="Outcome">What came of it, one headline; null when it could not be worded, or the turn was stopped.</param>
 /// <param name="Ask">What it asks of the user ("it asks whether to merge"); null when it asks nothing.</param>
 public sealed record ChatLedgerEntry(string SessionId, Guid? WorkspaceId, LedgerKind Kind, DateTimeOffset At, string? Asked, string? Outcome, string? Ask)

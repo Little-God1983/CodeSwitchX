@@ -46,6 +46,32 @@ public class RavenMessagesTests
         _messages.ContextFor(Event("UserPromptSubmit", "Fix the build")).ShouldBeNull();
     }
 
+    /// <summary>
+    /// #487: the chat ledger asks once the turn the message began is over, an hour later maybe. By then the brain is rested, and Claude Code has
+    /// taken the record of its process away.
+    /// </summary>
+    [Fact]
+    public void A_brain_that_messaged_a_chat_is_known_by_its_socket_after_it_is_gone()
+    {
+        var running = true;
+        var messages = new RavenMessages(_paths, (socket, folder) => running && socket == Socket && folder == _paths.RavenDirectory);
+        messages.ContextFor(Event("UserPromptSubmit", From(Socket)));
+        messages.ContextFor(Event("UserPromptSubmit", From(@"\\.\pipe\LOCAL\cc-msg-other")));
+
+        running = false;
+
+        messages.FromRaven(Socket).ShouldBeTrue();
+        messages.FromRaven(@"\\.\pipe\LOCAL\cc-msg-other").ShouldBeFalse("another chat's stays another chat's");
+    }
+
+    [Fact]
+    public void A_brain_not_heard_of_yet_is_looked_up()
+    {
+        // The app was restarted since the message came.
+        _messages.FromRaven(Socket).ShouldBeTrue();
+        _messages.FromRaven(@"\\.\pipe\LOCAL\cc-msg-other").ShouldBeFalse();
+    }
+
     [Fact]
     public void A_prompt_that_is_no_message_is_not_looked_up()
     {

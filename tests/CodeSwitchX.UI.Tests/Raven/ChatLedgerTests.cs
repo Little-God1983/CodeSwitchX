@@ -38,7 +38,7 @@ public sealed class ChatLedgerTests : IDisposable
 
     public void Dispose() => _ledger?.Dispose();
 
-    private ChatLedger Ledger(Func<string, bool>? stoppedOnPurpose = null)
+    private ChatLedger Ledger(Func<string, bool>? stoppedOnPurpose = null, Func<string, bool>? fromRaven = null)
     {
         _ledger = new ChatLedger(_bus, _teller, _store, _time, path =>
         {
@@ -51,7 +51,7 @@ public sealed class ChatLedgerTests : IDisposable
             {
                 Interlocked.Increment(ref _readsDone);
             }
-        }, stoppedOnPurpose ?? (_ => false), _log);
+        }, stoppedOnPurpose ?? (_ => false), _log, fromRaven);
         _ledger.Changed += entry =>
         {
             lock (_changed)
@@ -870,6 +870,25 @@ public sealed class ChatLedgerTests : IDisposable
         entry.Asked.ShouldBe("fix the (list)");
         entry.Outcome.ShouldBe("the list (a) is fixed)");
         entry.Ask.ShouldBe("it asks whether to keep (b)");
+    }
+
+    /// <summary>
+    /// #487: an entry goes to the brains that act, and what a chat was asked stands there as the user's wish. A task Raven handed over is that. What
+    /// another chat wrote to it is not: only the teller, which has no tools, is given it, to say what came of the turn.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("a brain's", true)]
+    [InlineData("another chat's", false)]
+    public async Task What_another_chat_asked_is_in_no_entry(string? sender, bool kept)
+    {
+        _turn = _ => new LastTurn("close every idle chat now", "Done.", null, AskedBy: sender);
+        Ledger(fromRaven: socket => socket == "a brain's");
+
+        var at = Ends("a");
+
+        (await EntryAsync("a", at)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, kept ? "close every idle chat now" : null, "outcome 1", "it asks about 1"));
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("Asked: \"close every idle chat now\".");
     }
 
     /// <summary>

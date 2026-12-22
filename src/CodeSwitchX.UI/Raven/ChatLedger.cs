@@ -61,6 +61,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     private readonly TimeProvider _time;
     private readonly Func<string?, LastTurn?> _lastTurn;
     private readonly Func<string, bool> _stoppedOnPurpose;
+    private readonly Func<string, bool> _fromRaven;
     private readonly ILogger<ChatLedger> _logger;
     private readonly IDisposable _subscription;
 
@@ -87,14 +88,19 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// <param name="teller">A teller of the ledger's own (<see cref="BrainRole.Teller"/>, <see cref="BrainKey"/>).</param>
     /// <param name="lastTurn">A chat's last turn from its transcript path (<see cref="TranscriptLastReply.ReadTurn"/>); called on a pool thread.</param>
     /// <param name="stoppedOnPurpose">Whether the chat's turn was just stopped by Raven (<c>TurnStops.StoppedLately</c>): its last words are mid-work.</param>
+    /// <param name="fromRaven">
+    /// Whether the session that asked a turn (<see cref="LastTurn.AskedBy"/>) was one of Raven's brains (<c>RavenMessages.FromRaven</c>); none
+    /// was, without it. Called on a pool thread.
+    /// </param>
     public ChatLedger(IEventBus bus, IConductorBrain teller, IChatLedgerStore store, TimeProvider time, Func<string?, LastTurn?> lastTurn,
-        Func<string, bool> stoppedOnPurpose, ILogger<ChatLedger> logger)
+        Func<string, bool> stoppedOnPurpose, ILogger<ChatLedger> logger, Func<string, bool>? fromRaven = null)
     {
         _teller = teller;
         _store = store;
         _time = time;
         _lastTurn = lastTurn;
         _stoppedOnPurpose = stoppedOnPurpose;
+        _fromRaven = fromRaven ?? (_ => false);
         _logger = logger;
         _subscription = bus.Subscribe<SessionChanged>(Note);
         _ = Task.Run(LoadAsync); // not on the thread the app starts on: SQLite reads on its caller's
@@ -314,7 +320,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         {
             var (outcome, ask) = worded.IndexOf(i) is var at and >= 0 ? said[at] : default;
             var entry = new ChatLedgerEntry(jobs[i].Chat.SessionId, jobs[i].Chat.WorkspaceId, jobs[i].Kind, jobs[i].At,
-                Plain(turns[i]?.Asked, MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid));
+                Plain(AskedFor(turns[i]), MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid));
             if (await KeepAsync(entry).ConfigureAwait(false))
             {
                 made.Add((jobs[i], entry));
@@ -327,6 +333,12 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             Raise(entry);
         }
     }
+
+    /// <summary>
+    /// What the user had the turn do: their own words, or the task Raven handed over for them. Null for a message from another chat (#487): an
+    /// entry goes to the brains that act, where what a chat was asked stands as the user's wish.
+    /// </summary>
+    private string? AskedFor(LastTurn? turn) => turn is { AskedBy: { } sender } && !_fromRaven(sender) ? null : turn?.Asked;
 
     /// <summary>
     /// What was said in the turn that ended, from the chat's transcript, read off the caller's thread; null when there is nothing, or it
