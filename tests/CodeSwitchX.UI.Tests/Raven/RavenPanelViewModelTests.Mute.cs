@@ -327,21 +327,48 @@ public sealed partial class RavenPanelViewModelTests
         told.ShouldBe(0);
     }
 
+    /// <summary>The strip shows, and its button can be clicked, as soon as the first window is listed: both are told, not only true.</summary>
     [WpfFact]
-    public async Task With_no_window_s_chat_there_is_nothing_to_mute()
+    public async Task With_no_window_s_chat_there_is_nothing_to_mute_until_one_is_listed()
     {
         var vm = await NewVmAsync();
+        List<string?> changed = [];
+        var canExecuteChanged = 0;
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.ToggleAllChatsMutedCommand.CanExecuteChanged += (_, _) => canExecuteChanged++;
 
         (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, false, "Mute all chats"));
         vm.ToggleAllChatsMutedCommand.CanExecute(null).ShouldBeFalse();
 
         vm.SetWorkspaces([(Guid.NewGuid(), 1, "Harbor")]);
+
         vm.ToggleAllChatsMutedCommand.CanExecute(null).ShouldBeTrue();
+        changed.ShouldContain(nameof(RavenPanelViewModel.CanMuteChats), "the view shows the strip on this");
+        canExecuteChanged.ShouldBeGreaterThan(0, "the button is enabled on this");
     }
 
     /// <summary>Muting them all is muting each: the news being told of the chat the user is in stops, as after its own speaker's click.</summary>
     [WpfFact]
-    public async Task Muting_all_chats_hushes_the_news_of_the_chat_the_user_is_in_and_its_next_news_is_only_written()
+    public async Task Muting_all_chats_while_news_is_told_stops_it()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        _teller.Gate = new TaskCompletionSource();
+        Changes("b", SessionState.Working, SessionState.Idle); // chat 1's, where the user is
+        await PassGraceAsync(vm);
+        await Until(() => _teller.Asked.Count == 1);
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+        _teller.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await WithinAsync(_voice.WhenQuietAsync());
+
+        await SettleVoiceAsync();
+        _speech.Spoken.ShouldBeEmpty();
+    }
+
+    /// <summary>News that comes while all are muted is only written; unmuted with the rest, the chat is told aloud again.</summary>
+    [WpfFact]
+    public async Task With_all_chats_muted_news_is_only_written_and_spoken_again_once_they_are_unmuted()
     {
         var (vm, _) = await TrafficVmAsync();
 
@@ -350,6 +377,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.News && e.Chat.Number == 1);
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
 
         vm.ToggleAllChatsMutedCommand.Execute(null);
@@ -359,6 +387,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
+        await SettleVoiceAsync();
         _speech.Spoken.ShouldNotBeEmpty("unmuted with the rest, it is told aloud again");
     }
 }

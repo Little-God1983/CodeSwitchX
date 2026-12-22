@@ -940,7 +940,7 @@
             </StackPanel>
 
             <!-- Over the chats: all of them muted or unmuted at once (#493). Not while the list is folded, nor with no window's chat. -->
-            <Border x:Name="ChatsStrip" Grid.Row="1" Padding="14,4,8,4">
+            <Border x:Name="ChatsStrip" Grid.Row="1" Padding="14,4,13,4">
               <Border.Style>
                 <Style TargetType="Border">
                   <Style.Triggers>
