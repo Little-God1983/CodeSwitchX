@@ -63,6 +63,7 @@ public sealed class BrainSettings
     /// <summary>
     /// Asked "where did we leave off in StoryForgeX yesterday?", a brain said it had no access to yesterday's conversations,
     /// then looked the chats up and answered after all (#211): the disclaimer was noise, and the user heard a refusal first.
+    /// Asked for the last commit, one said it could not see commits and offered to start a chat, so the tools that can are named (#488).
     /// </summary>
     private const string LookFirst =
         "A question about the Yard, a workspace or its chats is looked up before anything is said: never begin with what you "
