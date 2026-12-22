@@ -12,7 +12,8 @@ public class BrainPromptNotesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("comes with each question under \"Notes the user told you to keep\". They are the user's standing word: follow them.");
+        prompt.ShouldContain("comes with each question under \"Notes the user told you to keep\", each after what it is for: (everything), or a workspace by name. "
+            + "They are the user's standing word: follow them.");
         prompt.ShouldContain("(\"remember that ...\", \"from now on ...\", \"... means ...\"), call remember with it, in their words made short, in English, and "
             + "the workspace when it is about one project");
         prompt.ShouldContain("\"Forget that ...\": forget. \"What do you remember?\": list_notes.");
@@ -30,10 +31,26 @@ public class BrainPromptNotesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("A note that bears on work you hand to a chat goes into the message to that chat too, as the user's word: it is what you add to their own words");
+        prompt.ShouldContain("The chats are not given your notes, so one that bears on work you hand to a chat goes into the message to it too, as the user's word:");
         prompt.ShouldContain("their request in their words and language, without the parts that only say where and with what it runs, and with words speech recognition "
             + "clearly got wrong put right, and the notes that bear on it. Without that message the chat does nothing.", customMessage: "a chat it starts");
         prompt.ShouldContain("Send only what the user asked you to pass on and the notes that bear on it, to the one chat they meant;", customMessage: "a chat it tells something");
+    }
+
+    /// <summary>
+    /// Review of #490: told in one window's chat to have a chat of another repository merge something, the brain could pass on "push straight to main",
+    /// which was kept for the window, as the user's word, and knew nothing of that repository's own notes.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_workspace_s_note_goes_to_that_workspace_s_chats_only(bool overview)
+    {
+        var prompt = Prompt(overview);
+
+        prompt.ShouldContain("as the user's word: a workspace's note only to a chat of that workspace, one for everything to any.");
+        prompt.ShouldContain("In a window's chat you are not given another workspace's notes: before you hand work to a chat there, call list_notes with that workspace "
+            + "and use what it returns.");
     }
 
     /// <summary>Review of #490: "answer in short sentences" was kept, "answer in detail" later too, and both went along as the user's standing word.</summary>

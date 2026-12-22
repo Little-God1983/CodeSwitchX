@@ -4539,8 +4539,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <summary>
     /// The notes that go along with a question asked in <paramref name="chat"/> (#490), taken anew for each: one holds from the question after the one
     /// it was kept in, which a running brain's system prompt could not have. A window's chat is given its own and those for all; chat 0, which
-    /// speaks for every window, those of all of them, each with its window's name. One of a window that left the Yard is given to neither, until its
-    /// folder is there again (<see cref="RavenNote.IsOf"/>). "" for none.
+    /// speaks for every window, those of all of them. Each says what it is for, in a window's chat too: its brain also hands work to the chats of other
+    /// windows, and one for this window is not for those (review of #490). One of a window that left the Yard is given to neither, until its folder is
+    /// there again (<see cref="RavenNote.IsOf"/>). "" for none.
     /// </summary>
     private string NotesFor(RavenChat chat)
     {
@@ -4559,8 +4560,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
             var about = note.WorkspaceId is null ? "everything" : string.Join(" and ", windows.Where(w => note.IsOf(Noted(w), yard)).Select(w => w.Name));
             if (about.Length > 0)
             {
-                var text = note.Text.TrimEnd('.');
-                lines.Add(ofWindow ? text : $"({about}) {text}");
+                lines.Add($"({about}) {note.Text.TrimEnd('.')}");
             }
         }
 
