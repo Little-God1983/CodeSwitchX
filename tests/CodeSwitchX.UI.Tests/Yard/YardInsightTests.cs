@@ -6,12 +6,14 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Usage;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Mcp;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Telemetry;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol;
 using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Yard;
@@ -163,6 +165,42 @@ public sealed class YardInsightTests : IDisposable
         (await Insight().RepositoryOfAsync(OnDisk("harbor", "lib", "src"), lines, Ct)).ShouldBeSameAs(lines[1]);
         (await Insight().RepositoryOfAsync(OnDisk("assets"), lines, Ct)).ShouldBeNull("a plain folder, though the tile has another one");
         _ranGit.ShouldBeEmpty("a file or two read, no process");
+    }
+
+    [Fact]
+    public async Task The_tools_answer_for_the_folder_named_on_a_tile_made_from_its_workspace_file()
+    {
+        // The whole way (review of #488): App is a repository, Assets a plain folder, and web and api are two folders of one checkout.
+        OnDisk("app", ".git");
+        OnDisk("assets");
+        OnDisk("shop", ".git");
+        OnDisk("shop", "web");
+        OnDisk("shop", "api");
+        _harbor.RootPath = Path.Combine(_disk, "app");
+        _harbor.WorkspaceFile = Path.Combine(_disk, "Harbor.code-workspace");
+        File.WriteAllText(_harbor.WorkspaceFile, """{ "folders": [ { "path": "app", "name": "App" }, { "path": "assets", "name": "Assets" }, { "path": "shop/web" }, { "path": "shop/api" } ] }""");
+        await _yard.InitializeAsync(Ct);
+        await _yard.CurrentGitRefresh;
+        _gitAnswer = ""; // a log without commits: which repository is told is what this is about
+        var tools = new YardInsightTools(Insight(), new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), WorkspaceProbe.FoldersOf));
+
+        (await Asked("App")).ShouldBe("App in Harbor");
+        (await Asked("api")).ShouldBe("web in Harbor", "one checkout, one line: that of its first folder");
+        (await Asked("Assets")).ShouldBe("Assets in Harbor is no repository.");
+        (await Asked("Harbor")).ShouldBe("Harbor has 2 repositories: App, web. Say which one.");
+        _ranGit.Where(g => g.Arguments.StartsWith("log ", StringComparison.Ordinal)).Select(g => g.Folder).ShouldBe([Path.Combine(_disk, "app"), Path.Combine(_disk, "shop", "web")]);
+
+        async Task<string> Asked(string workspace)
+        {
+            try
+            {
+                return (await tools.GetCommits(workspace, cancellationToken: Ct)).Repository;
+            }
+            catch (McpException ex)
+            {
+                return ex.Message;
+            }
+        }
     }
 
     [Theory]

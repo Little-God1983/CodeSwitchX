@@ -212,7 +212,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     private static YardFolder FolderNamed(string said, YardWorkspace workspace, IReadOnlyList<YardRepository> lines)
     {
         List<YardFolder> shown = [.. lines.Where(l => l.Folder is not null).Select(l => new YardFolder(l.Folder!, l.Path))];
-        List<YardFolder> folders = [.. shown, .. workspace.Folders.Where(f => !shown.Any(s => PathNormalizer.Normalize(s.Path) == PathNormalizer.Normalize(f.Path)))];
+        List<YardFolder> folders = [.. shown, .. workspace.Folders.ExceptBy(shown.Select(s => PathNormalizer.Normalize(s.Path)), f => PathNormalizer.Normalize(f.Path))];
         return WorkspaceMatcher.FindFolder(said, workspace with { Folders = folders })
             ?? throw new McpException(folders.Count < 2
                 ? $"{workspace.Name} has one repository, without a folder name: leave folder out."

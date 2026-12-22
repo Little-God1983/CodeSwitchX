@@ -220,10 +220,14 @@ public sealed class YardInsightToolsTests
         (await Tools().GetCommits("Harbor", "App", cancellationToken: Ct)).Repository.ShouldBe("Harbor");
         (await RefusedByEachAsync("Harbor", "Submarine")).ShouldBe("Harbor has no folder like 'Submarine'. Its folders: App, Assets.");
 
-        // The root's own folder has a line all the same: "no git".
-        HarborLists(new("Assets", @"C:\repo\assets"), new("App", HarborPath));
+        // The root's own folder has a line all the same: "no git". The file may spell a path another way than the tile does.
+        HarborLists(new("Assets", @"c:\Repo\Assets\"), new("App", HarborPath));
         _insight.Repositories[Harbor] = [new("Assets", @"C:\repo\assets", false, null, null, null, null, null), Repository(folder: "App")];
         (await RefusedByEachAsync("Assets")).ShouldBe("Assets in Harbor is no repository.");
+        (await RefusedByEachAsync("Harbor", "Submarine")).ShouldBe("Harbor has no folder like 'Submarine'. Its folders: Assets, App.", "each once");
+
+        HarborLists(new("Assets", @"C:\repo\assets"), new("App", @"c:\Repo\Harbor\"));
+        (await Tools().GetCommits("App", cancellationToken: Ct)).Repository.ShouldBe("App in Harbor");
     }
 
     [Fact]
