@@ -568,6 +568,12 @@ internal sealed class FakeYardDirectory : IYardDirectory
         }
     }
 
+    /// <summary>The chat has a tab open now: SendMessage reaches it by this name.</summary>
+    public void Named(string id, string sendName) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { SendName = sendName };
+
+    /// <summary>The chat left the board.</summary>
+    public void Gone(string id) => _chats.RemoveAll(c => c.Id == id);
+
     /// <summary>The workspace of the chat shown with this id; null for one not shown.</summary>
     public Guid? WorkspaceIdOf(string id) => _chats.FirstOrDefault(c => c.Id == id)?.WorkspaceId;
 

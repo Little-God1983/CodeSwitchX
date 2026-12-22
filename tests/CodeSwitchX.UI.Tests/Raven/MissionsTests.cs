@@ -252,12 +252,19 @@ public sealed class MissionsTests
         _missions.Tells(entry with { SessionId = "crane" }).ShouldBeFalse("another chat's that ended at the same time");
     }
 
-    [Fact]
-    public void An_entry_whose_mission_was_given_up_is_told_as_news()
+    /// <summary>Its brain did not take the report, or took it and said nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_entry_whose_mission_was_given_up_is_told_as_news(bool taken)
     {
         var mission = _missions.Note(Mission());
         var entry = Ends();
         _missions.Offer(entry);
+        if (taken)
+        {
+            _missions.Done(mission);
+        }
 
         _missions.GiveUp(mission);
 
@@ -339,6 +346,23 @@ public sealed class MissionsTests
         mission.Chat = RavenChat.Yard();
 
         mission.AskedIn.ShouldBeSameAs(InHarbor);
+    }
+
+    /// <summary>A step taken from a report is of the same request, and one further: it is told of as the first was, and the third is the last.</summary>
+    [Fact]
+    public void A_next_step_is_of_the_same_request_and_one_further()
+    {
+        var first = Mission() with { AskedIn = RavenChat.Yard() };
+        first.Due = Ends();
+        first.Tries = 1;
+        var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", CodeSwitchX.Core.Sessions.SessionState.Working, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
+
+        var second = first.Next(crane, first.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true);
+        var third = second.Next(crane, first.Chat, "t8", "and thank them", _time.GetUtcNow(), wasWorking: true);
+
+        second.ShouldBe(new Missions.Mission("t7", "crane", Harbor, "Crane log", "Harbor", _brain, InHarbor, first.UserWords, "tell the others", _time.GetUtcNow(), Step: 2, Aloud: true,
+            WasWorking: true) { AskedIn = first.AskedIn });
+        new[] { first, second, third }.Select(m => m.IsLastStep).ShouldBe([false, false, true]);
     }
 
     // The report, word for word.
