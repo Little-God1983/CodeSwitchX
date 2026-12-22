@@ -904,27 +904,41 @@ public partial class SettingsViewModelTests : IDisposable
 
     /// <summary>
     /// What could not be saved may be the other model's move: marked as made without it, that one would be the old default for good. So the mark
-    /// is stored after both, and not when either still cannot be.
+    /// is stored after both, and not when either still cannot be, whichever of the two the user sets.
     /// </summary>
+    /// <param name="unsaved">The model whose move could not be saved at the start; the user sets the other one.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_move_is_marked_only_with_both_models_stored(bool stillLocked)
+    [InlineData(SettingKeys.RavenOverviewModel, false)]
+    [InlineData(SettingKeys.RavenOverviewModel, true)]
+    [InlineData(SettingKeys.RavenBrainModel, false)]
+    [InlineData(SettingKeys.RavenBrainModel, true)]
+    public async Task The_move_is_marked_only_with_both_models_stored(string unsaved, bool stillLocked)
     {
         Stored(SettingKeys.RavenBrainModel, "claude-haiku-5-5");
         Stored(SettingKeys.RavenOverviewModel, "claude-haiku-5-5");
         var locked = true;
-        _store.SetAsync(SettingKeys.RavenOverviewModel, Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _store.SetAsync(unsaved, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => locked ? Task.FromException(new IOException("database is locked")) : Task.CompletedTask);
         await _vm.LoadAsync(CancellationToken.None);
         locked = stillLocked;
         _store.ClearReceivedCalls();
 
-        _vm.RavenBrainModel = "claude-opus-5-6";
+        string set;
+        if (unsaved == SettingKeys.RavenOverviewModel)
+        {
+            set = SettingKeys.RavenBrainModel;
+            _vm.RavenBrainModel = "claude-opus-5-6";
+        }
+        else
+        {
+            set = SettingKeys.RavenOverviewModel;
+            _vm.RavenOverviewModel = "claude-opus-5-6";
+        }
+
         await FlushAsync();
 
-        await _store.Received().SetAsync(SettingKeys.RavenBrainModel, "claude-opus-5-6", Arg.Any<CancellationToken>());
-        await _store.Received().SetAsync(SettingKeys.RavenOverviewModel, "claude-sonnet-5-6", Arg.Any<CancellationToken>());
+        await _store.Received().SetAsync(set, "claude-opus-5-6", Arg.Any<CancellationToken>());
+        await _store.Received().SetAsync(unsaved, "claude-sonnet-5-6", Arg.Any<CancellationToken>());
         await _store.Received(stillLocked ? 0 : 1).SetAsync(SettingKeys.RavenModelsMoved, true, Arg.Any<CancellationToken>());
     }
 

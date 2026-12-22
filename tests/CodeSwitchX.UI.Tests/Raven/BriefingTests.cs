@@ -304,7 +304,10 @@ public sealed class BriefingTests
         Briefing.ForWindow(Buoy, [Anchor, Harbor, Lighthouse, Buoy], _chats, _entries, Now).ShouldNotContain("Elsewhere", customMessage: "nothing waits there");
     }
 
-    /// <summary>The entry is of the turn the Yard still shows: what it was asked is what the chat works on, and no turn before.</summary>
+    /// <summary>
+    /// The entry is of the turn the Yard still shows, which was read a moment before the ledger: what it was asked is what the chat works on, or
+    /// waits for the user in the middle of, and no turn before.
+    /// </summary>
     [Fact]
     public void What_a_chat_was_asked_is_told_of_the_turn_it_is_in_and_never_of_the_one_before()
     {
@@ -312,9 +315,12 @@ public sealed class BriefingTests
         Entry(Harbor, "00000001", 10, "the import runs", asked: "Import the old notes");
         Chat(Lighthouse, "00000002", "Deploy", SessionState.Waiting, since: 4);
         Entry(Lighthouse, "00000002", 30, "the build is ready", asked: "Build it");
+        Chat(Buoy, "00000003", "Cleanup", SessionState.Waiting, since: 6);
+        Entry(Buoy, "00000003", 0, "the old notes are gone", "it asks whether to delete the drafts too", "Clean up the folder");
 
-        ForYard(Harbor, Lighthouse).ShouldBe(EveryWindow
+        ForYard(Harbor, Lighthouse, Buoy).ShouldBe(EveryWindow
             + "\nChat 3, Lighthouse: \"Deploy\" (id 00000002) waits for the user."
+            + "\nChat 4, Buoy: \"Cleanup\" (id 00000003) waits for the user, it was asked: \"Clean up the folder\"."
             + "\nChat 2, Harbor: \"Import\" (id 00000001) is working, for 10m, it was asked: \"Import the old notes\".]\n");
     }
 
