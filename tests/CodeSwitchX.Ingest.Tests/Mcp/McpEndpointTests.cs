@@ -252,7 +252,8 @@ public sealed class McpEndpointTests : IAsyncLifetime
             var text = commits.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text;
             text.ShouldContain("\"repository\":\"CodeSwitchX\"");
             text.ShouldContain("Fix the retry");
-            text.ShouldContain("3 hours ago");
+            text.ShouldContain("3 hours ago, today 09:00");
+            text.ShouldNotContain("note", customMessage: "what has nothing to say is left out, as the descriptions have it");
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Sessions;
@@ -302,30 +303,71 @@ public sealed class YardInsightToolsTests
     {
         _insight.Commits = [new("c3c3c3c", "Amy", Now.AddMinutes(-5), "Fix the retry"), new("b2b2b2b", "Bob", Now.AddDays(-2), "Add a dock")];
 
-        var commits = await Tools().GetCommits("Harbor", count: 2, cancellationToken: Ct);
+        var commits = await Tools().GetCommits("Harbor", count: 5, cancellationToken: Ct);
 
         commits.Repository.ShouldBe("Harbor");
-        commits.Commits.ShouldBe([new CommitView("5 minutes ago", "Amy", "Fix the retry", "c3c3c3c"), new CommitView("2 days ago", "Bob", "Add a dock", "b2b2b2b")]);
-        _insight.Asked.ShouldBe([$"2 commits of {HarborPath}"]);
+        commits.Commits.ShouldBe([new CommitView("5 minutes ago, today 11:55", "Amy", "Fix the retry", "c3c3c3c"), new CommitView("2 days ago, Monday 12:00", "Bob", "Add a dock", "b2b2b2b")]);
+        commits.Note.ShouldBeNull("fewer than asked for: that is all of them");
+        _insight.Asked.ShouldBe([$"5 commits of {HarborPath}"]);
     }
 
     [Theory]
-    [InlineData(-5, "just now")] // a commit from a clock that runs ahead
-    [InlineData(0.5, "just now")]
-    [InlineData(1, "1 minute ago")]
-    [InlineData(59.9, "59 minutes ago")]
-    [InlineData(60, "1 hour ago")]
-    [InlineData(3 * 60 + 59, "3 hours ago")]
-    [InlineData(24 * 60, "1 day ago")]
-    [InlineData(13 * 24 * 60, "13 days ago")]
-    [InlineData(21 * 24 * 60, "3 weeks ago")]
-    [InlineData(90 * 24 * 60, "3 months ago")]
-    [InlineData(800 * 24 * 60, "2 years ago")]
-    public async Task How_long_ago_is_said_in_the_unit_one_would_use(double minutes, string said)
+    [InlineData(-5, "just now, today 12:05")] // a commit from a clock that runs ahead
+    [InlineData(0.5, "just now, today 11:59")]
+    [InlineData(1, "1 minute ago, today 11:59")]
+    [InlineData(59.9, "59 minutes ago, today 11:00")]
+    [InlineData(60, "1 hour ago, today 11:00")]
+    [InlineData(3 * 60 + 59, "3 hours ago, today 08:01")]
+    [InlineData(12 * 60, "12 hours ago, today 00:00")]
+    [InlineData(12 * 60 + 1, "12 hours ago, yesterday 23:59")]
+    [InlineData(24 * 60, "1 day ago, yesterday 12:00")]
+    [InlineData(2 * 24 * 60, "2 days ago, Monday 12:00")]
+    [InlineData(6 * 24 * 60, "6 days ago, Thursday 12:00")]
+    [InlineData(7 * 24 * 60, "7 days ago, 28 Oct 12:00")] // a Wednesday, as today is
+    [InlineData(13 * 24 * 60, "13 days ago, 22 Oct 12:00")]
+    [InlineData(21 * 24 * 60, "3 weeks ago, 14 Oct 12:00")]
+    [InlineData(90 * 24 * 60, "3 months ago, 6 Aug 12:00")]
+    [InlineData(800 * 24 * 60, "2 years ago, 26 Aug 2024 12:00")] // a day and month alone would be this year's
+    public async Task How_long_ago_is_said_in_the_unit_one_would_use_with_the_day_and_time(double minutes, string said)
     {
+        // Review of #488: from "11 hours ago" alone the brain, which knows no time of day, could not say what was committed today.
         _insight.Commits = [new("c3c3c3c", "Amy", Now.AddMinutes(-minutes), "Fix the retry")];
 
         (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.ShouldHaveSingleItem().When.ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task The_day_of_a_commit_is_the_user_s_own_whoever_made_it_where()
+    {
+        // 21:00 in Tokyo. Both were made on 3 November by Greenwich, and the second at 16:30 by its author's own clock.
+        _time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));
+        _insight.Commits = [new("c3c3c3c", "Amy", new(2026, 11, 3, 15, 10, 0, TimeSpan.Zero), "Fix the retry"), new("b2b2b2b", "Bob", new(2026, 11, 3, 16, 30, 0, TimeSpan.FromHours(2)), "Add a dock")];
+
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.Select(c => c.When).ShouldBe(["20 hours ago, today 00:10", "21 hours ago, yesterday 23:30"]);
+    }
+
+    [Fact]
+    public async Task A_day_is_named_in_English_whatever_the_machine_speaks()
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fi-FI"); // "maanantai", "elok.", 12.00; it ends with the test
+        _insight.Commits = [new("c3c3c3c", "Amy", Now.AddDays(-2), "Fix the retry"), new("b2b2b2b", "Bob", Now.AddDays(-90), "Add a dock")];
+
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.Select(c => c.When).ShouldBe(["2 days ago, Monday 12:00", "3 months ago, 6 Aug 12:00"]);
+    }
+
+    [Theory]
+    [InlineData(10, 10, "the newest 10; there may be more")]
+    [InlineData(10, 9, null)]
+    [InlineData(1, 1, "the newest 1; there may be more")]
+    [InlineData(0, 1, "the newest 1; there may be more")]
+    [InlineData(99, 30, "the newest 30; there may be more")] // git is asked for 30 at most
+    [InlineData(99, 29, null)]
+    [InlineData(10, 0, null)]
+    public async Task A_list_of_commits_as_long_as_was_asked_for_says_there_may_be_more(int count, int given, string? note)
+    {
+        _insight.Commits = [.. Enumerable.Range(1, given).Select(n => new RecentCommit($"c{n}", "Amy", Now.AddHours(-n), "Fix the retry"))];
+
+        (await Tools().GetCommits("Harbor", count: count, cancellationToken: Ct)).Note.ShouldBe(note);
     }
 
     [Fact]
@@ -359,9 +401,9 @@ public sealed class YardInsightToolsTests
 
         (issues.Repository, issues.Kind, issues.Open, issues.Note).ShouldBe(("Harbor", "issues", 12, "the newest 5 of 12; ask with all true for every one"));
         issues.Items.Select(i => i.Number).ShouldBe([1, 2, 3, 4, 5]);
-        issues.Items[0].ShouldBe(new GitHubItemView(1, "Fix the retry 1", "1 hour ago", null, null));
+        issues.Items[0].ShouldBe(new GitHubItemView(1, "Fix the retry 1", "1 hour ago, today 11:00", null, null));
         (pullRequests.Kind, pullRequests.Open, pullRequests.Note).ShouldBe(("pull_requests", 1, null));
-        pullRequests.Items.ShouldBe([new GitHubItemView(1, "Fix the retry 1", "1 hour ago", "bob", "feature/retry")]);
+        pullRequests.Items.ShouldBe([new GitHubItemView(1, "Fix the retry 1", "1 hour ago, today 11:00", "bob", "feature/retry")]);
         _insight.Asked.ShouldBeEmpty("GitHub is not asked for what the tile shows");
     }
 
@@ -427,7 +469,7 @@ public sealed class YardInsightToolsTests
         (view.Repository, view.Number, view.Title, view.State, view.Draft, view.Mergeable, view.Review).ShouldBe(("Harbor", 72, "Fix the retry", "open", false, "mergeable", "approved"));
         view.Checks.ShouldBe("3 passed, 1 failing", "a skipped one says nothing of it");
         view.FailingChecks.ShouldBe(["check 2"]);
-        (view.Branch, view.Into, view.Updated).ShouldBe(("feature/retry", "main", "3 hours ago"));
+        (view.Branch, view.Into, view.Updated).ShouldBe(("feature/retry", "main", "3 hours ago, today 09:00"));
         _insight.Asked.ShouldBe(["acme/harbor #72"]);
     }
 

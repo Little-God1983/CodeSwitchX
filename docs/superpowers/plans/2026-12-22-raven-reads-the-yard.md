@@ -288,10 +288,14 @@ app's services if it is not (`EventApiService` has `_time`).
      (the words of `ChangedFileRow.StateText`, which is in the UI project: say the same words here).
    - `OpenOnGitHub`: "4 issues, 1 pull request" from `RepoActivity`; null when not on GitHub or not read yet.
    - `StableBuildView(string Name, string Version, string State, string? BuildBlocked)`; `Version` is "none" without one.
-2. `get_commits(workspace?, folder?, count = 10)` returns `CommitsView(string Repository, IReadOnlyList<CommitView> Commits)` with
-   `CommitView(string When, string Author, string Subject, string Hash)`.
+2. `get_commits(workspace?, folder?, count = 10)` returns `CommitsView(string Repository, IReadOnlyList<CommitView> Commits, string? Note)`
+   with `CommitView(string When, string Author, string Subject, string Hash)`.
    `When` is "5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago", from one private helper used by every tool here.
    Null from git: error "Git gave no answer for {name}."
+   - Changed in the review, as the brain knows no time of day: the age is followed by the day and time by the user's clock, "11 hours
+     ago, yesterday 22:10", "20 minutes ago, today 09:10", "3 days ago, Friday 14:02", and more than six days back the date, "3 weeks
+     ago, 1 Dec 14:02" (with the year from a year back). So in every tool here but `get_usage`, whose texts stay as they are.
+     `Note` is "the newest {count}; there may be more" when the list is as long as was asked for, else null.
 3. `get_github(kind, workspace?, folder?, all = false)`; `kind` is "pull_requests" or "issues" (also "prs", "pull requests",
    "pulls", "issue"; anything else is an error naming the two). Returns
    `GitHubView(string Repository, string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note)` with

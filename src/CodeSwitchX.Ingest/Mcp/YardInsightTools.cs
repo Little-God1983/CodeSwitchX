@@ -55,9 +55,11 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     });
 
     [McpServerTool(Name = "get_commits", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The latest commits of the branch a repository has checked out, newest first: when, by whom, the subject and the short hash; "
-        + "repository says which one they are of. For \"what was the last commit in …?\", \"what was committed today?\", \"when did I last commit?\". None means the branch has no "
-        + "commit yet. In a window's chat, leave workspace out for that window. " + OthersWords)]
+    [Description("The latest commits of the branch a repository has checked out, newest first: when (how long ago, then the day and time by the "
+        + "user's clock), by whom, the subject and the short hash; repository says which one they are of. For \"what was the last commit in …?\", "
+        + "\"what was committed today?\", \"when did I last commit?\". A note says when there may be more than it lists: asked about a day, ask "
+        + "again with a higher count unless the last one is from before it. None means the branch has no commit yet. In a window's chat, leave "
+        + "workspace out for that window. " + OthersWords)]
     public Task<CommitsView> GetCommits(
         [Description(WorkspaceText)] string? workspace = null,
         [Description(FolderText)] string? folder = null,
@@ -65,9 +67,11 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var (name, repository) = await OneRepositoryAsync(workspace, folder, "get_commits", cancellationToken).ConfigureAwait(false);
-        var commits = await insight.CommitsAsync(repository.Path, count, cancellationToken).ConfigureAwait(false)
+        var asked = Math.Clamp(count, 1, GitInspector.MostLatestCommits);
+        var commits = await insight.CommitsAsync(repository.Path, asked, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"Git gave no answer for {name}.");
-        return new CommitsView(name, [.. commits.Select(c => new CommitView(Ago(c.At), c.Author, c.Subject, c.Hash))]);
+        return new CommitsView(name, [.. commits.Select(c => new CommitView(When(c.At), c.Author, c.Subject, c.Hash))],
+            commits.Count < asked ? null : $"the newest {commits.Count}; there may be more");
     });
 
     // Of the open world for the list it reads from GitHub with all; without, it is what the tile holds.
@@ -113,7 +117,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         var (name, repository) = await OneRepositoryAsync(workspace, folder, "get_pull_request", cancellationToken).ConfigureAwait(false);
         var pullRequest = await insight.PullRequestAsync(OnGitHub(name, repository), number, cancellationToken).ConfigureAwait(false)
             ?? throw new McpException($"Pull request {number} of {name} could not be read: it is not there, or GitHub did not answer.");
-        return PullRequestView.Of(name, pullRequest, pullRequest.UpdatedAt is { } at ? Ago(at) : null);
+        return PullRequestView.Of(name, pullRequest, pullRequest.UpdatedAt is { } at ? When(at) : null);
     });
 
     [McpServerTool(Name = "get_usage", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -244,7 +248,25 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
 
     private GitHubView ViewOf(string repository, GitHubItemKind kind, int open, IReadOnlyList<GitHubItem> items, string? note) =>
         new(repository, kind == GitHubItemKind.Issue ? Issues : PullRequests, open,
-            [.. items.Select(i => new GitHubItemView(i.Number, i.Title, Ago(i.UpdatedAt), i.Author, i.Branch))], note);
+            [.. items.Select(i => new GitHubItemView(i.Number, i.Title, When(i.UpdatedAt), i.Author, i.Branch))], note);
+
+    /// <summary>
+    /// How long ago, then the day and time by the user's clock: "20 minutes ago, today 09:10", "11 hours ago, yesterday 22:10", "3 days ago,
+    /// Friday 14:02", "3 weeks ago, 1 Dec 14:02". The brain knows no time of day, so from the age alone it could not tell what is of today
+    /// (review of #488). From a year back it has the year too: the day and month alone would mean the last one of that date.
+    /// </summary>
+    private string When(DateTimeOffset at)
+    {
+        var (today, then) = (_time.GetLocalNow().Date, TimeZoneInfo.ConvertTime(at, _time.LocalTimeZone));
+        var day = (today - then.Date).Days switch
+        {
+            0 => "today",
+            1 => "yesterday",
+            > 1 and < 7 => then.ToString("dddd", CultureInfo.InvariantCulture),
+            _ => then.ToString(then.Date > today.AddYears(-1) ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture),
+        };
+        return $"{Ago(at)}, {day} {then.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    }
 
     /// <summary>"5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago": as one says it, never more exact than that.</summary>
     private string Ago(DateTimeOffset at)
@@ -351,9 +373,10 @@ public sealed record RepositoryView(string Workspace, string? Folder, string Bra
 public sealed record StableBuildView(string Name, string Version, string State, string? BuildBlocked);
 
 /// <param name="Repository">The one they are of, so nobody is told of another than the one asked about: "Lighthouse in Marina" on a tile with several repositories, else the workspace's name.</param>
-public sealed record CommitsView(string Repository, IReadOnlyList<CommitView> Commits);
+/// <param name="Note">Said when the list is as long as was asked for: there may be older ones.</param>
+public sealed record CommitsView(string Repository, IReadOnlyList<CommitView> Commits, string? Note);
 
-/// <param name="When">"5 minutes ago".</param>
+/// <param name="When">"5 minutes ago, today 11:55", by the user's clock.</param>
 public sealed record CommitView(string When, string Author, string Subject, string Hash);
 
 /// <param name="Repository">As <see cref="CommitsView.Repository"/>.</param>
@@ -362,6 +385,7 @@ public sealed record CommitView(string When, string Author, string Subject, stri
 /// <param name="Note">Said when there are more than it holds.</param>
 public sealed record GitHubView(string Repository, string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note);
 
+/// <param name="Updated">As <see cref="CommitView.When"/>.</param>
 /// <param name="Author">Pull requests only.</param>
 /// <param name="Branch">Pull requests only: the branch it brings in.</param>
 public sealed record GitHubItemView(int Number, string Title, string Updated, string? Author, string? Branch);
@@ -373,6 +397,7 @@ public sealed record GitHubItemView(int Number, string Title, string Updated, st
 /// <param name="FailingChecks">The failing ones by name.</param>
 /// <param name="Branch">The branch it brings in.</param>
 /// <param name="Into">The branch it goes into.</param>
+/// <param name="Updated">As <see cref="CommitView.When"/>; null when it was not read.</param>
 public sealed record PullRequestView(string Repository, int Number, string Title, string State, bool Draft, string? Mergeable, string? Review, string Checks,
     IReadOnlyList<string> FailingChecks, string? Branch, string? Into, string? Updated)
 {

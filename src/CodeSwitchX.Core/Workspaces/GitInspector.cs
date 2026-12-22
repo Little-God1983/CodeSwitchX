@@ -557,7 +557,7 @@ public sealed partial class GitInspector
         await _runGit(root, GitHistory.Arguments, ct).ConfigureAwait(false) is { } output ? GitHistory.Parse(output) : null;
 
     /// <summary>The most commits <see cref="LatestCommitsAsync"/> gives: more than anybody wants to be told.</summary>
-    private const int MostLatestCommits = 30;
+    public const int MostLatestCommits = 30;
 
     /// <summary>
     /// The latest commits of the checked-out branch, newest first (#488); null when git gave no answer, empty for a branch with none.
