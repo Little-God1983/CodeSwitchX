@@ -520,4 +520,28 @@ public sealed class NotesToolsTests : IDisposable
             + "new one: both would go along. One for a workspace stays beside one for everything, and holds there.");
         description.ShouldContain("What they want just for now (\"this once\", one answer) is no note and changes none.");
     }
+
+    private static string DescriptionOf(string tool, string parameter) =>
+        typeof(NotesTools).GetMethod(tool)!.GetParameters().Single(p => p.Name == parameter)
+            .GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>().ShouldHaveSingleItem().Description;
+
+    /// <summary>
+    /// Review of #490: a name the user explained was kept for the one project it named, so no other window's brain was given the name; and "the demo
+    /// is tomorrow at ten" read the same on every later day.
+    /// </summary>
+    [Fact]
+    public void The_brain_is_told_that_what_a_name_means_is_for_everything_and_that_a_day_is_kept_as_its_date()
+    {
+        DescriptionOf(nameof(NotesTools.Remember), "workspace").ShouldContain("What a name means (\"… means …\") is one, also when it means a project:");
+        DescriptionOf(nameof(NotesTools.Remember), "note").ShouldContain("A day said from today (\"tomorrow\", \"on Friday\") goes in as its date");
+    }
+
+    /// <summary>
+    /// Review of #490: told to put the other workspace's notes into the message, a brain would have sent "answer in short sentences" to a chat as
+    /// part of its task. Only those that bear on the work go along, as the prompt says.
+    /// </summary>
+    [Fact]
+    public void The_brain_is_told_to_look_up_another_window_s_notes_before_it_hands_work_there() =>
+        DescriptionOf(nameof(NotesTools.ListNotes)).ShouldContain("in a window's chat, with the workspace, before you hand work to a chat of another window: "
+            + "those that bear on it go into the message.");
 }

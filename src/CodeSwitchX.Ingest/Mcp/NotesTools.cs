@@ -39,11 +39,13 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         + "there. What they want just for now (\"this once\", one answer) is no note and changes none. What a tool sets is no note: the model and "
         + "effort of new chats (set_defaults), CodeSwitchX's settings (set_setting). Returns what is kept and for what: say it in a few words.")]
     public Task<string> Remember(
-        [Description("What to keep: \"answer in short sentences\", \"merge without deleting the branch\".")] string note,
+        [Description("What to keep: \"answer in short sentences\", \"merge without deleting the branch\". A day said from today (\"tomorrow\", \"on "
+            + "Friday\") goes in as its date: the note is read on other days.")] string note,
         [Description("The workspace, project or repository it is about, only when it is about one: its name as the user said it, or \"this\" for the window "
             + "of the chat the user is in. It is matched like find_workspace, but with the names of the repositories on the tiles too: do not look it up "
             + "there first. When they named one repository of a workspace, give that and not the workspace: the note then says which it is about. Left "
-            + "out, in a window's chat too: a note about everything.")] string? workspace = null,
+            + "out, in a window's chat too: a note about everything. What a name means (\"… means …\") is one, also when it means a project: the "
+            + "user says the name in every window.")] string? workspace = null,
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var (about, folder) = await AboutAsync(workspace, folderToo: true, cancellationToken).ConfigureAwait(false);
@@ -102,8 +104,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Lists the notes the user told you to keep, oldest first: each with its id, what it is about (a workspace, or everything) and its "
-        + "text. For \"what do you remember?\", \"what did I tell you about …?\", to find the one to forget, and, with the workspace, before you "
-        + "hand work to a chat of another window than yours: its notes go into that message. Asked for them, say them briefly, without the ids; "
+        + "text. For \"what do you remember?\", \"what did I tell you about …?\", to find the one to forget, and in a window's chat, with the workspace, "
+        + "before you hand work to a chat of another window: those that bear on it go into the message. Asked for them, say them briefly, without the ids; "
         + "none means the user told you nothing to keep.")]
     public Task<IReadOnlyList<NoteView>> ListNotes(
         [Description("Only the notes that hold for one workspace, its own and those about everything: its name as the user said it, or \"this\" for "

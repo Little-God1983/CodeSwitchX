@@ -81,4 +81,19 @@ public class BrainPromptNotesTests
         prompt.ShouldContain("the later holds; but a workspace's note holds there over one for everything, and only there.", customMessage: "how the two are read then");
         prompt.ShouldContain("What they want just for now (\"this once\", one answer) is no note and changes none.");
     }
+
+    /// <summary>
+    /// Review of #490: a name the user explained was kept for the one project it named, so only that window's brain was given it, and a brain that
+    /// was given it still handed the tools the name as said.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_a_name_means_is_kept_for_everything_and_the_tools_are_given_what_it_means(bool overview)
+    {
+        var prompt = Prompt(overview);
+
+        prompt.ShouldContain("What a name means is kept for everything: they use the name in every window.");
+        prompt.ShouldContain("Where a note says what a name means, give the tools what it means, not the name.");
+    }
 }
