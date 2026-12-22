@@ -55,6 +55,14 @@ public interface IYardActions
     /// </summary>
     Task<string> StopChatAsync(YardChat chat, CancellationToken ct);
 
+    /// <summary>
+    /// Notes that the user wants to hear when the chat's turn ends (#489): the brain of the Raven chat <paramref name="askedIn"/> names is told
+    /// then what came of it, and tells them. Returns what that brain is told of it now.
+    /// </summary>
+    /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that is
+    /// no Raven chat, for which nothing is noted.</param>
+    Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct);
+
     /// <summary>Changes the defaults; a null leaves that one as it is.</summary>
     Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct);
 

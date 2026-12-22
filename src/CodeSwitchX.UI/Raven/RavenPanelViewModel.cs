@@ -190,6 +190,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     private IChatLedger? BriefedFrom => _brains is null ? null : _ledger;
 
     /// <summary>
+    /// What Raven handed out, or watches for the user, and is to tell once that chat's turn has ended (#489): noted only with a ledger that says
+    /// what came of it (<see cref="BriefedFrom"/>). UI thread.
+    /// </summary>
+    private readonly Missions _missions;
+
+    /// <summary>
     /// Chat 0 is the overview: it has a brain of its own, briefed on every window from the ledger, or without one given each
     /// window's chat by its summary. Otherwise it is told what every chat is.
     /// </summary>
@@ -424,6 +430,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         _dispatcher = dispatcher;
         _time = time;
         _logger = logger;
+        _missions = new Missions(time);
         _gesture = new PushToTalkGesture(time);
         _sounds = sounds;
         _picks = picks ?? new SoundPicks();
@@ -2372,6 +2379,36 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// "Tell me when it is done", asked of the brain (watch_chat, #489): the chat is followed as one it gave a task to is, for the question that
+    /// brain answers in the Raven chat <paramref name="askedIn"/> names. With none, nobody asked to be told. Returns what the brain is told of it
+    /// now. UI thread.
+    /// </summary>
+    /// <param name="askedIn">The key of the Raven chat whose brain asks (<see cref="YardMcp.ChatKey"/>); null for a caller that is no Raven chat.</param>
+    public string Watch(string? askedIn, YardChat chat)
+    {
+        if (BriefedFrom is null || QuestionAskedIn(askedIn) is not { Brain: { } brain } question)
+        {
+            return "Nothing was noted: no question of the user's is being answered here.";
+        }
+
+        var watch = _missions.Note(new Missions.Mission(CallId: null, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, brain, question.Chat, question.Text,
+            Sent: null, _time.GetUtcNow(), Step: 1, question.Aloud, WasWorking: true) { AskedIn = question.AskedIn });
+        question.HandedOut.Add(watch);
+        SayFollowed(watch, question);
+        return $"You are told when the {chat.Title} chat's turn ends.";
+    }
+
+    /// <summary>
+    /// Writes that Raven follows up on the chat (#489), never said: Raven says itself what runs where. A line of the question's, it moves with
+    /// it; null in the turn of a report.
+    /// </summary>
+    private void SayFollowed(Missions.Mission mission, Question? question)
+    {
+        var line = AddEntry(RavenLogKind.Note, $"Following the \"{mission.Title}\" chat: you are told what comes of it.", mission.Chat);
+        question?.Entries.Add(line);
+    }
+
     /// <summary>The tools that show a chat: the user is taken there with the question, whatever else its turn acts on (#289).</summary>
     private static bool Shows(string tool) => tool is "switch_chat" or "back_to_yard" or "open_workspace" or "next_question";
 
@@ -2419,6 +2456,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         }
 
         question.Chat = to;
+        foreach (var mission in question.HandedOut)
+        {
+            mission.Chat = to; // what comes of it is told where its answer is (#489)
+        }
+
         UpdateState(); // the work goes on there now (#182)
         _carried.Remove(current); // moved on: the chat it was in is told nothing of it
         var home = question.AskedIn;
@@ -2596,7 +2638,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         /// <summary>The news whats_new gave in its turn (#243): read once the answer is heard to its end, or written.</summary>
         public List<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)> ToRead { get; } = [];
 
-
+        /// <summary>What its turn handed out, or has Raven watch (#489): told later in the chat its answer is in, wherever that moves.</summary>
+        public List<Missions.Mission> HandedOut { get; } = [];
 
         /// <summary>The news facts that went with it; given once it is sent.</summary>
         public IReadOnlyList<ToldFact> Told { get; set; } = [];

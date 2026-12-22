@@ -387,6 +387,49 @@ public sealed class YardActionToolsTests
         _actions.Calls.ShouldBeEmpty();
     }
 
+    /// <summary>#489: "tell me when it is done", of a chat at work and of one stopped on the user, whose turn is not over either.</summary>
+    [Theory]
+    [InlineData("AAAAAAAA", "Speech gate")]
+    [InlineData("bbbbbbbb", "Raven brain")]
+    public async Task A_chat_whose_turn_is_not_over_is_watched_for_the_Raven_chat_that_asks(string chat, string title)
+    {
+        var said = await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).WatchChat(chat, Ct);
+
+        said.ShouldBe($"{title} is watched.");
+        var watched = _actions.Watched.ShouldNotBeNull();
+        (watched.Chat.Title, watched.AskedIn).ShouldBe((title, FakeYard.DiffusionId.ToString("D")));
+        _actions.Calls.ShouldBe(["watch_chat"]);
+    }
+
+    /// <summary>Its turn is over and a background job goes on (#332): "watch the render" means that one.</summary>
+    [Fact]
+    public async Task A_chat_that_waits_on_a_background_job_is_watched_too()
+    {
+        var index = _yard.Chats.FindIndex(c => c.State == SessionState.Working);
+        _yard.Chats[index] = _yard.Chats[index] with { WaitsOnJobs = true };
+
+        await Tools.WatchChat(_yard.Chats[index].Id, Ct);
+
+        _actions.Watched.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+    }
+
+    [Theory]
+    [InlineData(SessionState.Idle)]
+    [InlineData(SessionState.Starting)]
+    [InlineData(SessionState.Stale)]
+    [InlineData(SessionState.Errored)]
+    [InlineData(SessionState.Ended)]
+    public async Task A_chat_that_is_not_at_work_is_nothing_to_wait_for(SessionState state)
+    {
+        var index = _yard.Chats.FindIndex(c => c.Title == "Installer icons");
+        _yard.Chats[index] = _yard.Chats[index] with { State = state };
+
+        (await Should.ThrowAsync<McpException>(() => Tools.WatchChat("cccccccc", Ct))).Message
+            .ShouldBe("The Installer icons chat is not working on anything now, so there is nothing to wait for.");
+
+        _actions.Calls.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_chat_VS_Code_cannot_close_is_said()
     {
