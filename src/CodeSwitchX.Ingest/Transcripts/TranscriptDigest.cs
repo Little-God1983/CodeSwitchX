@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 
 namespace CodeSwitchX.Ingest.Transcripts;
@@ -501,7 +502,71 @@ public static class TranscriptDigest
         }
     }
 
-    private static string? UserStep(JsonElement root, JsonElement content)
+    private static string? UserStep(JsonElement root, JsonElement content) => WordsOf(root, content) is not { } words ? null : words.Kind switch
+    {
+        WordsKind.CompactSummary => "Earlier, as Claude Code summed it up when it compacted the chat: " + Short(words.Text, MaxStepChars * 3),
+        WordsKind.TaskEnded => "A background task of the chat ended.",
+        WordsKind.Stopped => "The user stopped it.",
+        WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, MaxStepChars) is { } task ? "Asked through Raven or another chat: " + task : null,
+        _ => "User: " + Short(words.Text, MaxStepChars),
+    };
+
+    /// <summary>
+    /// What a user line of a transcript asks of the chat, in words on one line (#483): the user's prompt without what goes along
+    /// with it, or the task another session handed over. Null for a line that asks nothing in words: a slash command, a
+    /// compacted chat's summary, a background task's end, a stop, a sub-agent's hand-back, a picture alone.
+    /// </summary>
+    internal static string? RequestOf(string line)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("content", out var content) || WordsOf(root, content) is not { } words)
+            {
+                return null;
+            }
+
+            return words.Kind switch
+            {
+                WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, int.MaxValue),
+                // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
+                WordsKind.Prompt when !words.Text.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
+                    && !words.Text.StartsWith('<') => TextCut.OneLine(words.Text),
+                _ => null,
+            };
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return null; // not JSON, or a string that is not text (a lone surrogate): as for a step
+        }
+    }
+
+    /// <summary>What the words of a user line are.</summary>
+    private enum WordsKind
+    {
+        /// <summary>The user's prompt.</summary>
+        Prompt,
+
+        /// <summary>A message from another session, in its envelope: how Raven hands a chat its task.</summary>
+        HandedOver,
+
+        /// <summary>The summary Claude Code wrote when it compacted the chat.</summary>
+        CompactSummary,
+
+        /// <summary>A background task of the chat ended.</summary>
+        TaskEnded,
+
+        /// <summary>The user stopped the turn.</summary>
+        Stopped,
+    }
+
+    /// <summary>
+    /// The words of a user line, without what goes along with them, and what they are; null for a line with none, or whose words
+    /// are Claude Code's own (a slash command and its output). A step and a turn's request are both told by it (#483).
+    /// </summary>
+    private static (WordsKind Kind, string Text)? WordsOf(JsonElement root, JsonElement content)
     {
         if (root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True)
         {
@@ -524,7 +589,7 @@ public static class TranscriptDigest
 
         if (root.TryGetProperty("isCompactSummary", out var compacted) && compacted.ValueKind == JsonValueKind.True)
         {
-            return "Earlier, as Claude Code summed it up when it compacted the chat: " + Short(text, MaxStepChars * 3);
+            return (WordsKind.CompactSummary, text);
         }
 
         if (text.StartsWith("<command-", StringComparison.Ordinal) || text.StartsWith("<local-command", StringComparison.Ordinal)
@@ -535,20 +600,15 @@ public static class TranscriptDigest
 
         if (text.StartsWith("<task-notification>", StringComparison.Ordinal))
         {
-            return "A background task of the chat ended.";
+            return (WordsKind.TaskEnded, text);
         }
 
         if (text.StartsWith("[Request interrupted", StringComparison.Ordinal))
         {
-            return "The user stopped it.";
+            return (WordsKind.Stopped, text);
         }
 
-        if (CrossSessionMessage.SenderOf(text) is not null)
-        {
-            return ChatTitle.FromPrompt(text, MaxStepChars) is { } task ? "Asked through Raven or another chat: " + task : null;
-        }
-
-        return "User: " + Short(text, MaxStepChars);
+        return (CrossSessionMessage.SenderOf(text) is not null ? WordsKind.HandedOver : WordsKind.Prompt, text);
     }
 
     private static string? AssistantStep(JsonElement content)

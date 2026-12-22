@@ -144,4 +144,131 @@ public sealed class TranscriptLastReplyTests : IDisposable
         File.WriteAllLines(_path, [ToolUse, ToolResult]);
         TranscriptLastReply.Read(_path).ShouldBeNull();
     }
+
+    // #483: the news teller is given the turn, not the last words of its reply.
+    [Fact]
+    public void A_turn_is_the_prompt_and_the_whole_of_a_short_reply()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the login"), Assistant("Fixed."), Prompt("Now fix\\nthe retry"), Assistant("The retry now backs off.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Now fix the retry", "The retry now backs off.", null));
+    }
+
+    [Theory]
+    [InlineData(851)] // just past whole: the start and the end must not meet in a doubled sentence
+    [InlineData(900)]
+    [InlineData(5000)]
+    public void A_long_reply_is_given_by_its_start_and_its_end_cut_at_words(int length)
+    {
+        var words = new List<string>();
+        for (var used = 0; used <= length; used += 8)
+        {
+            words.Add($"w{words.Count:D6}");
+        }
+
+        var reply = string.Join(' ', words)[..length].TrimEnd();
+        reply = reply.PadRight(length, 'x');
+        File.WriteAllLines(_path, [Prompt("Count"), Assistant(reply)]);
+
+        var turn = TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull();
+
+        var end = turn.End.ShouldNotBeNull();
+        turn.Start.Length.ShouldBeLessThanOrEqualTo(TranscriptLastReply.StartChars + 1);
+        turn.Start.ShouldEndWith("…");
+        end.ShouldStartWith("…");
+        end.Length.ShouldBeLessThanOrEqualTo(TranscriptLastReply.EndChars + 1);
+        var whole = reply.Split(' ');
+        var started = turn.Start[..^1].Split(' ');
+        var ended = end[1..].Split(' ');
+        started.ShouldBe(whole[..started.Length]);
+        ended.ShouldBe(whole[^ended.Length..]);
+        (started.Length + ended.Length).ShouldBeLessThanOrEqualTo(whole.Length, "no word is in both");
+    }
+
+    [Fact]
+    public void A_reply_of_850_characters_is_whole()
+    {
+        var reply = string.Concat(Enumerable.Repeat("abcd ", 170))[..849] + "e";
+        File.WriteAllLines(_path, [Assistant(reply)]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn(null, reply, null), "with no prompt found it is still a turn");
+    }
+
+    [Fact]
+    public void The_prompt_of_a_turn_is_found_past_its_tools_and_subagents()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("I look first."), ToolUse, ToolResult, Assistant("A subagent's words.", sidechain: true),
+            """{"type":"user","isSidechain":true,"message":{"role":"user","content":"A subagent's task"}}""", Assistant("The retry now backs off."), ToolUse, ToolResult]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "The retry now backs off.", null));
+    }
+
+    [Fact]
+    public void A_turn_answered_before_a_keep_alive_ping_is_the_last_one()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("The retry now backs off."),
+            Prompt("""<cross-session-message from=\"uds:x\" from-name=\"keepwarm-3f\">Keep-alive from CodeSwitchX: reply with only ok.</cross-session-message>"""),
+            Assistant("ok")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "The retry now backs off.", null));
+    }
+
+    /// <summary>An older prompt never stands for one with no words to give.</summary>
+    [Theory]
+    [InlineData("""{"type":"user","message":{"role":"user","content":"<command-name>/review</command-name>"}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":"<local-command-stdout>done</local-command-stdout>"}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":"<task-notification>build ended</task-notification>"}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":"Another Claude session sent a message:\n<agent-message from=\"helper\">Here is what I found.</agent-message>"}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":"<agent-message from=\"helper\">Here is what I found.</agent-message>"}}""")]
+    [InlineData("""{"type":"user","isMeta":true,"message":{"role":"user","content":"Go on where you stopped."}}""")]
+    [InlineData("""{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued."}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}}""")]
+    public void A_prompt_that_is_no_request_in_words_gives_none(string prompt)
+    {
+        File.WriteAllLines(_path, [Prompt("An older request"), Assistant("Done."), prompt, Assistant("Two findings.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn(null, "Two findings.", null));
+    }
+
+    [Fact]
+    public void A_task_from_another_session_is_given_without_its_wrapping()
+    {
+        File.WriteAllLines(_path, [
+            Prompt("""Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests\n</cross-session-message>"""),
+            Assistant("All green.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Run the tests", "All green.", null));
+    }
+
+    [Fact]
+    public void A_prompt_is_given_without_the_reminder_and_the_open_file_before_it()
+    {
+        File.WriteAllLines(_path, [
+            """{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<ide_opened_file>src/App.cs</ide_opened_file>"},{"type":"text","text":"Fix the retry"}]}}""",
+            Assistant("Fixed.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "Fixed.", null));
+    }
+
+    [Fact]
+    public void A_long_prompt_is_cut_at_a_word()
+    {
+        var prompt = string.Join(' ', Enumerable.Repeat("retry", 50));
+        File.WriteAllLines(_path, [Prompt(prompt), Assistant("Fixed.")]);
+
+        var asked = TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull().Asked.ShouldNotBeNull();
+
+        asked.ShouldBe(string.Join(' ', Enumerable.Repeat("retry", 33)) + "…", "33 words are 197 characters, a 34th would pass 200");
+    }
+
+    [Fact]
+    public void No_file_and_no_reply_are_no_turn()
+    {
+        TranscriptLastReply.ReadTurn(_path).ShouldBeNull();
+        TranscriptLastReply.ReadTurn(null).ShouldBeNull();
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), ToolUse, ToolResult]);
+        TranscriptLastReply.ReadTurn(_path).ShouldBeNull();
+        File.WriteAllLines(_path, [Prompt("Compare them"), Assistant("| a | b |\\n|---|---|\\n| 1 | 2 |")]);
+        TranscriptLastReply.ReadTurn(_path).ShouldBeNull("a table alone is no prose");
+    }
 }
