@@ -1,0 +1,483 @@
+using System.Text;
+using CodeSwitchX.Conductor;
+using CodeSwitchX.Core;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
+using Microsoft.Extensions.Logging;
+
+namespace CodeSwitchX.UI.Raven;
+
+/// <summary>
+/// The chat ledger (#486), made as the turns end: the teller is asked once what came of a turn, for every chat the Yard shows, also in
+/// windows the user is not looking at, so the entry is there before anyone tells of the chat. Kept in memory and saved. Thread-safe:
+/// the bus raises changes on any thread, the panel asks from the UI thread.
+/// </summary>
+/// <remarks>
+/// One question to the teller at a time, which takes no more anyway; the turns that end close together share it. A turn the teller
+/// has no words for (it failed, or Raven stopped the turn) gets its entry all the same, without an outcome.
+/// </remarks>
+public sealed class ChatLedger : IChatLedger, IDisposable
+{
+    /// <summary>
+    /// The key of the ledger's teller among the app's brains: one of its own, as the news teller still words remarks and long
+    /// commands, and neither is to wait for the other.
+    /// </summary>
+    public const string BrainKey = "raven-ledger";
+
+    /// <summary>Turns that end within this share a question: a restart or a usage limit ends several chats' at once.</summary>
+    internal static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The most turns in one question.</summary>
+    internal const int MostPerQuestion = 5;
+
+    /// <summary>How often a transcript that has no reply of the turn yet is read, <see cref="ReadAgainAfter"/> apart; then what it has is taken.</summary>
+    internal const int Reads = 4;
+
+    internal static readonly TimeSpan ReadAgainAfter = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long the teller may take for a question: a turn it has not answered by then has no outcome.</summary>
+    internal static readonly TimeSpan TellerLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long an entry is stored.</summary>
+    internal static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
+
+    private readonly IConductorBrain _teller;
+    private readonly IChatLedgerStore _store;
+    private readonly TimeProvider _time;
+    private readonly Func<string?, LastTurn?> _lastTurn;
+    private readonly Func<string, bool> _stoppedOnPurpose;
+    private readonly ILogger<ChatLedger> _logger;
+    private readonly IDisposable _subscription;
+
+    /// <summary>Cancelled when the app closes. Not disposed: it has no timer, and the work under way may still ask for its token.</summary>
+    private readonly CancellationTokenSource _stop = new();
+
+    /// <summary>A turn is noted with the engine's lock held around this one: nothing is called under it.</summary>
+    private readonly Lock _lock = new();
+
+    /// <summary>Each chat's entry. Under <see cref="_lock"/>, as everything below.</summary>
+    private readonly Dictionary<string, ChatLedgerEntry> _entries = new(StringComparer.Ordinal);
+
+    /// <summary>Each chat's latest turn whose entry is still to be made, or being made.</summary>
+    private readonly Dictionary<string, Job> _pending = new(StringComparer.Ordinal);
+
+    /// <summary>The turns not taken up yet, in the order they ended.</summary>
+    private readonly List<Job> _jobs = [];
+
+    /// <summary><see cref="WorkAsync"/> runs.</summary>
+    private bool _working;
+
+    private bool _disposed;
+
+    /// <param name="teller">A teller of the ledger's own (<see cref="BrainRole.Teller"/>, <see cref="BrainKey"/>).</param>
+    /// <param name="lastTurn">A chat's last turn from its transcript path (<see cref="TranscriptLastReply.ReadTurn"/>); called on a pool thread.</param>
+    /// <param name="stoppedOnPurpose">Whether the chat's turn was just stopped by Raven (<c>TurnStops.StoppedLately</c>): its last words are mid-work.</param>
+    public ChatLedger(IEventBus bus, IConductorBrain teller, IChatLedgerStore store, TimeProvider time, Func<string?, LastTurn?> lastTurn,
+        Func<string, bool> stoppedOnPurpose, ILogger<ChatLedger> logger)
+    {
+        _teller = teller;
+        _store = store;
+        _time = time;
+        _lastTurn = lastTurn;
+        _stoppedOnPurpose = stoppedOnPurpose;
+        _logger = logger;
+        _subscription = bus.Subscribe<SessionChanged>(Note);
+        _ = Task.Run(LoadAsync); // not on the thread the app starts on: SQLite reads on its caller's
+    }
+
+    public event Action<ChatLedgerEntry>? Changed;
+
+    public ChatLedgerEntry? Of(string sessionId)
+    {
+        lock (_lock)
+        {
+            return _entries.GetValueOrDefault(sessionId);
+        }
+    }
+
+    public IReadOnlyList<ChatLedgerEntry> Entries
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _entries.Values.OrderByDescending(e => e.At)];
+            }
+        }
+    }
+
+    public Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct)
+    {
+        Task<ChatLedgerEntry?> made;
+        lock (_lock)
+        {
+            if (_entries.TryGetValue(sessionId, out var entry) && entry.At == turnEndedAt)
+            {
+                return Task.FromResult<ChatLedgerEntry?>(entry);
+            }
+
+            if (!_pending.TryGetValue(sessionId, out var job) || job.At != turnEndedAt)
+            {
+                return Task.FromResult<ChatLedgerEntry?>(null); // a later turn took its place, or it ended before the ledger was made
+            }
+
+            made = job.Done.Task;
+        }
+
+        return made.WaitAsync(ct); // whoever stops waiting stops only that: the entry is made all the same
+    }
+
+    /// <summary>The entries saved before, without those kept long enough. Never faults: a ledger that cannot be read begins empty.</summary>
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await _store.PruneAsync(_time.GetUtcNow() - KeptFor, _stop.Token).ConfigureAwait(false);
+            foreach (var entry in await _store.LoadAsync(_stop.Token).ConfigureAwait(false))
+            {
+                lock (_lock)
+                {
+                    if (_entries.TryGetValue(entry.SessionId, out var known) && known.At >= entry.At)
+                    {
+                        continue; // made while this was read
+                    }
+
+                    _entries[entry.SessionId] = entry;
+                }
+
+                Raise(entry);
+            }
+        }
+        catch (Exception) when (_stop.IsCancellationRequested)
+        {
+            // The app closes.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading the chat ledger failed: what the chats did before is not known");
+        }
+    }
+
+    /// <summary>
+    /// Notes a turn that ended, as the news has it (<see cref="ChatNews.KindOf"/>): not a keep-alive ping's. Nor one of a chat on no
+    /// workspace: it is on no tile and its news is told nowhere, and Raven's own conversations are such chats. Runs while the engine
+    /// holds its lock: it only notes the turn and starts the wait.
+    /// </summary>
+    private void Note(SessionChanged change)
+    {
+        var ended = ChatNews.KindOf(change);
+        if (ended is not (ChatNewsKind.Finished or ChatNewsKind.Failed) || change.Current.WorkspaceId is null)
+        {
+            return;
+        }
+
+        // Asked now: the chat's next turn takes the mark back.
+        var kind = _stoppedOnPurpose(change.Current.SessionId) ? LedgerKind.Stopped : ended == ChatNewsKind.Failed ? LedgerKind.Failed : LedgerKind.Finished;
+        var job = new Job(change.Current, kind);
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _pending[job.Chat.SessionId] = job;
+            _jobs.Add(job);
+            if (_working)
+            {
+                return;
+            }
+
+            _working = true;
+        }
+
+        _ = WorkAsync(); // up to its first wait, it runs here
+    }
+
+    /// <summary>Makes the entries of the turns noted, one question's after the other's, until none is left. Never faults.</summary>
+    private async Task WorkAsync()
+    {
+        while (true)
+        {
+            List<Job> jobs = [];
+            try
+            {
+                await Task.Delay(Settle, _time, _stop.Token).ConfigureAwait(false);
+                jobs = Take();
+                await MakeAsync(jobs).ConfigureAwait(false);
+            }
+            catch (Exception) when (_stop.IsCancellationRequested)
+            {
+                return; // the app closes
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Making {Count} entries of the chat ledger failed", jobs.Count);
+            }
+            finally
+            {
+                foreach (var job in jobs)
+                {
+                    End(job, null); // one whose entry was made has ended with it
+                }
+            }
+
+            lock (_lock)
+            {
+                if (_jobs.Count == 0)
+                {
+                    _working = false;
+                    break;
+                }
+            }
+        }
+
+        _teller.Rest();
+    }
+
+    /// <summary>
+    /// The turns for the next question, the oldest first. One whose chat has ended a later turn since gets no entry: its reply is no
+    /// longer the last in the transcript.
+    /// </summary>
+    private List<Job> Take()
+    {
+        lock (_lock)
+        {
+            foreach (var old in _jobs.Where(j => _pending.GetValueOrDefault(j.Chat.SessionId) != j).ToList())
+            {
+                _jobs.Remove(old);
+                old.Done.TrySetResult(null);
+            }
+
+            var taken = _jobs.Take(MostPerQuestion).ToList();
+            _jobs.RemoveRange(0, taken.Count);
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Reads the turns, has the teller say what came of them, keeps their entries, and gives them to whoever waits for the turns: all
+    /// at once, so a telling of several of the chats does not stop between them for a save.
+    /// </summary>
+    private async Task MakeAsync(List<Job> jobs)
+    {
+        var turns = await Task.WhenAll(jobs.Select(ReadAsync)).ConfigureAwait(false);
+        var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is not null).ToList();
+        var said = worded.Count == 0 ? []
+            : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))]).ConfigureAwait(false);
+        var made = new List<(Job Job, ChatLedgerEntry Entry)>();
+        for (var i = 0; i < jobs.Count; i++)
+        {
+            var (outcome, ask) = worded.IndexOf(i) is var at and >= 0 ? said[at] : default;
+            var entry = new ChatLedgerEntry(jobs[i].Chat.SessionId, jobs[i].Chat.WorkspaceId, jobs[i].Kind, jobs[i].At,
+                Plain(turns[i]?.Asked), Plain(outcome), Plain(ask));
+            if (await KeepAsync(entry).ConfigureAwait(false))
+            {
+                made.Add((jobs[i], entry));
+            }
+        }
+
+        foreach (var (job, entry) in made)
+        {
+            End(job, entry);
+            Raise(entry);
+        }
+    }
+
+    /// <summary>
+    /// The chat's last turn from its transcript, read off the caller's thread; null when there is none, or it could not be read. A
+    /// transcript with no reply since the chat's prompt is read again a few times: Claude Code may still be writing it, and the last
+    /// reply it has, if any, is of the turn before.
+    /// </summary>
+    private async Task<LastTurn?> ReadAsync(Job job)
+    {
+        for (var read = 1; ; read++)
+        {
+            LastTurn? turn = null;
+            try
+            {
+                turn = await Task.Run(() => _lastTurn(job.Chat.TranscriptPath), _stop.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Reading the last turn of chat {Id} failed", job.Chat.SessionId);
+            }
+
+            var behind = job.Chat.TurnStartedAt is { } began && (turn is null || turn.At < began);
+            if (!behind || read == Reads)
+            {
+                return turn;
+            }
+
+            await Task.Delay(ReadAgainAfter, _time, _stop.Token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// What the teller says came of each turn, and what it asks of the user, in their order; neither for one it gave no line, as when it
+    /// failed or ran out of time. Its lines go to the turns by number, or, when it numbered none, in order, as the news's do (#303).
+    /// </summary>
+    private async Task<(string? Outcome, string? Ask)[]> AskAsync(IReadOnlyList<(string What, LastTurn Turn)> turns)
+    {
+        var asked = _time.GetTimestamp();
+        var reply = new StringBuilder();
+        var cut = false;
+        using var limit = new CancellationTokenSource(TellerLimit, _time);
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, limit.Token);
+        try
+        {
+            await foreach (var e in _teller.AskAsync(RavenPanelViewModel.SummaryPrompt("Turns ended", turns), both.Token).ConfigureAwait(false))
+            {
+                switch (e)
+                {
+                    case BrainText { Delta: var piece }:
+                        reply.Append(piece);
+                        break;
+                    case BrainNotice or BrainFailed:
+                        _logger.LogWarning("The chat ledger's teller: {What}", e);
+                        cut |= e is BrainFailed or BrainNotice { Warning: true };
+                        break;
+                }
+            }
+        }
+        catch (Exception ex) when (!_stop.IsCancellationRequested)
+        {
+            cut = true;
+            if (limit.IsCancellationRequested)
+            {
+                _logger.LogWarning("The chat ledger's teller took longer than {Seconds:0} seconds and was given up", TellerLimit.TotalSeconds);
+            }
+            else
+            {
+                _logger.LogWarning(ex, "The chat ledger's teller failed");
+            }
+        }
+
+        var said = new (string? Outcome, string? Ask)[turns.Count];
+        var loose = new List<(string? Outcome, string? Ask)>(); // the lines with no number: theirs in order only if none had one
+        var numbered = false;
+        var lines = reply.ToString().Split('\n');
+        foreach (var line in cut ? lines[..^1] : lines) // the last line, when a failure cut it off, may be half a headline
+        {
+            var (number, outcome, ask) = RavenPanelViewModel.SummedParts(line);
+            var empty = outcome.Length + ask.Length == 0;
+            if (number is { } n && n >= 1 && n <= said.Length)
+            {
+                numbered = true;
+                if (!empty && said[n - 1].Outcome is null)
+                {
+                    said[n - 1] = (outcome, ask);
+                }
+            }
+            else if (number is null && !empty)
+            {
+                loose.Add((outcome, ask));
+            }
+        }
+
+        if (!numbered)
+        {
+            loose.Take(said.Length).ToList().CopyTo(said);
+        }
+
+        _logger.LogInformation("The chat ledger's teller worded {Said} of {Count} turns in {Ms:0} ms", said.Count(s => s.Outcome is not null), turns.Count,
+            _time.GetElapsedTime(asked).TotalMilliseconds);
+        return said;
+    }
+
+    /// <summary>
+    /// The text on one line, with no square bracket: the entries are to go into a bracketed block of what a brain is told, which a
+    /// chat's words must not be able to close. Null for nothing.
+    /// </summary>
+    private static string? Plain(string? text) => TextCut.OneLine(text) is { Length: > 0 } line ? line.Replace('[', '(').Replace(']', ')') : null;
+
+    /// <summary>
+    /// The entry is its chat's now, and saved; one that cannot be saved is kept until the app closes. False when the chat has the entry
+    /// of a later turn already: this one is dropped, and its turn has none.
+    /// </summary>
+    private async Task<bool> KeepAsync(ChatLedgerEntry entry)
+    {
+        lock (_lock)
+        {
+            if (_entries.TryGetValue(entry.SessionId, out var known) && known.At > entry.At)
+            {
+                return false;
+            }
+
+            _entries[entry.SessionId] = entry;
+        }
+
+        try
+        {
+            await _store.SaveAsync(entry, _stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!_stop.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Saving the ledger entry of chat {Id} failed; it is kept until the app closes", entry.SessionId);
+        }
+
+        return true;
+    }
+
+    /// <summary>The turn has its entry, or gets none: whoever waits for it goes on.</summary>
+    private void End(Job job, ChatLedgerEntry? entry)
+    {
+        lock (_lock)
+        {
+            if (_pending.GetValueOrDefault(job.Chat.SessionId) == job)
+            {
+                _pending.Remove(job.Chat.SessionId);
+            }
+        }
+
+        job.Done.TrySetResult(entry);
+    }
+
+    /// <summary>Raises <see cref="Changed"/>, outside the lock; a listener that fails does not cost the entries after it.</summary>
+    private void Raise(ChatLedgerEntry entry)
+    {
+        try
+        {
+            Changed?.Invoke(entry);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Showing the ledger entry of chat {Id} failed", entry.SessionId);
+        }
+    }
+
+    public void Dispose()
+    {
+        _subscription.Dispose();
+        List<Job> open;
+        lock (_lock)
+        {
+            _disposed = true;
+            open = [.. _pending.Values, .. _jobs];
+            _pending.Clear();
+            _jobs.Clear();
+        }
+
+        _stop.Cancel();
+        foreach (var job in open)
+        {
+            job.Done.TrySetResult(null);
+        }
+    }
+
+    /// <summary>A turn that ended, until its entry is made. It is known by when it ended, as the news of it is.</summary>
+    private sealed class Job(SessionSnapshot chat, LedgerKind kind)
+    {
+        public SessionSnapshot Chat { get; } = chat;
+
+        public LedgerKind Kind { get; } = kind;
+
+        public DateTimeOffset At => Chat.StateSince;
+
+        /// <summary>The entry, null for a turn that gets none. What waits for it goes on elsewhere: it may be set under a lock.</summary>
+        public TaskCompletionSource<ChatLedgerEntry?> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}

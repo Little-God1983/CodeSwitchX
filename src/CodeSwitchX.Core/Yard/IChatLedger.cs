@@ -38,7 +38,7 @@ public interface IChatLedger
 
     /// <summary>
     /// The entry of the turn that ended then. Waits while it is being made. Null when nothing is known of that turn (the ledger
-    /// was made after it), or a later turn of the chat has ended since. Never throws but for cancellation.
+    /// was made after it), or a later turn of the chat has taken its place. Never throws but for cancellation.
     /// </summary>
     Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct);
 

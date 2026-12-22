@@ -1,0 +1,637 @@
+using CodeSwitchX.Conductor;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
+using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CodeSwitchX.UI.Tests.Raven;
+
+/// <summary>#486: what a chat's turn came to, asked of the teller once, as the turn ends.</summary>
+public sealed class ChatLedgerTests : IDisposable
+{
+    private static readonly Guid Window = Guid.NewGuid();
+
+    private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+    private readonly FakeBrain _teller = new() { Answer = q => [new BrainText(Lines(q))] };
+    private readonly FakeLedgerStore _store = new();
+    private readonly ListLogger<ChatLedger> _log = new();
+    private readonly List<ChatLedgerEntry> _changed = [];
+
+    /// <summary>What a chat's transcript has as its last turn, by the chat's id; each read is one call.</summary>
+    private Func<string, LastTurn?> _turn = id => new LastTurn($"do {id}", $"Did {id}.", null);
+
+    private int _reads;
+    private ChatLedger? _ledger;
+
+    public void Dispose() => _ledger?.Dispose();
+
+    private ChatLedger Ledger(Func<string, bool>? stoppedOnPurpose = null)
+    {
+        _ledger = new ChatLedger(_bus, _teller, _store, _time, path =>
+        {
+            Interlocked.Increment(ref _reads);
+            return _turn(path![..^".jsonl".Length]);
+        }, stoppedOnPurpose ?? (_ => false), _log);
+        _ledger.Changed += entry =>
+        {
+            lock (_changed)
+            {
+                _changed.Add(entry);
+            }
+        };
+        return _ledger;
+    }
+
+    private List<ChatLedgerEntry> Changed()
+    {
+        lock (_changed)
+        {
+            return [.. _changed];
+        }
+    }
+
+    /// <summary>A line for each turn of the question: "3. outcome 3 | it asks about 3".</summary>
+    private static string Lines(string question) =>
+        string.Join('\n', Enumerable.Range(1, question.Split('\n').Count(l => l.Contains(". Asked: \""))).Select(n => $"{n}. outcome {n} | it asks about {n}"));
+
+    private void Publish(string id, SessionState from, SessionState to, Func<SessionSnapshot, SessionSnapshot>? also = null)
+    {
+        SessionSnapshot Now(SessionState state) => (also ?? (s => s))(ChatNewsTests.Chat(id, state, _time.GetUtcNow()) with { WorkspaceId = Window });
+        _bus.Publish(new SessionChanged(Now(from), Now(to)));
+    }
+
+    /// <summary>The chat's turn ends now, a second after whatever was before. When it did.</summary>
+    private DateTimeOffset Ends(string id, SessionState to = SessionState.Idle, Func<SessionSnapshot, SessionSnapshot>? also = null)
+    {
+        _time.Advance(TimeSpan.FromMilliseconds(1)); // two turns of a chat never end at one time
+        Publish(id, SessionState.Working, to, also);
+        return _time.GetUtcNow();
+    }
+
+    private static async Task Until(Func<bool> condition, string what = "the condition never came true")
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            DateTime.UtcNow.ShouldBeLessThan(deadline, what);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Time goes by in small steps until it is so: each wait of the ledger's begins once what is before it is done.</summary>
+    private Task PassUntil(Func<bool> condition) => Until(() =>
+    {
+        if (condition())
+        {
+            return true;
+        }
+
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        return false;
+    });
+
+    /// <summary>The entry of the turn that ended then, once the ledger's waits have passed.</summary>
+    private async Task<ChatLedgerEntry?> EntryAsync(string id, DateTimeOffset at)
+    {
+        var entry = _ledger!.EntryAsync(id, at, TestContext.Current.CancellationToken);
+        await PassUntil(() => entry.IsCompleted);
+        return await entry;
+    }
+
+    [Fact]
+    public async Task A_turn_that_ends_gets_an_entry_saved_and_announced_once()
+    {
+        _teller.Answer = _ => [new BrainText("1. the retry backs off and the "), new BrainText("tests pass | it asks whether to merge PR 12")];
+        _turn = _ => new LastTurn("add a retry to the upload", "It backs off now. Shall I merge PR 12?", null);
+        var ledger = Ledger();
+
+        var at = Ends("a");
+        var entry = await EntryAsync("a", at);
+
+        entry.ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, "add a retry to the upload", "the retry backs off and the tests pass", "it asks whether to merge PR 12"));
+        entry!.Said.ShouldBe("the retry backs off and the tests pass; it asks whether to merge PR 12");
+        var question = _teller.Asked.ShouldHaveSingleItem();
+        question.ShouldStartWith("Turns ended: say what came of the turn each chat below just ended, ");
+        question.ShouldEndWith("\n1. finished. Asked: \"add a retry to the upload\". Its whole reply: \"It backs off now. Shall I merge PR 12?\"");
+        ledger.Of("a").ShouldBe(entry);
+        ledger.Entries.ShouldBe([entry]);
+        _store.Saved.ShouldBe([entry]);
+        await Until(() => _teller.Rests == 1, "no turn is left: the teller's process is not kept");
+        Changed().ShouldBe([entry]);
+        _reads.ShouldBe(1);
+    }
+
+    /// <summary>The engine publishes with its lock held: what the ledger does there is no more than noting the turn.</summary>
+    [Fact]
+    public async Task A_turn_that_ends_is_only_noted_until_a_moment_has_passed()
+    {
+        Ledger();
+
+        Ends("a");
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        _reads.ShouldBe(0);
+        _teller.Asked.ShouldBeEmpty();
+        _time.Advance(ChatLedger.Settle - TimeSpan.FromMilliseconds(1));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        _reads.ShouldBe(0, "another chat's turn may end with it");
+    }
+
+    [Fact]
+    public async Task What_ends_no_turn_of_a_chat_on_the_Yard_gets_no_entry()
+    {
+        var ledger = Ledger();
+
+        Ends("ping", also: s => s with { KeepAliveTurn = true });
+        Publish("begins", SessionState.Idle, SessionState.Working);
+        Publish("asks", SessionState.Working, SessionState.Waiting);
+        Publish("closed", SessionState.Working, SessionState.Ended);
+        Publish("silent", SessionState.Working, SessionState.Idle, s => s with { Title = null });
+        Ends("loose", also: s => s with { WorkspaceId = null }); // on no tile: a terminal's, or Raven's own conversation
+        var at = Ends("a");
+        await EntryAsync("a", at);
+
+        ledger.Entries.Select(e => e.SessionId).ShouldBe(["a"]);
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("exactly 1 line,");
+    }
+
+    [Fact]
+    public async Task A_turn_that_failed_and_a_chat_whose_claude_went_get_an_entry_that_says_so()
+    {
+        Ledger();
+
+        var limit = Ends("a", also: s => s with { TurnFailed = true });
+        var gone = Ends("b", SessionState.Errored);
+
+        (await EntryAsync("a", limit)).ShouldNotBeNull().Kind.ShouldBe(LedgerKind.Failed);
+        (await EntryAsync("b", gone)).ShouldNotBeNull().Kind.ShouldBe(LedgerKind.Failed);
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("\n1. failed. Asked: \"do a\".");
+    }
+
+    [Fact]
+    public async Task Turns_that_end_close_together_share_a_question_and_each_gets_its_own_line()
+    {
+        _teller.Answer = _ => [new BrainText("2. the docs are written\n1. the build is green | it asks whether to publish")];
+        Ledger();
+
+        var a = Ends("a");
+        _time.Advance(ChatLedger.Settle / 2);
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, a, "do a", "the build is green", "it asks whether to publish"));
+        (await EntryAsync("b", b)).ShouldBe(new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, "do b", "the docs are written", null));
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("exactly 2 lines,");
+        _ledger!.Entries.Select(e => e.SessionId).ShouldBe(["b", "a"], "the newest first");
+    }
+
+    [Fact]
+    public async Task Seven_turns_at_once_are_two_questions_the_oldest_first()
+    {
+        Ledger();
+
+        var ends = Enumerable.Range(1, 7).Select(n => (Id: $"c{n}", At: Ends($"c{n}"))).ToList();
+        foreach (var (id, at) in ends)
+        {
+            (await EntryAsync(id, at)).ShouldNotBeNull().Outcome.ShouldNotBeNull();
+        }
+
+        _teller.Asked.Count.ShouldBe(2);
+        _teller.Asked[0].ShouldContain("exactly 5 lines,");
+        _teller.Asked[0].ShouldContain("\n1. finished. Asked: \"do c1\".");
+        _teller.Asked[1].ShouldContain("exactly 2 lines,");
+        _teller.Asked[1].ShouldContain("\n2. finished. Asked: \"do c7\".");
+        _store.Saved.Count.ShouldBe(7);
+        await Until(() => _teller.Rests == 1, "once, after the last question");
+    }
+
+    [Fact]
+    public async Task A_turn_that_ends_while_the_teller_is_asked_gets_the_next_question()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        Ledger();
+        var a = Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        var b = Ends("b");
+        _teller.Gate.SetResult();
+
+        (await EntryAsync("a", a)).ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+        (await EntryAsync("b", b)).ShouldNotBeNull().Asked.ShouldBe("do b");
+        _teller.Asked.Count.ShouldBe(2);
+    }
+
+    /// <summary>The lines before a failure count; the one it cut off may be half a headline.</summary>
+    [Fact]
+    public async Task A_teller_that_fails_midway_leaves_the_turns_it_did_not_answer_without_an_outcome()
+    {
+        _teller.Answer = _ => [new BrainText("1. the build is green\n2. the docs are"), new BrainFailed("It stopped.")];
+        Ledger();
+
+        var a = Ends("a");
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldNotBeNull().Outcome.ShouldBe("the build is green");
+        (await EntryAsync("b", b)).ShouldBe(new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, "do b", null, null));
+        _store.Saved.Count.ShouldBe(2);
+        _log.Entries.ShouldContain(e => e.Level == LogLevel.Warning);
+    }
+
+    private sealed class ThrowingBrain : IConductorBrain
+    {
+        public IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct) => throw new InvalidOperationException("broken");
+
+        public void WarmUp()
+        {
+        }
+
+        public void Rest()
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_teller_that_cannot_be_asked_costs_the_outcome_not_the_entries()
+    {
+        _teller.FailsBeforeSent = true;
+        Ledger();
+        var a = Ends("a");
+        (await EntryAsync("a", a)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, a, "do a", null, null));
+        _ledger!.Dispose();
+
+        _ledger = new ChatLedger(_bus, new ThrowingBrain(), _store, _time, _ => new LastTurn("do b", "Did b.", null), _ => false, _log);
+        var b = Ends("b");
+        (await EntryAsync("b", b)).ShouldBe(new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, "do b", null, null));
+        var c = Ends("c");
+        (await EntryAsync("c", c)).ShouldNotBeNull("the ledger goes on after it");
+    }
+
+    [Fact]
+    public async Task A_teller_that_hangs_is_given_up_and_the_next_turn_is_asked_about()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        Ledger();
+        var a = Ends("a");
+        var entry = _ledger!.EntryAsync("a", a, TestContext.Current.CancellationToken);
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        _time.Advance(ChatLedger.TellerLimit - TimeSpan.FromSeconds(1));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        entry.IsCompleted.ShouldBeFalse();
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        (await entry.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken))
+            .ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, a, "do a", null, null));
+        _teller.Gate = null;
+        var b = Ends("b");
+        (await EntryAsync("b", b)).ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+    }
+
+    [Theory]
+    [InlineData("the build is green\nthe docs are written", "the build is green", "the docs are written")] // no numbers: in order
+    [InlineData("Sure, here they are.\n1. the build is green\n2. the docs are written", "the build is green", "the docs are written")]
+    [InlineData("the build is green", "the build is green", null)] // a line for one of two
+    [InlineData("2. the docs are written", null, "the docs are written")]
+    [InlineData("1. the build is green\n1. the docs are written\n7. nothing", "the build is green", null)]
+    [InlineData("1.\n1. the build is green\n2. ", "the build is green", null)]
+    [InlineData("", null, null)]
+    public async Task The_teller_s_lines_go_to_the_turns_as_the_news_s_do(string answer, string? first, string? second)
+    {
+        _teller.Answer = _ => [new BrainText(answer)];
+        Ledger();
+
+        var a = Ends("a");
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldNotBeNull().Outcome.ShouldBe(first);
+        var other = (await EntryAsync("b", b)).ShouldNotBeNull();
+        other.Outcome.ShouldBe(second);
+        other.Asked.ShouldBe("do b", "what it was asked is known without the teller");
+    }
+
+    /// <summary>The Stop hook may come before Claude Code has written the turn's reply: the last one there is of the turn before.</summary>
+    [Fact]
+    public async Task A_transcript_without_the_turn_s_reply_yet_is_read_again()
+    {
+        var began = _time.GetUtcNow();
+        var before = new LastTurn("write the docs", "The docs are written.", null, began.AddMinutes(-5));
+        _turn = _ => Volatile.Read(ref _reads) switch
+        {
+            1 => before,
+            2 => null, // as in a chat's first turn: no reply at all
+            _ => new LastTurn("fix the retry", "The retry backs off.", null, began.AddSeconds(30)),
+        };
+        Ledger();
+        _time.Advance(TimeSpan.FromSeconds(40));
+
+        var at = Ends("a", also: s => s with { TurnStartedAt = began });
+
+        (await EntryAsync("a", at)).ShouldNotBeNull().Asked.ShouldBe("fix the retry");
+        _reads.ShouldBe(3);
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("\"The retry backs off.\"");
+    }
+
+    [Fact]
+    public async Task After_four_reads_the_last_turn_there_is_taken_as_it_is()
+    {
+        var began = _time.GetUtcNow();
+        _turn = _ => new LastTurn("write the docs", "The docs are written.", null, began.AddMinutes(-5));
+        Ledger();
+
+        var at = Ends("a", also: s => s with { TurnStartedAt = began });
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => Volatile.Read(ref _reads) == 1);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        _reads.ShouldBe(1, "the second read is half a second later");
+
+        (await EntryAsync("a", at)).ShouldNotBeNull().Asked.ShouldBe("write the docs");
+        _reads.ShouldBe(ChatLedger.Reads);
+    }
+
+    [Fact]
+    public async Task A_turn_with_no_reply_to_find_gets_an_entry_without_asking_the_teller()
+    {
+        _turn = id => id == "a" ? null : throw new InvalidOperationException("unreadable");
+        Ledger();
+
+        var a = Ends("a");
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, a, null, null, null));
+        (await EntryAsync("b", b)).ShouldBe(new ChatLedgerEntry("b", Window, LedgerKind.Finished, b, null, null, null));
+        _teller.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_turn_Raven_stopped_gets_an_entry_that_says_so_without_asking_the_teller()
+    {
+        var stopped = true;
+        Ledger(id => id == "a" && stopped);
+
+        var a = Ends("a");
+        stopped = false; // the chat's next turn takes the mark back; this one's end keeps it
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Stopped, a, "do a", null, null));
+        (await EntryAsync("b", b)).ShouldNotBeNull().Kind.ShouldBe(LedgerKind.Finished);
+        _teller.Asked.ShouldHaveSingleItem().ShouldNotContain("do a");
+    }
+
+    [Fact]
+    public async Task Whoever_stops_waiting_for_an_entry_does_not_stop_it()
+    {
+        var ledger = Ledger();
+        var at = Ends("a");
+        using var telling = new CancellationTokenSource();
+        var waits = ledger.EntryAsync("a", at, telling.Token);
+        var other = ledger.EntryAsync("a", at, TestContext.Current.CancellationToken);
+
+        await telling.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(waits);
+        await PassUntil(() => other.IsCompleted);
+        (await other).ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+    }
+
+    [Fact]
+    public async Task Nothing_is_known_of_another_chat_nor_of_a_turn_from_before_the_ledger()
+    {
+        var ledger = Ledger();
+        var at = Ends("a");
+        var ct = TestContext.Current.CancellationToken;
+
+        ledger.EntryAsync("b", at, ct).IsCompleted.ShouldBeTrue("nothing is waited for");
+        (await ledger.EntryAsync("b", at, ct)).ShouldBeNull();
+        (await ledger.EntryAsync("a", at.AddMinutes(-5), ct)).ShouldBeNull();
+        (await ledger.EntryAsync("a", at.AddMinutes(5), ct)).ShouldBeNull();
+        ledger.Of("b").ShouldBeNull();
+    }
+
+    /// <summary>The first turn's reply is no longer the last in the transcript: it is not asked about, and its waiter is not given the second's.</summary>
+    [Fact]
+    public async Task A_chat_s_second_turn_before_the_first_was_taken_up_leaves_the_first_without_an_entry()
+    {
+        var ledger = Ledger();
+        var first = Ends("a");
+        var waits = ledger.EntryAsync("a", first, TestContext.Current.CancellationToken);
+
+        var second = Ends("a");
+
+        (await EntryAsync("a", second)).ShouldNotBeNull().At.ShouldBe(second);
+        (await waits).ShouldBeNull();
+        (await ledger.EntryAsync("a", first, TestContext.Current.CancellationToken)).ShouldBeNull();
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("exactly 1 line,");
+        _store.Saved.Select(e => e.At).ShouldBe([second]);
+    }
+
+    [Fact]
+    public async Task A_late_answer_for_a_chat_s_first_turn_never_stands_for_its_second()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        _teller.Answer = q => [new BrainText(q.Contains("do the first") ? "1. the first is done" : "1. the second is done")];
+        _turn = _ => new LastTurn(Volatile.Read(ref _reads) == 1 ? "do the first" : "do the second", "Done.", null);
+        var ledger = Ledger();
+        var first = Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        var second = Ends("a"); // while the teller is at the first
+        (await ledger.EntryAsync("a", first, TestContext.Current.CancellationToken)).ShouldBeNull("a later turn has ended");
+        var waits = ledger.EntryAsync("a", second, TestContext.Current.CancellationToken);
+        _teller.Gate.SetResult();
+        await PassUntil(() => waits.IsCompleted);
+
+        (await waits).ShouldNotBeNull().Outcome.ShouldBe("the second is done");
+        ledger.Of("a").ShouldNotBeNull().At.ShouldBe(second);
+        _store.Saved[^1].Outcome.ShouldBe("the second is done");
+        await Until(() => Changed().Count == 2);
+        Changed()[^1].At.ShouldBe(second);
+    }
+
+    private ChatLedgerEntry Stored(string id, DateTimeOffset at) => new(id, Window, LedgerKind.Finished, at, "asked before", "done before", null);
+
+    [Fact]
+    public async Task The_entries_saved_before_are_there_after_the_start_and_announced_without_the_ones_kept_too_long()
+    {
+        var gate = _store.LoadGate = new TaskCompletionSource();
+        _store.Stored.AddRange([Stored("a", _time.GetUtcNow().AddDays(-1)), Stored("b", _time.GetUtcNow().AddHours(-1))]);
+        var ledger = Ledger();
+        ledger.Entries.ShouldBeEmpty();
+
+        gate.SetResult();
+        await Until(() => Changed().Count == 2);
+
+        ledger.Of("a").ShouldBe(_store.Stored[0]);
+        ledger.Entries.Select(e => e.SessionId).ShouldBe(["b", "a"]);
+        (await ledger.EntryAsync("b", _store.Stored[1].At, TestContext.Current.CancellationToken)).ShouldBe(_store.Stored[1]);
+        _store.PrunedBefore.ShouldBe(_time.GetUtcNow() - TimeSpan.FromDays(30));
+        _store.Saved.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_saved_before_does_not_take_the_place_of_one_made_while_it_was_read()
+    {
+        var gate = _store.LoadGate = new TaskCompletionSource();
+        _store.Stored.AddRange([Stored("a", _time.GetUtcNow().AddDays(-1)), Stored("b", _time.GetUtcNow().AddDays(-1))]);
+        var ledger = Ledger();
+        var made = await EntryAsync("a", Ends("a"));
+
+        gate.SetResult();
+        await Until(() => ledger.Of("b") is not null);
+
+        ledger.Of("a").ShouldBe(made);
+        await Until(() => Changed().Count == 2);
+        Changed().Select(e => e.SessionId).ShouldBe(["a", "b"]);
+    }
+
+    /// <summary>A clock set back: the turn ended before the entry the chat has. The entry stays, and the turn has none.</summary>
+    [Fact]
+    public async Task A_turn_never_takes_the_place_of_a_later_one()
+    {
+        _store.Stored.Add(Stored("a", _time.GetUtcNow().AddHours(1)));
+        var ledger = Ledger();
+        await Until(() => ledger.Of("a") is not null);
+
+        (await EntryAsync("a", Ends("a"))).ShouldBeNull();
+
+        ledger.Of("a").ShouldBe(_store.Stored[0]);
+        _store.Saved.ShouldBeEmpty();
+        await Until(() => _teller.Rests == 1);
+        Changed().ShouldBe([_store.Stored[0]]);
+    }
+
+    [Fact]
+    public async Task A_store_that_cannot_be_read_or_written_is_logged_and_costs_nothing_else()
+    {
+        _store.Fails = new IOException("the disk is full");
+        var ledger = Ledger();
+        await Until(() => _log.Entries.Any(e => e.Message.StartsWith("Reading the chat ledger failed")));
+
+        var entry = await EntryAsync("a", Ends("a"));
+
+        entry.ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+        ledger.Of("a").ShouldBe(entry);
+        await Until(() => Changed().Count == 1);
+        _log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.StartsWith("Saving the ledger entry of chat a failed"));
+        (await EntryAsync("b", Ends("b"))).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_listener_that_fails_does_not_stop_the_ledger()
+    {
+        var ledger = Ledger();
+        ledger.Changed += _ => throw new InvalidOperationException("the window is gone");
+
+        var a = Ends("a");
+        var b = Ends("b");
+
+        (await EntryAsync("a", a)).ShouldNotBeNull();
+        (await EntryAsync("b", b)).ShouldNotBeNull();
+        (await EntryAsync("c", Ends("c"))).ShouldNotBeNull();
+    }
+
+    /// <summary>The entries are to go into a bracketed block: neither a bracket nor a line break may come from a chat.</summary>
+    [Fact]
+    public async Task No_square_bracket_and_no_line_break_reaches_an_entry()
+    {
+        _teller.Answer = _ => [new BrainText("1. the list [a]\tis  fixed] | it asks whether to\r keep [b]\r\n")];
+        _turn = _ => new LastTurn("fix\nthe [list]", "Fixed.", null);
+        Ledger();
+
+        var entry = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+
+        entry.Asked.ShouldBe("fix the (list)");
+        entry.Outcome.ShouldBe("the list (a) is fixed)");
+        entry.Ask.ShouldBe("it asks whether to keep (b)");
+    }
+
+    [Fact]
+    public async Task Closed_with_the_app_it_lets_everyone_go_and_takes_no_more_turns()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        var ct = TestContext.Current.CancellationToken;
+        var first = ledger.EntryAsync("a", Ends("a"), ct);
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+        var superseding = ledger.EntryAsync("a", Ends("a"), ct); // the first is in the teller's hands, and not the chat's latest any more
+        var waiting = ledger.EntryAsync("b", Ends("b"), ct);
+
+        ledger.Dispose();
+
+        (await Task.WhenAll(first, superseding, waiting).WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldAllBe(e => e == null);
+        (await ledger.EntryAsync("c", Ends("c"), ct)).ShouldBeNull();
+        _store.Saved.ShouldBeEmpty();
+        ledger.Dispose(); // the host may dispose it twice
+    }
+}
+
+/// <summary>The ledger's table, in memory.</summary>
+internal sealed class FakeLedgerStore : IChatLedgerStore
+{
+    private readonly List<ChatLedgerEntry> _saved = [];
+
+    /// <summary>What it holds from before the start.</summary>
+    public List<ChatLedgerEntry> Stored { get; } = [];
+
+    /// <summary>What was saved, in order.</summary>
+    public IReadOnlyList<ChatLedgerEntry> Saved
+    {
+        get
+        {
+            lock (_saved)
+            {
+                return [.. _saved];
+            }
+        }
+    }
+
+    /// <summary>While set and not completed, reading what it holds waits for it.</summary>
+    public TaskCompletionSource? LoadGate { get; set; }
+
+    /// <summary>While set, reading and saving fail with it.</summary>
+    public Exception? Fails { get; set; }
+
+    public DateTimeOffset? PrunedBefore { get; private set; }
+
+    public async Task<IReadOnlyList<ChatLedgerEntry>> LoadAsync(CancellationToken ct = default)
+    {
+        if (LoadGate is { } gate)
+        {
+            await gate.Task.WaitAsync(ct);
+        }
+
+        return Fails is { } error ? throw error : [.. Stored];
+    }
+
+    public Task SaveAsync(ChatLedgerEntry entry, CancellationToken ct = default)
+    {
+        if (Fails is { } error)
+        {
+            throw error;
+        }
+
+        lock (_saved)
+        {
+            _saved.Add(entry);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default)
+    {
+        PrunedBefore = olderThan;
+        return Task.CompletedTask;
+    }
+}
