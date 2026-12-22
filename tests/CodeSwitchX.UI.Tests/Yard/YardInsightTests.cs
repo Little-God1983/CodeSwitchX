@@ -181,7 +181,8 @@ public sealed class YardInsightTests : IDisposable
         (await Insight().OpenItemsAsync(Activity, GitHubItemKind.PullRequest, Ct)).ShouldBeNull();
         (await Insight().PullRequestAsync(Activity, 9, Ct)).ShouldBeNull();
 
-        _gh.Ran.ShouldBe(["amy: issue list acme/harbor", "amy: pr view acme/harbor", "amy: pr list acme/harbor", "amy: pr view acme/harbor"]);
+        _gh.Ran.ShouldBe(["amy: issue list acme/harbor", "amy: pr view acme/harbor", "amy: pr checks acme/harbor", "amy: pr list acme/harbor", "amy: pr view acme/harbor",
+            "amy: pr checks acme/harbor"]);
     }
 
     [Fact]

@@ -28,7 +28,7 @@ memory is read on demand: commits by one local `git log`, a full issue or pull-r
    requests with their counts, the stable build), so an answer never contradicts the screen and costs nothing.
 5. **Commits are read by a new `git log -n`**, not from `GitInspector.HistoryAsync`: that one reads 50 commits of every
    branch for the graph, and "the last commit" means the checked-out branch.
-6. **One pull request's state, with its checks, is a fresh `gh pr view`.** Nothing in the app holds check state today, and
+6. **One pull request's state, with its checks, is a fresh `gh pr view` and `gh pr checks`.** Nothing in the app holds check state today, and
    "is it green?" is asked of one pull request, so reading it for every one in the background is not worth it.
 7. **No money.** `get_usage` gives the plan limits and token counts; `UsageTotals.Cost` is left out (the owner's rule).
 8. **Looking at one workspace moves the user's question to that window's Raven chat**, as `list_chats` with a workspace
@@ -109,6 +109,10 @@ public async Task<PullRequestState?> PullRequestAsync(GitHubRepo repo, string ac
     `COMPLETED` is Running; `conclusion` `SUCCESS` or `NEUTRAL` is Passed, `SKIPPED` is Skipped, anything else Failing. A
     status context has `context` and `state`: `SUCCESS` Passed, `PENDING` or `EXPECTED` Running, anything else Failing.
     An item with neither name is skipped. A missing or null list is no checks.
+  - Changed in the review: `statusCheckRollup` holds every run there was, so one that failed counts after a newer one passed. The
+    checks come from `gh pr checks {number} --repo {slug} --json name,bucket`, run beside `pr view`, which gives each check once, by
+    its last run (`pass` Passed, `fail` and `cancel` Failing, `skipping` Skipped, anything else Running; "no checks reported" on
+    stderr is none). The rollup is what is told when that answer cannot be read.
 
 **Tests**
 - Commits: three lines parse to three records in order; a subject holding `|` and quotes survives; a broken line is
