@@ -13,8 +13,12 @@ namespace CodeSwitchX.Ingest.Transcripts;
 /// </summary>
 public static partial class TranscriptLastReply
 {
-    /// <summary>How much of the file's end is read: the last reply and the tool calls after it fit easily.</summary>
-    public const int TailBytes = 256 * 1024;
+    /// <summary>
+    /// How much of the file's end is read: the last reply and the tool calls after it fit easily, and so does most of the turn
+    /// before it, back to its prompt (#483). A turn's tool results are in the file, and in a quarter of this the prompt of two
+    /// turns in five was out of reach; as much as <see cref="TranscriptDigest.TailBytes"/> reaches nearly all.
+    /// </summary>
+    public const int TailBytes = 2 * 1024 * 1024;
 
     /// <summary>
     /// How much of a turn is given (#483): a reply up to <see cref="WholeChars"/> long whole, of a longer one its start, which

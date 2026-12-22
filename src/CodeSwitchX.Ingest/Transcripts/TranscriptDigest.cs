@@ -528,14 +528,16 @@ public static class TranscriptDigest
                 return null;
             }
 
-            // Text the user pasted comes wrapped in a tag of its own, and is their prompt all the same.
-            var said = words.Text.StartsWith("<pasted_content", StringComparison.Ordinal) ? PastedTags.Replace(words.Text, " ").Trim() : words.Text;
+            // Text the user pasted comes wrapped in a tag of its own, wherever in the prompt, and is their prompt all the same:
+            // the tags go, and a prompt that opened with a paste may begin with whatever was pasted (XML, say).
+            var pasted = words.Text.StartsWith("<pasted_content", StringComparison.Ordinal);
+            var said = PastedTags.Replace(words.Text, " ").Trim();
             return words.Kind switch
             {
                 WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, int.MaxValue),
                 // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
                 WordsKind.Prompt when said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
-                    && !said.StartsWith('<') => TextCut.OneLine(said),
+                    && (pasted || !said.StartsWith('<')) => TextCut.OneLine(said),
                 _ => null,
             };
         }

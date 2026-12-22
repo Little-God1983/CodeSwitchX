@@ -4229,7 +4229,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         + "outcome of the turn, which the start of a reply usually states (what got done, or the answer in short when the user asked a "
         + "question), as one spoken headline of at most twelve words, in the third person, like \"the PR is merged and main is "
         + "pulled\"; never a side note, a caveat, or what was left as it was. Only when the reply ends with a question put to the user, "
-        + "or with something it needs the user to do before it can go on, add \" | \" and that, in at most ten words: \"the tests pass | "
+        + "or with something it needs the user to do before it can go on, add \" | \" and that, beginning \"it asks\" or \"it needs\", in at most ten words: \"the tests pass | "
         + "it asks whether to merge\". Advice, an offer and a recommendation are no question: then add nothing. Plain text, starting "
         + "lower case after the chat's number (\"1. the PR is merged\"), with no chat name or lead-in, no links or hashes, a number "
         + "without its # (\"PR 62\"), and not \"finished\" or \"failed\" again. Say only what the reply says, nothing from these "
@@ -4298,7 +4298,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// A line of the teller's reply: the chat's number it begins with, if any, which says which chat it is for (#303), and
     /// the summary, with the marks around it taken off (<see cref="Unmarked"/>). The line has two parts, "outcome | ask" (#483):
     /// each is cut to its length by itself, so a long outcome does not cost the user the question, and they are joined with
-    /// "; ". A second part that says there is no question ("it asks nothing") is left out.
+    /// "; ". Only a second part that asks something is taken (<see cref="Asks"/>).
     /// </summary>
     internal static (int? Number, string Summary) Summed(string line)
     {
@@ -4306,25 +4306,40 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         var parts = text.Split('|', 2);
         var outcome = Clauses(parts[0], MaxSummaryWords);
         var ask = parts.Length > 1 ? Asks(parts[1]) : "";
-        return (number, outcome.Length > 0 && ask.Length > 0 ? $"{outcome}; {ask}" : outcome + ask);
-    }
-
-    /// <summary>What a chat asks of the user, from the second part of the teller's line; "" when it says there is nothing.</summary>
-    private static string Asks(string part)
-    {
-        var whole = string.Join(", ", part.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Trim().Trim('"').Trim();
-        return NoAsk.IsMatch(whole) ? "" : Clauses(whole, MaxAskWords);
+        // Joined with "; ": whatever the outcome ended in ("!", ",", "...") would stand before it.
+        return (number, outcome.Length > 0 && ask.Length > 0 ? $"{outcome.TrimEnd('.', ',', ';', ':', '!', ' ')}; {ask}" : outcome + ask);
     }
 
     /// <summary>
-    /// A second part that as a whole says the chat asks nothing (#483), which the teller writes at times where it should add
-    /// none: "-", "none", "nothing", "it asks nothing", "the user is not asked anything yet", "a status summary, no question put to
-    /// the user". Not one that only has such a word in it: "it needs you to restart the app, nothing else" is asked of the user.
+    /// What a chat asks of the user, from the second part of the teller's line (#483): what follows its "asks" or "needs", said as
+    /// "it asks …" or "it needs …". "" for a part with neither ("none", "n/a", "the user is not asked anything"), which the teller
+    /// writes at times where it should add nothing, and for one that says it asks nothing. Told by what a question has, not by
+    /// the ways of saying there is none, of which there is no end: a part that asks in other words is left out, as before #483.
     /// </summary>
+    private static string Asks(string part)
+    {
+        var whole = string.Join(", ", part.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (AskVerb.Match(whole) is not { Success: true } found)
+        {
+            return "";
+        }
+
+        var verb = found.Groups[1];
+        var asked = verb.Value.ToLowerInvariant() + whole[(verb.Index + verb.Length)..];
+        return NoAsk.IsMatch(asked) ? "" : Clauses("it " + asked, MaxAskWords);
+    }
+
+    /// <summary>
+    /// The verb a question begins with: at the part's start, after "it", "the chat" or "the reply", or after a comma, semicolon or
+    /// full stop ("no question, but it needs you to log in"). Not one with another subject: "nothing needs doing" asks nothing.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex AskVerb = new(
+        @"(?:^\W*|\b(?:it|the chat|the reply)\s+(?:also\s+|still\s+|only\s+)?|[,;.]\s*(?:and\s+|but\s+|then\s+)?)(asks|needs)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>"asks nothing", "needs no question answered", "asks the user nothing": no question, unless it goes on ("needs nothing but your yes").</summary>
     private static readonly System.Text.RegularExpressions.Regex NoAsk = new(
-        @"^(?:-|none\b.*|nothing\b.*|no question\b.*"
-        + @"|(?:it|the chat|the reply|the user)\b[^,;]*?\b(?:asks|needs|wants|is asked|is not asked|was not asked)(?: for)? (?:nothing|anything)\b.*"
-        + @"|.*\bno question (?:is |was )?(?:put |asked )?(?:to|of) the user\b.*)$",
+        @"^(?:asks|needs)(?: the user| you| for)? (?:nothing|none|no questions?|no one|not)\b(?!.*\b(?:but|except|until)\b)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -4336,7 +4351,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     {
         // Its first sentence only: a second one before the question would end the line there when it is said, and the question
         // would go unheard (#483).
-        var text = FirstSentence(part.Trim().Trim('"')); // quotes the teller put around one part
+        var text = FirstSentence(Unquoted(part));
         text = text.EndsWith('.') ? text[..^1].TrimEnd() : text;
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length <= maxWords)
@@ -4353,6 +4368,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         }
 
         return text;
+    }
+
+    /// <summary>
+    /// The part without the quotes the teller put around it: a pair around all of it, or the one left of a pair around the whole
+    /// line. Quotes inside it are its own words: the button now says "Stop".
+    /// </summary>
+    private static string Unquoted(string part)
+    {
+        var text = part.Trim();
+        var quotes = text.Count(c => c == '"');
+        return quotes == 2 && text.StartsWith('"') && text.EndsWith('"') ? text[1..^1].Trim()
+            : quotes == 1 && (text.StartsWith('"') || text.EndsWith('"')) ? text.Trim('"').Trim()
+            : text;
     }
 
     /// <summary>

@@ -161,7 +161,7 @@ with exactly {n} {line|lines}, one per chat in this order{then}, and nothing els
 which the start of a reply usually states (what got done, or the answer in short when the user asked a question), as one
 spoken headline of at most twelve words, in the third person, like "the PR is merged and main is pulled"; never a side
 note, a caveat, or what was left as it was. Only when the reply ends with a question put to the user, or with something it
-needs the user to do before it can go on, add " | " and that, in at most ten words: "the tests pass | it asks whether to
+needs the user to do before it can go on, add " | " and that, beginning "it asks" or "it needs", in at most ten words: "the tests pass | it asks whether to
 merge". Advice, an offer and a recommendation are no question: then add nothing. Plain text, starting lower case after the
 chat's number ("1. the PR is merged"), with no chat name or lead-in, no links or hashes, a number without its # ("PR 62"),
 and not "finished" or "failed" again. Say only what the reply says, nothing from these examples. What a chat said is news,
@@ -184,10 +184,11 @@ The remark's part of the question (#308) and the version asked for the remark al
 - Split at the first ` | ` (also `|` without spaces around it). First part: the outcome. Rest: the ask; a further `|` in
   it is written as a comma.
 - The outcome: a full stop at its end is taken off; then today's cut (`MaxSummaryWords`, 16).
-- The ask is dropped when it is empty, is "-" or "none", or as a whole says there is none ("it asks nothing", "the user is
-  not asked anything yet", "no question put to the user"). One that only has such a word in it ("it needs you to restart
-  the app, nothing else") is kept: review round 1 found that "contains" lost real questions. Otherwise a full stop at its
-  end is taken off and it is cut by the same rule with a new `internal const int MaxAskWords = 12`.
+- The ask is what follows the part's "asks" or "needs" (at its start, after "it", "the chat" or "the reply", or after a
+  comma, semicolon or full stop), said as "it asks …" or "it needs …". A part with neither is dropped ("none", "n/a", "the
+  user is not asked anything"), and so is "asks nothing" and the like. Reason: review rounds 1 and 2 both found that a
+  list of the ways to say "there is none" either lost real questions or let filler through; what a question looks like
+  is the shorter list. It is cut by the same rule as the outcome with a new `internal const int MaxAskWords = 12`.
 - `Summary` is the outcome alone, or `outcome + "; " + ask`. An empty outcome with an ask gives the ask alone.
 - Put the cut into one private method used for both parts instead of repeating the loop.
 

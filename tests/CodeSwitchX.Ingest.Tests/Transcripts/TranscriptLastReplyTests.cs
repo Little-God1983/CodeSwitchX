@@ -272,6 +272,16 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry please", "Fixed.", null));
     }
 
+    [Theory]
+    [InlineData("""Fix this: <pasted_content id=\"a1\">\nthe retry\n</pasted_content id=\"a1\">""", "Fix this: the retry")]
+    [InlineData("""<pasted_content id=\"a1\">\n<Grid Margin='4'/>\n</pasted_content id=\"a1\">\nfix this""", "<Grid Margin='4'/> fix this")]
+    public void Pasted_text_is_given_without_its_tags_wherever_it_is_and_whatever_it_begins_with(string prompt, string asked)
+    {
+        File.WriteAllLines(_path, [Prompt(prompt), Assistant("Fixed.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn(asked, "Fixed.", null));
+    }
+
     [Fact]
     public void A_prompt_is_given_without_the_reminder_and_the_open_file_before_it()
     {

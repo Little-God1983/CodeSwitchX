@@ -295,7 +295,10 @@ public sealed class ChatNewsTests : IDisposable
             .ShouldEndWith("\n1. finished. Asked: \"Fix the retry\". Its reply begins: \"It backs off now…\" and ends: \"…and it is pushed.\"");
     }
 
-    /// <summary>#483: the line's two parts, "outcome | ask", are joined for Raven to say; a second part that says there is no question is left out.</summary>
+    /// <summary>
+    /// #483: the line's two parts, "outcome | ask", are joined for Raven to say. The ask is what follows its "asks" or "needs";
+    /// a second part with neither, however it says that there is no question, is left out.
+    /// </summary>
     [Theory]
     [InlineData("1. the tests pass | it asks whether to merge", "the tests pass; it asks whether to merge")]
     [InlineData("1. the tests pass. | it asks whether to merge.", "the tests pass; it asks whether to merge")]
@@ -310,6 +313,27 @@ public sealed class ChatNewsTests : IDisposable
     [InlineData("1. the list is fixed | it asks whether to show a hint when nothing is selected",
         "the list is fixed; it asks whether to show a hint when nothing is selected")]
     [InlineData("1. \"the tests pass\" | \"it asks to merge\"", "the tests pass; it asks to merge")]
+    [InlineData("1. the button now says \"Stop\" | it asks whether to merge", "the button now says \"Stop\"; it asks whether to merge")]
+    [InlineData("1. the tests pass! | it asks whether to merge", "the tests pass; it asks whether to merge")]
+    [InlineData("1. the tests pass, | it asks whether to merge", "the tests pass; it asks whether to merge")]
+    [InlineData("1. the tests pass | asks the user to check the first entry", "the tests pass; it asks the user to check the first entry")]
+    [InlineData("1. the tests pass | The chat needs you to log in again", "the tests pass; it needs you to log in again")]
+    [InlineData("1. the tests pass | the PR is open. it asks whether to merge", "the tests pass; it asks whether to merge")]
+    [InlineData("1. the tests pass | no question, but it needs you to log in to GitHub again", "the tests pass; it needs you to log in to GitHub again")]
+    [InlineData("1. the tests pass | none of the options is chosen yet, it asks which one to build", "the tests pass; it asks which one to build")]
+    [InlineData("1. the tests pass | it asks whether the user wants anything changed before it builds",
+        "the tests pass; it asks whether the user wants anything changed before it builds")]
+    [InlineData("1. the tests pass | it needs nothing but your approval to merge", "the tests pass; it needs nothing but your approval to merge")]
+    [InlineData("1. the PR is merged | (none)", "the PR is merged")]
+    [InlineData("1. the PR is merged | n/a", "the PR is merged")]
+    [InlineData("1. the PR is merged | no", "the PR is merged")]
+    [InlineData("1. the PR is merged | no action needed", "the PR is merged")]
+    [InlineData("1. the PR is merged | nothing needs doing", "the PR is merged")]
+    [InlineData("1. the PR is merged | there is no question", "the PR is merged")]
+    [InlineData("1. the PR is merged | it asks no question", "the PR is merged")]
+    [InlineData("1. the PR is merged | it asks the user nothing", "the PR is merged")]
+    [InlineData("1. the PR is merged | it does not ask anything", "the PR is merged")]
+    [InlineData("1. the PR is merged | the user is not asked to do anything", "the PR is merged")]
     [InlineData("1. the PR is merged | -", "the PR is merged")]
     [InlineData("1. the PR is merged | None.", "the PR is merged")]
     [InlineData("1. the PR is merged | ", "the PR is merged")]
