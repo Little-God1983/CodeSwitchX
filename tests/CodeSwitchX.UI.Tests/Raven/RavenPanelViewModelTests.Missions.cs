@@ -56,6 +56,16 @@ public sealed partial class RavenPanelViewModelTests
         return text => !text.Contains("[Report from CodeSwitchX") ? question : told < reports.Length ? reports[told++] : [];
     }
 
+    /// <summary>What a brain does with each question, in their order, whatever it is asked; with a report it does nothing.</summary>
+    private static Func<string, IEnumerable<BrainEvent>> AnswersEach(params IEnumerable<BrainEvent>[] questions)
+    {
+        var asked = 0;
+        return text => text.Contains("[Report from CodeSwitchX") ? [] : questions[asked++];
+    }
+
+    /// <summary>What the report says the user said: "Earlier the user asked you: …", up to what the chat was given.</summary>
+    private static string UserSaid(string report) => report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
+
     /// <summary>A minute later, or so many seconds, the chat's turn, which was asked this, ends, and the ledger has what came of it.</summary>
     private async Task EndsAskedAsync(ChatLedger ledger, string id, string asked, string said, int seconds = 60)
     {
@@ -157,6 +167,149 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem().ShouldContain($"Earlier the user asked you: \"{words}\". You gave the chat ");
+    }
+
+    private const string ThenTheReaders = "have the pages published, and then have the crane chat tell the readers";
+
+    /// <summary>
+    /// "Which chat?", "the docs one": the task goes out in the turn of the second, and what was wanted, with its further step, the user said in the first.
+    /// So it is where a job on GitHub waits for a yes.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(ThenTheReaders, "The docs chat or the pier chat?", "the docs one")]
+    [InlineData("close issue 231 here and then log it", "In Harbor, close issue 231?", "yes")]
+    public async Task The_report_repeats_the_request_with_what_answered_Raven_s_question_back(string request, string askedBack, string answer)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says(askedBack), Gives("docs", "do it"));
+
+        await AsksInAsync(vm, 2, request);
+        await AsksInAsync(vm, 2, answer);
+        await EndsAskedAsync(ledger, "docs", "do it", "it is done");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"{answer}\".");
+    }
+
+    /// <summary>Raven's answer asked nothing, or the user went elsewhere in between: what they say then is a request of its own.</summary>
+    [WpfTheory]
+    [InlineData("The upload chat fixed it.", false)]
+    [InlineData("It fixed the upload. Shall I sum it up?", true)]
+    public async Task What_the_user_said_before_is_no_part_of_a_request_that_answers_nothing(string said, bool leaves)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says(said), Gives("docs", "publish the pages"));
+
+        await AsksInAsync(vm, 2, "what did the upload chat do?");
+        if (leaves)
+        {
+            vm.SelectedChat = ChatNumbered(vm, 3);
+        }
+
+        await AsksInAsync(vm, 2, "have the docs published");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published\".");
+    }
+
+    [WpfFact]
+    public async Task Of_a_long_exchange_the_last_four_lines_are_repeated()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says("Which pages?"), Says("The old ones too?"), Says("In which chat?"), Says("Now or tonight?"), Gives("docs", "publish the pages"));
+
+        foreach (var words in new[] { "publish them", "all the pages", "no", "the docs one", "now" })
+        {
+            await AsksInAsync(vm, 2, words);
+        }
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"all the pages\"; \"no\"; \"the docs one\"; \"now\".");
+    }
+
+    /// <summary>The words that answer Raven's question wait for its brain, and more come: they go as one question, which answers what the first of them did.</summary>
+    [WpfFact]
+    public async Task Words_that_go_along_with_the_answer_to_Raven_s_question_are_of_the_same_request()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says("The docs chat or the pier chat?"), Gives("docs", "publish the pages"));
+        await AsksInAsync(vm, 2, ThenTheReaders);
+
+        harbor.BeforeSent = new TaskCompletionSource();
+        Type(vm, "the docs one");
+        await Until(() => harbor.Asked.Count == 2);
+        Type(vm, "and be quick");
+        harbor.BeforeSent.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"the docs one and be quick\".");
+    }
+
+    /// <summary>
+    /// "Tell me when it is done", or one more thing for the same chat: one turn answers both, and what is told of it is for both. The further step named with
+    /// the first was forgotten with it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_user_asks_of_a_chat_that_is_followed_already_is_added_to_the_request(bool watched)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var docs = (await _yard.ChatsAsync(CancellationToken.None)).Single(c => c.Id == "docs");
+        IEnumerable<BrainEvent> Watches()
+        {
+            yield return new BrainToolCall("w", "watch_chat", "{}");
+            vm.Watch(YardMcp.ChatKey(Harbor, overview: false), docs);
+            yield return new BrainToolResult("w", false);
+        }
+
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), watched ? Watches() : Gives("docs", "check the links too"));
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, watched ? "tell me when it is done" : "and the links checked");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(
+            $"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"{(watched ? "tell me when it is done" : "and the links checked")}\".");
+    }
+
+    /// <summary>
+    /// A step that needs the user's yes is not taken in the report's turn: the brain asks, and their "yes" starts a question's turn. What comes of that is
+    /// told for what they asked at first, and so is each step after it.
+    /// </summary>
+    [WpfFact]
+    public async Task The_yes_a_report_asked_for_and_each_step_after_it_are_of_the_same_request()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        const string request = "have the typo fixed, then close issue 231, and then have it logged";
+        var (questions, reports) = (0, 0);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX")
+            ? new[] { Says("The typo is fixed. Shall I close issue 231?"), Gives("lamp", "log it") }.ElementAtOrDefault(reports++) ?? []
+            : questions++ == 0 ? Gives("docs", "fix the typo") : Gives("crane", "Run gh issue close 231 here");
+        await AsksInAsync(vm, 2, request);
+        await EndsAskedAsync(ledger, "docs", "fix the typo", "the typo is fixed");
+        await TellsAllAsync(vm);
+
+        await AsksInAsync(vm, 2, "yes");
+        await EndsAskedAsync(ledger, "crane", "Run gh issue close 231 here", "issue 231 is closed");
+        await TellsAllAsync(vm);
+        await EndsAskedAsync(ledger, "lamp", "log it", "it is logged");
+        await TellsAllAsync(vm);
+
+        const string both = $"Earlier the user said to you, in this order: \"{request}\"; \"yes\".";
+        Reports(harbor).Select(UserSaid).ShouldBe([$"Earlier the user asked you: \"{request}\".", both, both]);
     }
 
     /// <summary>The user asked for it: neither where they are, nor a muted chat, nor chat news that is only written keeps it from being said.</summary>

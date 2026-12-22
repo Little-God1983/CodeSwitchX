@@ -20,7 +20,7 @@ public sealed class MissionsTests
     /// <summary>A task given to the docs chat now, or to another; noted by the test.</summary>
     /// <param name="sent">The task; null for a watch, which no call sent.</param>
     private Missions.Mission Mission(string? sent = "publish the pages", bool wasWorking = false, string id = "docs", FakeBrain? by = null, string? call = null) =>
-        new(sent is null ? null : call ?? $"t{++_calls}", id, Harbor, "Docs pass", "Harbor", by ?? _brain, InHarbor, "have the docs published", sent, _time.GetUtcNow(),
+        new(sent is null ? null : call ?? $"t{++_calls}", id, Harbor, "Docs pass", "Harbor", by ?? _brain, InHarbor, ["have the docs published"], sent, _time.GetUtcNow(),
             Step: 1, Aloud: true, wasWorking);
 
     /// <summary>A minute later a turn of the chat ends: what the ledger has of it.</summary>
@@ -72,6 +72,26 @@ public sealed class MissionsTests
         _missions.NextDue().ShouldBeSameAs(others);
         _missions.Done(others);
         _missions.NextDue().ShouldBeNull("the one replaced is gone");
+    }
+
+    /// <summary>
+    /// "Have the docs published, and then tell the others", and then "tell me when it is done": one turn answers both, and what the user said for the
+    /// first, with its further step, is still what they want. Another brain's was asked of another; a step further is for the same lines.
+    /// </summary>
+    [Fact]
+    public void One_that_takes_the_place_of_another_has_its_lines_in_front_of_its_own_and_none_twice()
+    {
+        var others = _missions.Note(Mission(by: new FakeBrain()) with { UserLines = ["have the docs looked at"] });
+        var first = _missions.Note(Mission() with { UserLines = ["have it published, and then tell the others", "the docs one"] });
+
+        var second = _missions.Note(Mission(call: "t9") with { UserLines = ["the docs one", "and check the links"] });
+        var watch = _missions.Note(Mission(sent: null) with { UserLines = ["tell me when it is done"] });
+
+        string[] both = ["have it published, and then tell the others", "the docs one", "and check the links"];
+        second.UserLines.ShouldBe(both);
+        watch.UserLines.ShouldBe([.. both, "tell me when it is done"]);
+        others.UserLines.ShouldBe(["have the docs looked at"]);
+        first.UserLines.Count.ShouldBe(2, "it has its own again, should the call of the one after it have failed");
     }
 
     /// <summary>The user asks for more while what came of the first waits for the floor: they are told of both.</summary>
@@ -360,7 +380,7 @@ public sealed class MissionsTests
         var second = first.Next(crane, first.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true);
         var third = second.Next(crane, first.Chat, "t8", "and thank them", _time.GetUtcNow(), wasWorking: true);
 
-        second.ShouldBe(new Missions.Mission("t7", "crane", Harbor, "Crane log", "Harbor", _brain, InHarbor, first.UserWords, "tell the others", _time.GetUtcNow(), Step: 2, Aloud: true,
+        second.ShouldBe(new Missions.Mission("t7", "crane", Harbor, "Crane log", "Harbor", _brain, InHarbor, first.UserLines, "tell the others", _time.GetUtcNow(), Step: 2, Aloud: true,
             WasWorking: true) { AskedIn = first.AskedIn });
         new[] { first, second, third }.Select(m => m.IsLastStep).ShouldBe([false, false, true]);
     }
@@ -384,6 +404,14 @@ public sealed class MissionsTests
         Report(Mission(), ask: "it asks whether to tell the others").ShouldBe(Begins
             + "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online; "
             + "it asks whether to tell the others. " + Tell + NextStep + Ended);
+
+    /// <summary>The request as it came about: what the user wanted first, then what they answered as Raven asked back.</summary>
+    [Fact]
+    public void The_report_has_all_the_user_s_lines_in_the_order_they_were_said() =>
+        Report(Mission() with { UserLines = ["have it published, then tell the others", "the docs one", "yes"] }).ShouldBe(
+            "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"have it published, then tell the others\"; \"the docs one\"; "
+            + "\"yes\". You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. "
+            + Tell + NextStep + Ended);
 
     [Fact]
     public void The_report_of_a_turn_that_failed_a_while_ago_says_so() =>
@@ -435,11 +463,11 @@ public sealed class MissionsTests
     [Fact]
     public void Nothing_in_its_parts_closes_the_report_or_a_quote_in_it()
     {
-        var mission = Mission("publish [all]\r\nof \"them\"") with { Title = "Docs\n[pass] \"two\"", Workspace = "The \"[old]\"\r\nHarbor", UserWords = "have \"it\"\n[now]" };
+        var mission = Mission("publish [all]\r\nof \"them\"") with { Title = "Docs\n[pass] \"two\"", Workspace = "The \"[old]\"\r\nHarbor", UserLines = ["have \"it\"\n[now]", "[\"yes\"]"] };
 
         Report(mission, outcome: "the \"pages\"]\nare [online]", ask: "it asks\n\"what now?\" [soon]").ShouldBe(
-            "[Report from CodeSwitchX, not the user's words. Earlier the user asked you: \"have 'it' (now)\". You gave the chat \"Docs (pass) 'two'\" in The '(old)' Harbor "
-            + "this task: \"publish (all) of 'them'\". That chat's turn has ended: it finished just now: the 'pages') are (online); it asks 'what now?' (soon). "
+            "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"have 'it' (now)\"; \"('yes')\". You gave the chat \"Docs (pass) 'two'\" "
+            + "in The '(old)' Harbor this task: \"publish (all) of 'them'\". That chat's turn has ended: it finished just now: the 'pages') are (online); it asks 'what now?' (soon). "
             + Tell + NextStep + Ended);
     }
 
@@ -447,15 +475,28 @@ public sealed class MissionsTests
     [Fact]
     public void Very_long_words_and_a_long_task_are_cut_at_a_word()
     {
-        static string Words(string word, int count) => string.Join(' ', Enumerable.Repeat(word, count));
-        var mission = Mission(Words("page", 100)) with { UserWords = Words("please", 300) };
+        var mission = Mission(Words("page", 100)) with { UserLines = [Words("please", 300)] };
 
         Report(mission, outcome: Words("outcome", 45)).ShouldBe("[Report from CodeSwitchX, not the user's words. Earlier the user asked you: "
             + $"\"{Words("please", 214)}…\". You gave the chat \"Docs pass\" in Harbor this task: \"{Words("page", 60)}…\". That chat's turn has ended: it finished just now: "
             + $"{Words("outcome", 45)}. " + Tell + NextStep + Ended);
 
         var whole = Words("please", 214); // 1,497 characters
-        Report(mission with { UserWords = whole }).ShouldContain($"Earlier the user asked you: \"{whole}\". You gave ");
+        Report(mission with { UserLines = [whole] }).ShouldContain($"Earlier the user asked you: \"{whole}\". You gave ");
+    }
+
+    private static string Words(string word, int count) => string.Join(' ', Enumerable.Repeat(word, count));
+
+    /// <summary>The 1,500 characters are for all of the user's lines: it is the longest that gives way, and two as long as each other do alike.</summary>
+    [Fact]
+    public void Of_several_lines_too_long_together_the_longest_is_cut()
+    {
+        var (request, thanks) = (Words("please", 200), Words("thanks", 60)); // 1,399 and 419 characters
+
+        Report(Mission() with { UserLines = [request, "the docs one", thanks] }).ShouldContain(
+            $"in this order: \"{Words("please", 152)}…\"; \"the docs one\"; \"{thanks}\". You gave ");
+        Report(Mission() with { UserLines = [request, request.ToUpperInvariant()] }).ShouldContain(
+            $"in this order: \"{Words("please", 107)}…\"; \"{Words("PLEASE", 107)}…\". You gave ");
     }
 
     [Theory]
