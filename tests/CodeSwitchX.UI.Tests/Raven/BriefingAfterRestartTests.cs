@@ -1,0 +1,116 @@
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Telemetry;
+using CodeSwitchX.UI.Raven;
+using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+
+namespace CodeSwitchX.UI.Tests.Raven;
+
+/// <summary>
+/// #487: what a brain is told once the app was closed and started again. The chats come back as they were stored, so what their hooks and their
+/// transcripts told of them is known only as far as that goes. The words themselves: <see cref="BriefingTests"/>.
+/// </summary>
+public sealed class BriefingAfterRestartTests
+{
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero));
+    private readonly Track _track = new() { Name = "Coast" };
+    private readonly Workspace _lighthouse;
+    private readonly Workspace _harbor;
+    private SessionEngine _engine = null!;
+    private YardViewModel _yard = null!;
+
+    public BriefingAfterRestartTests()
+    {
+        _lighthouse = new Workspace { Name = "Lighthouse", RootPath = @"C:\Repos\Lighthouse", TrackId = _track.Id, Number = 1 };
+        _harbor = new Workspace { Name = "Harbor", RootPath = @"C:\Repos\Harbor", TrackId = _track.Id, Number = 2 };
+    }
+
+    /// <summary>The app starts, with the chats it had stored.</summary>
+    private async Task StartAsync(params SessionSnapshot[] stored)
+    {
+        var bus = new EventBus(NullLogger<EventBus>.Instance);
+        var store = Substitute.For<IWorkspaceStore>();
+        store.GetTracksAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Track>>([_track]));
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Workspace>>([_lighthouse, _harbor]));
+        var resolver = new WorkspaceResolver();
+        resolver.SetRoots(WorkspaceResolver.RootsOf([_lighthouse, _harbor]));
+        var pricing = Substitute.For<IPricingProvider>();
+        pricing.Pricing.Returns(PricingTable.Default);
+
+        _engine = new SessionEngine(bus, resolver, _time, NullLogger<SessionEngine>.Instance);
+        _engine.Restore(stored);
+        _yard = new YardViewModel(store, new WorkspaceRegistry(store, resolver, bus), _engine, pricing, new GitInspector((_, _, _) => Task.FromResult<string?>(null)),
+            bus, new ImmediateDispatcher(), _time, NullLogger<YardViewModel>.Instance);
+        await _yard.InitializeAsync(CancellationToken.None);
+    }
+
+    /// <summary>The app closes and starts again: of a chat only what the store keeps comes back.</summary>
+    private Task RestartAsync(TimeSpan closedFor)
+    {
+        var stored = _engine.Snapshots.Select(SessionRecord.FromSnapshot).ToList();
+        _time.Advance(closedFor);
+        return StartAsync([.. stored.Select(r => r.ToSnapshot())]);
+    }
+
+    private void Hook(Workspace window, string id, string name, SessionSignal signal, string? prompt = null) => _engine.Apply(new HookEvent
+    {
+        SessionId = id, EventName = name, Signal = signal, At = _time.GetUtcNow(), Cwd = window.RootPath, TranscriptPath = id + ".jsonl", Prompt = prompt,
+    });
+
+    /// <summary>The user has the chat do something, which takes it two minutes and some steps.</summary>
+    private void Turn(Workspace window, string id, string prompt)
+    {
+        Hook(window, id, "UserPromptSubmit", SessionSignal.PromptSubmit, prompt);
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Hook(window, id, "PostToolUse", SessionSignal.ToolUse);
+        _time.Advance(TimeSpan.FromSeconds(4));
+        Hook(window, id, "Stop", SessionSignal.Stop);
+    }
+
+    /// <summary>The briefing for chat 0 now, of what the Yard shows and the ledger has.</summary>
+    private async Task<string> BriefAsync(params ChatLedgerEntry[] entries)
+    {
+        _yard.Tick(_time.GetUtcNow());
+        var chats = await new YardDirectory(_yard, _engine.Get, new ImmediateDispatcher(), _ => null).ChatsAsync(CancellationToken.None);
+        Briefing.Window[] windows = [new(1, _lighthouse.Name, _lighthouse.Id, 0), new(2, _harbor.Name, _harbor.Id, 0)];
+        return Briefing.ForYard(windows, chats, entries, _time.GetUtcNow());
+    }
+
+    /// <summary>The ledger begins empty with the build that has it: of the turns just before that start it knows nothing.</summary>
+    [Fact]
+    public async Task Chats_used_minutes_before_the_ledger_s_first_start_are_told()
+    {
+        await StartAsync();
+        Turn(_lighthouse, "aaaaaaaa", "Fix the header");
+        Turn(_harbor, "bbbbbbbb", "Write the notes");
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(1));
+
+        (await BriefAsync()).ShouldBe(BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 3 minutes ago; what its last turn came to is not known."
+            + "\nChat 2, Harbor: \"Write the notes\" (id bbbbbbbb) is idle, last used 1 minute ago; what its last turn came to is not known.]\n");
+    }
+
+    /// <summary>The end of it reached nobody, and there is no turn before it either.</summary>
+    [Fact]
+    public async Task A_chat_whose_first_turn_ended_while_the_app_was_closed_is_told()
+    {
+        await StartAsync();
+        Hook(_lighthouse, "aaaaaaaa", "UserPromptSubmit", SessionSignal.PromptSubmit, "Build the export");
+        _time.Advance(TimeSpan.FromMinutes(20));
+        Hook(_lighthouse, "aaaaaaaa", "PostToolUse", SessionSignal.ToolUse);
+        (await BriefAsync()).ShouldContain("\"Build the export\" (id aaaaaaaa) is working, for 20m.");
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
+
+        (await BriefAsync()).ShouldBe(BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Build the export\" (id aaaaaaaa) is idle, last used 2 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 2 Harbor.]\n");
+    }
+}

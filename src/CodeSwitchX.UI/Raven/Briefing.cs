@@ -188,7 +188,8 @@ internal static class Briefing
 
     /// <summary>
     /// A chat the Yard shows: what it does now, else what its last turn came to; null when there is nothing to tell. The entry goes by what the
-    /// Yard says since: a chat that failed after it, and one used after it, are told by their state, as what came of that is not known.
+    /// Yard says since: a chat that failed after it, and one used after it, are told by their state, as what came of that is not known. So is one
+    /// used with no entry at all: the ledger began after that turn, or nobody was told of its end.
     /// </summary>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
@@ -203,7 +204,7 @@ internal static class Briefing
             return new Told(Place.NeedsUser, chat.StateSince, $"{who} failed {Ago(now - chat.StateSince)}");
         }
 
-        if (entry is not null && chat.LastUsedAt is { } used && used - entry.At > OfThatTurn)
+        if (chat.LastUsedAt is { } used && (entry is null || used - entry.At > OfThatTurn))
         {
             var closed = chat.State == SessionState.Ended;
             return now - used > Recent ? null

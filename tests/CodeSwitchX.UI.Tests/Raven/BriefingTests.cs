@@ -321,6 +321,28 @@ public sealed class BriefingTests
     }
 
     /// <summary>
+    /// The ledger can have nothing of a chat that was used all the same: it began empty with the build that has it, or the chat's first turn ended
+    /// while the app was closed. Its window was said to have nothing going on, minutes after a turn.
+    /// </summary>
+    [Fact]
+    public void A_chat_used_with_no_entry_at_all_is_told_by_its_state_and_one_never_used_is_not()
+    {
+        Chat(Harbor, "00000001", "Docs pass", since: 3, used: 4);
+        Chat(Harbor, "00000002", "Links", SessionState.Ended, since: 50, used: 61);
+        Chat(Harbor, "00000003", "Index", SessionState.Stale, since: 690, used: 720);
+        Chat(Harbor, "00000004", "Import", SessionState.Stale, since: 691, used: 721);
+        Chat(Harbor, "00000005", "Never used");
+        Chat(Buoy, "00000006", "Never used either");
+
+        ForYard(Harbor, Buoy).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Docs pass\" (id 00000001) is idle, last used 4 minutes ago; what its last turn came to is not known. "
+            + "\"Links\" (id 00000002) is closed, last used 1 hour ago; what its last turn came to is not known. "
+            + "\"Index\" (id 00000003) is idle, last used 12 hours ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 4 Buoy.]\n");
+        Briefing.ForWindow(Buoy, [Harbor, Buoy], _chats, _entries, Now).ShouldBe(ThisWindow + "\nBuoy: nothing going on.]\n", "nothing is known to wait there");
+    }
+
+    /// <summary>
     /// The chat's claude went after its turn, so no turn failed and the ledger has nothing of it, but its row is red and the news said it failed.
     /// Its last turn's entry would say it finished.
     /// </summary>
