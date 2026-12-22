@@ -5569,6 +5569,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject
 
             chat.Name = name;
         }
+
+        AllMutedChanged(); // a window came or went: "all" is another set now (#493)
     }
 
     /// <summary>The windows whose Raven chat is muted (#153): kept for a window not listed yet, and stored by the shell. UI thread.</summary>
@@ -5606,6 +5608,39 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         return chat;
     }
 
+    /// <summary>A window's chat is listed: there is something to mute at once (#493).</summary>
+    public bool CanMuteChats => Chats.Any(c => c.CanMute);
+
+    /// <summary>Every window's chat is muted, and there is one (#493): the button over the list then unmutes them all.</summary>
+    public bool AllChatsMuted => CanMuteChats && Chats.Where(c => c.CanMute).All(c => c.IsMuted);
+
+    /// <summary>The button's name: "Mute all chats", "Unmute all chats".</summary>
+    public string MuteAllText => AllChatsMuted ? "Unmute all chats" : "Mute all chats";
+
+    /// <summary>
+    /// Mutes every window's chat at once, or unmutes them all when all are muted (#493): each as its own speaker does, so each
+    /// is remembered, and what a muted one was saying stops. Chat 0 and Activity have no mute of their own, and Raven's own
+    /// mute is another thing: it also quiets Raven's answers and the questions it reads out.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanMuteChats))]
+    private void ToggleAllChatsMuted()
+    {
+        var mute = !AllChatsMuted;
+        foreach (var chat in Chats.Where(c => c.CanMute).ToList())
+        {
+            chat.IsMuted = mute;
+        }
+    }
+
+    /// <summary>A chat was muted or unmuted, or the list changed: what the button over the list shows and does may be another now.</summary>
+    private void AllMutedChanged()
+    {
+        OnPropertyChanged(nameof(CanMuteChats));
+        OnPropertyChanged(nameof(AllChatsMuted));
+        OnPropertyChanged(nameof(MuteAllText));
+        ToggleAllChatsMutedCommand.NotifyCanExecuteChanged();
+    }
+
     /// <summary>What Raven says of a chat muted or unmuted: "Chat 3, ContentAutomatorX, is muted: …".</summary>
     /// <param name="ravenMuted">Raven itself is muted: an unmuted chat speaks only once it is not.</param>
     internal static string MuteLine(RavenChat chat, bool ravenMuted = false) => chat.IsMuted
@@ -5617,6 +5652,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
         if (e.PropertyName == nameof(RavenChat.IsMuted) && sender is RavenChat chat)
         {
             OnChatMuteChanged(chat);
+            AllMutedChanged();
         }
     }
 

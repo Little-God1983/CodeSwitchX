@@ -250,4 +250,144 @@ public sealed partial class RavenPanelViewModelTests
         RavenPanelViewModel.MuteLine(chat).ShouldBe("Chat 3, ContentAutomatorX, speaks again.");
         RavenPanelViewModel.MuteLine(chat, ravenMuted: true).ShouldBe("Chat 3, ContentAutomatorX, speaks again once Raven itself is unmuted.");
     }
+
+    /// <summary>#493: one button over the list mutes every window's chat, each as its own speaker does, and unmutes them all again.</summary>
+    [WpfFact]
+    public async Task One_button_mutes_every_window_s_chat_and_unmutes_them_all()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        var told = 0;
+        vm.MutedWindowsChanged += (_, _) => told++;
+        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, false, "Mute all chats"));
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+
+        vm.Chats.Where(c => c.CanMute).ShouldAllBe(c => c.IsMuted);
+        (vm.YardChat.IsMuted, vm.ActivityChat.IsMuted).ShouldBe((false, false), "chat 0 and Activity have no mute of their own");
+        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, "Unmute all chats"));
+        vm.MutedWindows.Count.ShouldBe(5);
+        told.ShouldBe(5, "each is remembered, as after a click on its own speaker");
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+
+        vm.Chats.ShouldAllBe(c => !c.IsMuted);
+        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, "Mute all chats"));
+        vm.MutedWindows.ShouldBeEmpty();
+    }
+
+    [WpfFact]
+    public async Task With_some_chats_muted_the_button_mutes_the_rest()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        vm.MuteChat(2, true);
+        vm.MuteChat(4, true);
+        vm.AllChatsMuted.ShouldBeFalse("three still speak");
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+
+        vm.Chats.Where(c => c.CanMute).ShouldAllBe(c => c.IsMuted);
+        vm.MutedWindows.Count.ShouldBe(5);
+    }
+
+    [WpfFact]
+    public async Task The_button_follows_a_chat_s_own_speaker_and_the_list()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        List<string?> changed = [];
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+        changed.ShouldContain(nameof(RavenPanelViewModel.AllChatsMuted));
+        changed.ShouldContain(nameof(RavenPanelViewModel.MuteAllText));
+
+        ChatNumbered(vm, 3).ToggleMuteCommand.Execute(null);
+        vm.AllChatsMuted.ShouldBeFalse("one speaks again: the button offers to mute them all");
+        ChatNumbered(vm, 3).ToggleMuteCommand.Execute(null);
+        vm.AllChatsMuted.ShouldBeTrue();
+
+        changed.Clear();
+        vm.SetWorkspaces([.. vm.Chats.Where(c => c.WorkspaceId is not null).Select(c => (c.WorkspaceId!.Value, c.Number, c.Name)), (Guid.NewGuid(), 9, "Later")]);
+        vm.AllChatsMuted.ShouldBeFalse("a window that came later speaks");
+        changed.ShouldContain(nameof(RavenPanelViewModel.AllChatsMuted));
+
+        vm.SetWorkspaces([.. vm.Chats.Where(c => c.WorkspaceId is not null && c.Number != 9).Select(c => (c.WorkspaceId!.Value, c.Number, c.Name))]);
+        vm.AllChatsMuted.ShouldBeTrue("it left: all that are there are muted");
+    }
+
+    /// <summary>What was stored is shown by the button too, and stored again by nothing.</summary>
+    [WpfFact]
+    public async Task The_button_shows_the_mutes_that_were_stored()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        var told = 0;
+        vm.MutedWindowsChanged += (_, _) => told++;
+
+        vm.SetMutedWindows([.. vm.Chats.Where(c => c.WorkspaceId is not null).Select(c => c.WorkspaceId!.Value)]);
+
+        vm.AllChatsMuted.ShouldBeTrue();
+        told.ShouldBe(0);
+    }
+
+    /// <summary>The strip shows, and its button can be clicked, as soon as the first window is listed: both are told, not only true.</summary>
+    [WpfFact]
+    public async Task With_no_window_s_chat_there_is_nothing_to_mute_until_one_is_listed()
+    {
+        var vm = await NewVmAsync();
+        List<string?> changed = [];
+        var canExecuteChanged = 0;
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.ToggleAllChatsMutedCommand.CanExecuteChanged += (_, _) => canExecuteChanged++;
+
+        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, false, "Mute all chats"));
+        vm.ToggleAllChatsMutedCommand.CanExecute(null).ShouldBeFalse();
+
+        vm.SetWorkspaces([(Guid.NewGuid(), 1, "Harbor")]);
+
+        vm.ToggleAllChatsMutedCommand.CanExecute(null).ShouldBeTrue();
+        changed.ShouldContain(nameof(RavenPanelViewModel.CanMuteChats), "the view shows the strip on this");
+        canExecuteChanged.ShouldBeGreaterThan(0, "the button is enabled on this");
+    }
+
+    /// <summary>Muting them all is muting each: the news being told of the chat the user is in stops, as after its own speaker's click.</summary>
+    [WpfFact]
+    public async Task Muting_all_chats_while_news_is_told_stops_it()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        _teller.Gate = new TaskCompletionSource();
+        Changes("b", SessionState.Working, SessionState.Idle); // chat 1's, where the user is
+        await PassGraceAsync(vm);
+        await Until(() => _teller.Asked.Count == 1);
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+        _teller.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await WithinAsync(_voice.WhenQuietAsync());
+
+        await SettleVoiceAsync();
+        _speech.Spoken.ShouldBeEmpty();
+    }
+
+    /// <summary>News that comes while all are muted is only written; unmuted with the rest, the chat is told aloud again.</summary>
+    [WpfFact]
+    public async Task With_all_chats_muted_news_is_only_written_and_spoken_again_once_they_are_unmuted()
+    {
+        var (vm, _) = await TrafficVmAsync();
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+        Changes("b", SessionState.Working, SessionState.Idle); // chat 1's, where the user is
+        await GraceAsync(vm);
+
+        vm.Log.ShouldContain(e => e.Kind == RavenLogKind.News && e.Chat.Number == 1);
+        await SettleVoiceAsync();
+        _speech.Spoken.ShouldBeEmpty();
+
+        vm.ToggleAllChatsMutedCommand.Execute(null);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Changes("b", SessionState.Idle, SessionState.Working);
+        Changes("b", SessionState.Working, SessionState.Idle);
+        await GraceAsync(vm);
+        await WithinAsync(_voice.WhenQuietAsync());
+
+        await SettleVoiceAsync();
+        _speech.Spoken.ShouldNotBeEmpty("unmuted with the rest, it is told aloud again");
+    }
 }

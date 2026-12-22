@@ -220,6 +220,29 @@
       </Style.Triggers>
     </Style>
 
+    <!--
+      Every window chat's speaker at once (#493), over the list: the same glyphs as a row's own. It mutes them all while one
+      still speaks, and unmutes them all when all are muted. Not Raven's own mute, which quiets Raven itself too.
+    -->
+    <Style x:Key="AllChatsMuteButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="#9CA3AF" />
+      <Setter Property="Content" Value="&#xE767;" />
+      <Setter Property="ToolTip" Value="Mute all chats: their news and catch-ups are only written, with no sound. Questions are still read out, and Raven still answers you." />
+      <Setter Property="AutomationProperties.Name" Value="{Binding MuteAllText}" />
+      <Setter Property="Command" Value="{Binding ToggleAllChatsMutedCommand}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding AllChatsMuted}" Value="True">
+          <Setter Property="Content" Value="&#xE74F;" />
+          <Setter Property="Foreground" Value="#F59E0B" />
+          <Setter Property="ToolTip" Value="All chats are muted: their news and catch-ups are only written, with no sound. Click to hear them all again." />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <!-- Log entries: my words in a box, Raven's replies in a box of its colour, a card per tool it looked at, notes dim,
          warnings amber with a glyph. -->
     <DataTemplate x:Key="YouEntry" DataType="{x:Type raven:RavenLogEntry}">
@@ -798,6 +821,7 @@
           <Grid>
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -915,8 +939,28 @@
                       PreviewKeyDown="OnMicKey" />
             </StackPanel>
 
+            <!-- Over the chats: all of them muted or unmuted at once (#493). Not while the list is folded, nor with no window's chat. -->
+            <Border x:Name="ChatsStrip" Grid.Row="1" Padding="14,4,13,4">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsListFolded}" Value="True">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding CanMuteChats}" Value="False">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="Chats" FontSize="11" Foreground="#9CA3AF" VerticalAlignment="Center" />
+                <Button x:Name="AllChatsMute" DockPanel.Dock="Right" Style="{StaticResource AllChatsMuteButton}" VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+
             <!-- The chats: a click shows one and opens its window (#311); keys only show it. -->
-            <ListBox x:Name="ChatList" Grid.Row="1" ItemsSource="{Binding Chats}" SelectedItem="{Binding SelectedChat, Mode=TwoWay}"
+            <ListBox x:Name="ChatList" Grid.Row="2" ItemsSource="{Binding Chats}" SelectedItem="{Binding SelectedChat, Mode=TwoWay}"
                      PreviewMouseLeftButtonDown="OnChatListPress"
                      Background="Transparent" BorderBrush="#1F2937" BorderThickness="0,1,0,0" Padding="6,10,6,10"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
