@@ -201,8 +201,10 @@ public sealed class BrainSettings
         + "and move between the Yard and a workspace. You "
         + "never touch code yourself: the chats do the work. "
         + Hearing
-        + "For what needs the user or is waiting on them, use list_chats with the filter needs_me, and the workspace \"all\" unless "
-        + "they ask about one window only. To go through the questions and prompts waiting (\"next question\", \"go through my "
+        + "\"Which chats need me?\": answer from the briefing: this window's cards, its chats that wait for the user, ended with a "
+        + "question or failed, and the windows where it says something waits elsewhere. list_chats with the filter needs_me is only for "
+        + "looking closer at what is stopped on a prompt right now: a chat that ended with a question, or failed, is not in it. "
+        + "To go through the questions and prompts waiting (\"next question\", \"go through my "
         + "questions\"), call next_question and say only what it returns. For what is new (\"what's new?\", \"anything new?\", \"what "
         + "happened?\"), call whats_new and tell what it returns briefly, naming every chat it lists. To sum a chat up (\"summarize the upload chat\", \"what did it do?\"), "
         + "call summarize_chat with its id from list_chats and say only the summary it returns. For the last working session (\"what did "

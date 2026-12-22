@@ -63,4 +63,18 @@ public class BrainPromptBriefingTests
         BrainSettings.OverviewPrompt.ShouldContain("\"Which chat needs me?\": answer from the briefing: the windows with cards, the chats that wait for the user or "
             + "ended with a question, and what failed; when a card waits, add that \"next question\" goes through the cards, oldest first. ");
     }
+
+    /// <summary>
+    /// A window's brain was sent to list_chats with needs_me for it. That gives the chats stopped on a prompt only, so it said nothing needs the
+    /// user beside a briefing with a chat that had ended on a question.
+    /// </summary>
+    [Fact]
+    public void A_window_s_brain_answers_who_needs_the_user_from_the_briefing_too()
+    {
+        BrainSettings.SystemPrompt.ShouldContain("\"Which chats need me?\": answer from the briefing: this window's cards, its chats that wait for the user, ended with "
+            + "a question or failed, and the windows where it says something waits elsewhere. list_chats with the filter needs_me is only for looking closer "
+            + "at what is stopped on a prompt right now: a chat that ended with a question, or failed, is not in it. ");
+        BrainSettings.SystemPrompt.ShouldNotContain("For what needs the user");
+        BrainSettings.OverviewPrompt.ShouldNotContain("needs_me");
+    }
 }
