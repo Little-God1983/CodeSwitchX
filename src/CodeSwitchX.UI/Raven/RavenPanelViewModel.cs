@@ -4573,9 +4573,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     {
         var making = (chats ?? []).Where(c => !ledger.EntryAsync(c.Id, c.StateSince, CancellationToken.None).IsCompleted)
             .Select(c => new ChatLedgerEntry(c.Id, c.WorkspaceId, c.State == SessionState.Errored ? LedgerKind.Failed : LedgerKind.Finished, c.StateSince,
-                null, null, null))
-            .ToDictionary(e => e.SessionId, StringComparer.Ordinal);
-        return making.Count == 0 ? ledger.Entries : [.. ledger.Entries.Where(e => !making.ContainsKey(e.SessionId)), .. making.Values];
+                null, null, null));
+        return [.. making.Concat(ledger.Entries).DistinctBy(e => e.SessionId)]; // one a chat, the first
     }
 
     /// <summary>
