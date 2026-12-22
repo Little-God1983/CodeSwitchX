@@ -40,10 +40,13 @@ public class GitHubReaderTests
             return Task.FromResult(answer(login, arguments));
         }
 
+        /// <summary>What <c>gh pr checks</c> answers. Without it that gets what every command gets, which is no list of checks.</summary>
+        public GhAnswer? Checks { get; set; }
+
         public async Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
         {
             var output = await RunAsAsync(login, arguments, ct);
-            return new GhAnswer(output, Printed.GetValueOrDefault(login));
+            return arguments is ["pr", "checks", ..] && Checks is { } checks ? checks : new GhAnswer(output, Printed.GetValueOrDefault(login));
         }
     }
 
@@ -827,6 +830,274 @@ public class GitHubReaderTests
         await Should.ThrowAsync<OperationCanceledException>(new GitHubReader(gh).ReadAsync(Repo, gh.Accounts, stop.Token));
 
         gh.Asked.ShouldBe(["acme"]);
+    }
+
+    /// <summary>What <c>gh pr view --json</c> prints of a pull request, with <paramref name="fields"/> in place of the usual ones of the same name.</summary>
+    private static string PullRequestJson(params (string Name, string Json)[] fields)
+    {
+        var all = new Dictionary<string, string>
+        {
+            ["number"] = "72", ["title"] = "\"Fix the retry\"", ["state"] = "\"OPEN\"", ["isDraft"] = "false", ["mergeable"] = "\"MERGEABLE\"",
+            ["reviewDecision"] = "\"\"", ["statusCheckRollup"] = "[]", ["headRefName"] = "\"feature/retry\"", ["baseRefName"] = "\"main\"",
+            ["updatedAt"] = "\"2026-11-01T10:00:00Z\"",
+        };
+        foreach (var (name, json) in fields)
+        {
+            all[name] = json;
+        }
+
+        return "{" + string.Join(",", all.Select(f => $"\"{f.Key}\":{f.Value}")) + "}";
+    }
+
+    private static Task<PullRequestState?> PullRequest(string? output, ILogger<GitHubReader>? log = null) =>
+        new GitHubReader(new FakeGh([], (_, _) => output), log).PullRequestAsync(Repo, "amy", 72, CancellationToken.None);
+
+    /// <summary>What GitHub lists of a pull request whose build failed, and passed when it ran again.</summary>
+    private const string EveryRun = """
+        [{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"},
+         {"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]
+        """;
+
+    /// <summary>The checks of pull request 72, GitHub listing <see cref="EveryRun"/> of it and <c>gh pr checks</c> answering with <paramref name="checks"/>.</summary>
+    private static async Task<IReadOnlyList<PullRequestCheck>> Checks(GhAnswer checks, ILogger<GitHubReader>? log = null)
+    {
+        var gh = new FakeGh([], (_, _) => PullRequestJson(("statusCheckRollup", EveryRun))) { Checks = checks };
+        return (await new GitHubReader(gh, log).PullRequestAsync(Repo, "amy", 72, CancellationToken.None)).ShouldNotBeNull().Checks;
+    }
+
+    [Fact]
+    public async Task A_pull_request_is_read_as_that_account_with_its_checks()
+    {
+        // #488: "is PR 72 green, and can it be merged?"
+        var gh = new FakeGh([], (_, _) => PullRequestJson(("isDraft", "true"), ("mergeable", "\"CONFLICTING\""), ("reviewDecision", "\"CHANGES_REQUESTED\""),
+            ("statusCheckRollup", EveryRun)))
+        {
+            Checks = new GhAnswer("""[{"bucket":"pass","name":"build"},{"bucket":"fail","name":"deploy/preview"}]"""),
+        };
+
+        var pullRequest = (await new GitHubReader(gh).PullRequestAsync(Repo, "amy", 72, CancellationToken.None)).ShouldNotBeNull();
+
+        gh.Asked.ShouldBe(["amy", "amy"]);
+        gh.Commands.Count.ShouldBe(2);
+        gh.Commands[0].ShouldBe(["pr", "view", "72", "--repo", "acme/tool", "--json",
+            "number,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,headRefName,baseRefName,updatedAt"]);
+        gh.Commands[1].ShouldBe(["pr", "checks", "72", "--repo", "acme/tool", "--json", "name,bucket"]);
+        gh.ListCommands.ShouldBeEmpty("single reads, with a single read's time");
+        pullRequest.Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed), new PullRequestCheck("deploy/preview", CheckOutcome.Failing)]);
+        (pullRequest with { Checks = [] }).ShouldBe(new PullRequestState(72, "Fix the retry", "open", IsDraft: true, "conflicting", "changes requested", [],
+            "feature/retry", "main", new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.Zero)));
+    }
+
+    [Fact]
+    public async Task A_check_that_ran_again_counts_by_its_last_run_alone()
+    {
+        // Review of #488: a run that failed or was cancelled stays in GitHub's list beside the one that passed since, and was told as failing.
+        (await Checks(new GhAnswer("""[{"bucket":"pass","name":"build"}]"""))).ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed)]);
+    }
+
+    [Fact]
+    public async Task The_checks_are_read_whatever_code_gh_exits_with()
+    {
+        // gh can say by its exit code that checks fail (1) or are pending (8): the list it printed is an answer all the same. gh 2.89 does so
+        // without --json only, and gives 0 with it.
+        var log = new Lines();
+
+        (await Checks(new GhAnswer(null, FailureOutput: """[{"bucket":"fail","name":"lint"},{"bucket":"pending","name":"build"}]""", ErrorOutput: ""), log))
+            .ShouldBe([new PullRequestCheck("lint", CheckOutcome.Failing), new PullRequestCheck("build", CheckOutcome.Running)]);
+
+        log.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task No_checks_reported_is_none_and_no_read_that_failed()
+    {
+        var log = new Lines();
+
+        (await Checks(new GhAnswer(null, FailureOutput: "", ErrorOutput: "no checks reported on the 'feature/retry' branch\n"), log)).ShouldBeEmpty();
+        (await Checks(new GhAnswer("[]"), log)).ShouldBeEmpty();
+
+        log.Warnings.ShouldBeEmpty();
+    }
+
+    public static TheoryData<GhAnswer> ChecksThatCannotBeRead =>
+    [
+        new GhAnswer(null, FailureOutput: "", ErrorOutput: "unknown flag: --json\n\nUsage:  gh pr checks [<number> | <url> | <branch>] [flags]\n"), // a gh from before May 2024
+        new GhAnswer(null, TimedOut: true),
+        new GhAnswer(null),
+        new GhAnswer("not json at all"),
+        new GhAnswer("""{"message":"Bad credentials"}"""),
+        new GhAnswer("""[{"title":"build"},7]"""),
+    ];
+
+    [Theory]
+    [MemberData(nameof(ChecksThatCannotBeRead))]
+    public async Task Checks_that_cannot_be_read_are_those_of_GitHubs_own_list(GhAnswer answer)
+    {
+        var log = new Lines();
+
+        (await Checks(answer, log)).ShouldBe([new PullRequestCheck("build", CheckOutcome.Failing), new PullRequestCheck("build", CheckOutcome.Passed)],
+            "the pull request is still told, with every run there was");
+
+        log.Warnings.ShouldHaveSingleItem().ShouldStartWith(answer.TimedOut ? "Warning: Reading a pull request's checks ran out of its time" : "Warning: Reading a pull request's checks failed");
+    }
+
+    [Theory]
+    [InlineData("\"pass\"", CheckOutcome.Passed)]
+    [InlineData("\"fail\"", CheckOutcome.Failing)]
+    [InlineData("\"cancel\"", CheckOutcome.Failing)]
+    [InlineData("\"pending\"", CheckOutcome.Running)]
+    [InlineData("\"skipping\"", CheckOutcome.Skipped)]
+    [InlineData("\"something_new\"", CheckOutcome.Running)]
+    [InlineData("null", CheckOutcome.Running)]
+    public async Task A_check_counts_by_the_bucket_gh_puts_it_in(string bucket, CheckOutcome outcome) =>
+        (await Checks(new GhAnswer($$"""[{"name":"","bucket":"fail"},{"bucket":{{bucket}},"name":"build"}]"""))).ShouldBe([new PullRequestCheck("build", outcome)]);
+
+    [Fact]
+    public async Task The_checks_are_asked_for_beside_the_pull_request_not_after_it()
+    {
+        // Each may take gh's 20 seconds, and a brain whose tool is silent for 90 is stopped.
+        var gh = new WaitsForTheChecks(PullRequestJson());
+
+        var pullRequest = await new GitHubReader(gh).PullRequestAsync(Repo, "amy", 72, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        pullRequest.ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed)]);
+    }
+
+    /// <summary>A gh that gives the pull request only once it was asked for the checks too.</summary>
+    private sealed class WaitsForTheChecks(string pullRequest) : IGhCli
+    {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<GhAccounts> AccountsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<GhAnswer> ListAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => throw new NotSupportedException();
+
+        public async Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            if (arguments is ["pr", "checks", ..])
+            {
+                _asked.SetResult();
+                return new GhAnswer("""[{"bucket":"pass","name":"build"}]""");
+            }
+
+            await _asked.Task;
+            return new GhAnswer(pullRequest);
+        }
+    }
+
+    [Fact]
+    public async Task Without_an_answer_about_the_checks_both_shapes_in_GitHubs_list_are_read()
+    {
+        var checks = """
+            [{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"},
+             {"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"NEUTRAL"},
+             {"__typename":"StatusContext","context":"deploy/preview","state":"FAILURE","targetUrl":"https://ci.example.com/1"}]
+            """;
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed),
+            new PullRequestCheck("lint", CheckOutcome.Passed), new PullRequestCheck("deploy/preview", CheckOutcome.Failing)]);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public async Task A_merged_pull_request_without_checks_has_none(string checks)
+    {
+        var pullRequest = (await PullRequest(PullRequestJson(("state", "\"MERGED\""), ("mergeable", "\"UNKNOWN\""), ("reviewDecision", "\"APPROVED\""), ("statusCheckRollup", checks)))).ShouldNotBeNull();
+
+        pullRequest.State.ShouldBe("merged");
+        pullRequest.IsDraft.ShouldBeFalse();
+        pullRequest.Checks.ShouldBeEmpty();
+        pullRequest.Mergeable.ShouldBeNull("GitHub has not worked it out");
+        pullRequest.Review.ShouldBe("approved");
+    }
+
+    [Theory]
+    [InlineData("OPEN", "MERGEABLE", "REVIEW_REQUIRED", "open", "mergeable", "review required")]
+    [InlineData("CLOSED", "UNKNOWN", "", "closed", null, null)]
+    [InlineData("OPEN", "SOMETHING_NEW", "SOMETHING_NEW", "open", null, null)]
+    public async Task GitHubs_words_for_a_pull_request_are_said_plainly(string state, string mergeable, string review, string saidState, string? saidMergeable, string? saidReview)
+    {
+        var pullRequest = (await PullRequest(PullRequestJson(("state", $"\"{state}\""), ("mergeable", $"\"{mergeable}\""), ("reviewDecision", $"\"{review}\"")))).ShouldNotBeNull();
+
+        (pullRequest.State, pullRequest.Mergeable, pullRequest.Review).ShouldBe((saidState, saidMergeable, saidReview));
+    }
+
+    [Theory]
+    [InlineData("COMPLETED", "SUCCESS", CheckOutcome.Passed)]
+    [InlineData("COMPLETED", "NEUTRAL", CheckOutcome.Passed)]
+    [InlineData("COMPLETED", "SKIPPED", CheckOutcome.Skipped)]
+    [InlineData("COMPLETED", "FAILURE", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "TIMED_OUT", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "CANCELLED", CheckOutcome.Failing)]
+    [InlineData("COMPLETED", "ACTION_REQUIRED", CheckOutcome.Failing)]
+    [InlineData("IN_PROGRESS", "", CheckOutcome.Running)]
+    [InlineData("QUEUED", "", CheckOutcome.Running)]
+    public async Task A_check_run_counts_by_its_conclusion_once_it_is_done(string status, string conclusion, CheckOutcome outcome)
+    {
+        var checks = $$"""[{"name":"build","status":"{{status}}","conclusion":"{{conclusion}}"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", outcome)]);
+    }
+
+    [Theory]
+    [InlineData("SUCCESS", CheckOutcome.Passed)]
+    [InlineData("PENDING", CheckOutcome.Running)]
+    [InlineData("EXPECTED", CheckOutcome.Running)]
+    [InlineData("FAILURE", CheckOutcome.Failing)]
+    [InlineData("ERROR", CheckOutcome.Failing)]
+    public async Task A_status_counts_by_its_state(string state, CheckOutcome outcome)
+    {
+        var checks = $$"""[{"context":"deploy/preview","state":"{{state}}"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("deploy/preview", outcome)]);
+    }
+
+    [Fact]
+    public async Task A_check_without_a_name_is_left_out()
+    {
+        var checks = """[{"status":"COMPLETED","conclusion":"FAILURE"},7,null,{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]""";
+
+        (await PullRequest(PullRequestJson(("statusCheckRollup", checks)))).ShouldNotBeNull().Checks.ShouldBe([new PullRequestCheck("build", CheckOutcome.Passed)]);
+    }
+
+    [Fact]
+    public async Task A_pull_request_with_only_the_fields_that_matter_is_still_read()
+    {
+        var pullRequest = (await PullRequest("""{"number":72,"title":null,"state":"OPEN","updatedAt":"last tuesday"}""")).ShouldNotBeNull();
+
+        (pullRequest with { Checks = [] }).ShouldBe(new PullRequestState(72, "", "open", false, null, null, [], null, null, null));
+        pullRequest.Checks.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("not json at all")]
+    [InlineData("")]
+    [InlineData("[]")]
+    [InlineData("""{"title":"Fix the retry","state":"OPEN"}""")]
+    [InlineData("""{"number":"72","title":"Fix the retry","state":"OPEN"}""")]
+    [InlineData("""{"number":72,"title":"Fix the retry"}""")]
+    [InlineData("""{"number":72,"title":"Fix the retry","state":"SOMETHING_NEW"}""")]
+    public async Task A_pull_request_that_cannot_be_read_is_none_and_logged_without_names(string output)
+    {
+        var log = new Lines();
+
+        (await PullRequest(output, log)).ShouldBeNull();
+
+        log.Warnings.ShouldBe(["Warning: A pull request was not in the format expected"]);
+    }
+
+    [Fact]
+    public async Task A_pull_request_gh_gives_nothing_of_is_none_and_logged_unless_the_caller_cancelled()
+    {
+        var log = new Lines();
+        (await PullRequest(null, log)).ShouldBeNull();
+        log.Warnings.ShouldBe(["Warning: Reading a pull request failed"]);
+
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+        (await new GitHubReader(new FakeGh([], (_, _) => null), log).PullRequestAsync(Repo, "amy", 72, stop.Token)).ShouldBeNull();
+        log.Warnings.Count.ShouldBe(1, "a read the caller cancelled is no failure");
     }
 
     private static string IssueNode(int number, string title, string labels = "") =>

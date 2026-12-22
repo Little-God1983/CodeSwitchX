@@ -1,5 +1,6 @@
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Live;
@@ -7,6 +8,7 @@ using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Settings;
+using CodeSwitchX.UI.Yard;
 using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -104,6 +106,30 @@ public class AppHostTests
         });
 
         tabs.Received().TabOf("s1");
+    }
+
+    /// <summary>#488: the Event API's parameter is optional, so without its registration the tools that read the Yard would silently not be served.</summary>
+    [Fact]
+    public void The_Event_API_is_given_what_the_Yard_shows_beyond_the_board()
+    {
+        var builder = Builder();
+        using (var host = builder.Build())
+        {
+            host.Services.GetRequiredService<IYardInsight>().ShouldBeOfType<YardInsight>();
+        }
+
+        var given = false;
+        builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return Substitute.For<IYardInsight>();
+        }));
+        using var replaced = builder.Build();
+
+        replaced.Services.GetRequiredService<EventApiService>();
+
+        given.ShouldBeTrue();
     }
 
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>
