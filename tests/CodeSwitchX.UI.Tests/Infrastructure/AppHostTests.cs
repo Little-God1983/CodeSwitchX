@@ -155,6 +155,46 @@ public class AppHostTests
         given.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// #490: the Event API and the Raven panel take the notes as an optional parameter, so without their registration the tools that keep them
+    /// would silently not be served, and no question would carry them.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(EventApiService))]
+    [InlineData(typeof(RavenPanelViewModel))]
+    public void The_Event_API_and_the_panel_are_given_the_notes(Type taker)
+    {
+        var given = false;
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return Substitute.For<IRavenNotes>();
+        }));
+        using var host = builder.Build();
+
+        host.Services.GetRequiredService(taker);
+
+        given.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void What_Raven_is_told_to_remember_is_kept_in_its_folder()
+    {
+        using var host = Builder().Build();
+        var paths = host.Services.GetRequiredService<AppPaths>();
+        try
+        {
+            host.Services.GetRequiredService<IRavenNotes>().Add(null, "answer in short sentences");
+
+            File.ReadAllText(Path.Combine(paths.RavenDirectory, "notes.json")).ShouldContain("answer in short sentences");
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>
     [Fact]
     public void Every_registered_service_can_be_built()
