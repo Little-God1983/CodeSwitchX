@@ -182,7 +182,10 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         return chat.State == SessionState.Errored || chat.TurnFailed ? LedgerKind.Failed : LedgerKind.Finished;
     }
 
-    /// <summary>Notes a turn that ended (<see cref="EndOf"/>). Runs while the engine holds its lock: it only notes the turn and starts the wait.</summary>
+    /// <summary>
+    /// Notes a turn that ended (<see cref="EndOf"/>). Runs while the engine holds its lock: it starts the read of the turn's words and the
+    /// worker, and waits for neither.
+    /// </summary>
     private void Note(SessionChanged change)
     {
         if (EndOf(change) is not { } ended)
@@ -190,8 +193,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             return;
         }
 
-        // Asked now: the chat's next turn takes the mark back.
-        var job = new Job(change.Current, _stoppedOnPurpose(change.Current.SessionId) ? LedgerKind.Stopped : ended);
+        // Both now: the chat's next turn takes the mark back, and writes into the same transcript.
+        var job = new Job(change.Current, _stoppedOnPurpose(change.Current.SessionId) ? LedgerKind.Stopped : ended, ReadAsync(change));
         lock (_lock)
         {
             if (_disposed)
@@ -254,8 +257,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>
-    /// The turns for the next question, the oldest first. One whose chat has ended a later turn since gets no entry: its reply is no
-    /// longer the last in the transcript.
+    /// The turns for the next question, the oldest first. One whose chat has ended a later turn since gets no entry: a chat has one, its
+    /// latest turn's.
     /// </summary>
     private List<Job> Take()
     {
@@ -274,12 +277,12 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>
-    /// Reads the turns, has the teller say what came of them, keeps their entries, and gives them to whoever waits for the turns: all
-    /// at once, so a telling of several of the chats does not stop between them for a save.
+    /// Has the teller say what came of the turns once they are read, keeps their entries, and gives them to whoever waits for the turns:
+    /// all at once, so a telling of several of the chats does not stop between them for a save.
     /// </summary>
     private async Task MakeAsync(List<Job> jobs)
     {
-        var turns = await Task.WhenAll(jobs.Select(ReadAsync)).ConfigureAwait(false);
+        var turns = await Task.WhenAll(jobs.Select(j => j.Turn)).ConfigureAwait(false);
         var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is not null).ToList();
         var said = worded.Count == 0 ? []
             : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))]).ConfigureAwait(false);
@@ -303,25 +306,34 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>
-    /// The chat's last turn from its transcript, read off the caller's thread; null when there is none, or it could not be read. A
-    /// transcript with no reply since the chat's prompt is read again a few times: Claude Code may still be writing it, and the last
-    /// reply it has, if any, is of the turn before.
+    /// What was said in the turn that ended, from the chat's transcript, read off the caller's thread; null when there is nothing, or it
+    /// could not be read. Begun as the turn ends, not when the teller is free for it: once the user answers, the chat's next turn writes
+    /// into the same file, and a last reply written after this turn's end is that turn's, so nothing is known of this one then. A
+    /// transcript with no reply since the turn began is read again a few times: Claude Code may still be writing it, and the last reply it
+    /// has, if any, is of the turn before. Never faults; cancelled as the app closes.
     /// </summary>
-    private async Task<LastTurn?> ReadAsync(Job job)
+    private async Task<LastTurn?> ReadAsync(SessionChanged change)
     {
+        var chat = change.Current;
+        var began = BeganAt(change);
         for (var read = 1; ; read++)
         {
             LastTurn? turn = null;
             try
             {
-                turn = await Task.Run(() => _lastTurn(job.Chat.TranscriptPath), _stop.Token).ConfigureAwait(false);
+                turn = await Task.Run(() => _lastTurn(chat.TranscriptPath), _stop.Token).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Reading the last turn of chat {Id} failed", job.Chat.SessionId);
+                _logger.LogWarning(ex, "Reading the last turn of chat {Id} failed", chat.SessionId);
             }
 
-            var behind = job.Chat.TurnStartedAt is { } began && (turn is null || turn.At < began);
+            if (turn?.At > chat.StateSince)
+            {
+                return null;
+            }
+
+            var behind = began is not null && (turn is null || turn.At < began);
             if (!behind || read == Reads)
             {
                 return turn;
@@ -329,6 +341,17 @@ public sealed class ChatLedger : IChatLedger, IDisposable
 
             await Task.Delay(ReadAgainAfter, _time, _stop.Token).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// When the turn that ended began: at the chat's last prompt or, when that was later, at the end of the background job it reacts to:
+    /// Claude Code starts such a turn with no prompt. Null when neither was seen. The snapshot before has the job's end: the engine keeps
+    /// it only while the chat waits for that reaction, and takes it off as the turn ends.
+    /// </summary>
+    private static DateTimeOffset? BeganAt(SessionChanged change)
+    {
+        var asked = change.Current.TurnStartedAt;
+        return change.Previous?.JobsEndedAt is { } jobEnded && (asked is null || jobEnded > asked) ? jobEnded : asked;
     }
 
     /// <summary>
@@ -484,11 +507,14 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>A turn that ended, until its entry is made. It is known by when it ended, as the news of it is.</summary>
-    private sealed class Job(SessionSnapshot chat, LedgerKind kind)
+    private sealed class Job(SessionSnapshot chat, LedgerKind kind, Task<LastTurn?> turn)
     {
         public SessionSnapshot Chat { get; } = chat;
 
         public LedgerKind Kind { get; } = kind;
+
+        /// <summary>What was said in it (<see cref="ReadAsync"/>): read since it ended, however long it waits here for the teller.</summary>
+        public Task<LastTurn?> Turn { get; } = turn;
 
         public DateTimeOffset At => Chat.StateSince;
 

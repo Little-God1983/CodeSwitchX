@@ -30,6 +30,10 @@ public sealed class ChatLedgerTests : IDisposable
     private Func<string, LastTurn?> _turn = id => new LastTurn($"do {id}", $"Did {id}.", null);
 
     private int _reads;
+
+    /// <summary>The reads that are over: whatever the transcript has from then on, they did not see it.</summary>
+    private int _readsDone;
+
     private ChatLedger? _ledger;
 
     public void Dispose() => _ledger?.Dispose();
@@ -39,7 +43,14 @@ public sealed class ChatLedgerTests : IDisposable
         _ledger = new ChatLedger(_bus, _teller, _store, _time, path =>
         {
             Interlocked.Increment(ref _reads);
-            return _turn(path![..^".jsonl".Length]);
+            try
+            {
+                return _turn(path![..^".jsonl".Length]);
+            }
+            finally
+            {
+                Interlocked.Increment(ref _readsDone);
+            }
         }, stoppedOnPurpose ?? (_ => false), _log);
         _ledger.Changed += entry =>
         {
@@ -65,19 +76,21 @@ public sealed class ChatLedgerTests : IDisposable
 
     /// <summary>The chat changes, as the engine tells it of one whose hooks speak.</summary>
     /// <param name="also">What else is so of the chat, before the change and after it.</param>
-    private void Publish(string id, SessionState from, SessionState to, Func<SessionSnapshot, SessionSnapshot>? also = null)
+    /// <param name="before">What was so of it before the change only.</param>
+    private void Publish(string id, SessionState from, SessionState to, Func<SessionSnapshot, SessionSnapshot>? also = null,
+        Func<SessionSnapshot, SessionSnapshot>? before = null)
     {
         SessionSnapshot Now(SessionState state) =>
             (also ?? (s => s))(ChatNewsTests.Chat(id, state, _time.GetUtcNow()) with { WorkspaceId = Window, HookSeen = true });
-        _bus.Publish(new SessionChanged(Now(from), Now(to)));
+        _bus.Publish(new SessionChanged((before ?? (s => s))(Now(from)), Now(to)));
     }
 
     /// <summary>The chat's turn ends now, a millisecond after whatever was before. When it did.</summary>
     private DateTimeOffset Ends(string id, SessionState to = SessionState.Idle, Func<SessionSnapshot, SessionSnapshot>? also = null,
-        SessionState from = SessionState.Working)
+        SessionState from = SessionState.Working, Func<SessionSnapshot, SessionSnapshot>? before = null)
     {
         _time.Advance(TimeSpan.FromMilliseconds(1)); // two turns of a chat never end at one time
-        Publish(id, from, to, also);
+        Publish(id, from, to, also, before);
         return _time.GetUtcNow();
     }
 
@@ -88,6 +101,13 @@ public sealed class ChatLedgerTests : IDisposable
         workspaces.Resolve(default).ReturnsForAnyArgs(Window);
         return new SessionEngine(_bus, workspaces, _time, NullLogger<SessionEngine>.Instance);
     }
+
+    /// <summary>A hook event of chat "a", now.</summary>
+    private HookEvent Hook(string name, SessionSignal signal) => new()
+    {
+        SessionId = "a", EventName = name, Signal = signal, At = _time.GetUtcNow(), TranscriptPath = "a.jsonl",
+        Prompt = name == "UserPromptSubmit" ? "run the long build" : null,
+    };
 
     /// <summary>What the indexer tells of new lines in chat "a"'s transcript, the last of them written now.</summary>
     private TranscriptUpdate Written() => new()
@@ -148,20 +168,102 @@ public sealed class ChatLedgerTests : IDisposable
         _reads.ShouldBe(1);
     }
 
-    /// <summary>The engine publishes with its lock held: what the ledger does there is no more than noting the turn.</summary>
+    /// <summary>The engine publishes with its lock held: the transcript is read elsewhere, and the engine goes on however long that takes.</summary>
     [Fact]
-    public async Task A_turn_that_ends_is_only_noted_until_a_moment_has_passed()
+    public async Task A_turn_s_end_does_not_wait_for_its_transcript()
     {
+        using var disk = new ManualResetEventSlim();
+        _turn = id => disk.Wait(TimeSpan.FromSeconds(30)) ? new LastTurn($"do {id}", $"Did {id}.", null) : null; // given up only by a handler that waits
         Ledger();
 
-        Ends("a");
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        var at = Ends("a");
+        Volatile.Read(ref _readsDone).ShouldBe(0, "the disk has not answered yet");
+        disk.Set();
 
-        _reads.ShouldBe(0);
+        (await EntryAsync("a", at)).ShouldNotBeNull().Asked.ShouldBe("do a");
+    }
+
+    /// <summary>
+    /// The user answers a chat at once, while the teller is still busy with another: by the time it is free, the chat's next turn has
+    /// written its first words into the same transcript.
+    /// </summary>
+    [Fact]
+    public async Task A_turn_s_words_are_read_as_it_ends_not_when_the_teller_is_free()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        Ledger();
+        Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        var at = Ends("b");
+        await Until(() => Volatile.Read(ref _readsDone) == 2, "the turn's words were not read as it ended");
+        _turn = _ => new LastTurn("now do the next", "Let me look.", null); // with no time to tell it by
+        _teller.Gate.SetResult();
+
+        (await EntryAsync("b", at)).ShouldBe(new ChatLedgerEntry("b", Window, LedgerKind.Finished, at, "do b", "outcome 1", "it asks about 1"));
+        _teller.Asked[1].ShouldContain("\n1. finished. Asked: \"do b\". Its whole reply: \"Did b.\"");
+        _reads.ShouldBe(2, "the teller's turn is no reason to read again");
+    }
+
+    /// <summary>Nor does a transcript that was behind as the turn ended wait for the teller to be read again.</summary>
+    [Fact]
+    public async Task A_transcript_that_is_behind_is_read_again_while_the_teller_is_busy()
+    {
+        var began = _time.GetUtcNow();
+        _teller.Gate = new TaskCompletionSource();
+        Ledger();
+        Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        _turn = _ => Volatile.Read(ref _reads) == 2
+            ? new LastTurn("write the docs", "The docs are written.", null, began.AddMinutes(-5))
+            : new LastTurn("fix the retry", "The retry backs off.", null, began);
+        var at = Ends("b", also: s => s with { TurnStartedAt = began });
+        await PassUntil(() => Volatile.Read(ref _readsDone) == 3);
+        _turn = _ => new LastTurn("now do the next", "Let me look.", null);
+        _teller.Gate.SetResult();
+
+        (await EntryAsync("b", at)).ShouldNotBeNull().Asked.ShouldBe("fix the retry");
+        _reads.ShouldBe(3);
+    }
+
+    /// <summary>The reply's line says when it was written; one with no time is taken for the turn's, as nothing speaks against it.</summary>
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)] // an end the transcript told, by the reply's own line
+    [InlineData(1, false)]
+    [InlineData(null, true)]
+    public async Task A_reply_written_after_the_turn_s_end_is_none_of_its_words(int? msAfter, bool its)
+    {
+        var at = _time.GetUtcNow().AddMilliseconds(1); // when it ends below
+        _turn = _ => new LastTurn("write the docs", "I begin with the readme.", null, msAfter is { } ms ? at.AddMilliseconds(ms) : null);
+        Ledger();
+
+        Ends("a").ShouldBe(at);
+
+        (await EntryAsync("a", at)).ShouldBe(its
+            ? new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, "write the docs", "outcome 1", "it asks about 1")
+            : new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, null, null, null));
+        _teller.Asked.Count.ShouldBe(its ? 1 : 0, "no question is spent on another turn's words");
+        _reads.ShouldBe(1, "what is written later still is no more of this turn");
+    }
+
+    [Fact]
+    public async Task The_next_turn_s_words_are_not_taken_either_when_the_transcript_is_read_again()
+    {
+        var began = _time.GetUtcNow();
+        _turn = _ => Volatile.Read(ref _reads) == 1
+            ? new LastTurn("write the docs", "The docs are written.", null, began.AddMinutes(-5))
+            : new LastTurn("and now the tests", "Let me look.", null, began.AddMinutes(1));
+        Ledger();
+
+        var at = Ends("a", also: s => s with { TurnStartedAt = began });
+
+        (await EntryAsync("a", at)).ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, null, null, null));
         _teller.Asked.ShouldBeEmpty();
-        _time.Advance(ChatLedger.Settle - TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
-        _reads.ShouldBe(0, "another chat's turn may end with it");
+        _reads.ShouldBe(2);
     }
 
     [Fact]
@@ -460,6 +562,58 @@ public sealed class ChatLedgerTests : IDisposable
         _reads.ShouldBe(ChatLedger.Reads);
     }
 
+    /// <summary>
+    /// Claude Code starts a turn on a background job's end, with no prompt: until its reply is written, the last one in the transcript is
+    /// that of the turn which started the job.
+    /// </summary>
+    [Fact]
+    public async Task The_reaction_to_a_job_s_end_is_read_again_until_its_reply_is_there()
+    {
+        using var engine = Engine();
+        Ledger();
+        engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit));
+        engine.Apply(Hook("PostToolUse", SessionSignal.ToolUse) with { BackgroundJob = "job1" });
+        _time.Advance(TimeSpan.FromSeconds(20));
+        var before = new LastTurn("run the long build", "It runs in the background.", null, _time.GetUtcNow());
+        engine.Apply(Hook("Stop", SessionSignal.Stop)); // the chat works on: its job is open
+        _time.Advance(TimeSpan.FromMinutes(10));
+        engine.Apply(Written() with { JobsEnded = [new BackgroundJobEvent("job1", _time.GetUtcNow())] });
+        _time.Advance(TimeSpan.FromSeconds(5));
+        var reaction = new LastTurn(null, "The build is through.", null, _time.GetUtcNow());
+        _turn = _ => Volatile.Read(ref _reads) == 1 ? before : reaction;
+        _time.Advance(TimeSpan.FromMilliseconds(300));
+
+        engine.Apply(Hook("Stop", SessionSignal.Stop));
+
+        (await EntryAsync("a", _time.GetUtcNow())).ShouldNotBeNull().Asked.ShouldBeNull("the turn had no prompt");
+        _reads.ShouldBe(2);
+        _teller.Asked.ShouldHaveSingleItem().ShouldContain("\"The build is through.\"");
+    }
+
+    /// <summary>The last reply in the transcript is five minutes old as the turn ends: whether it can be the turn's depends on what began last.</summary>
+    /// <param name="prompt">How many minutes before the turn's end its chat was last asked something; null when that was not seen.</param>
+    /// <param name="jobEnd">And when the last job ended that the chat was still to react to; null for none.</param>
+    [Theory]
+    [InlineData(10, null, 1)]
+    [InlineData(10, 7, 1)]
+    [InlineData(null, null, 1)]
+    [InlineData(10, 3, ChatLedger.Reads)]
+    [InlineData(3, 10, ChatLedger.Reads)]
+    [InlineData(null, 3, ChatLedger.Reads)]
+    public async Task A_turn_began_with_its_prompt_or_with_the_job_s_end_whichever_was_later(int? prompt, int? jobEnd, int reads)
+    {
+        var at = _time.GetUtcNow().AddMilliseconds(1); // when it ends below
+        DateTimeOffset? Before(int? minutes) => minutes is { } m ? at.AddMinutes(-m) : null;
+        _turn = _ => new LastTurn("run the long build", "It runs in the background.", null, Before(5));
+        Ledger();
+
+        // A chat that is done waits for no reaction any more: only the snapshot before has the job's end.
+        Ends("a", also: s => s with { TurnStartedAt = Before(prompt) }, before: s => s with { JobsEndedAt = Before(jobEnd) }).ShouldBe(at);
+
+        (await EntryAsync("a", at)).ShouldNotBeNull();
+        _reads.ShouldBe(reads);
+    }
+
     [Fact]
     public async Task A_turn_with_no_reply_to_find_gets_an_entry_without_asking_the_teller()
     {
@@ -519,7 +673,7 @@ public sealed class ChatLedgerTests : IDisposable
         ledger.Of("b").ShouldBeNull();
     }
 
-    /// <summary>The first turn's reply is no longer the last in the transcript: it is not asked about, and its waiter is not given the second's.</summary>
+    /// <summary>A chat has one entry, its latest turn's: the first is not asked about, and its waiter is not given the second's.</summary>
     [Fact]
     public async Task A_chat_s_second_turn_before_the_first_was_taken_up_leaves_the_first_without_an_entry()
     {
