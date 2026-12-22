@@ -328,21 +328,41 @@ public sealed class YardInsightToolsTests
     [InlineData(60, "1 hour ago, today 11:00")]
     [InlineData(3 * 60 + 59, "3 hours ago, today 08:01")]
     [InlineData(12 * 60, "12 hours ago, today 00:00")]
-    [InlineData(12 * 60 + 1, "12 hours ago, yesterday 23:59")]
-    [InlineData(24 * 60, "1 day ago, yesterday 12:00")]
+    [InlineData(12 * 60 + 1, "yesterday 23:59")]
+    [InlineData(24 * 60, "yesterday 12:00")]
+    [InlineData(36 * 60, "yesterday 00:00")] // the whole of yesterday, a day and a half back too
+    [InlineData(36 * 60 + 1, "2 days ago, Monday 23:59")]
+    [InlineData(47 * 60, "2 days ago, Monday 13:00")] // two midnights since, though not yet two times 24 hours
     [InlineData(2 * 24 * 60, "2 days ago, Monday 12:00")]
-    [InlineData(6 * 24 * 60, "6 days ago, Thursday 12:00")]
-    [InlineData(7 * 24 * 60, "7 days ago, 28 Oct 12:00")] // a Wednesday, as today is
+    [InlineData(6 * 24 * 60 + 11 * 60, "6 days ago, Thursday 01:00")]
+    [InlineData(6 * 24 * 60 + 13 * 60, "7 days ago, 28 Oct 23:00")] // a Wednesday, as today is
+    [InlineData(7 * 24 * 60, "7 days ago, 28 Oct 12:00")]
     [InlineData(13 * 24 * 60, "13 days ago, 22 Oct 12:00")]
+    [InlineData(13 * 24 * 60 + 13 * 60, "2 weeks ago, 21 Oct 23:00")]
     [InlineData(21 * 24 * 60, "3 weeks ago, 14 Oct 12:00")]
     [InlineData(90 * 24 * 60, "3 months ago, 6 Aug 12:00")]
-    [InlineData(800 * 24 * 60, "2 years ago, 26 Aug 2024 12:00")] // a day and month alone would be this year's
+    [InlineData(364 * 24 * 60, "12 months ago, 5 Nov 12:00")] // this year's is still to come, so it can only be the last one
+    [InlineData(365 * 24 * 60, "12 months ago, 4 Nov 2025 12:00")]
+    [InlineData(400 * 24 * 60, "13 months ago, 30 Sep 2025 12:00")] // a day and month alone would be this year's
+    [InlineData(800 * 24 * 60, "2 years ago, 26 Aug 2024 12:00")]
     public async Task How_long_ago_is_said_in_the_unit_one_would_use_with_the_day_and_time(double minutes, string said)
     {
-        // Review of #488: from "11 hours ago" alone the brain, which knows no time of day, could not say what was committed today.
+        // Review of #488: from "11 hours ago" alone the brain, which knows no time of day, could not say what was committed today. And days
+        // are counted by the calendar, as the day beside them is: "1 day ago, Sunday" on a Tuesday became "yesterday, Sunday".
         _insight.Commits = [new("c3c3c3c", "Amy", Now.AddMinutes(-minutes), "Fix the retry")];
 
         (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.ShouldHaveSingleItem().When.ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task On_the_day_the_clocks_go_back_a_commit_of_today_is_still_hours_old()
+    {
+        // 23:30 in Berlin on a day of 25 hours; the commit is of 00:10, more than 24 hours before.
+        _time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        _time.SetUtcNow(new DateTimeOffset(2027, 10, 31, 22, 30, 0, TimeSpan.Zero));
+        _insight.Commits = [new("c3c3c3c", "Amy", new(2027, 10, 30, 22, 10, 0, TimeSpan.Zero), "Fix the retry")];
+
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.ShouldHaveSingleItem().When.ShouldBe("24 hours ago, today 00:10", "never a day ago and today at once");
     }
 
     [Fact]
@@ -352,7 +372,18 @@ public sealed class YardInsightToolsTests
         _time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));
         _insight.Commits = [new("c3c3c3c", "Amy", new(2026, 11, 3, 15, 10, 0, TimeSpan.Zero), "Fix the retry"), new("b2b2b2b", "Bob", new(2026, 11, 3, 16, 30, 0, TimeSpan.FromHours(2)), "Add a dock")];
 
-        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.Select(c => c.When).ShouldBe(["20 hours ago, today 00:10", "21 hours ago, yesterday 23:30"]);
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.Select(c => c.When).ShouldBe(["20 hours ago, today 00:10", "yesterday 23:30"]);
+    }
+
+    [Fact]
+    public async Task Today_is_the_user_s_own_day_also_while_Greenwich_is_still_at_the_day_before()
+    {
+        // 01:30 on 5 November in Tokyo, 16:30 on the 4th by Greenwich.
+        _time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));
+        _time.SetUtcNow(new DateTimeOffset(2026, 11, 4, 16, 30, 0, TimeSpan.Zero));
+        _insight.Commits = [new("c3c3c3c", "Amy", new(2026, 11, 4, 15, 10, 0, TimeSpan.Zero), "Fix the retry"), new("b2b2b2b", "Bob", new(2026, 11, 4, 14, 30, 0, TimeSpan.Zero), "Add a dock")];
+
+        (await Tools().GetCommits("Harbor", cancellationToken: Ct)).Commits.Select(c => c.When).ShouldBe(["1 hour ago, today 00:10", "yesterday 23:30"]);
     }
 
     [Fact]
@@ -549,6 +580,17 @@ public sealed class YardInsightToolsTests
         var usage = await Tools().GetUsage(Ct);
         usage.FiveHours.ShouldBe("0% used");
         usage.Week.ShouldBe("reset 3 minutes ago, not read again yet");
+    }
+
+    [Theory]
+    [InlineData(23 * 60, "23 hours ago")]
+    [InlineData(47 * 60, "1 day ago")] // no day is named beside it, so there is none to agree with
+    [InlineData(20 * 24 * 60, "2 weeks ago")]
+    public async Task How_long_ago_the_limits_were_read_counts_days_of_24_hours(int minutes, string said)
+    {
+        _insight.Usage = _insight.Usage with { Limits = new PlanLimits(new PlanLimit(54, null), null), LimitsReadAt = Now.AddMinutes(-minutes) };
+
+        (await Tools().GetUsage(Ct)).LimitsRead.ShouldBe(said);
     }
 
     [Theory]

@@ -57,7 +57,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     });
 
     [McpServerTool(Name = "get_commits", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The latest commits of the branch a repository has checked out, newest first: when (how long ago, then the day and time by the "
+    [Description("The latest commits of the branch a repository has checked out, newest first: when (how long ago, with the day and time by the "
         + "user's clock), by whom, the subject and the short hash; repository says which one they are of. For \"what was the last commit in …?\", "
         + "\"what was committed today?\", \"when did I last commit?\". A note says when there may be more than it lists: asked about a day, ask "
         + "again with a higher count unless the last one is from before it. None means the branch has no commit yet. In a window's chat, leave "
@@ -255,35 +255,51 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
             [.. items.Select(i => new GitHubItemView(i.Number, i.Title, When(i.UpdatedAt), i.Author, i.Branch))], note);
 
     /// <summary>
-    /// How long ago, then the day and time by the user's clock: "20 minutes ago, today 09:10", "11 hours ago, yesterday 22:10", "3 days ago,
-    /// Friday 14:02", "3 weeks ago, 1 Dec 14:02". The brain knows no time of day, so from the age alone it could not tell what is of today
-    /// (review of #488). From a year back it has the year too: the day and month alone would mean the last one of that date.
+    /// How long ago, then the day and time by the user's clock: "20 minutes ago, today 09:10", "yesterday 22:10", "3 days ago, Friday 14:02",
+    /// "3 weeks ago, 1 Dec 14:02". The brain knows no time of day, so from the age alone it could not tell what is of today (review of #488).
+    /// From yesterday back the age counts the midnights since, as the day does: in spans of 24 hours, Sunday evening was one day ago on a Tuesday
+    /// morning, and "1 day ago, Sunday" was told as yesterday. Yesterday itself has no age beside it, so there is nothing for it to disagree
+    /// with. From a year back it has the year too: the day and month alone would mean the last one of that date.
     /// </summary>
     private string When(DateTimeOffset at)
     {
-        var (today, then) = (_time.GetLocalNow().Date, TimeZoneInfo.ConvertTime(at, _time.LocalTimeZone));
-        var day = (today - then.Date).Days switch
+        var (now, then) = (_time.GetLocalNow(), TimeZoneInfo.ConvertTime(at, _time.LocalTimeZone));
+        var days = (now.Date - then.Date).Days;
+        var day = days switch
         {
             0 => "today",
             1 => "yesterday",
             > 1 and < 7 => then.ToString("dddd", CultureInfo.InvariantCulture),
-            _ => then.ToString(then.Date > today.AddYears(-1) ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture),
+            _ => then.ToString(then.Date > now.Date.AddYears(-1) ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture),
         };
-        return $"{Ago(at)}, {day} {then.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+        var dayAndTime = $"{day} {then.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+        return days switch
+        {
+            1 => dayAndTime,
+            > 1 => $"{DaysAgo(days)}, {dayAndTime}",
+            _ => $"{HoursAgo(now - at)}, {dayAndTime}", // never a day, not even on the one of 25 hours when the clocks go back
+        };
     }
 
-    /// <summary>"5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago": as one says it, never more exact than that.</summary>
+    /// <summary>"5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago", with no day beside it: a day is 24 hours here.</summary>
     private string Ago(DateTimeOffset at)
     {
         var passed = _time.GetUtcNow() - at;
-        return passed.TotalMinutes < 1 ? "just now" // also for a clock that runs ahead of this one
-            : passed.TotalHours < 1 ? $"{Several(passed.TotalMinutes, "minute")} ago"
-            : passed.TotalDays < 1 ? $"{Several(passed.TotalHours, "hour")} ago"
-            : passed.TotalDays < 14 ? $"{Several(passed.TotalDays, "day")} ago"
-            : passed.TotalDays < 60 ? $"{Several(passed.TotalDays / 7, "week")} ago"
-            : passed.TotalDays < 730 ? $"{Several(passed.TotalDays / 30, "month")} ago"
-            : $"{Several(passed.TotalDays / 365, "year")} ago";
+        return passed.TotalDays < 1 ? HoursAgo(passed) : DaysAgo((int)passed.TotalDays);
     }
+
+    /// <summary>"just now", "5 minutes ago", "3 hours ago": as one says it, never more exact than that, and so is <see cref="DaysAgo"/>.</summary>
+    private static string HoursAgo(TimeSpan passed) =>
+        passed.TotalMinutes < 1 ? "just now" // also for a clock that runs ahead of this one
+        : passed.TotalHours < 1 ? $"{Several(passed.TotalMinutes, "minute")} ago"
+        : $"{Several(passed.TotalHours, "hour")} ago";
+
+    /// <summary>"2 days ago", "3 weeks ago", "4 months ago", "2 years ago".</summary>
+    private static string DaysAgo(int days) =>
+        days < 14 ? $"{Several(days, "day")} ago"
+        : days < 60 ? $"{Several(days / 7, "week")} ago"
+        : days < 730 ? $"{Several(days / 30, "month")} ago"
+        : $"{Several(days / 365, "year")} ago";
 
     /// <summary>"1 hour", "3 hours", "0 issues": the whole ones.</summary>
     internal static string Several(double count, string what) => (int)count == 1 ? $"1 {what}" : $"{(int)count} {what}s";

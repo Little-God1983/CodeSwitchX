@@ -294,10 +294,12 @@ resolvable in the web app's services if it is not (`EventApiService` has `_time`
    with `CommitView(string When, string Author, string Subject, string Hash)`.
    `When` is "5 minutes ago", "3 hours ago", "2 days ago", "3 weeks ago", from one private helper used by every tool here.
    Null from git: error "Git gave no answer for {name}."
-   - Changed in the review, as the brain knows no time of day: the age is followed by the day and time by the user's clock, "11 hours
-     ago, yesterday 22:10", "20 minutes ago, today 09:10", "3 days ago, Friday 14:02", and more than six days back the date, "3 weeks
-     ago, 1 Dec 14:02" (with the year from a year back). So in every tool here but `get_usage`, whose texts stay as they are.
-     `Note` is "the newest {count}; there may be more" when the list is as long as was asked for, else null.
+   - Changed in the review, as the brain knows no time of day: the age is followed by the day and time by the user's clock, "20 minutes
+     ago, today 09:10", "3 days ago, Friday 14:02", and more than six days back the date, "3 weeks ago, 1 Dec 14:02" (with the year
+     from a year back). So in every tool here but `get_usage`, whose texts stay as they are. `Note` is "the newest {count}; there may
+     be more" when the list is as long as was asked for, else null.
+   - Changed in the second review: the age counts by the calendar as the day beside it does, so 41 hours over two midnights are
+     "2 days ago, Sunday 18:05", where spans of 24 hours made "1 day ago, Sunday" of it. Yesterday has no age, "yesterday 22:10".
 3. `get_github(kind, workspace?, folder?, all = false)`; `kind` is "pull_requests" or "issues" (also "prs", "pull requests",
    "pulls", "issue"; anything else is an error naming the two). Returns
    `GitHubView(string Repository, string Kind, int Open, IReadOnlyList<GitHubItemView> Items, string? Note)` with
