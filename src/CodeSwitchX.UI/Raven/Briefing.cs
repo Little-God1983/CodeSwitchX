@@ -33,11 +33,27 @@ internal static class Briefing
     /// <summary>The most chats told of a window; the rest are counted.</summary>
     internal const int MostPerWindow = 5;
 
+    /// <summary>
+    /// The most characters of a briefing on every window. A brain is given one with each question, and those before stay in its conversation: a
+    /// window there is no room for is only named, with what waits in it.
+    /// </summary>
+    internal const int MostForYard = 8000;
+
+    /// <summary>
+    /// The most characters of a chat's title, of what a turn was asked, and of what came of it and what it asks, each: enough to know what is
+    /// meant. Whoever wants more of a chat has the tools.
+    /// </summary>
+    private const int MostTitle = 60, MostAsked = 120, MostSaid = 160;
+
     /// <summary>A window with its Raven chat.</summary>
     /// <param name="Cards">Cards waiting in the window's Raven chat.</param>
     internal sealed record Window(int Number, string Name, Guid WorkspaceId, int Cards);
 
-    /// <summary>The briefing for chat 0: every window, a line each, and one line for all those with nothing to tell.</summary>
+    /// <summary>
+    /// The briefing for chat 0: every window, a line each, in the order of what the user should hear: those that need them, by a card or a chat,
+    /// then those at work, then the rest. One line names the last of these when there is no room for all (<see cref="MostForYard"/>), and one all
+    /// those with nothing to tell.
+    /// </summary>
     /// <param name="chats">The chats the Yard shows; null when it could not be read in time, and the entries are told alone.</param>
     /// <param name="entries">What came of each chat's last turn (<see cref="IChatLedger.Entries"/>): one entry a chat.</param>
     internal static string ForYard(IReadOnlyList<Window> windows, IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, DateTimeOffset now)
@@ -48,15 +64,22 @@ internal static class Briefing
         }
 
         var told = ByWindow(chats, entries, now);
-        bool Quiet(Window window) => window.Cards == 0 && !told.Contains(window.WorkspaceId);
-        List<string> lines = [.. windows.Where(w => !Quiet(w)).Select(w => $"Chat {w.Number}, {LineOf(w, told[w.WorkspaceId])}")];
-        if (windows.Any(Quiet))
+        var byQuiet = windows.ToLookup(w => w.Cards == 0 && !told.Contains(w.WorkspaceId));
+        var busy = byQuiet[false].OrderBy(w => w.Cards > 0 ? Place.NeedsUser : told[w.WorkspaceId].First().Place).ToList();
+        // Unknown is not quiet: with the Yard not read, a chat may work there all the same.
+        string[] quiet = byQuiet[true].Any()
+            ? [$"{(chats is null ? "No recent turn and no card" : "Nothing going on")} in {string.Join(", ", byQuiet[true].Select(Named))}."]
+            : [];
+        for (var whole = busy.Count; ; whole--)
         {
-            // Unknown is not quiet: with the Yard not read, a chat may work there all the same.
-            lines.Add($"{(chats is null ? "No recent turn and no card" : "Nothing going on")} in {string.Join(", ", windows.Where(Quiet).Select(Named))}.");
+            string[] named = whole < busy.Count ? [$"Also: {string.Join(", ", busy.Skip(whole).Select(w => Counted(w, told[w.WorkspaceId])))}."] : [];
+            var briefing = Framed("every window's", chats is not null,
+                [.. busy.Take(whole).Select(w => $"Chat {w.Number}, {LineOf(w, told[w.WorkspaceId])}"), .. named, .. quiet]);
+            if (briefing.Length <= MostForYard || whole == 0)
+            {
+                return briefing;
+            }
         }
-
-        return Framed("every window's", chats is not null, lines);
     }
 
     /// <summary>
@@ -107,7 +130,33 @@ internal static class Briefing
                 + (sentences.Count > MostPerWindow ? $" And {Count(sentences.Count - MostPerWindow, "more chat")}." : "");
     }
 
-    /// <summary>Where a chat stands among its window's: in this order they are told.</summary>
+    /// <summary>
+    /// A window that is only named, with what waits in it: "chat 9 Pier (1 card waiting, 2 chats need the user, 1 working)"; with how many chats
+    /// are done where nothing does.
+    /// </summary>
+    private static string Counted(Window window, IEnumerable<Told> chats)
+    {
+        var at = chats.CountBy(c => c.Place).ToDictionary();
+        List<string> waits = [];
+        if (window.Cards > 0)
+        {
+            waits.Add($"{Count(window.Cards, "card")} waiting");
+        }
+
+        if (at.TryGetValue(Place.NeedsUser, out var needing))
+        {
+            waits.Add(needing == 1 ? "1 chat needs the user" : $"{needing} chats need the user");
+        }
+
+        if (at.TryGetValue(Place.Works, out var working))
+        {
+            waits.Add($"{working} working");
+        }
+
+        return $"{Named(window)} ({(waits.Count > 0 ? string.Join(", ", waits) : $"{at[Place.Done]} done")})";
+    }
+
+    /// <summary>Where a chat stands: in this order a window's are told, and the windows by the first of theirs.</summary>
     private enum Place
     {
         /// <summary>It waits for the user now, or its last turn asked something of them or failed.</summary>
@@ -115,6 +164,7 @@ internal static class Briefing
 
         Works,
 
+        /// <summary>Its turn is over, and as far as is known it needs nothing of the user.</summary>
         Done,
     }
 
@@ -141,7 +191,7 @@ internal static class Briefing
     /// </summary>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
-        var who = $"{Quoted(chat.Title)} (id {Short(chat.Id)})";
+        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)})";
         if (chat.NeedsYou || Works(chat))
         {
             return InItsTurn(who, chat, entry, now);
@@ -178,7 +228,7 @@ internal static class Briefing
         var doing = chat.State == SessionState.Starting ? "starting" : "working";
         var time = chat.StateFor is [>= '0' and <= '9', ..] ? $", for {chat.StateFor}" : ""; // blank before the row's first tick
         var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept && (entry.Kind != LedgerKind.Finished || entry.Outcome is { Length: > 0 })
-            ? $"; its turn before {Ended(entry, now)}{After(entry.Outcome)}"
+            ? $"; its turn before {Ended(entry, now)}{After(entry with { Ask = null })}"
             : "";
         return new Told(Place.Works, chat.StateSince, $"{who} is {doing}{time}{asked}{before}");
     }
@@ -189,7 +239,7 @@ internal static class Briefing
         var needsUser = entry.Ask is { Length: > 0 } || entry.Kind == LedgerKind.Failed;
         return now - entry.At > Recent && !needsUser ? null
             : new Told(needsUser ? Place.NeedsUser : Place.Done, entry.At,
-                $"{who} {Ended(entry, now)}{(needsUser ? Asked(entry) : "")}{After(entry.Said)}");
+                $"{who} {Ended(entry, now)}{(needsUser ? Asked(entry) : "")}{After(entry)}");
     }
 
     /// <summary>
@@ -213,10 +263,18 @@ internal static class Briefing
         _ => "finished ",
     } + Ago(now - entry.At);
 
-    /// <summary>What the turn was asked, in short; nothing when that is not known.</summary>
-    private static string Asked(ChatLedgerEntry? entry) => entry?.Asked is { Length: > 0 } asked ? $", asked: {Quoted(asked)}" : "";
+    /// <summary>What the turn was asked, in short, and told as that: it can be a question too, and is not the chat's. Nothing when it is not known.</summary>
+    private static string Asked(ChatLedgerEntry? entry) => entry?.Asked is { Length: > 0 } asked ? $", it was asked: {Quoted(Cut(asked, MostAsked))}" : "";
 
-    private static string After(string? said) => said is { Length: > 0 } ? $": {said}" : "";
+    /// <summary>What came of the turn and what it asks, in short: ": the tests pass; it asks whether to merge". Nothing with neither.</summary>
+    private static string After(ChatLedgerEntry entry)
+    {
+        static string? InShort(string? text) => text is null ? null : Cut(text, MostSaid);
+        return (entry with { Outcome = InShort(entry.Outcome), Ask = InShort(entry.Ask) }).Said is { Length: > 0 } said ? $": {said}" : "";
+    }
+
+    /// <summary>The text on one line, as much of it as is told.</summary>
+    private static string Cut(string text, int most) => TextCut.CutAtWord(TextCut.OneLine(text), most);
 
     /// <summary>The text in quotes, with none inside them that would end them early.</summary>
     private static string Quoted(string text) => $"\"{text.Replace('"', '\'')}\"";
@@ -224,7 +282,7 @@ internal static class Briefing
     /// <summary>The start of a chat's id, which the tools take for the chat.</summary>
     private static string Short(string id) => id[..Math.Min(8, id.Length)];
 
-    private static string Sentence(string text) => text[^1] is '.' or '!' or '?' ? text : text + ".";
+    private static string Sentence(string text) => text[^1] is '.' or '!' or '?' or '…' ? text : text + ".";
 
     /// <summary>"just now", "4 minutes ago", "2 hours ago", "3 days ago"; just now too for a clock set back since.</summary>
     private static string Ago(TimeSpan passed) =>

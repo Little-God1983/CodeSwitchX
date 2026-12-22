@@ -872,6 +872,26 @@ public sealed class ChatLedgerTests : IDisposable
         entry.Ask.ShouldBe("it asks whether to keep (b)");
     }
 
+    /// <summary>
+    /// A teller that ran on, and a prompt as long as they come: an entry goes along with every question to Raven (#487), and is no longer in memory
+    /// than the store keeps it, so it reads the same after a restart.
+    /// </summary>
+    [Fact]
+    public async Task The_texts_of_an_entry_are_cut_as_it_is_made()
+    {
+        static string Words(string word, int count) => string.Join(' ', Enumerable.Repeat(word, count));
+        _teller.Answer = _ => [new BrainText($"1. {Words("outcome", 500)} | it asks {Words("whether", 500)}")];
+        _turn = _ => new LastTurn(Words("please", 50), "Done.", null);
+        Ledger();
+
+        var at = Ends("a");
+        var entry = (await EntryAsync("a", at)).ShouldNotBeNull();
+
+        entry.ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, Words("please", 28) + "…", Words("outcome", 50) + "…",
+            "it asks " + Words("whether", 49) + "…"));
+        LedgerRecord.FromEntry(entry).ToEntry().ShouldBe(entry, "the store has nothing left to cut");
+    }
+
     [Fact]
     public async Task Closed_with_the_app_it_lets_everyone_go_and_takes_no_more_turns()
     {

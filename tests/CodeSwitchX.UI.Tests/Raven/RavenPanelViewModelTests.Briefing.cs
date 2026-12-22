@@ -69,7 +69,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 0, "What's going on?");
 
         _brain.Asked.ShouldHaveSingleItem().ShouldBe(BriefingTests.EveryWindow
-            + "\nChat 2, Harbor: \"Docs pass\" (id docs) finished just now, asked: \"do docs.jsonl\": the pages are rewritten; it asks whether to publish them."
+            + "\nChat 2, Harbor: \"Docs pass\" (id docs) finished just now, it was asked: \"do docs.jsonl\": the pages are rewritten; it asks whether to publish them."
             + "\nNothing going on in chat 1 Lighthouse, chat 3 Quay.]\nWhat's going on?");
     }
 
@@ -226,7 +226,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "publish them");
 
         brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldBe(BriefingTests.ThisWindow
-            + "\nHarbor: \"Docs pass\" (id docs) finished just now, asked: \"do docs.jsonl\": the pages are rewritten; it asks whether to publish them.]\n"
+            + "\nHarbor: \"Docs pass\" (id docs) finished just now, it was asked: \"do docs.jsonl\": the pages are rewritten; it asks whether to publish them.]\n"
             + "[Chat news the user was given since their last question: Harbor, chat \"Docs pass\" (chat id docs): finished.]\n"
             + "[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\npublish them");
     }

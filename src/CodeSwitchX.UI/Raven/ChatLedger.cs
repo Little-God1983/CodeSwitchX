@@ -47,6 +47,15 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// <summary>How long an entry is stored.</summary>
     internal static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
 
+    /// <summary>
+    /// The most characters an entry has of what came of the turn, and of what it asks: as many as the store keeps, so an entry reads the same
+    /// before a restart of the app and after it.
+    /// </summary>
+    internal const int MostSaid = LedgerRecord.MaxTextLength;
+
+    /// <summary>The most characters of what the turn was asked.</summary>
+    internal const int MostAsked = 200;
+
     private readonly IConductorBrain _teller;
     private readonly IChatLedgerStore _store;
     private readonly TimeProvider _time;
@@ -305,7 +314,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         {
             var (outcome, ask) = worded.IndexOf(i) is var at and >= 0 ? said[at] : default;
             var entry = new ChatLedgerEntry(jobs[i].Chat.SessionId, jobs[i].Chat.WorkspaceId, jobs[i].Kind, jobs[i].At,
-                Plain(turns[i]?.Asked), Plain(outcome), Plain(ask));
+                Plain(turns[i]?.Asked, MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid));
             if (await KeepAsync(entry).ConfigureAwait(false))
             {
                 made.Add((jobs[i], entry));
@@ -452,10 +461,11 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     }
 
     /// <summary>
-    /// The text on one line, with no square bracket: the entries are to go into a bracketed block of what a brain is told, which a
-    /// chat's words must not be able to close. Null for nothing.
+    /// The text on one line, with no square bracket: the entries go into a bracketed block of what a brain is told, which a chat's words must
+    /// not be able to close. And no longer than <paramref name="most"/>, whatever the teller wrote. Null for nothing.
     /// </summary>
-    private static string? Plain(string? text) => TextCut.OneLine(text) is { Length: > 0 } line ? line.Replace('[', '(').Replace(']', ')') : null;
+    private static string? Plain(string? text, int most) =>
+        TextCut.OneLine(text) is { Length: > 0 } line ? TextCut.CutAtWord(line.Replace('[', '(').Replace(']', ')'), most) : null;
 
     /// <summary>
     /// The entry is its chat's now, and saved; one that cannot be saved is kept until the app closes. False when the chat has the entry

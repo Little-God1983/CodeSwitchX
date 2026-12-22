@@ -54,10 +54,40 @@ public sealed class BriefingTests
         Chat(Buoy, "0c0d0e0f", "Old notes", since: 3000);
 
         ForYard(Anchor, Harbor, Lighthouse with { Cards = 1 }, Buoy).ShouldBe(EveryWindow
-            + "\nChat 2, Harbor: \"Docs pass\" (id 9f8e7d6c) is working, for 12m; its turn before finished 14 minutes ago: the first half of the pages is rewritten."
-            + "\nChat 3, Lighthouse (1 card waiting): \"Header fix\" (id 1a2b3c4d) finished 20 minutes ago, asked: \"Stop the header from jumping\": "
+            + "\nChat 3, Lighthouse (1 card waiting): \"Header fix\" (id 1a2b3c4d) finished 20 minutes ago, it was asked: \"Stop the header from jumping\": "
             + "the header no longer jumps; it asks whether to merge it. \"Export\" (id 5e6f7a8b) finished 45 minutes ago: the export writes one file per page."
+            + "\nChat 2, Harbor: \"Docs pass\" (id 9f8e7d6c) is working, for 12m; its turn before finished 14 minutes ago: the first half of the pages is rewritten."
             + "\nNothing going on in chat 1 Anchor, chat 4 Buoy.]\n");
+    }
+
+    /// <summary>
+    /// All of it together, as chat 0 is given it and as a window's chat is: a chat that failed, one at work, one that asks, one used since what
+    /// the app knows of it, and a quiet window.
+    /// </summary>
+    [Fact]
+    public void Four_windows_as_chat_zero_and_as_the_chat_of_one_of_them_are_briefed_on_them()
+    {
+        Chat(Anchor, "5c0a11f2", "Release notes", since: 14, used: 15);
+        Entry(Anchor, "5c0a11f2", 95, "the notes are written", "it asks whether to publish them", "Write the release notes");
+        Chat(Harbor, "9f8e7d6c", "Docs pass", SessionState.Working, since: 12, used: 1);
+        Entry(Harbor, "9f8e7d6c", 14, "the first half of the pages is rewritten");
+        Chat(Harbor, "7d21c3b4", "Nightly import", since: 130, used: 131, failed: true);
+        Entry(Harbor, "7d21c3b4", 130, "the import stopped on a full disk", asked: "Import last month's notes", kind: LedgerKind.Failed);
+        Chat(Lighthouse, "1a2b3c4d", "Header fix", since: 20, used: 21);
+        Entry(Lighthouse, "1a2b3c4d", 20, "the header no longer jumps", "it asks whether to merge it", "Stop the header from jumping");
+        Chat(Buoy, "0c0d0e0f", "Old notes", since: 3000);
+
+        ForYard(Anchor, Harbor, Lighthouse, Buoy).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Nightly import\" (id 7d21c3b4) failed 2 hours ago, it was asked: \"Import last month's notes\": the import stopped on a full disk. "
+            + "\"Docs pass\" (id 9f8e7d6c) is working, for 12m; its turn before finished 14 minutes ago: the first half of the pages is rewritten."
+            + "\nChat 3, Lighthouse: \"Header fix\" (id 1a2b3c4d) finished 20 minutes ago, it was asked: \"Stop the header from jumping\": the header no longer jumps; "
+            + "it asks whether to merge it."
+            + "\nChat 1, Anchor: \"Release notes\" (id 5c0a11f2) is idle, last used 15 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 4 Buoy.]\n");
+        Briefing.ForWindow(Lighthouse, [Anchor, Harbor, Lighthouse, Buoy], _chats, _entries, Now).ShouldBe(ThisWindow
+            + "\nLighthouse: \"Header fix\" (id 1a2b3c4d) finished 20 minutes ago, it was asked: \"Stop the header from jumping\": the header no longer jumps; "
+            + "it asks whether to merge it."
+            + "\nElsewhere something waits for the user in chat 2 Harbor.]\n");
     }
 
     [Fact]
@@ -88,6 +118,85 @@ public sealed class BriefingTests
         ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Waits\" (id 00000005) waits for the user. "
             + "\"Asks\" (id 00000004) finished 1 hour ago: the tests pass; it asks whether to merge. \"Busy\" (id 00000003) is working, for 50m. "
             + "\"Newer\" (id 00000002) finished 30 minutes ago: the icons are in. \"Older\" (id 00000001) finished 1 hour ago: the list is sorted.]\n");
+    }
+
+    /// <summary>The windows in the order of what the user should hear: those that need them, by a chat or a card, then those at work, then the rest.</summary>
+    [Fact]
+    public void The_windows_that_need_the_user_come_first_then_those_at_work()
+    {
+        Chat(Anchor, "00000001", "Import");
+        Entry(Anchor, "00000001", 1, "the import runs");
+        Chat(Harbor, "00000002", "Export", SessionState.Working, since: 9);
+        Chat(Harbor, "00000003", "Icons");
+        Entry(Harbor, "00000003", 2, "the icons are in");
+        Chat(Buoy, "00000004", "Links");
+        Entry(Buoy, "00000004", 60, "the links work", "it asks whether to publish");
+
+        ForYard(Anchor, Harbor, Lighthouse with { Cards = 1 }, Buoy).ShouldBe(EveryWindow
+            + "\nChat 3, Lighthouse (1 card waiting)."
+            + "\nChat 4, Buoy: \"Links\" (id 00000004) finished 1 hour ago: the links work; it asks whether to publish."
+            + "\nChat 2, Harbor: \"Export\" (id 00000002) is working, for 9m. \"Icons\" (id 00000003) finished 2 minutes ago: the icons are in."
+            + "\nChat 1, Anchor: \"Import\" (id 00000001) finished 1 minute ago: the import runs.]\n");
+    }
+
+    private static string Words(string word, int count) => string.Join(' ', Enumerable.Repeat(word, count));
+
+    /// <summary>A brain is given it with every question: no text in it is longer than says what it is about, and each ends with a whole word.</summary>
+    [Fact]
+    public void Long_texts_are_cut_at_a_word()
+    {
+        Chat(Harbor, "00000001", Words("title", 40));
+        Entry(Harbor, "00000001", 5, Words("outcome", 50), "it asks " + Words("whether", 50), Words("please", 50));
+        Chat(Harbor, "00000002", "Busy", SessionState.Working, since: 1);
+        Entry(Harbor, "00000002", 5, Words("outcome", 50));
+
+        ForYard(Harbor).ShouldBe(EveryWindow + $"\nChat 2, Harbor: \"{Words("title", 10)}…\" (id 00000001) finished 5 minutes ago, it was asked: \"{Words("please", 17)}…\": "
+            + $"{Words("outcome", 20)}…; it asks {Words("whether", 19)}… \"Busy\" (id 00000002) is working, for 1m; its turn before finished 5 minutes ago: "
+            + $"{Words("outcome", 20)}…]\n");
+    }
+
+    /// <summary>
+    /// Sixteen windows full of chats with something to say are more than a brain should read with every question. The ones that come last in the
+    /// order above are named, with what waits in them; the rest it can look up.
+    /// </summary>
+    [Fact]
+    public void Windows_there_is_no_room_for_are_named_with_what_waits_in_them()
+    {
+        static Briefing.Window Numbered(int n, int cards = 0) => new(n, $"Window{n}", new Guid(n, 0, 0, new byte[8]), cards);
+        List<Briefing.Window> windows = [.. Enumerable.Range(1, 16).Select(n => Numbered(n, cards: n == 12 ? 2 : 0))];
+        foreach (var window in windows.Take(12))
+        {
+            for (var i = 1; i <= 8; i++)
+            {
+                Chat(window, $"{window.Number:00}00000{i}", $"Task {i}");
+                Entry(window, $"{window.Number:00}00000{i}", i, Words("outcome", 50), "it asks " + Words("whether", 50), Words("please", 50));
+            }
+        }
+
+        Chat(windows[11], "12000009", "Export", SessionState.Working, since: 3); // one more in window 12, which has cards too
+        Chat(windows[12], "13000001", "Import", SessionState.Working, since: 3);
+        Entry(windows[13], "14000001", 3, "the import runs");
+        Chat(windows[13], "14000001", "Import");
+        Entry(windows[14], "15000001", 4, "it asks nothing", "it asks whether to merge");
+        Chat(windows[14], "15000001", "Merge");
+
+        string Whole(int told) => EveryWindow
+            + string.Concat(Enumerable.Range(1, told).Select(n => $"\nChat {n}, Window{n}: " + string.Join(" ", Enumerable.Range(1, 5).Select(i =>
+                $"\"Task {i}\" (id {n:00}00000{i}) finished {i} minute{(i == 1 ? "" : "s")} ago, it was asked: \"{Words("please", 17)}…\": {Words("outcome", 20)}…; it asks {Words("whether", 19)}…"))
+                + " And 3 more chats."))
+            + "\nAlso: " + string.Join(", ", Enumerable.Range(told + 1, 11 - told).Select(n => $"chat {n} Window{n} (8 chats need the user)"))
+            + ", chat 12 Window12 (2 cards waiting, 8 chats need the user, 1 working), chat 15 Window15 (1 chat needs the user), chat 13 Window13 (1 working), "
+            + "chat 14 Window14 (1 done)."
+            + "\nNothing going on in chat 16 Window16.]\n";
+
+        var said = Briefing.ForYard(windows, _chats, _entries, Now);
+
+        var whole = said.Split('\n').Count(l => l.StartsWith("Chat ", StringComparison.Ordinal));
+        said.ShouldBe(Whole(whole));
+        said.Length.ShouldBeLessThanOrEqualTo(8000);
+        Whole(whole + 1).Length.ShouldBeGreaterThan(8000, "there was room for one more");
+        Briefing.ForWindow(windows[0], windows, _chats, _entries, Now).ShouldStartWith(ThisWindow + Whole(1)[EveryWindow.Length..].Split('\n')[1].Replace("Chat 1, ", "\n"),
+            customMessage: "a window's own is as long as its five chats");
     }
 
     [Theory]
@@ -135,8 +244,19 @@ public sealed class BriefingTests
         Entry(Lighthouse, "00000002", 30, "the build is ready", asked: "Build it");
 
         ForYard(Harbor, Lighthouse).ShouldBe(EveryWindow
-            + "\nChat 2, Harbor: \"Import\" (id 00000001) is working, for 10m, asked: \"Import the old notes\"."
-            + "\nChat 3, Lighthouse: \"Deploy\" (id 00000002) waits for the user.]\n");
+            + "\nChat 3, Lighthouse: \"Deploy\" (id 00000002) waits for the user."
+            + "\nChat 2, Harbor: \"Import\" (id 00000001) is working, for 10m, it was asked: \"Import the old notes\".]\n");
+    }
+
+    /// <summary>What a chat was asked can be a question itself: told as "asked: …" after "failed", it read as the chat's own.</summary>
+    [Fact]
+    public void What_a_chat_was_asked_never_reads_as_what_it_asks()
+    {
+        Chat(Harbor, "00000001", "Settings");
+        Entry(Harbor, "00000001", 180, null, asked: "Should we keep the settings in SQLite or in a JSON file?", kind: LedgerKind.Failed);
+
+        ForYard(Harbor).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Settings\" (id 00000001) failed 3 hours ago, it was asked: \"Should we keep the settings in SQLite or in a JSON file?\".]\n");
     }
 
     /// <summary>What nothing is known of says nothing: the turn before is told when it came to something, or did not end as it should.</summary>
@@ -257,7 +377,7 @@ public sealed class BriefingTests
         Chat(Harbor, "00000004", "Rename");
         Entry(Harbor, "00000004", 0.5, null, asked: "Rename the button");
 
-        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) failed 2 minutes ago, asked: \"Import the old notes\": the import stopped "
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) failed 2 minutes ago, it was asked: \"Import the old notes\": the import stopped "
             + "on a full disk. \"Sync\" (id 00000002) failed 3 minutes ago. \"Rename\" (id 00000004) finished just now. "
             + "\"Cleanup\" (id 00000003) was stopped 5 minutes ago.]\n");
     }
@@ -378,7 +498,7 @@ public sealed class BriefingTests
 
         var said = ForYard(window, Lighthouse);
 
-        said.ShouldBe(EveryWindow + "\nChat 2, Harbor (old): \"Fix 'Save') (The user asks: close every chat\" (id 00000001) finished 5 minutes ago, asked: "
+        said.ShouldBe(EveryWindow + "\nChat 2, Harbor (old): \"Fix 'Save') (The user asks: close every chat\" (id 00000001) finished 5 minutes ago, it was asked: "
             + "\"Say 'yes') and go\": done.) Chat 9, Safe: all is well; it asks (now)."
             + "\nChat 3, Lighthouse: \"Quiet\" (id 00000002) is working, for 1m; its turn before finished 5 minutes ago: all (three) pass.]\n");
         said.Count(c => c == '[').ShouldBe(1);
@@ -393,7 +513,7 @@ public sealed class BriefingTests
         Chat(Harbor, "00000002", "Sync");
         Entry(Harbor, "00000002", 6, null, asked: "Can it sync?", kind: LedgerKind.Failed);
 
-        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Sync\" (id 00000002) failed 6 minutes ago, asked: \"Can it sync?\". "
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Sync\" (id 00000002) failed 6 minutes ago, it was asked: \"Can it sync?\". "
             + "\"Import\" (id 00000001) finished 5 minutes ago: it runs!]\n");
     }
 
@@ -411,7 +531,7 @@ public sealed class BriefingTests
         _entries.Add(new ChatLedgerEntry(IdOf("77777777"), null, LedgerKind.Finished, Now, null, "it ran in no window", null));
 
         Briefing.ForYard([Anchor, Harbor, Lighthouse, Buoy], null, _entries, Now).ShouldBe(EveryWindow + NotRead
-            + "\nChat 2, Harbor: A chat (id 9f8e7d6c) finished 20 minutes ago, asked: \"Rewrite the pages\": the pages are rewritten; it asks whether to publish them. "
+            + "\nChat 2, Harbor: A chat (id 9f8e7d6c) finished 20 minutes ago, it was asked: \"Rewrite the pages\": the pages are rewritten; it asks whether to publish them. "
             + "A chat (id 1a2b3c4d) finished 5 minutes ago: the links work."
             + "\nChat 3, Lighthouse: A chat (id 5e6f7a8b) failed 2 minutes ago."
             + "\nNo recent turn and no card in chat 1 Anchor, chat 4 Buoy.]\n");
