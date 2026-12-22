@@ -19,6 +19,9 @@ public enum ChatNewsKind
 public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Workspace, string Title, ChatNewsKind Kind, string? Detail,
     LastTurn? Turn, bool Stale)
 {
+    /// <summary>When the chat's turn ended, or it began to wait: by it the chat ledger finds the turn's entry (#486).</summary>
+    public DateTimeOffset At { get; init; }
+
     /// <summary>What happened, as the card and Raven say it ("finished", "needs you").</summary>
     public string What => Kind switch
     {
@@ -229,7 +232,7 @@ public sealed class ChatNews : IDisposable
             ? Task.FromResult<LastTurn?>(null)
             : Task.Run(() => _lastTurn(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
         return still.Select((t, i) => new ChatNewsLine(t.Id, t.Chat.WorkspaceId, t.Chat.Workspace, t.Chat.Title, t.Slot.Kind, t.Slot.Detail,
-            lastTurns[i], now - t.Slot.At > MaximumAge)).ToList();
+            lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At }).ToList();
     }
 
     /// <summary>
