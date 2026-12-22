@@ -898,7 +898,8 @@ public class GitHubReaderTests
     [Fact]
     public async Task The_checks_are_read_whatever_code_gh_exits_with()
     {
-        // gh says by its exit code that checks fail (1) or are pending (8): the list it printed is an answer all the same.
+        // gh can say by its exit code that checks fail (1) or are pending (8): the list it printed is an answer all the same. gh 2.89 does so
+        // without --json only, and gives 0 with it.
         var log = new Lines();
 
         (await Checks(new GhAnswer(null, FailureOutput: """[{"bucket":"fail","name":"lint"},{"bucket":"pending","name":"build"}]""", ErrorOutput: ""), log))
