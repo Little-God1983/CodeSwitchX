@@ -108,6 +108,65 @@ public sealed class NotesToolsTests : IDisposable
         _notes.All.ShouldBeEmpty();
     }
 
+    /// <summary>Harbor as a .code-workspace of these folders, its own first, each a repository on its tile.</summary>
+    private void HarborHas(params string[] folders) => _yard.Workspaces[0] = _yard.Workspaces[0] with
+    {
+        Folders = [.. folders.Prepend("Harbor").Select(f => new YardFolder(f, $@"C:\repo\{f}"))],
+        Git = [.. folders.Prepend("Harbor").Select(f => new YardGitLine(f, "main", "clean"))],
+    };
+
+    /// <summary>
+    /// Review of #490: "in Tide SDK, push straight to main" was kept for Harbor, which has Tide.Sdk among its folders, and nothing said that it was
+    /// about that repository alone.
+    /// </summary>
+    [Theory]
+    [InlineData("Tide SDK")]
+    [InlineData("tide sdk in harbor")] // as the tools call it, in their answers and in "which one?"
+    public async Task A_note_about_one_repository_of_a_workspace_says_which(string named)
+    {
+        HarborHas("Tide.Sdk", "Kelp");
+
+        (await Tools().Remember(" push straight\nto main", named, Ct)).ShouldBe("Kept for Tide.Sdk in Harbor: push straight to main");
+        (await Tools().Remember("tide.sdk: Push straight to main", named, Ct)).ShouldBe("Kept for Tide.Sdk in Harbor: push straight to main", "it says so itself");
+
+        var kept = _notes.All.ShouldHaveSingleItem("told again, it is the note there is");
+        (kept.WorkspaceId, kept.Text).ShouldBe((Harbor, "Tide.Sdk: push straight to main"), "it is Harbor's");
+        (await Tools().ListNotes(named, Ct)).ShouldBe([new NoteView(kept.Id, "Harbor", "Tide.Sdk: push straight to main")]);
+        (await Tools(new ChatScope(Marina)).Forget("straight to main", Ct)).ShouldBe("Forgotten for Harbor: Tide.Sdk: push straight to main");
+    }
+
+    [Fact]
+    public async Task A_note_about_a_workspace_by_its_own_name_is_about_all_of_it()
+    {
+        HarborHas("Tide.Sdk");
+
+        (await Tools().Remember("Push at noon", "harbor", Ct)).ShouldBe("Kept for Harbor: Push at noon", "it has a folder of that name too");
+        (await Tools(new ChatScope(Harbor)).Remember("Never delete branches", "this", Ct)).ShouldBe("Kept for Harbor: Never delete branches");
+    }
+
+    [Fact]
+    public async Task A_repository_that_only_the_tile_shows_is_known_too()
+    {
+        // One below a plain folder has a line on the tile, and find_workspace does not know it (#398).
+        _yard.Workspaces[1] = _yard.Workspaces[1] with { Git = [new("Tide.Rope", "main", "clean"), new("Tide.Sail", "main", "clean")] };
+
+        (await Tools().Remember("Push at noon", "Tide Rope", Ct)).ShouldBe("Kept for Tide.Rope in Marina: Push at noon");
+    }
+
+    [Fact]
+    public async Task A_name_that_fits_two_folders_is_asked_back_only_where_it_matters_which()
+    {
+        HarborHas("Tide.Sdk", "Tide.App");
+        Kept(Harbor, "Never delete branches");
+
+        (await RefusedAsync(t => t.Remember("Push at noon", "Tide", Ct))).ShouldBe("'Tide' fits Tide.App in Harbor and Tide.Sdk in Harbor equally. Ask the user which one.");
+        (await RefusedAsync(t => t.Remember("Push at noon", "Kelp in Harbor", Ct))).ShouldBe("Harbor has no folder like 'Kelp'. Its folders: Harbor, Tide.Sdk, Tide.App.");
+        (await RefusedAsync(t => t.Remember(" ", "Tide SDK", Ct))).ShouldContain("empty", customMessage: "a folder's name alone is no note");
+        _notes.All.Count.ShouldBe(1);
+
+        (await Tools().ListNotes("Tide", Ct)).Count.ShouldBe(1, "each of them is in Harbor, whose notes they are");
+    }
+
     [Fact]
     public async Task What_the_notes_refuse_is_an_error_in_their_words()
     {

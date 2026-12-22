@@ -38,14 +38,24 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         + "settings (set_setting). Returns what is kept and for what: say it in a few words.")]
     public Task<string> Remember(
         [Description("What to keep: \"answer in short sentences\", \"merge without deleting the branch\".")] string note,
-        [Description("The workspace or project it is about, only when it is about one: its name as the user said it, matched like find_workspace, or "
-            + "\"this\" for the window of the chat the user is in. Left out, in a window's chat too: a note about everything.")] string? workspace = null,
+        [Description("The workspace, project or repository it is about, only when it is about one: its name as the user said it, or \"this\" for the window "
+            + "of the chat the user is in. It is matched like find_workspace, but with the names of the repositories on the tiles too: do not look it up "
+            + "there first. When they named one repository of a workspace, give that and not the workspace: the note then says which it is about. Left "
+            + "out, in a window's chat too: a note about everything.")] string? workspace = null,
         CancellationToken cancellationToken = default) => Act(async () =>
     {
-        var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
+        var (about, folder) = await AboutAsync(workspace, folderToo: true, cancellationToken).ConfigureAwait(false);
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
-        var (kept, saved) = notes.Add(about is null ? null : Noted(about), note, Noted(workspaces));
-        return Done($"Kept for {about?.Name ?? Everything}: {kept.Text}", saved);
+
+        // One of its folders named, the note is still the workspace's, and would not say which repository it is about: "in Tide SDK, push straight to
+        // main" would hold in all of Harbor (review of #490). So it begins with the folder's name; nothing said stays nothing, which is refused.
+        var start = folder is null ? "" : $"{folder}: ";
+        var said = TextCut.OneLine(note);
+        var text = said.Length == 0 || said.StartsWith(start, StringComparison.OrdinalIgnoreCase) ? said : start + said;
+        var (kept, saved) = notes.Add(about is null ? null : Noted(about), text, Noted(workspaces));
+
+        var where = about is null ? Everything : folder is null ? about.Name : $"{folder} in {about.Name}"; // which names the folder already
+        return Done($"Kept for {where}: {(kept.Text.StartsWith(start, StringComparison.OrdinalIgnoreCase) ? kept.Text[start.Length..] : kept.Text)}", saved);
     });
 
     // Not destructive, and nothing asks for a yes before it: a note is one sentence the user can say again.
@@ -97,7 +107,7 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
             + "the window of the chat the user is in. Left out: every note.")] string? workspace = null,
         CancellationToken cancellationToken = default) => Act<IReadOnlyList<NoteView>>(async () =>
     {
-        var about = await AboutAsync(workspace, cancellationToken).ConfigureAwait(false);
+        var (about, _) = await AboutAsync(workspace, folderToo: false, cancellationToken).ConfigureAwait(false);
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
         var all = Read();
         return [.. (about is null ? all : notes.For(Noted(about), Noted(workspaces))).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
@@ -153,21 +163,27 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     /// The workspace named, "this" for the window of the chat the user is in; null for none, which is everything. A brain may name that too, as the
     /// tools do ("everything") or as list_chats takes it ("all"): matched as a name, "all" would fit a workspace that has it in its own.
     /// </summary>
-    private async Task<YardWorkspace?> AboutAsync(string? workspace, CancellationToken ct)
+    /// <param name="folderToo">
+    /// The folder counts that the workspace was found by. False when it does not matter which one it was: then nobody is asked back for it either.
+    /// </param>
+    /// <returns>Folder is what its tile calls the folder named; null for the workspace itself.</returns>
+    private async Task<(YardWorkspace? Workspace, string? Folder)> AboutAsync(string? workspace, bool folderToo, CancellationToken ct)
     {
         var said = workspace?.Trim() ?? "";
         if (said.Length == 0 || YardActionTools.EveryChat(said))
         {
-            return null;
+            return (null, null);
         }
 
         if (IsThis(said))
         {
-            return await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
+            var window = await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
                 ?? throw new McpException("The user is in chat 0, the Yard, no window in particular. Name the workspace, or leave it out for everything.");
+            return (window, null);
         }
 
-        return (await YardLookup.OneWorkspaceAsync(yard, said, ct).ConfigureAwait(false)).Workspace;
+        var (found, folder) = await YardLookup.OnePlaceAsync(yard, said, folderApart: !folderToo, ct).ConfigureAwait(false);
+        return (found, folder is null ? null : YardLookup.FolderName(found, folder));
     }
 
     /// <summary>The window of the chat the user is in, also in the words they say it in: "in this repo, merge without deleting the branch".</summary>

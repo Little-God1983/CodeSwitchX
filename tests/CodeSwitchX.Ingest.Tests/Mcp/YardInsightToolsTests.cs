@@ -239,6 +239,7 @@ public sealed class YardInsightToolsTests
         (await Tools().GetGitHub("issues", "DockCrane in Marina", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina");
         (await Tools().GetRepository("lighthouse IN marina", cancellationToken: Ct)).ShouldHaveSingleItem().Folder.ShouldBe("Lighthouse");
         (await Tools().GetCommits("Lighthouse", " ", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina", "a blank folder is one left out");
+        (await Tools().GetCommits("Lighthouse in Marina", "DockCrane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "a folder named apart is the one meant");
 
         (await RefusedAsync(t => t.GetCommits("Lighthouse in Nowhere", cancellationToken: Ct))).ShouldBe("No workspace matches 'Nowhere'. list_workspaces lists them all.");
         (await RefusedAsync(t => t.GetCommits("Nothing in Marina", cancellationToken: Ct))).ShouldStartWith("Marina has no folder like 'Nothing'.");
