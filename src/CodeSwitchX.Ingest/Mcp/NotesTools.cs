@@ -34,7 +34,8 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     [McpServerTool(Name = "remember", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Keeps a note of something the user tells you to remember (\"remember that …\", \"from now on …\", \"… means …\"): it comes with "
         + "every question of theirs from the next one on, in later conversations too. " + OnlyTheUser + "A note is the user's wish in their own "
-        + "words, short, in English, one wish a note. What a tool sets is no note: the model and effort of new chats (set_defaults), CodeSwitchX's "
+        + "words, short, in English, one wish a note. When it changes or contradicts a note you were given, forget that note and keep the new one: "
+        + "both would go along. What a tool sets is no note: the model and effort of new chats (set_defaults), CodeSwitchX's "
         + "settings (set_setting). Returns what is kept and for what: say it in a few words.")]
     public Task<string> Remember(
         [Description("What to keep: \"answer in short sentences\", \"merge without deleting the branch\".")] string note,

@@ -157,7 +157,7 @@ public sealed class RavenNotesTests : IDisposable
         _notes.Add(again, "never DELETE branches", [again]).Note.ShouldBe(own, "it has that one already");
         var general = _notes.Add(null, "Answer in short sentences", [again]).Note;
 
-        Start().All.ShouldBe([own with { WorkspaceId = again.Id, Root = again.Root }, marinas, general], "Marina is not there, and may come back");
+        Start().All.ShouldBe([marinas, own with { WorkspaceId = again.Id, Root = again.Root }, general], "Marina is not there, and may come back");
         _notes.Remove(general.Id, [again with { Id = Guid.NewGuid() }]);
         Start().For(Harbor, [Harbor]).ShouldHaveSingleItem("removed and added once more, it is known by its folder again").Text.ShouldBe("Never delete branches");
     }
@@ -231,6 +231,25 @@ public sealed class RavenNotesTests : IDisposable
         var general = _notes.Add(null, "Never delete branches").Note;
 
         _notes.All.ShouldBe([first, marinas, general], "for another workspace it is another note");
+    }
+
+    /// <summary>
+    /// Review of #490: the brains are told that of two notes that contradict each other the later holds. Left where it was, a wish said again would give
+    /// way to the one said between the two times.
+    /// </summary>
+    [Fact]
+    public void A_note_told_again_is_the_latest()
+    {
+        var brief = _notes.Add(null, "Answer in short sentences").Note;
+        var own = _notes.Add(Harbor, "Never delete branches").Note;
+        var detailed = _notes.Add(null, "Answer in detail").Note;
+        _time.Advance(TimeSpan.FromHours(1));
+
+        var again = _notes.Add(null, "answer in short sentences").Note;
+
+        again.ShouldBe(brief with { At = _time.GetUtcNow() });
+        _notes.All.ShouldBe([own, detailed, again]);
+        Start().All.ShouldBe([own, detailed, again]);
     }
 
     [Theory]

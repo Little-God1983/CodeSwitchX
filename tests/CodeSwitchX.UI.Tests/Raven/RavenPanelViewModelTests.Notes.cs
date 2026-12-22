@@ -174,7 +174,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         _notes.Add(null, "answer in short sentences");
         var (vm, _, _) = await NotesVmAsync();
-        using var let = new ManualResetEventSlim();
+        var let = new ManualResetEventSlim(); // not disposed: the read may still be on its way out
         _notes.Refreshing = () => let.Wait(TimeSpan.FromSeconds(30));
         try
         {

@@ -9,7 +9,7 @@ namespace CodeSwitchX.Core.Yard;
 /// <param name="Id">Eight characters; how a note is named to forget it.</param>
 /// <param name="WorkspaceId">The workspace it is about; null for all.</param>
 /// <param name="Text">On one line and without a square bracket: the notes go to a brain in a bracketed block, which none of them may close.</param>
-/// <param name="At">When it was kept.</param>
+/// <param name="At">When the user said it, the last time they did.</param>
 /// <param name="Root">The root folder of that workspace, which outlives its id (<see cref="IsOf"/>); null for all, and in a note kept before notes had it.</param>
 public sealed record RavenNote(string Id, Guid? WorkspaceId, string Text, DateTimeOffset At, string? Root = null)
 {
@@ -66,7 +66,7 @@ public interface IRavenNotes
 
     /// <summary>
     /// Keeps the text as a note about the workspace, or about everything with null. A text the same workspace has a note of already, whatever its case,
-    /// adds none and gives that one.
+    /// adds none and gives that one, which is the newest then: of two that contradict each other the later holds, and this is the user's latest word.
     /// </summary>
     /// <param name="yard">
     /// The workspaces on the Yard now: every note is saved with the id and the root folder its workspace has there, also one that was added again.
@@ -107,13 +107,13 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
     /// <summary>The notes; null until the file was read. Every change makes a new list, so whoever reads them needs no lock.</summary>
     private volatile IReadOnlyList<RavenNote>? _notes;
 
-    /// <summary>The notes the file has, as last read or saved: what <see cref="_notes"/> has another way could not be saved. Under the lock.</summary>
+    /// <summary>The notes the file has, as last read or saved; where <see cref="_notes"/> differs, the change could not be saved. Under the lock.</summary>
     private IReadOnlyList<RavenNote> _inFile = [];
 
-    /// <summary>The file (<see cref="Look"/>) whose notes these are, or which was found damaged; null before the first. Under the lock.</summary>
+    /// <summary>How the file was (<see cref="Look"/>) when it was last read, found damaged or saved; null before that. Under the lock.</summary>
     private (DateTime WrittenAt, long Length)? _seen;
 
-    /// <summary>The file last looked at holds no notes that can be read. Under the lock.</summary>
+    /// <summary>As it was then, no notes can be read from it. Under the lock.</summary>
     private bool _damaged;
 
     public IReadOnlyList<RavenNote> All => _notes ?? [];
@@ -140,20 +140,16 @@ public sealed class RavenNotesFile(string file, TimeProvider time, ILogger<Raven
         lock (_gate)
         {
             var notes = Current();
-            if (notes.FirstOrDefault(n => (workspace is null ? n.WorkspaceId is null : n.IsOf(workspace, yard))
-                && n.Text.Equals(said, StringComparison.OrdinalIgnoreCase)) is { } same)
-            {
-                return new RavenNoteChange(same, ReferenceEquals(notes, _inFile) || Save(notes, yard)); // one that could not be saved is tried again
-            }
-
-            if (notes.Count >= MostNotes)
+            var same = notes.FirstOrDefault(n => (workspace is null ? n.WorkspaceId is null : n.IsOf(workspace, yard))
+                && n.Text.Equals(said, StringComparison.OrdinalIgnoreCase));
+            if (same is null && notes.Count >= MostNotes)
             {
                 throw new YardActionException($"{MostNotes} notes are kept already, and no more go along with a question, so nothing was kept. Ask the user "
                     + "which one to forget for it.");
             }
 
-            var note = new RavenNote(NewId(), workspace?.Id, said, time.GetUtcNow(), workspace?.Root);
-            return new RavenNoteChange(note, Save([.. notes, note], yard));
+            var note = same is null ? new RavenNote(NewId(), workspace?.Id, said, time.GetUtcNow(), workspace?.Root) : same with { At = time.GetUtcNow() };
+            return new RavenNoteChange(note, Save([.. notes.Where(n => n != same), note], yard));
         }
     }
 
