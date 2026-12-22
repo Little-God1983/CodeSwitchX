@@ -4312,11 +4312,20 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     /// <summary>What a chat asks of the user, from the second part of the teller's line; "" when it says there is nothing.</summary>
     private static string Asks(string part)
     {
-        var ask = Clauses(string.Join(", ", part.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), MaxAskWords);
-        return ask is "-" || ask.Equals("none", StringComparison.OrdinalIgnoreCase)
-            || ((string[])["nothing", "no question", "not asked"]).Any(none => part.Contains(none, StringComparison.OrdinalIgnoreCase))
-                ? "" : ask;
+        var whole = string.Join(", ", part.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Trim().Trim('"').Trim();
+        return NoAsk.IsMatch(whole) ? "" : Clauses(whole, MaxAskWords);
     }
+
+    /// <summary>
+    /// A second part that as a whole says the chat asks nothing (#483), which the teller writes at times where it should add
+    /// none: "-", "none", "nothing", "it asks nothing", "the user is not asked anything yet", "a status summary, no question put to
+    /// the user". Not one that only has such a word in it: "it needs you to restart the app, nothing else" is asked of the user.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex NoAsk = new(
+        @"^(?:-|none\b.*|nothing\b.*|no question\b.*"
+        + @"|(?:it|the chat|the reply|the user)\b[^,;]*?\b(?:asks|needs|wants|is asked|is not asked|was not asked)(?: for)? (?:nothing|anything)\b.*"
+        + @"|.*\bno question (?:is |was )?(?:put |asked )?(?:to|of) the user\b.*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A part of a summary: its first sentence, without the full stop at its end. Past <paramref name="maxWords"/> it ends at the last comma or
@@ -4327,7 +4336,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject
     {
         // Its first sentence only: a second one before the question would end the line there when it is said, and the question
         // would go unheard (#483).
-        var text = FirstSentence(part);
+        var text = FirstSentence(part.Trim().Trim('"')); // quotes the teller put around one part
         text = text.EndsWith('.') ? text[..^1].TrimEnd() : text;
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length <= maxWords)

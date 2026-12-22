@@ -523,17 +523,19 @@ public static class TranscriptDigest
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
-                || !message.TryGetProperty("content", out var content) || WordsOf(root, content) is not { } words)
+                || !message.TryGetProperty("content", out var content) || WordsOf(root, content, handedOver: true) is not { } words)
             {
                 return null;
             }
 
+            // Text the user pasted comes wrapped in a tag of its own, and is their prompt all the same.
+            var said = words.Text.StartsWith("<pasted_content", StringComparison.Ordinal) ? PastedTags.Replace(words.Text, " ").Trim() : words.Text;
             return words.Kind switch
             {
                 WordsKind.HandedOver => ChatTitle.FromPrompt(words.Text, int.MaxValue),
                 // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
-                WordsKind.Prompt when !words.Text.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
-                    && !words.Text.StartsWith('<') => TextCut.OneLine(words.Text),
+                WordsKind.Prompt when said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
+                    && !said.StartsWith('<') => TextCut.OneLine(said),
                 _ => null,
             };
         }
@@ -542,6 +544,9 @@ public static class TranscriptDigest
             return null; // not JSON, or a string that is not text (a lone surrogate): as for a step
         }
     }
+
+    /// <summary>The tags VS Code puts around text the user pasted into a prompt.</summary>
+    private static readonly System.Text.RegularExpressions.Regex PastedTags = new("</?pasted_content[^>]*>");
 
     /// <summary>What the words of a user line are.</summary>
     private enum WordsKind
@@ -566,9 +571,14 @@ public static class TranscriptDigest
     /// The words of a user line, without what goes along with them, and what they are; null for a line with none, or whose words
     /// are Claude Code's own (a slash command and its output). A step and a turn's request are both told by it (#483).
     /// </summary>
-    private static (WordsKind Kind, string Text)? WordsOf(JsonElement root, JsonElement content)
+    /// <param name="handedOver">
+    /// Also a line Claude Code marks as its own when it is a message from another session: it marks those so, and such a
+    /// message is how Raven hands a chat its task. A turn's request takes it; a step leaves it out, as before.
+    /// </param>
+    private static (WordsKind Kind, string Text)? WordsOf(JsonElement root, JsonElement content, bool handedOver = false)
     {
-        if (root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True)
+        var own = root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
+        if (own && !handedOver)
         {
             return null;
         }
@@ -585,6 +595,11 @@ public static class TranscriptDigest
         if (string.IsNullOrEmpty(text))
         {
             return null;
+        }
+
+        if (own)
+        {
+            return CrossSessionMessage.SenderOf(text) is not null ? (WordsKind.HandedOver, text) : null;
         }
 
         if (root.TryGetProperty("isCompactSummary", out var compacted) && compacted.ValueKind == JsonValueKind.True)

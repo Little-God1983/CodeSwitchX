@@ -184,9 +184,10 @@ The remark's part of the question (#308) and the version asked for the remark al
 - Split at the first ` | ` (also `|` without spaces around it). First part: the outcome. Rest: the ask; a further `|` in
   it is written as a comma.
 - The outcome: a full stop at its end is taken off; then today's cut (`MaxSummaryWords`, 16).
-- The ask is dropped when it is empty, is "-" or "none", or says there is none: it contains "nothing", "no question" or
-  "not asked" (case ignored). Otherwise a full stop at its end is taken off and it is cut by the same rule with a new
-  `internal const int MaxAskWords = 12`.
+- The ask is dropped when it is empty, is "-" or "none", or as a whole says there is none ("it asks nothing", "the user is
+  not asked anything yet", "no question put to the user"). One that only has such a word in it ("it needs you to restart
+  the app, nothing else") is kept: review round 1 found that "contains" lost real questions. Otherwise a full stop at its
+  end is taken off and it is cut by the same rule with a new `internal const int MaxAskWords = 12`.
 - `Summary` is the outcome alone, or `outcome + "; " + ask`. An empty outcome with an ask gives the ask alone.
 - Put the cut into one private method used for both parts instead of repeating the loop.
 

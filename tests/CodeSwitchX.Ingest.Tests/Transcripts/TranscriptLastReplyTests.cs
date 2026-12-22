@@ -245,11 +245,31 @@ public sealed class TranscriptLastReplyTests : IDisposable
     [Fact]
     public void A_task_from_another_session_is_given_without_its_wrapping()
     {
+        // Marked as Claude Code's own line, as it writes a message from another session.
         File.WriteAllLines(_path, [
-            Prompt("""Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests\n</cross-session-message>"""),
+            """{"type":"user","isMeta":true,"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven\">\nRun the tests\n</cross-session-message>"}}""",
             Assistant("All green.")]);
 
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Run the tests", "All green.", null));
+    }
+
+    /// <summary>Claude Code notes a picture in a line of its own: after the prompt that has it, or after a tool that read one.</summary>
+    [Theory]
+    [InlineData("""{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"[Image: source: C:/shots/1.png]"}]}}""")]
+    [InlineData("""{"type":"user","isMeta":true,"message":{"role":"user","content":"[Image: original 3840x2160, displayed at 2000x1125. Multiply coordinates by 1.92 to map to original image.]"}}""")]
+    public void The_prompt_of_a_turn_is_found_past_the_note_on_a_picture(string note)
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), note, Assistant("I look at the picture."), ToolUse, ToolResult, note, Assistant("Fixed.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "Fixed.", null));
+    }
+
+    [Fact]
+    public void Text_the_user_pasted_is_their_prompt()
+    {
+        File.WriteAllLines(_path, [Prompt("""<pasted_content id=\"a1\">\nFix the retry please\n</pasted_content id=\"a1\">"""), Assistant("Fixed.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry please", "Fixed.", null));
     }
 
     [Fact]
