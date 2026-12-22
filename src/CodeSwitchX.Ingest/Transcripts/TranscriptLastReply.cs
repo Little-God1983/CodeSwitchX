@@ -9,18 +9,52 @@ namespace CodeSwitchX.Ingest.Transcripts;
 /// <summary>
 /// What a chat last said: the text of the last assistant message of the main chat (no subagent's) in its transcript,
 /// read from the end of the file, so a long transcript costs no more than a short one. Not the "ok" it answered a keep-alive
-/// ping with (#386).
+/// ping with (#386). With the prompt it answers, it is the chat's last turn (<see cref="ReadTurn"/>, #483).
 /// </summary>
 public static partial class TranscriptLastReply
 {
-    /// <summary>How much of the file's end is read: the last reply and the tool calls after it fit easily.</summary>
-    public const int TailBytes = 256 * 1024;
+    /// <summary>
+    /// How much of the file's end is read: the last reply and the tool calls after it fit easily, and so does most of the turn
+    /// before it, back to its prompt (#483). A turn's tool results are in the file, and in a quarter of this the prompt of two
+    /// turns in five was out of reach; as much as <see cref="TranscriptDigest.TailBytes"/> reaches nearly all.
+    /// </summary>
+    public const int TailBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// How much of a turn is given (#483): a reply up to <see cref="WholeChars"/> long whole, of a longer one its start, which
+    /// says what came of the turn, and its end, which asks what it asks. The two together are no longer than a whole one, so
+    /// they never overlap.
+    /// </summary>
+    internal const int WholeChars = 850, StartChars = 500, EndChars = 350, AskedChars = 200;
 
     /// <summary>
     /// The end of the chat's last reply as prose (<see cref="Prose"/>), at most <paramref name="maxChars"/> long and cut at a word
     /// ("…" before it); null when none is found, it has no prose, or the file cannot be read.
     /// </summary>
-    public static string? Read(string? path, int maxChars = 300)
+    public static string? Read(string? path, int maxChars = 300) => LastReply(path) is { } reply ? Shorten(reply.Said, maxChars) : null;
+
+    /// <summary>
+    /// The chat's last turn (#483): its last reply, as <see cref="Read"/> finds it, by its start and its end, and what it was
+    /// asked; null when <see cref="Read"/> gives null.
+    /// </summary>
+    public static LastTurn? ReadTurn(string? path)
+    {
+        if (LastReply(path) is not { } reply)
+        {
+            return null;
+        }
+
+        var asked = reply.PromptLine is { } line && TranscriptDigest.RequestOf(line) is { } request ? Begin(request, AskedChars) : null;
+        return reply.Said.Length <= WholeChars
+            ? new LastTurn(asked, reply.Said, null)
+            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars));
+    }
+
+    /// <summary>
+    /// The chat's last reply as prose, never empty, and the line of the prompt it answers; that line is null when the part of the
+    /// file read begins after it. Null when there is no reply, it has no prose, or the file cannot be read.
+    /// </summary>
+    private static (string Said, string? PromptLine)? LastReply(string? path)
     {
         if (string.IsNullOrEmpty(path))
         {
@@ -45,12 +79,14 @@ public static partial class TranscriptLastReply
         // keep-alive ping (#386): the "ok" a chat answers the app's ping with is not what it last said to the user.
         var lines = tail.Split('\n');
         string? last = null;
+        string? promptLine = null;
         for (var i = lines.Length - 1; i >= 0; i--)
         {
             if (PromptOf(lines[i]) is { } prompt)
             {
                 if (last is not null && !KeepAlive.IsPing(prompt))
                 {
+                    promptLine = lines[i];
                     break;
                 }
 
@@ -64,12 +100,13 @@ public static partial class TranscriptLastReply
 
         // A reply that is all table or code says nothing: an earlier one ("Now the tests.") would be older news.
         var said = last is null ? "" : Prose(last);
-        return said.Length > 0 ? Shorten(said, maxChars) : null;
+        return said.Length > 0 ? (said, promptLine) : null;
     }
 
     /// <summary>
-    /// The prompt of a main-chat user line: its content is one string, or blocks with text in them (a prompt with an image);
-    /// a tool result's blocks hold none. Null for every other line.
+    /// The prompt of a main-chat user line: its content is one string, or blocks with text in them (a prompt with an image),
+    /// "" for an image alone, which is a prompt without words; a tool result's blocks are none. Null for every other line, also
+    /// one a tool of the turn put in (a skill's text, loaded in the middle of it) and Claude Code's note on a picture.
     /// </summary>
     private static string? PromptOf(string line)
     {
@@ -93,9 +130,18 @@ public static partial class TranscriptLastReply
                 return null;
             }
 
+            // What a tool of the turn put in, a skill's text say, is no prompt: the turn's own is before it (#483). Nor is Claude
+            // Code's note on a picture, written after the prompt that has it or after a tool that read one. Any other line of
+            // Claude Code's own ("continue where you left off") does begin a turn, with no request in words.
+            var own = root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
+            if (own && root.TryGetProperty("sourceToolUseID", out _))
+            {
+                return null;
+            }
+
             if (content.ValueKind == JsonValueKind.String)
             {
-                return content.GetString();
+                return own && PictureNote(content.GetString()) ? null : content.GetString();
             }
 
             if (content.ValueKind != JsonValueKind.Array)
@@ -104,6 +150,7 @@ public static partial class TranscriptLastReply
             }
 
             var text = new StringBuilder();
+            var pictured = false;
             foreach (var block in content.EnumerateArray())
             {
                 if (block.ValueKind != JsonValueKind.Object || !block.TryGetProperty("type", out var kind))
@@ -116,19 +163,23 @@ public static partial class TranscriptLastReply
                     return null;
                 }
 
+                pictured |= kind.GetString() == "image";
                 if (kind.GetString() == "text" && block.TryGetProperty("text", out var value) && value.ValueKind == JsonValueKind.String)
                 {
                     text.Append(value.GetString()).Append('\n');
                 }
             }
 
-            return text.Length > 0 ? text.ToString() : null;
+            return own && PictureNote(text.ToString()) ? null : text.Length > 0 || pictured ? text.ToString() : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return null;
+            return null; // not JSON, or a string that is not text (half an emoji): no line of the chat's
         }
     }
+
+    /// <summary>Claude Code's note on a picture: "[Image: source: C:\shot.png]", "[Image: original 3840x2160, displayed at ...]".</summary>
+    private static bool PictureNote(string? text) => text is not null && text.TrimStart().StartsWith("[Image:", StringComparison.Ordinal);
 
     /// <summary>The text of a main-chat assistant line; null for every other line, a partial first one too.</summary>
     private static string? TextOf(string line)
@@ -164,9 +215,9 @@ public static partial class TranscriptLastReply
             var said = text.ToString();
             return string.IsNullOrWhiteSpace(said) ? null : said;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return null;
+            return null; // not JSON, or a string that is not text (half an emoji): no line of the chat's
         }
     }
 
@@ -250,6 +301,20 @@ public static partial class TranscriptLastReply
     [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")]
     private static partial Regex Link();
 
+    /// <summary>How the text begins: its first <paramref name="maxChars"/> characters cut back to a word, with "…" after; all of it when it is no longer.</summary>
+    private static string Begin(string text, int maxChars)
+    {
+        if (text.Length <= maxChars)
+        {
+            return text;
+        }
+
+        var space = text.LastIndexOf(' ', maxChars); // the one right after them too: they end with a whole word then
+        var keep = space > 0 ? space : char.IsHighSurrogate(text[maxChars - 1]) ? maxChars - 1 : maxChars;
+        return text[..keep] + "…";
+    }
+
+    /// <summary>How the text ends: its last <paramref name="maxChars"/> characters from a word on, with "…" before; all of it when it is no longer.</summary>
     private static string Shorten(string text, int maxChars)
     {
         if (text.Length <= maxChars)
@@ -262,3 +327,9 @@ public static partial class TranscriptLastReply
         return "…" + (space >= 0 && space < cut.Length - 1 ? cut[(space + 1)..] : cut);
     }
 }
+
+/// <summary>A chat's last turn (#483), in short: what it was asked and how its reply begins and ends (<see cref="TranscriptLastReply.ReadTurn"/>).</summary>
+/// <param name="Asked">The prompt the reply answers, in short, when it is a request in words; null otherwise.</param>
+/// <param name="Start">The reply as prose: whole when <paramref name="End"/> is null, else how it begins, ending in "…".</param>
+/// <param name="End">How the reply ends, beginning with "…"; null when <paramref name="Start"/> is the whole reply.</param>
+public sealed record LastTurn(string? Asked, string Start, string? End);

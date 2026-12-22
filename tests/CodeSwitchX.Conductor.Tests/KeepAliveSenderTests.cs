@@ -42,6 +42,7 @@ public sealed class KeepAliveSenderTests : IDisposable
         var claude = _claude.Calls.ShouldHaveSingleItem().Options.GetClaudeCli().ShouldNotBeNull();
         claude.Tools.ShouldBe(["SendMessage"]);
         claude.AllowedTools.ShouldBe(["SendMessage"]);
+        claude.ExtraArguments.ShouldBe(["--settings", ClaudeCliBrain.CleanSettings], "no hooks, nor the user's CLAUDE.md and output style (#483)");
         claude.WorkingDirectory.ShouldBe(_folder, "the chat shows the sender by its folder's name: keepwarm");
         Directory.Exists(_folder).ShouldBeTrue("Claude Code runs only in a folder that is there");
     }
@@ -59,7 +60,7 @@ public sealed class KeepAliveSenderTests : IDisposable
     }
 
     /// <summary>
-    /// The sender runs with the user's settings, their output style among them: on screen (2026-11-06) it answered
+    /// The sender ran with the user's output style until #483: on screen (2026-11-06) it answered
     /// "**TL;DR:** The keep-alive message was sent to `z-scratch386-54` once." where a bare "sent" was asked for. So it is
     /// asked for a word no style rewrites, and told by that word wherever it stands.
     /// </summary>

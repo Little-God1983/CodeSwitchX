@@ -167,7 +167,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         var prompt = _teller.Asked.ShouldHaveSingleItem();
-        prompt.ShouldNotContain("sum up");
+        prompt.ShouldNotContain("what came of the turn");
         prompt.ShouldContain("- ContentAutomatorX: finished");
         string.Join(" ", _speech.Spoken).Trim().ShouldBe($"Chat CodeSwitchX needs you: Claude needs your input. {said}");
     }

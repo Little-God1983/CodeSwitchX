@@ -23,7 +23,7 @@ public sealed class KeepAliveSender(IChatClient claude, string folder, ILogger<K
 
     /// <summary>
     /// What the sender ends its answer with when the tool took the message, and when it did not. Words no output style
-    /// rewrites: the sender runs with the user's settings, and theirs turned a bare "sent" into a headed summary.
+    /// rewrites: the user's once turned a bare "sent" into a headed summary. The sender runs without it since (#483).
     /// </summary>
     internal const string SentWord = "PING_SENT";
 
@@ -53,6 +53,7 @@ public sealed class KeepAliveSender(IChatClient claude, string folder, ILogger<K
                 c.Tools = [ClaudeCliBrain.SendTool];
                 c.AllowedTools = [ClaudeCliBrain.SendTool];
                 c.WorkingDirectory = folder;
+                c.ExtraArguments = ["--settings", ClaudeCliBrain.CleanSettings]; // the user's CLAUDE.md and style are for coding chats (#483)
             });
             var response = await claude.GetResponseAsync([new ChatMessage(ChatRole.User, Request(sendName))], options, ct).ConfigureAwait(false);
             answer = response.Text.Trim();

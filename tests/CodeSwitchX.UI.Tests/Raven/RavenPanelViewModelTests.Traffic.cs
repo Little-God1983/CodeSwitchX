@@ -1,6 +1,7 @@
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.Voice.Audio;
@@ -40,7 +41,7 @@ public sealed partial class RavenPanelViewModelTests
             _yard.Show(ids[i], workspaces[i], $"Task {ids[i]}");
         }
 
-        var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null));
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, dispatcher ?? new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, asks: asks, yard: _yard, brains: brains, sounds: _sounds, picks: _picks,

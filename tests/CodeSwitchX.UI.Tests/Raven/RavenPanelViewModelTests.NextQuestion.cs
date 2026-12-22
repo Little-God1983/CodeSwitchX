@@ -2,6 +2,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Whisper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -114,7 +115,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task News_waits_while_the_offer_stands_and_comes_once_it_lapsed()
     {
         _teller.Answer = q => [new BrainText("Task a is done.")];
-        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => "Done."));
+        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
@@ -137,7 +138,7 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task A_sound_held_by_the_offer_plays_once_it_lapsed()
     {
-        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => "Done."), sounds: true);
+        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)), sounds: true);
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
@@ -581,7 +582,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_during_a_news_telling_reads_the_card_once_it_ends_and_not_the_news()
     {
         _teller.Answer = _ => [new BrainText("Task a is done.")];
-        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => "Done."));
+        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         _ = await AsksFruitAsync(vm, asks, "d");
         await GraceAsync(vm);
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user asks
@@ -742,7 +743,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_during_a_news_telling_stops_it_and_reads_the_card_at_once()
     {
         _teller.Answer = _ => [new BrainText("Task a is done.")];
-        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => "Done."));
+        var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         _ = await AsksFruitAsync(vm, asks, "d");
         await GraceAsync(vm);
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user asks, and stays so

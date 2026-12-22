@@ -1,6 +1,7 @@
 using System.Net.Http;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.Voice.Audio;
@@ -1045,7 +1046,7 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript("Raven.", TimeSpan.FromSeconds(1))));
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
-        var news = new ChatNews(_bus, _yard, _time, _ => "All done.");
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "All done.", null));
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, _openMic);
         await WithinAsync(vm.RefreshMicrophonesAsync());
@@ -1076,7 +1077,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user talks
         _teller.Answer = _ => [new BrainText("ContentAutomatorX is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
-        var news = new ChatNews(_bus, _yard, _time, _ => "All done.");
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "All done.", null));
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, _openMic);
         await WithinAsync(vm.RefreshMicrophonesAsync());

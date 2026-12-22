@@ -1,6 +1,7 @@
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Whisper;
@@ -841,7 +842,7 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Answer = _ => [new BrainText("Release notes is done.")];
         _yard.Show("b", "ContentAutomatorX", "Release notes"); // in the window the user is in: its news is told
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
-        var news = new ChatNews(_bus, _yard, _time, _ => "Done.", askedHere: asks.Explains); // last words: the teller sums them up
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null), askedHere: asks.Explains); // last words: the teller sums them up
         _time.Advance(TimeSpan.FromSeconds(1));
         var (vm, _) = await QuestionsVmAsyncWith(asks, news);
         Changes("b", SessionState.Working, SessionState.Idle);

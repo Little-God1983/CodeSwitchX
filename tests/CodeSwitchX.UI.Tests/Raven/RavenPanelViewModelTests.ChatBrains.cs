@@ -2,6 +2,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -167,7 +168,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         _teller.Answer = _ => [new BrainText("It is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
-        var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null));
         var brains = new FakeChatBrains(_brain);
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, brains: brains);
@@ -227,7 +228,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         _teller.Answer = _ => [new BrainText("It is done.")];
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
-        var news = new ChatNews(_bus, _yard, _time, _ => "Done.");
+        var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null));
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news, _teller, brains: new FakeChatBrains(_brain));
         await WithinAsync(vm.RefreshMicrophonesAsync());
