@@ -221,7 +221,8 @@ public partial class App : Application
         // Raven's brain, and the Yard it looks at through the MCP tools the Event API serves.
         services.AddSingleton<BrainSettings>();
         // A brain per Raven chat, each with its conversation kept (and picked up again after a restart) and its tools on its
-        // window; few run at a time. Chat 0's is the Yard's overview, which knows the window chats by their summaries only.
+        // window; few run at a time. Chat 0's is the Yard's overview. The panel sends each of them a briefing with every question
+        // (#487), made from the chat ledger below: chat 0's on every window, a window's on its own.
         services.AddSingleton(sp =>
         {
             var paths = sp.GetRequiredService<AppPaths>();
@@ -237,12 +238,14 @@ public partial class App : Application
         services.AddSingleton<AskedChats>();
         services.AddSingleton<IChatBrains>(sp => sp.GetRequiredService<ChatBrains>());
         services.AddSingleton<IConductorBrain>(sp => sp.GetRequiredService<ChatBrains>().For(null));
-        // The teller words chat news with no tools and a conversation of its own: what other chats said never reaches the
-        // brain that acts.
+        // The teller words chat news with no tools and a conversation of its own: what other chats said never reaches a brain
+        // that acts.
         services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.TellerKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
-        // Another teller for the chat ledger (#486), which asks it as the turns end: the two never wait for each other.
+        // Another teller for the chat ledger (#486), which asks it as the turns end: the two never wait for each other. The line it
+        // makes of a turn, what came of it and what it asks, does reach the brains that act, in their briefing (#487).
         services.AddKeyedSingleton<IConductorBrain>(ChatLedger.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
-        // The summarizer, likewise with no tools, words the line chat 0 knows each window's chat by.
+        // The summarizer, likewise with no tools, words the line chat 0 knows each window's chat by when there is no ledger to
+        // brief it from: the panel built below has one, and never asks it (#487).
         services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.SummarizerKey, (sp, _) => ToollessBrain(sp, BrainRole.Summarizer));
         // Sums a Claude Code chat up from its conversation when Raven is asked to (#234).
         services.AddKeyedSingleton<IConductorBrain>(ChatSummaries.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.ChatSummarizer));
