@@ -33,7 +33,10 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// <summary>The most turns in one question.</summary>
     internal const int MostPerQuestion = 5;
 
-    /// <summary>How often a transcript that has no reply of the turn yet is read, <see cref="ReadAgainAfter"/> apart; then what it has is taken.</summary>
+    /// <summary>
+    /// How often a transcript that has no reply of the turn yet is read, <see cref="ReadAgainAfter"/> apart; after the last read only a
+    /// reply since the chat's last prompt is taken, and a turn with none has no words.
+    /// </summary>
     internal const int Reads = 4;
 
     internal static readonly TimeSpan ReadAgainAfter = TimeSpan.FromMilliseconds(500);
@@ -310,8 +313,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// could not be read. Begun as the turn ends, not when the teller is free for it: once the user answers, the chat's next turn writes
     /// into the same file, and a last reply written after this turn's end is that turn's, so nothing is known of this one then. A
     /// transcript with no reply since the turn began is read again a few times: Claude Code may still be writing it, and the last reply it
-    /// has, if any, is of the turn before; one that is still so after the last read gives nothing, as the turn said nothing of its own.
-    /// Never faults; cancelled as the app closes.
+    /// has, if any, is of the turn before; one that is still from before the chat's last prompt after the last read gives nothing, as
+    /// the turn said nothing of its own. Never faults; cancelled as the app closes.
     /// </summary>
     private async Task<LastTurn?> ReadAsync(SessionChanged change)
     {
@@ -342,9 +345,11 @@ public sealed class ChatLedger : IChatLedger, IDisposable
 
             if (read == Reads)
             {
-                // Still the reply of the turn before: this turn wrote none of its own (Esc at a prompt, a stop before its
-                // first word). Told as that turn's outcome under this turn's time, it would be false.
-                return null;
+                // Nothing newer came. A reply from before the chat's last prompt is the turn before's: this turn wrote none of
+                // its own (Esc at a prompt, a stop before its first word), and told as its outcome it would be false. One since
+                // that prompt is this turn's own, said before a background job that then ended with no reaction to it: the job's
+                // end only made it look behind. With no prompt seen in this run, what is there is taken.
+                return chat.TurnStartedAt is null || turn?.At >= chat.TurnStartedAt ? turn : null;
             }
 
             await Task.Delay(ReadAgainAfter, _time, _stop.Token).ConfigureAwait(false);

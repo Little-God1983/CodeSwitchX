@@ -596,14 +596,15 @@ public sealed class ChatLedgerTests : IDisposable
     /// <summary>The last reply in the transcript is five minutes old as the turn ends: whether it can be the turn's depends on what began last.</summary>
     /// <param name="prompt">How many minutes before the turn's end its chat was last asked something; null when that was not seen.</param>
     /// <param name="jobEnd">And when the last job ended that the chat was still to react to; null for none.</param>
+    /// <param name="words">Whether the reply is told as the turn's own in the end.</param>
     [Theory]
-    [InlineData(10, null, 1)]
-    [InlineData(10, 7, 1)]
-    [InlineData(null, null, 1)]
-    [InlineData(10, 3, ChatLedger.Reads)]
-    [InlineData(3, 10, ChatLedger.Reads)]
-    [InlineData(null, 3, ChatLedger.Reads)]
-    public async Task A_turn_began_with_its_prompt_or_with_the_job_s_end_whichever_was_later(int? prompt, int? jobEnd, int reads)
+    [InlineData(10, null, 1, true)]
+    [InlineData(10, 7, 1, true)]
+    [InlineData(null, null, 1, true)]
+    [InlineData(10, 3, ChatLedger.Reads, true)] // the job ended and nothing reacted (review round 2): the reply is the turn's own, said before the job
+    [InlineData(3, 10, ChatLedger.Reads, false)] // older than the last prompt: the turn before's
+    [InlineData(null, 3, ChatLedger.Reads, true)] // no prompt seen in this run: what is there is taken
+    public async Task A_turn_began_with_its_prompt_or_with_the_job_s_end_whichever_was_later(int? prompt, int? jobEnd, int reads, bool words)
     {
         var at = _time.GetUtcNow().AddMilliseconds(1); // when it ends below
         DateTimeOffset? Before(int? minutes) => minutes is { } m ? at.AddMinutes(-m) : null;
@@ -613,8 +614,10 @@ public sealed class ChatLedgerTests : IDisposable
         // A chat that is done waits for no reaction any more: only the snapshot before has the job's end.
         Ends("a", also: s => s with { TurnStartedAt = Before(prompt) }, before: s => s with { JobsEndedAt = Before(jobEnd) }).ShouldBe(at);
 
-        (await EntryAsync("a", at)).ShouldNotBeNull();
+        var entry = (await EntryAsync("a", at)).ShouldNotBeNull();
         _reads.ShouldBe(reads);
+        entry.Asked.ShouldBe(words ? "run the long build" : null);
+        (entry.Outcome is not null).ShouldBe(words);
     }
 
     [Fact]
