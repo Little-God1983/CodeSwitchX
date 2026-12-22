@@ -22,7 +22,8 @@ public sealed partial class RavenPanelViewModelTests
     private readonly FakeBrain _idleSummarizer = new() { Answer = _ => [new BrainText("A summary.")] };
 
     /// <summary>Three windows, each with an idle chat; the user is in chat 0.</summary>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false)
+    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
+        IRavenNotes? notes = null)
     {
         _yard.Show("lamp", "Lighthouse", "Lamp timer");
         _yard.Show("docs", "Harbor", "Docs pass");
@@ -34,7 +35,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => [new BrainText("Yard answer.")];
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             NullLogger<RavenPanelViewModel>.Instance, news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null, _teller, asks: asks,
-            yard: _yard, brains: brains, summarizer: _idleSummarizer, ledger: ledger);
+            yard: _yard, brains: brains, summarizer: _idleSummarizer, ledger: ledger, notes: notes);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);
@@ -87,6 +88,29 @@ public sealed partial class RavenPanelViewModelTests
             + "\nElsewhere something waits for the user in chat 2 Harbor.]\n"
             + "[The user is in chat 1, Lighthouse: \"it\" and \"this\" mean that window unless they name another.]\nhow far is it?");
         _brain.Asked.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// What the user told Raven to keep (#490) comes first, in chat 0 and in a window's chat: their standing word, then what goes on now, then
+    /// their question.
+    /// </summary>
+    [WpfFact]
+    public async Task The_notes_come_before_the_briefing_and_the_question_after_both()
+    {
+        var (vm, brains, _, _) = await BriefedVmAsync(notes: _notes);
+        _notes.Add(null, "Answer in short sentences");
+        _notes.Add(Harbor, "never delete branches");
+        const string notes = "[Notes the user told you to keep: (everything) Answer in short sentences; (Harbor) never delete branches.]\n";
+
+        await AsksInAsync(vm, 0, "What's going on?");
+        await AsksInAsync(vm, 2, "And here?");
+
+        var yard = _brain.Asked.ShouldHaveSingleItem();
+        yard.ShouldStartWith(notes + BriefingTests.EveryWindow);
+        yard.ShouldEndWith("]\nWhat's going on?");
+        var window = brains.Windows[Harbor].Asked.ShouldHaveSingleItem();
+        window.ShouldStartWith(notes + BriefingTests.ThisWindow);
+        window.ShouldEndWith("]\n[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\nAnd here?");
     }
 
     /// <summary>What was true at the question before is out of date: each question gets the briefing anew.</summary>
