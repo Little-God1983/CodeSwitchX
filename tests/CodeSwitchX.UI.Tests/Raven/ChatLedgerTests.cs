@@ -469,19 +469,23 @@ public sealed class ChatLedgerTests : IDisposable
     }
 
     /// <summary>
-    /// A hook speaks after all: as the transcript is read, or while the teller is at another chat's turn. Its turn is the chat's last, and the one from the transcript gets no entry.
-    /// What the ledger comes back with is that turn's; or, with its own dropped by then, that it is not known yet.
+    /// A hook speaks after all: as the transcript is read, whatever that has, or while the teller is at another chat's turn. Its turn is the chat's last, and the one from the transcript
+    /// gets no entry. What the ledger comes back with is that turn's; or, with its own dropped by then, that it is not known yet.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_turn_a_hook_tells_of_meanwhile_takes_the_place_of_the_one_that_is_caught_up_with(bool asItIsRead)
+    [InlineData("as it is read")]
+    [InlineData("as it is read, and nothing is new in it")]
+    [InlineData("as the teller is at another")]
+    public async Task A_turn_a_hook_tells_of_meanwhile_takes_the_place_of_the_one_that_is_caught_up_with(string when)
     {
+        var asItIsRead = when != "as the teller is at another";
         using var read = new ManualResetEventSlim(!asItIsRead);
-        var before = _time.GetUtcNow().AddMinutes(-5);
+        var before = _time.GetUtcNow().AddMinutes(when == "as it is read, and nothing is new in it" ? -90 : -5);
+        var reads = 0;
         Knows("a");
-        _turn = id => id != "a" || Volatile.Read(ref _reads) > (asItIsRead ? 1 : 2) || !read.Wait(TimeSpan.FromSeconds(30))
-            ? new LastTurn("now the tests", "They pass.", null) : new LastTurn("write the docs", "They are written.", null, before);
+        // The chat's first read is the one that catches up, however long it takes to get here; the turn the hook tells of is read after it.
+        _turn = id => id == "a" && Interlocked.Increment(ref reads) == 1 && read.Wait(TimeSpan.FromSeconds(30))
+            ? new LastTurn("write the docs", "They are written.", null, before) : new LastTurn("now the tests", "They pass.", null);
         var ledger = Ledger();
         if (!asItIsRead)
         {
@@ -492,7 +496,7 @@ public sealed class ChatLedgerTests : IDisposable
         }
 
         var making = CatchUpAsync(ledger, "a");
-        await Until(() => asItIsRead ? Volatile.Read(ref _reads) == 1 : ledger.InTheMaking.Any(e => e.SessionId == "a"));
+        await Until(() => asItIsRead ? Volatile.Read(ref reads) == 1 : ledger.InTheMaking.Any(e => e.SessionId == "a"));
         var at = Ends("a");
         read.Set();
         _teller.Gate?.SetResult();
@@ -502,6 +506,33 @@ public sealed class ChatLedgerTests : IDisposable
         (entry.Asked, entry.Kind).ShouldBe(("now the tests", LedgerKind.Finished));
         (await making).ShouldBe(asItIsRead ? new CaughtUp(entry) : NotYet);
         _store.Saved.Where(e => e.SessionId == "a").ShouldHaveSingleItem().At.ShouldBe(at);
+    }
+
+    /// <summary>
+    /// The chat is at work after all: it was shown at rest since the app was started, and its first hook comes as its transcript is read. It is left to that turn's end, whatever the
+    /// transcript has: with nothing new in it, the chat was followed no longer in the middle of the task, and new words were told as its last.
+    /// </summary>
+    [Theory]
+    [InlineData(-90)]
+    [InlineData(-5)]
+    public async Task A_chat_that_turns_out_to_be_in_a_turn_as_it_is_read_is_left_to_end_it(int saidMinutes)
+    {
+        var said = _time.GetUtcNow().AddMinutes(saidMinutes);
+        Knows("a");
+        _turn = _ =>
+        {
+            Knows("a", SessionState.Working);
+            return new LastTurn("publish the pages", "On it.", null, said);
+        };
+        var ledger = Ledger();
+
+        var making = CatchUpAsync(ledger, "a");
+        await PassUntil(() => making.IsCompleted);
+
+        (await making).ShouldBe(NotYet);
+        ledger.Entries.ShouldBeEmpty();
+        ledger.InTheMaking.ShouldBeEmpty();
+        _teller.Asked.ShouldBeEmpty();
     }
 
     /// <summary>Whoever stops waiting stops only that, as with any entry; and as the app closes nobody waits for good.</summary>

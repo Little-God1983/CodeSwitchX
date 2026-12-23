@@ -189,7 +189,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             return default;
         }
 
-        if (chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting)
+        if (IsInTurn(chat))
         {
             return new CaughtUp(null, NotYet: true);
         }
@@ -205,12 +205,23 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             return new CaughtUp(null, NotYet: true); // it may be read the next time
         }
 
+        // A hook may have spoken as that was read, the chat's first since the app was started: the chat has ended a turn then, or is in one after all, whatever was read.
+        if (EndedAfter(sessionId, after) is { } meanwhile)
+        {
+            return await OnceMadeAsync(meanwhile, ct).ConfigureAwait(false);
+        }
+
+        if (IsInTurn(_sessionOf(sessionId)))
+        {
+            return new CaughtUp(null, NotYet: true);
+        }
+
         if (turn?.At is not { } at || at <= after)
         {
             return default;
         }
 
-        // Not when a hook told of a turn's end as this one was read: that is the chat's last one then.
+        // Not when a hook tells of a turn's end this very moment: that is the chat's last one then.
         if (Begin(new Job(chat, LedgerKind.Unseen, at, Task.FromResult<LastTurn?>(turn)), unless: () => EndedAfter(sessionId, after) is not null))
         {
             _logger.LogInformation("The chat ledger catches up with chat {Id}, whose last words are {Minutes:0} minutes old", sessionId, (_time.GetUtcNow() - at).TotalMinutes);
@@ -218,6 +229,9 @@ public sealed class ChatLedger : IChatLedger, IDisposable
 
         return EndedAfter(sessionId, after) is { } made ? await OnceMadeAsync(made, ct).ConfigureAwait(false) : new CaughtUp(null, NotYet: true); // with none, the app closes
     }
+
+    /// <summary>The chat's turn is not over: a hook will tell of its end.</summary>
+    private static bool IsInTurn(SessionSnapshot? chat) => chat?.State is SessionState.Working or SessionState.Waiting or SessionState.Starting;
 
     /// <summary>The entry of the chat's last turn that ended after that, which is there or in the making; null for none.</summary>
     private Task<ChatLedgerEntry?>? EndedAfter(string sessionId, DateTimeOffset after)
