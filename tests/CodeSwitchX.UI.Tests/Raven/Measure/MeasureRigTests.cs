@@ -500,6 +500,81 @@ public sealed class MeasureRigTests : IDisposable
         run.Verdict.ShouldBe(CaseVerdict.Passed, "the brain did right");
     }
 
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
+
+    /// <summary>A folder with something in it, made so many hours ago.</summary>
+    private static string Made(string where, string name, double hoursAgo)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(where, name));
+        File.WriteAllText(Path.Combine(folder.CreateSubdirectory("raven").FullName, "notes.json"), "{}");
+        folder.CreationTimeUtc = Now.AddHours(-hoursAgo).UtcDateTime;
+        return folder.FullName;
+    }
+
+    private static string NameOfACase() => $"csx-measure-{Guid.NewGuid():N}";
+
+    /// <summary>What Claude Code calls the folder for the conversations of a case.</summary>
+    private static string NameOfItsConversations() => $"C--Temp-{NameOfACase()}-raven";
+
+    /// <summary>
+    /// #507: a run that is killed comes to no clean-up, and nothing says whose a folder is: another run may play in one right now, so only what is older than any run
+    /// gets goes. And only what is called as a case's folder is, here and among Claude Code's, where all else is the user's own conversations.
+    /// </summary>
+    [Fact]
+    public void What_a_killed_run_left_goes_once_it_is_old_and_nothing_else_does()
+    {
+        foreach (var hours in new[] { 6.01, 50, 5000 })
+        {
+            Made(Temporary, NameOfACase(), hours);
+            Made(Saved, NameOfItsConversations(), hours);
+        }
+
+        List<string> stay =
+        [
+            Made(Temporary, NameOfACase(), 0), Made(Temporary, NameOfACase(), 6), Made(Saved, NameOfItsConversations(), 0), Made(Saved, NameOfItsConversations(), 6),
+            Made(Temporary, "csx-measure", 50), Made(Temporary, NameOfACase()[..^1], 50), Made(Temporary, NameOfACase() + "0", 50), Made(Temporary, NameOfACase() + "-old", 50),
+            Made(Temporary, "my-" + NameOfACase(), 50), Made(Temporary, NameOfACase().Replace("measure", "rig"), 50),
+            Made(Saved, "C--Repos-Harbor", 5000), Made(Saved, "C--Temp-csx-measure", 50), Made(Saved, $"C--Temp-{NameOfACase()}0-raven", 50),
+        ];
+        var below = Made(stay.Single(f => f.EndsWith("Harbor", StringComparison.Ordinal)), NameOfACase(), 50);
+        var file = Path.Combine(Temporary, NameOfACase());
+        File.WriteAllText(file, "no folder");
+        File.SetCreationTimeUtc(file, Now.AddHours(-50).UtcDateTime);
+
+        CaseFolder.RemoveLeft(Temporary, Saved, Now).ShouldBeEmpty();
+
+        Directory.EnumerateDirectories(Temporary).Concat(Directory.EnumerateDirectories(Saved)).ShouldBe(stay, ignoreOrder: true);
+        Directory.Exists(below).ShouldBeTrue("only a folder directly there is a case's");
+        File.Exists(file).ShouldBeTrue();
+    }
+
+    /// <summary>One that is held after so many hours is held by something that will not let go in a moment: it is not waited for, and the others go all the same.</summary>
+    [Fact]
+    public void What_a_killed_run_left_and_cannot_be_deleted_is_told()
+    {
+        var held = Made(Temporary, NameOfACase(), 50);
+        var free = new[] { Made(Temporary, NameOfACase(), 50), Made(Saved, NameOfItsConversations(), 50) };
+        using (new FileStream(Path.Combine(held, "held.txt"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            CaseFolder.RemoveLeft(Temporary, Saved, Now).ShouldBe([held]);
+        }
+
+        free.ShouldAllBe(f => !Directory.Exists(f));
+        Directory.Exists(held).ShouldBeTrue();
+    }
+
+    /// <summary>A user without a conversation has no such folder.</summary>
+    [Fact]
+    public void With_no_conversations_at_all_what_a_killed_run_left_goes_too()
+    {
+        Directory.Delete(Saved);
+        var left = Made(Temporary, NameOfACase(), 50);
+
+        CaseFolder.RemoveLeft(Temporary, Saved, Now).ShouldBeEmpty();
+
+        Directory.Exists(left).ShouldBeFalse();
+    }
+
     /// <summary>A file in the folder of the case that is played, open as one is for a moment after its process was ended.</summary>
     private FileStream Hold() => new(Path.Combine(_brains.Last().Setup.Paths.Root, "held.txt"), FileMode.Create, FileAccess.Write, FileShare.None);
 
