@@ -2484,17 +2484,19 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// A report can end on a question as an answer does: the user's next words are for the brain then, "chat three" too. One that asks nothing leaves
-    /// what the answer before it asked to be answered.
+    /// what the answer before it asked to be answered. Asked in chat 0, what came of it is told in chat 2 by chat 0's brain, and chat 2's hears the answer: it
+    /// is told what the user heard.
     /// </summary>
     [WpfTheory]
-    [InlineData("On it.", "The docs are published. Shall I tell chat 1 or chat 3?")]
-    [InlineData("On it. Shall I tell chat 1 or chat 3 then?", "The docs are published.")]
-    public async Task Words_after_a_report_answer_what_the_brain_asked(string answer, string report)
+    [InlineData(2, "On it.", "The docs are published. Shall I tell chat 1 or chat 3?")]
+    [InlineData(2, "On it. Shall I tell chat 1 or chat 3 then?", "The docs are published.")]
+    [InlineData(0, "On it.", "The docs are published. Shall I tell chat 1 or chat 3?")]
+    public async Task Words_after_a_report_answer_what_the_brain_asked(int askedIn, string answer, string report)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
-        harbor.Answer = Answers(Gives("docs", "publish the pages", answer), Says(report));
-        await AsksInAsync(vm, 2, "have the docs published");
+        (askedIn == 0 ? _brain : harbor).Answer = Answers(Gives("docs", "publish the pages", answer), Says(report));
+        await AsksInAsync(vm, askedIn, "have the docs published");
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
@@ -2504,6 +2506,93 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         harbor.Asked[^1].ShouldEndWith("\nchat three");
+    }
+
+    /// <summary>
+    /// What was asked for in one chat is told in another, by the first one's brain, and a next step needs the user's yes. The brain of the chat they are in
+    /// hands that step out: its report had only the "yes" of what the user wanted, and the step after it was lost.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(0, 2)] // where the task took the user
+    [InlineData(2, 3)] // where they went since
+    public async Task The_yes_to_a_report_of_another_chat_s_brain_is_of_the_request_that_was_for(int askedIn, int heardIn)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: heardIn == 2); // in chat 3 they only hear it: it is written in chat 2
+        FakeBrain OfChat(int number) => (FakeBrain)brains.For(ChatNumbered(vm, number).WorkspaceId);
+        const string request = "have the typo fixed, then close issue 231, and then have it logged";
+        OfChat(askedIn).Answer = Answers(Gives("docs", "fix the typo"), Says("The typo is fixed. Closing issue 231 is due: shall I?"));
+        OfChat(heardIn).Answer = Answers(Gives("crane", "Run gh issue close 231 here"));
+        await AsksInAsync(vm, askedIn, request);
+        vm.SelectedChat = ChatNumbered(vm, heardIn);
+        await EndsAskedAsync(ledger, "docs", "fix the typo", "the typo is fixed");
+        await TellsAllAsync(vm);
+
+        await AsksInAsync(vm, heardIn, "yes");
+        await EndsAskedAsync(ledger, "crane", "Run gh issue close 231 here", "issue 231 is closed");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"yes\".");
+    }
+
+    /// <summary>Chat 0's brain tells the user in chat 2, and asks nothing: what chat 2's brain had asked them before is still what they answer.</summary>
+    [WpfFact]
+    public async Task A_report_of_another_chat_s_brain_that_asks_nothing_leaves_what_was_asked_before_it()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        _brain.Answer = Answers(Gives("docs", "publish the pages"), Says("The docs are published."));
+        harbor.Answer = AnswersEach(Says("Which cranes?"), Gives("crane", "log the old cranes"));
+        await AsksInAsync(vm, 0, "have the docs published");
+        await AsksInAsync(vm, 2, "have the cranes logged");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+        LastSaid(vm).Text.ShouldBe("The docs are published.");
+
+        await AsksInAsync(vm, 2, "the old ones");
+        await EndsAskedAsync(ledger, "crane", "log the old cranes", "they are logged");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"have the cranes logged\"; \"the old ones\".");
+    }
+
+    /// <summary>
+    /// Chat 0's brain tells the user in chat 2, and it is no question to them: it asks nothing, they have left the chat by the time it asks, or they cut it off
+    /// at what it does after it asked. "Chat three" is for the app then, as ever.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("asks nothing")]
+    [InlineData("left")]
+    [InlineData("cut off")]
+    public async Task Words_after_a_report_of_another_chat_s_brain_that_asked_them_nothing_are_no_answer(string why)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        BrainEvent[] tells = [new BrainText("The docs are published."), new BrainText(why == "asks nothing" ? " They look good." : " Shall I tell chat 1 or chat 3?"),
+            new BrainToolCall("t", "list_chats", "{}"), new BrainToolResult("t", false)];
+        _brain.Answer = Answers(Gives("docs", "publish the pages"), tells);
+        await AsksInAsync(vm, 0, "have the docs published");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        _brain.Pause = new TaskCompletionSource();
+        _brain.PauseAfter = why == "left" ? 1 : 3; // its first words have come, or it has asked and looks something up
+        await TellingBeginsAsync(vm, () => vm.Log[^1].Text == (why == "left" ? "The docs are published." : "list_chats"));
+        if (why == "left")
+        {
+            vm.SelectedChat = ChatNumbered(vm, 1);
+        }
+        else if (why == "cut off")
+        {
+            await TalksOverAsync(vm);
+        }
+
+        _brain.Pause.SetResult();
+        await TellsAllAsync(vm);
+        LastSaid(vm).Text.ShouldBe("The docs are published." + (why == "asks nothing" ? " They look good." : " Shall I tell chat 1 or chat 3?"));
+
+        Type(vm, "chat three");
+        await WithinAsync(vm.PendingAnswers);
+
+        await SettleAsync();
+        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
+        brains.Windows.Values.ShouldAllBe(b => b.Asked.Count == 0);
     }
 
     [WpfFact]

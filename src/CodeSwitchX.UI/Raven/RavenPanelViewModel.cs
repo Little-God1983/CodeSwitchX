@@ -2969,15 +2969,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <remarks>
     /// This turn's words only, the entries after the last one before it: a turn that only looked something up asked nothing. And only while the
     /// user is still in that chat: one who moved on is not answering it. Not once the user was moved to a chat of another brain with it (#180):
-    /// that brain did not ask, and would not hear.
+    /// that brain did not ask, and would not hear. Of a report it does hear, and there the chat the user heard it in counts (<see cref="TellMissionAsync"/>).
     /// </remarks>
     /// <param name="chat">Where the answer is written.</param>
     /// <param name="brain">Whose answer it is.</param>
     /// <param name="before">The last entry before the turn; null for none.</param>
     private bool EndsOnAQuestion(RavenChat chat, IConductorBrain? brain, RavenLogEntry? before) =>
         brain == BrainOf(chat) && CurrentChat == chat
-        && Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).LastOrDefault(e => e.Kind == RavenLogKind.Raven && e.Chat == chat) is { } said
-        && said.Text.TrimEnd().EndsWith('?');
+        && IsQuestion(Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).LastOrDefault(e => e.Kind == RavenLogKind.Raven && e.Chat == chat));
+
+    /// <summary>Whether the last that Raven said in a turn asks something. Null, for a turn it said nothing in, does not.</summary>
+    private static bool IsQuestion(RavenLogEntry? said) => said?.Text.TrimEnd().EndsWith('?') == true;
 
     /// <summary>
     /// The follow-up (#217) runs from when the answer was heard to its end, or at once when it was only written, muted or
@@ -6512,12 +6514,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private (long At, long Through, RavenChat From, RavenChat Via, RavenChat To)? _spokenSwitch;
 
-    /// <summary>The brain's last answer asked the user something, and nothing was said since (UI thread).</summary>
+    /// <summary>The brain's last answer, or what it said to a report, asked the user something, and nothing was said since (UI thread).</summary>
     private bool _brainAsked;
 
     /// <summary>
-    /// The exchange that answer was given in, while <see cref="_brainAsked"/>: where, and what the user had said in it. What they say next there goes on
-    /// with it (#489). UI thread.
+    /// The exchange that was said in, while <see cref="_brainAsked"/>: where the user is to answer it, and what they had said in it. What they say next there
+    /// goes on with it (#489). UI thread.
     /// </summary>
     private (RavenChat? Chat, IReadOnlyList<string> Lines) _exchange = (null, []);
 
@@ -6764,15 +6766,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 ReadReported();
             }
 
+            // Where it asked the user something, if it did: "shall I close it then?", and their yes is for what they asked at first.
+            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : null;
             if (toldIn is not null && toldIn == CurrentChat && BrainOf(toldIn) != mission.Brain)
             {
+                // They are in a chat of another brain, which hears that yes: it is told what they heard, and what it hands out then is for the same request.
                 _heardReports.Add(new HeardReport(toldIn, HeardLine(chat, answer), _time.GetUtcNow()));
+                asksIn = IsQuestion(answer.LastOrDefault()) ? toldIn : null;
             }
 
-            if (!floor.IsCancellationRequested && EndsOnAQuestion(chat, mission.Brain, before))
+            if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;
-                _exchange = (chat, mission.UserLines); // "shall I close it then?", and their yes: it is for what they asked at first
+                _exchange = (asksIn, mission.UserLines);
             }
         }
         catch (Exception ex)
