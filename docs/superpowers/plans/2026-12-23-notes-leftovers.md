@@ -238,3 +238,29 @@ already refuses the like of it ("Boots in Marina" beside "Marina"), and a fix wo
 
 **Good to know:** a wish shapes the ledger's entry, so also what the briefing, the tile's tooltip and a report to a brain
 say of that turn, not only the spoken news.
+
+## Review round 1 of the pull request (#505): what it found, and what became of it
+
+Verdict: not yet, but close; nothing High.
+
+- **Measured, then made sure (1, Medium): a wish to leave the chats' questions out of the news.** By what a chat asks
+  the app knows who waits for the user (the briefing's "it asks", "something waits elsewhere", a report on a task). A
+  teller that followed "in the news leave out what the chats ask" would have hidden that. The real teller did not
+  follow it, in five tries of five with the line as it was ("their form … stay … with it asks" held). The line now says
+  so itself, "what a chat asks or needs is never left out", and with that the question stayed in five of five, "shorter"
+  among other notes was still followed in three of three, and numbers were still left out. So such a wish is not
+  honoured in the spoken news: the app has no way yet to keep a question and not say it.
+- **Fixed (2, Low): more names were lost than the one left on purpose.** With a workspace that has an "in" or "im" in
+  its own name beside one called like its end, phrases that `main` found went to the other workspace ("Haus in dem
+  Wald" beside "Wald", "boats im harbor" beside "Harbor", the beginning of a longer name, "web im harbor" beside
+  "Harbor-Web"). One more condition: the phrase is not split where that workspace has no folder like the one said and
+  the whole phrase found another workspace. In the reviewer's count over 515,000 made-up phrases, `remember` now goes
+  elsewhere than `main` kept it for 60 of them where it was 237, and every one of the phrases the change is for is
+  still read as a folder. "Hans im Wald", left on purpose before, is found again with it.
+- **Said here (3, Low): a workspace's own note about the news does not reach the teller.** It is given the notes for
+  everything only (decision 2). So with "keep the news shorter" for everything and "here, tell me the news in full"
+  kept for one workspace, that workspace's news is shortened too, where the brains go by the workspace's note. One
+  question holds turns of several workspaces and does not say which is whose; giving each turn its workspace's notes
+  is a change of its own.
+- **Fixed (4, Low):** three comments that were not true.
+

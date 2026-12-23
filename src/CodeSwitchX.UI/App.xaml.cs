@@ -309,7 +309,8 @@ public partial class App : Application
         // The app's own settings by voice (#126): the tools read and change them as the Settings page does.
         services.AddSingleton<IAppSettings>(sp => new AppSettings(() => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<ChatSettings>()));
-        // What the user told Raven to remember (#490): the tools keep and forget it, and the panel sends it along with every question.
+        // What the user told Raven to remember (#490): the tools keep and forget it, the panel sends it along with every question, and the chat ledger
+        // those for everything with each turn its teller words (#498).
         services.AddSingleton<IRavenNotes>(sp => new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<RavenNotesFile>>()));
         // The tiles show the chat tabs open in VS Code (#164), read from what VS Code restores its windows from.

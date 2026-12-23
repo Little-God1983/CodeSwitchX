@@ -304,7 +304,7 @@ public sealed class NotesToolsTests : IDisposable
 
     /// <summary>
     /// #498 reads one thing anew: a folder, an "in" with an article after it or an "im", and then a workspace's full name. Whatever else was found before is
-    /// found as it was, and refused as it was: also where the "in" is a part of a workspace's own name, with an article or a folder said in front of that.
+    /// found as it was, and what was refused for another reason is refused still: also where the "in" is a part of a workspace's own name, with an article or a folder said in front of that.
     /// Every answer here is the one of the version before, where it was wrong too: it dropped the folder of "docs im Haus im Wald".
     /// </summary>
     [Theory]
@@ -321,6 +321,12 @@ public sealed class NotesToolsTests : IDisposable
     [InlineData("Haus im Wald, Wald", "docs im Haus im Wald", "Kept for Haus im Wald: Push at noon")]
     [InlineData("Haus im Wald, Wald", "docs in Haus im Wald", "Kept for docs in Haus im Wald: Push at noon")]
     [InlineData("Haus im Wald, Wald", "docs in Haus im Walde", "Kept for docs in Haus im Wald: Push at noon")]
+    [InlineData("Haus im Wald, Wald", "Haus in dem Wald", "Kept for Haus im Wald: Push at noon")] // every word right, the "im" said in two
+    [InlineData("Boats in the Harbor, Harbor", "boats im harbor", "Kept for Boats in the Harbor: Push at noon")]
+    [InlineData("Boats in the Harbor Tools, Harbor", "boats in the harbor", "Kept for Boats in the Harbor Tools: Push at noon")] // by its beginning
+    [InlineData("Haus im Wald, Wald", "Hans im Wald", "Kept for Haus im Wald: Push at noon")] // misheard
+    [InlineData("Harbor, Harbor-Web", "web im harbor", "Kept for Harbor-Web: Push at noon")] // Harbor has no web
+    [InlineData("Harbor, Harbor-Docs", "docs in the harbor", "Kept for docs in Harbor: Push at noon")] // Harbor has docs
     [InlineData("Tide in Port, Ports", "tied in port", "Kept for Tide in Port: Push at noon")]
     [InlineData("Harbor, All in One Tools", "all in one", "Kept for All in One Tools: Push at noon")] // one is Harbor's number
     public async Task What_was_found_before_an_article_and_an_im_counted_is_found_as_it_was(string workspaces, string said, string answer)

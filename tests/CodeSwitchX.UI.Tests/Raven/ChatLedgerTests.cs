@@ -527,7 +527,8 @@ public sealed class ChatLedgerTests : IDisposable
 
         (await AskedOfAsync("a")).ShouldBe("[The user has told Raven how they want things: (1) Keep the news shorter. Take them one by one. Each that is about how "
             + "things are told (how long, in which words, what to leave out) holds for your lines: news wanted shorter has at most half the words allowed, longer "
-            + "than allowed it never is, and the number of lines, their form and their language stay: English, with \"it asks\" or \"it needs\". One that is "
+            + "than allowed it never is, what a chat asks or needs is never left out, and the number of lines, their form and their language stay: English, with "
+            + "\"it asks\" or \"it needs\". One that is "
             + "about anything else is not for you.]\n" + QuestionOf("a"));
 
         _ledger!.Of("a").ShouldNotBeNull().Outcome.ShouldBe("outcome 1");

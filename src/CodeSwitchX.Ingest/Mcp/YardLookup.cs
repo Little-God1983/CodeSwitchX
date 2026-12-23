@@ -57,7 +57,7 @@ internal static class YardLookup
         {
             // An article that workspaces have in their own name belongs to it.
             var its = CalledInFull(said.Its).Count == 0 ? WithoutArticle(said.Its) ?? said.Its : said.Its;
-            if (CalledInFull(its) is [var called] && !IsInAName(said, its))
+            if (CalledInFull(its) is [var called] && !IsInAName(said, its, called.Workspace))
             {
                 return (workspaces.First(w => w.Id == called.Workspace.Id), folderApart ? null : said.Folder);
             }
@@ -84,7 +84,7 @@ internal static class YardLookup
         // workspace Boats in Marina. Behind other words too, as in "the Boats in the Harbor" and "docs im Haus im Wald": these were found before an article
         // and an "im" counted, and nothing found then is lost for them (#498). A plain "docs in Harbor" counted then as well, and is taken as it was: for a
         // name only when all of it is one.
-        bool IsInAName(SaidPlace said, string its)
+        bool IsInAName(SaidPlace said, string its, YardWorkspace workspace)
         {
             if (said.In == PlainIn && its == said.Its)
             {
@@ -93,7 +93,10 @@ internal static class YardLookup
 
             var words = said.Folder.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return Enumerable.Range(0, words.Length).Select(first => string.Join(' ', words[first..]))
-                .Any(start => IsCalled(start + said.In + said.Its) || IsCalled(start + PlainIn + its));
+                .Any(start => IsCalled(start + said.In + said.Its) || IsCalled(start + PlainIn + its))
+                // Nor when the whole found another one, by a part of its name or with a little word said otherwise ("Haus in dem Wald" is Haus im Wald), and the
+                // workspace has no folder like the one said.
+                || (Fitting(workspace, said.Folder).Count == 0 && Best(workspaces, name).Any(m => m.Workspace.Id != workspace.Id));
         }
 
         // A workspace or a folder has this for its full name.
