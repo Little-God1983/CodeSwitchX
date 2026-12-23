@@ -47,4 +47,6 @@ public static class SettingKeys
     public const string RavenVoiceEngine = "raven.voiceEngine";
     public const string RavenVoiceSetupShown = "raven.voiceSetupShown";
     public const string RavenWhisperModel = "raven.whisperModel";
+    /// <summary>The chats Raven keeps for GitHub issues (#507): their session ids, the one marked first is first.</summary>
+    public const string RavenIssueChats = "raven.issueChats";
 }

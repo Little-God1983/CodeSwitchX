@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Reflection;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Ingest.Mcp;
 using ModelContextProtocol;
@@ -145,6 +147,28 @@ public sealed class YardToolsTests
         chats.Single(c => c.Title == "Raven brain").SendTo.ShouldBeNull("its VS Code tab is closed: nothing can be sent to it");
         (await Tools.GetChat("aaaaaaaa", CancellationToken.None)).SendTo.ShouldBe("codeswitchx-ea");
     }
+
+    /// <summary>
+    /// #507: by the mark a brain finds the chat Raven started for an issue before, and gives it the next one. Its title says nothing of that once Claude Code has
+    /// given it one of its own.
+    /// </summary>
+    [Fact]
+    public async Task The_chat_Raven_keeps_for_GitHub_issues_is_marked_as_that()
+    {
+        _yard.Chats[0] = _yard.Chats[0] with { ForIssues = true };
+
+        var chats = await Tools.ListChats("all", cancellationToken: CancellationToken.None);
+
+        chats.Select(c => (c.Title, c.ForIssues)).ShouldBe([("Speech gate", true), ("Raven brain", false), ("Installer icons", false)]);
+        (await Tools.GetChat("aaaaaaaa", CancellationToken.None)).ForIssues.ShouldBeTrue();
+        (await Tools.GetChat("bbbbbbbb", CancellationToken.None)).ForIssues.ShouldBeFalse();
+    }
+
+    /// <summary>What a field means a brain learns from the tool's description and from nothing else.</summary>
+    [Fact]
+    public void The_description_of_list_chats_says_what_that_mark_is() =>
+        typeof(YardTools).GetMethod(nameof(YardTools.ListChats))!.GetCustomAttribute<DescriptionAttribute>().ShouldNotBeNull().Description
+            .ShouldContain(" cannot be told anything from here. for_issues marks the chat Raven keeps for GitHub issues in its workspace. asks is the question ");
 
     [Fact]
     public async Task A_workspace_name_that_matches_nothing_is_refused()

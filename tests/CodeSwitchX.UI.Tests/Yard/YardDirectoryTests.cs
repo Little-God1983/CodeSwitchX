@@ -254,6 +254,20 @@ public sealed class YardDirectoryTests
         chats.Single(c => c.Id == "s-code").Voice.ShouldBeFalse();
     }
 
+    /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
+    [Fact]
+    public async Task A_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-issues", _codeSwitchX, SessionState.Idle, "Check the open issues");
+        Chat("s-other", _codeSwitchX, SessionState.Idle, "Another");
+        var directory = new YardDirectory(_yard, id => _sessions.GetValueOrDefault(id), new ImmediateDispatcher(), _ => null, isForIssues: id => id == "s-issues");
+
+        (await directory.ChatsAsync(CancellationToken.None)).Select(c => (c.Id, c.ForIssues, c.Voice))
+            .ShouldBe([("s-issues", true, false), ("s-other", false, false)], ignoreOrder: true);
+        (await Directory().ChatsAsync(CancellationToken.None)).ShouldAllBe(c => !c.ForIssues, "nobody says so");
+    }
+
     [Fact]
     public async Task A_UI_thread_that_never_answers_fails_the_read_instead_of_hanging_it()
     {

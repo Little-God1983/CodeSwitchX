@@ -29,11 +29,12 @@ public sealed class BriefingTests
     /// <param name="used">How many minutes ago it was last used; null when no use is known.</param>
     /// <param name="failed">Its last turn ended on an API error.</param>
     /// <param name="sendTo">The name SendMessage tells it something by; null while it is not open in a VS Code tab.</param>
+    /// <param name="forIssues">Raven keeps it for GitHub issues.</param>
     private void Chat(Briefing.Window window, string id, string title, SessionState state = SessionState.Idle, int since = 0, bool keepAlive = false,
-        double? used = null, bool failed = false, string? sendTo = null) =>
+        double? used = null, bool failed = false, string? sendTo = null, bool forIssues = false) =>
         _chats.Add(new YardChat(IdOf(id), title, window.WorkspaceId, window.Name, state, state == SessionState.Waiting, Now.AddMinutes(-since),
             since < 60 ? $"{since}m" : $"{since / 60}h {since % 60:00}m", "claude-opus-5-6", "Bash", 0.4, "Claude says something of its own", @"C:\Repos",
-            SendName: sendTo, KeepAliveTurn: keepAlive, LastUsedAt: used is { } minutes ? Now.AddMinutes(-minutes) : null, TurnFailed: failed));
+            SendName: sendTo, KeepAliveTurn: keepAlive, LastUsedAt: used is { } minutes ? Now.AddMinutes(-minutes) : null, TurnFailed: failed, ForIssues: forIssues));
 
     /// <summary>What came of a chat's last turn, which ended <paramref name="ago"/> minutes ago.</summary>
     private void Entry(Briefing.Window window, string id, double ago, string? outcome, string? ask = null, string? asked = null, LedgerKind kind = LedgerKind.Finished) =>
@@ -812,6 +813,78 @@ public sealed class BriefingTests
         said.ShouldEndWith("\"Task 5\" (id 00000005, send_to \"harbor-05\") finished 5 minutes ago: part 5 is done. And 2 more chats (2 done).]\n");
         said.ShouldNotContain("harbor-06");
         said.ShouldNotContain("harbor-07");
+    }
+
+    /// <summary>
+    /// #507: the next job for a GitHub issue goes to the chat Raven started for one before. By its title nobody knows it, as Claude Code has given it one of its
+    /// own by then, so the briefing says which it is, wherever it stands; also of one that can be told nothing now.
+    /// </summary>
+    [Fact]
+    public void The_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()
+    {
+        Chat(Harbor, "00000001", "Upload page search", sendTo: "Upload page search", forIssues: true);
+        Entry(Harbor, "00000001", 20, "issue 7 asks for a search box");
+        Chat(Harbor, "00000002", "Docs pass", sendTo: "harbor-3c");
+        Entry(Harbor, "00000002", 30, "the pages are rewritten");
+        Chat(Harbor, "00000003", "Close issue 9", SessionState.Waiting, since: 1, sendTo: "harbor-1a", forIssues: true);
+        Chat(Harbor, "00000004", "Footer issue", SessionState.Working, since: 2, sendTo: "harbor-2b", forIssues: true);
+        Chat(Harbor, "00000005", "Old issue", used: 50, forIssues: true);
+
+        const string harbor = "Harbor: \"Close issue 9\" (id 00000003, send_to \"harbor-1a\", for GitHub issues) waits for the user. "
+            + "\"Footer issue\" (id 00000004, send_to \"harbor-2b\", for GitHub issues) is working, for 2m. "
+            + "\"Upload page search\" (id 00000001, send_to \"Upload page search\", for GitHub issues) finished 20 minutes ago: issue 7 asks for a search box. "
+            + "\"Docs pass\" (id 00000002, send_to \"harbor-3c\") finished 30 minutes ago: the pages are rewritten. "
+            + "\"Old issue\" (id 00000005, for GitHub issues) is idle, last used 50 minutes ago; what its last turn came to is not known.]\n";
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, " + harbor);
+        Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldBe(ThisWindow + "\n" + harbor);
+    }
+
+    /// <summary>
+    /// #507: left out for having done nothing in half a day, as every other chat is, it would be looked for with list_chats at each question on an issue from then
+    /// on. The time says nothing of what it is there for. One with no send name can be told no job: it is left out as ever.
+    /// </summary>
+    /// <param name="used">How many minutes ago it was last used; null when no use is known, as of one whose tab is all the app knows after a restart.</param>
+    /// <param name="ended">How many minutes ago the turn ended that the ledger has; null for none.</param>
+    [Theory]
+    [InlineData(4321, 4320, "finished 3 days ago: issue 7 asks for a search box")]
+    [InlineData(null, 4320, "finished 3 days ago: issue 7 asks for a search box")]
+    [InlineData(721, null, "is idle, last used 12 hours ago; what its last turn came to is not known")]
+    [InlineData(4320, null, "is idle, last used 3 days ago; what its last turn came to is not known")]
+    [InlineData(4320, 9000, "is idle, last used 3 days ago; what its last turn came to is not known")] // used since that one
+    [InlineData(null, null, "is idle; what its last turn came to is not known")]
+    public void The_chat_kept_for_GitHub_issues_is_told_however_long_ago_it_was_used(int? used, int? ended, string told)
+    {
+        foreach (var (window, sendTo, forIssues) in new[] { (Harbor, "harbor-5b", true), (Lighthouse, null, true), (Buoy, "buoy-5b", false) })
+        {
+            var id = $"0000000{window.Number}";
+            Chat(window, id, "Search box", since: 5000, used: used, sendTo: sendTo, forIssues: forIssues);
+            if (ended is { } ago)
+            {
+                Entry(window, id, ago, "issue 7 asks for a search box");
+            }
+        }
+
+        var harbor = $"Harbor: \"Search box\" (id 00000002, send_to \"harbor-5b\", for GitHub issues) {told}.";
+        ForYard(Harbor, Lighthouse, Buoy).ShouldBe(EveryWindow + $"\nChat 2, {harbor}\nNothing going on in chat 3 Lighthouse, chat 4 Buoy.]\n");
+        Briefing.ForWindow(Harbor, [Harbor, Lighthouse], _chats, _entries, Now).ShouldBe(ThisWindow + $"\n{harbor}]\n");
+        Briefing.ForWindow(Lighthouse, [Harbor, Lighthouse], _chats, _entries, Now).ShouldBe(ThisWindow + "\nLighthouse: nothing going on.]\n", "it needs nothing of the user");
+    }
+
+    /// <summary>It is what a chat did last that says where it is told: this one after all that was used since, and only counted where that is five already.</summary>
+    [Fact]
+    public void A_chat_kept_for_GitHub_issues_that_was_used_long_ago_takes_no_other_s_place()
+    {
+        Chat(Harbor, "00000009", "Search box", used: 4320, sendTo: "harbor-5b", forIssues: true);
+        for (var i = 1; i <= 5; i++)
+        {
+            Chat(Harbor, $"0000000{i}", $"Task {i}");
+            Entry(Harbor, $"0000000{i}", 100 * i, $"part {i} is done");
+        }
+
+        var said = ForYard(Harbor);
+
+        said.ShouldEndWith("\"Task 5\" (id 00000005) finished 8 hours ago: part 5 is done. And 1 more chat (1 done).]\n");
+        said.ShouldNotContain("Search box");
     }
 
     /// <summary>What a chat said itself (its last notification, its tool, its folder) is on the board, and stays there.</summary>

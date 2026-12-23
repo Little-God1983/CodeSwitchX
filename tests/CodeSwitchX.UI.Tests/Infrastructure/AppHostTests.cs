@@ -3,6 +3,7 @@ using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Api;
@@ -306,6 +307,39 @@ public class AppHostTests
         host.Services.GetRequiredService(taker);
 
         given.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// #507: the Yard's directory takes the chats kept for GitHub issues as an optional parameter: without them no brain would be told of a mark, and each question
+    /// on an issue would silently start a chat again. From the settings an earlier run left to the chats a brain is told of, as the app puts them together.
+    /// </summary>
+    [Fact]
+    public async Task A_chat_that_was_kept_for_GitHub_issues_in_an_earlier_run_is_told_as_that()
+    {
+        var root = Directory.CreateTempSubdirectory("csx-issues-").FullName;
+        try
+        {
+            var settings = Substitute.For<ISettingsStore>();
+            settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1"]);
+            var builder = Builder(new AppPaths(Path.Combine(root, "app")));
+            builder.Services.Replace(ServiceDescriptor.Singleton(settings));
+            builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
+            using var host = builder.Build();
+            var yard = host.Services.GetRequiredService<YardViewModel>();
+            var tile = new WorkspaceTileViewModel(new Workspace { Name = "Harbor", RootPath = Path.Combine(root, "Harbor") }, yard);
+            tile.Chats.Add(new ChatRowViewModel("s1"));
+            tile.Chats.Add(new ChatRowViewModel("s2"));
+            yard.Groups[0].Tiles.Add(tile);
+
+            await host.Services.GetRequiredService<IssueChats>().LoadAsync(TestContext.Current.CancellationToken);
+
+            var chats = await host.Services.GetRequiredService<IYardDirectory>().ChatsAsync(TestContext.Current.CancellationToken);
+            chats.Select(c => (c.Id, c.ForIssues, c.Voice)).ShouldBe([("s1", true, false), ("s2", false, false)]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

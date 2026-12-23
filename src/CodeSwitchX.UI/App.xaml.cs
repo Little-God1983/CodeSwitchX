@@ -110,6 +110,7 @@ public partial class App : Application
             var shell = _host.Services.GetRequiredService<ShellViewModel>();
             await shell.InitializeAsync(CancellationToken.None);
             await _host.Services.GetRequiredService<GitHubBrowsers>().LoadAsync(CancellationToken.None);
+            await _host.Services.GetRequiredService<IssueChats>().LoadAsync(CancellationToken.None); // before the window shows, and so before a brain is asked anything
             // The installed browsers are read now, off the UI thread, so the first pill click finds the list. List never throws and logs a failure;
             // a failed read keeps nothing, so the first click then reads again.
             var browserCatalog = _host.Services.GetRequiredService<CodeSwitchX.Hosting.Browsers.BrowserCatalog>();
@@ -266,9 +267,11 @@ public partial class App : Application
         services.AddSingleton<IChatTabs>(sp => sp.GetRequiredService<ClaudeLiveSessions>());
         // A chat that Raven's brain messages is told to ask the user, not Raven (#181); its brains run in Raven's folder.
         services.AddSingleton(sp => new RavenMessages(sp.GetRequiredService<AppPaths>(), sp.GetRequiredService<ClaudeLiveSessions>().RanIn));
+        // The chats Raven keeps for GitHub issues (#507): the panel marks one as a job for an issue has gone to it, and the brains are told of the mark.
+        services.AddSingleton<IssueChats>();
         services.AddSingleton<IYardDirectory>(sp => new YardDirectory(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<SessionEngine>().Get,
             sp.GetRequiredService<IUiDispatcher>(), WorkspaceProbe.FoldersOf, id => sp.GetRequiredService<IYardActions>().StartedByRaven(id),
-            sp.GetRequiredService<ClaudeLiveSessions>().NameOf));
+            sp.GetRequiredService<ClaudeLiveSessions>().NameOf, sp.GetRequiredService<IssueChats>().Has));
         // What the tiles and the bar show beyond the board (#488), for the tools the Event API serves only when it is given this.
         services.AddSingleton<IYardInsight>(sp => new YardInsight(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<PlanLimitsViewModel>(),

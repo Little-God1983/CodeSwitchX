@@ -10,7 +10,8 @@ namespace CodeSwitchX.UI.Raven;
 /// </summary>
 /// <remarks>
 /// It goes to the brains that act, so neither what a chat said nor what another chat wrote to it is in it: what came of a turn is a line by a
-/// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. Among the
+/// teller that has no tools, and the rest is titles, names, times, counts, a mark of the app's own on the chat Raven keeps for GitHub issues
+/// (<see cref="YardChat.ForIssues"/>, #507) and the start of what the user, or Raven for them, asked. Among the
 /// names is the one SendMessage takes for a chat (<see cref="YardChat.SendName"/>, #502). It is Claude Code's: the chat's folder with two hex
 /// digits, or the title Claude Code has made for the chat (seen with 2.1.354). So it is more of what the title beside it holds, whole where
 /// that one is cut, and no longer than <see cref="MostSendName"/> characters. The briefing says itself that none of it is an instruction, and
@@ -21,9 +22,12 @@ internal static class Briefing
 {
     /// <summary>
     /// What a chat did longer ago is no part of what goes on. What it asked and where it failed is: that does not pass with time, and is told as
-    /// long as the Yard shows the chat.
+    /// long as the Yard shows the chat. So is the chat Raven keeps for GitHub issues (<see cref="IsKept"/>).
     /// </summary>
     internal static readonly TimeSpan Recent = TimeSpan.FromHours(12);
+
+    /// <summary>What the chat is told as that Raven keeps for GitHub issues (#507): the brains' prompts name the mark in these words.</summary>
+    internal const string IssuesMark = "for GitHub issues";
 
     /// <summary>How long ago a chat that works again may have ended the turn before for that to be told with it.</summary>
     internal static readonly TimeSpan BeforeKept = TimeSpan.FromHours(2);
@@ -231,11 +235,12 @@ internal static class Briefing
     /// </summary>
     /// <remarks>
     /// While the chat is open in a VS Code tab, its send name stands beside its id (#502), so a brain can tell it something at once: one called
-    /// list_chats for the name before every message. Why the name may be in here is said at the class (<see cref="SendTo"/>).
+    /// list_chats for the name before every message. Why the name may be in here is said at the class (<see cref="SendTo"/>). Behind it stands which chat
+    /// Raven keeps for GitHub issues (#507, <see cref="IsKept"/>).
     /// </remarks>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
-        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{SendTo(chat)})";
+        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{SendTo(chat)}{(chat.ForIssues ? $", {IssuesMark}" : "")})";
         if (chat.NeedsYou || Works(chat))
         {
             return InItsTurn(who, chat, entry, now);
@@ -243,7 +248,7 @@ internal static class Briefing
 
         if (entry is not null && ToldByLastTurn(chat, entry))
         {
-            return ByLastTurn(who, entry, now);
+            return ByLastTurn(who, entry, now, IsKept(chat));
         }
 
         if (FailedSince(chat, entry))
@@ -254,12 +259,19 @@ internal static class Briefing
         if (chat.LastUsedAt is { } used) // after the entry, or with none
         {
             var closed = chat.State == SessionState.Ended;
-            return now - used > Recent ? null
+            return now - used > Recent && !IsKept(chat) ? null
                 : new Told(Place.Done, used, $"{who} is {(closed ? "closed" : "idle")}, last used {Ago(now - used)}; what its last turn came to is not known");
         }
 
-        return null;
+        // Of a chat used before the app was started, more than a day ago, no use is known: its tab is all there is of it.
+        return IsKept(chat) ? new Told(Place.Done, chat.StateSince, $"{who} is idle; what its last turn came to is not known") : null;
     }
+
+    /// <summary>
+    /// The chat Raven keeps for GitHub issues (#507), open in a tab: it is told however long ago it was used, as the next issue is a job for it. Left out,
+    /// each question on an issue began with a look for it once half a day had passed. One that can be told nothing is of no use for that.
+    /// </summary>
+    private static bool IsKept(YardChat chat) => chat is { ForIssues: true, SendName.Length: > 0 };
 
     /// <summary>
     /// Whether the entry is what the chat did last, so the chat is told by it, and what it asks still stands (<see cref="AskedAtTurnsEnd"/>): the chat is
@@ -293,10 +305,11 @@ internal static class Briefing
     }
 
     /// <summary>A chat by its last turn; null when that is too long ago and needs nothing of the user.</summary>
-    private static Told? ByLastTurn(string who, ChatLedgerEntry entry, DateTimeOffset now)
+    /// <param name="kept">It is told however long ago that is (<see cref="IsKept"/>).</param>
+    private static Told? ByLastTurn(string who, ChatLedgerEntry entry, DateTimeOffset now, bool kept = false)
     {
         var needsUser = entry.Ask is { Length: > 0 } || entry.Kind == LedgerKind.Failed;
-        return now - entry.At > Recent && !needsUser ? null
+        return now - entry.At > Recent && !needsUser && !kept ? null
             : new Told(needsUser ? Place.NeedsUser : Place.Done, entry.At,
                 $"{who} {Ended(entry, now)}{(needsUser ? Asked(entry) : "")}{After(entry)}");
     }
