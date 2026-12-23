@@ -152,9 +152,10 @@ public class GhCliTests : IDisposable
     public async Task A_run_that_times_out_prints_nothing_to_go_on()
     {
         var script = Path.Combine(_root, "gh.cmd");
-        await File.WriteAllTextAsync(script, "@echo off\r\nif \"%1\"==\"auth\" (echo a-token& exit /b 0)\r\necho partial\r\nping -n 30 127.0.0.1 >nul\r\nexit /b 1\r\n", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(script, "@echo off\r\nif \"%1\"==\"auth\" (echo a-token& exit /b 0)\r\necho partial\r\nping -n 120 127.0.0.1 >nul\r\nexit /b 1\r\n", TestContext.Current.CancellationToken);
 
-        var answer = await new GhCli(script, TimeSpan.FromSeconds(1)).AnswerAsAsync("acme", ["api", "graphql"], CancellationToken.None);
+        // The lookup of the token has the same limit: with one second for both, one that started slowly gave "no token" and not "timed out" (#500).
+        var answer = await new GhCli(script, TimeSpan.FromSeconds(10)).AnswerAsAsync("acme", ["api", "graphql"], CancellationToken.None);
 
         answer.ShouldBe(new GhAnswer(null, TimedOut: true));
     }
