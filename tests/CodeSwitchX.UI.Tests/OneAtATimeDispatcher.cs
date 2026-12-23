@@ -22,7 +22,8 @@ public sealed class OneAtATimeDispatcher : IUiDispatcher
     {
         lock (_gate)
         {
-            // A post made by a post runs within it, unless that would overtake one that waits: so does the app's.
+            // A post made by a post runs within it, unless that would overtake one that waits. The app's own runs it so too while nothing is queued,
+            // and behind a post that was.
             if (_runner != Environment.CurrentManagedThreadId || _waiting.Count > 0)
             {
                 _waiting.Enqueue(action);
