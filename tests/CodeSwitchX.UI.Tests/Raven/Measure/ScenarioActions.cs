@@ -90,13 +90,16 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Done("stop_chat", [chat.Title], $"The {chat.Title} chat is stopped. It keeps all it did; telling it to continue carries on.");
     }
 
-    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
-        Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        yard.Watch(chat.Id, scenario.In);
+        return Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+    }
 
     /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>
     public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct)
     {
-        var followed = yard.FollowedIn(scenario.In).Select(f => (f.Title, f.SessionId)).Distinct().ToList();
+        var followed = yard.FollowedIn(scenario.In).Select(f => (Title: Briefing.TitleOf(f.Title), f.SessionId)).Distinct().ToList();
         var meant = followed.Where(f => chat is null || f.SessionId == chat.Id).ToList();
         if (meant is [var (title, id)])
         {
@@ -171,7 +174,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                 lines.Add($"New in chat {window.Number}, {window.Name}{(window.Number == scenario.In ? " (the chat the user is in)" : "")}:");
                 foreach (var chat in news)
                 {
-                    var (what, said) = (entries[chat.Id].Kind == LedgerKind.Failed ? "failed" : "finished", entries[chat.Id].Said);
+                    var what = entries[chat.Id].Kind switch { LedgerKind.Failed => "failed", LedgerKind.Unseen => "was not seen to end", _ => "finished" };
+                    var said = entries[chat.Id].Said;
                     lines.Add($"- {chat.Window}, chat \"{chat.Title}\" (chat id {chat.Id}): {what}{(said is null ? "" : $": {said}")}");
                     told.Add(chat.Id);
                 }
@@ -234,7 +238,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         }
 
         var asked = turn.Asked is { } task ? $"It was asked \"{task}\", and " : "It ";
-        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", _ => "finished" };
+        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", LedgerKind.Unseen => "was not seen to end", _ => "finished" };
         var came = turn.Outcome is { } outcome ? $": {outcome}" : "";
         var asks = turn.Ask is { } ask ? $" {char.ToUpperInvariant(ask[0])}{ask[1..]}." : "";
         return $"{asked}{ended}{came}.{asks}";

@@ -2846,7 +2846,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return NothingFollowedLine;
         }
 
-        List<Missions.Mission> its = [.. open.Where(m => chat is null || m.SessionId == chat.Id)];
+        // With no chat given it is one the follow-ups in front of the question name, and one they do not only where there is no other.
+        var told = OnTheYard(open, chats);
+        List<Missions.Mission> its = [.. chat is not null ? open.Where(m => m.SessionId == chat.Id) : told.Count > 0 ? told : open];
         if (its is not [var first, ..])
         {
             return NotFollowedLine(Briefing.TitleOf(chat!));
@@ -2894,7 +2896,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     internal static string FollowedNoLongerLine(string title) => $"No longer followed: the {title} chat. What its turn comes to is told as any chat's news.";
 
-    internal static string FollowUpNotedLine(string title) => $"Noted for the {title} chat: its report will repeat what the user said now.";
+    internal static string FollowUpNotedLine(string title) => $"Noted for the {title} chat: its report will repeat what the user said now. The chat itself was told nothing.";
 
     /// <summary>Writes that Raven follows up on the chat (#489).</summary>
     /// <param name="question">As for <see cref="NoteFollowUp"/>.</param>
@@ -5354,14 +5356,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What Raven follows for the user, for the brain of <paramref name="chat"/> (<see cref="Missions.Followed"/>, #503): all of it, whichever Raven chat it was asked
-    /// for in, as the user hears one Raven. Each chat by the title the Yard shows, as the briefing has it: one Raven has just started is called something else soon
-    /// after it was noted. "" without a ledger, as nothing is followed then.
+    /// for in, as the user hears one Raven. Each chat by the title the Yard shows and where it stands there, as the briefing has it: "still at work" was said of one that had
+    /// stopped on a card. "" without a ledger, as nothing is followed then.
     /// </summary>
     /// <param name="reported">As for <see cref="InFront"/>.</param>
     private string FollowUpsFor(RavenChat chat, IReadOnlyList<YardChat>? chats, Missions.Mission? reported, DateTimeOffset now) => BriefedFrom is null ? "" :
-        Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
-            TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Ended: m.Due is not null,
+        Missions.Followed([.. OnTheYard(_missions.Open, chats).Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
+            TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Missions.StandingOf(m.Due is not null, chats?.FirstOrDefault(c => c.Id == m.SessionId)),
             m.AskedIn == chat ? null : m.AskedIn == YardChat ? "chat 0" : $"chat {m.AskedIn.Number} {m.AskedIn.Name}"))], now);
+
+    /// <summary>
+    /// Those a brain is told of: the ones whose chat the Yard shows. A chat that was closed in the middle of its turn ends it with no word of that, and stood there as at work for
+    /// hours, for a tab the user had closed.
+    /// </summary>
+    /// <param name="chats">As for <see cref="IsGone"/>.</param>
+    private static IReadOnlyList<Missions.Mission> OnTheYard(IReadOnlyList<Missions.Mission> missions, IReadOnlyList<YardChat>? chats) =>
+        chats is null ? missions : [.. missions.Where(m => chats.Any(c => c.Id == m.SessionId))];
 
     /// <summary>The windows with their Raven chats, as a briefing names them.</summary>
     private List<Briefing.Window> BriefedWindows() =>

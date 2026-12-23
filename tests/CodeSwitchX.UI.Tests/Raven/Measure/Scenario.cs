@@ -39,7 +39,7 @@ internal sealed record Scenario
 /// <param name="Task">What the chat was told; null for one that is only watched for them.</param>
 /// <param name="AskedIn">The number of the Raven chat they said it in.</param>
 /// <param name="Ago">How many minutes ago that was.</param>
-/// <param name="Ended">The chat's turn is over since, and its report is the next thing.</param>
+/// <param name="Ended">The chat's turn is over since, and its report is the next thing. Where the chat stands otherwise is where the Yard has it.</param>
 internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, int AskedIn, double Ago = 6, bool Ended = false);
 
 /// <summary>A chat of a <see cref="Scenario"/>: at rest, with nothing known of it, until it is said otherwise.</summary>
@@ -92,6 +92,10 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <param name="outcome">Null when what came of it is not known.</param>
     public ScenarioChat Failed(string? outcome = null, string? asked = null, double ago = AWhile) =>
         this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Failed, outcome, null, asked) };
+
+    /// <summary>Nobody saw its last turn end, as the app was closed (#503): the ledger has it from its last words.</summary>
+    public ScenarioChat LastHeard(string outcome, string? asked = null, double ago = AWhile) =>
+        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Unseen, outcome, null, asked) };
 
     /// <summary>Its last turn was stopped: what came of it the ledger does not know.</summary>
     public ScenarioChat Stopped(string? asked = null, double ago = AWhile) =>

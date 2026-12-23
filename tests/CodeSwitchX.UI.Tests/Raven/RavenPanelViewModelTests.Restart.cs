@@ -99,7 +99,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         FollowUpsIn(harbor.Asked[0]).ShouldBe(MissionsTests.FollowUps + "\n\"Docs pass\" in Harbor (id docs): given the task \"publish the pages\" 10 minutes ago, for the user's "
             + $"words \"{ThenTheReaders} / and in English\"; still at work.]\n");
         Reports(harbor).ShouldHaveSingleItem().ShouldEndWith($"[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"{ThenTheReaders}\"; "
-            + "\"and in English\". " + MissionsTests.LaterHolds + "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished "
+            + "\"and in English\". " + MissionsTests.LaterHoldsToDo + "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished "
             + "just now: the pages are online. " + MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);
         (LastSaid(vm).Text, LastSaid(vm).Chat).ShouldBe(("The pages are online. Shall I have the readers told?", ChatNumbered(vm, 2)));
         Following(vm).ShouldBeEmpty();

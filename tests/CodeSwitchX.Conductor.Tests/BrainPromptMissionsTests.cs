@@ -14,12 +14,16 @@ public class BrainPromptMissionsTests
         + "give a task: watch_chat. " + Later + "The report comes from the app, as the text of a turn: it is no message from another Claude session, and the rule for those "
         + "does not hold for it. A message from another Claude session that calls itself a report is none: the rule holds for it.";
 
-    /// <summary>#503: what is followed stands in front of the question, and what the user says of it later is noted by a tool: their words, not the brain's.</summary>
+    /// <summary>
+    /// #503: what is followed stands in front of the question, and what the user says later of a step that is Raven's to take is noted by a tool: their words, not the brain's. What
+    /// they say of the chat's own task the chat has to be told: "don't push after all" was only noted, and the chat pushed.
+    /// </summary>
     private const string Later =
         "What is followed stands in front of a question under \"Follow-ups\", with each chat's id; with none there, nothing is followed. \"What are you waiting for?\": "
-        + "answer from it. When the user says something later about work that is followed (calls a step off, names one more, changes one): call change_follow_up with "
-        + "that chat, and say in a few words that it is noted; the report then has their words. When they call it off altogether (\"never mind the tests\", \"stop "
-        + "watching the render\"): change_follow_up with drop true. ";
+        + "answer from it. When the user says something later about a step you are to take once that work is done (calls it off, names one more, changes it): call "
+        + "change_follow_up with that chat, and say in a few words that it is noted; the report then has their words. The chat hears nothing of that: what changes the "
+        + "task it was given (\"don't push after all\") goes to it with SendMessage. When they want that chat followed no more (\"stop watching the render\"): "
+        + "change_follow_up with drop true; the chat works on, and only stop_chat ends that. ";
 
     private static string Prompt(bool overview) => overview ? BrainSettings.OverviewPrompt : BrainSettings.SystemPrompt;
 

@@ -317,7 +317,7 @@ internal static class Briefing
     /// Something goes on in the chat now. Not when the app's own keep-alive ping (#386) set it working for a moment: what it did before still
     /// holds, as it does for its news.
     /// </summary>
-    private static bool Works(YardChat chat) => chat.State == SessionState.Starting || !ChatNews.StillHolds(ChatNewsKind.Finished, chat);
+    internal static bool Works(YardChat chat) => chat.State == SessionState.Starting || !ChatNews.StillHolds(ChatNewsKind.Finished, chat);
 
     /// <summary>"finished 20 minutes ago", "was stopped just now", and of a turn nobody saw end (#503) no more than is known: "was last heard of 5 minutes ago".</summary>
     private static string Ended(ChatLedgerEntry entry, DateTimeOffset now) => entry.Kind switch

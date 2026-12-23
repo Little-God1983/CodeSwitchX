@@ -494,14 +494,14 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
     // Not read-only: a further step is taken, or not, on what it notes, so only the user's own words may change it (#503).
     [McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a follow-up on the user's word. What they say now about work Raven follows (\"forget the second step\", \"don't push after all\", "
-        + "\"and when it is done, run the tests too\") is added to what they asked, and the report gives it back to you then: call it, and say in a few "
-        + "words that it is noted. With drop true the chat is no longer followed (\"never mind the tests\", \"stop watching the render\"). The follow-ups "
-        + "stand in front of the question, each with its chat's id.")]
+    [Description("Changes a follow-up on the user's word. What they say now about work Raven follows (\"forget the second step\", \"and when it is done, run "
+        + "the tests too\") is added to what they asked; the chat itself is told nothing, and the report then has it. Call it, and say in a few words that "
+        + "it is noted. With drop true the chat is no longer followed (\"stop watching the render\"). The follow-ups stand in front of the question, each "
+        + "with its chat's id.")]
     public async Task<string> ChangeFollowUp(
         [Description("The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is.")]
         string? chat = null,
-        [Description("True only when the user no longer wants to hear of that work at all. Left out, their words are added.")] bool drop = false,
+        [Description("True when the chat is to be followed no more: its turn's end is then told as any chat's news.")] bool drop = false,
         CancellationToken cancellationToken = default)
     {
         // What was said goes along by itself, and is no argument: the report gives it back as the user's words, and a brain could put others there.

@@ -71,7 +71,7 @@ public sealed partial class RavenPanelViewModelTests
     private static string UserSaid(string report)
     {
         var said = report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
-        return said.Replace(" " + MissionsTests.LaterHolds.TrimEnd(), "");
+        return said.Replace(" " + MissionsTests.LaterHolds.TrimEnd(), "").Replace(" " + MissionsTests.LaterHoldsToDo.TrimEnd(), "");
     }
 
     /// <summary>A minute later, or so many seconds, the chat's turn, which was asked this, ends, and the ledger has what came of it.</summary>
