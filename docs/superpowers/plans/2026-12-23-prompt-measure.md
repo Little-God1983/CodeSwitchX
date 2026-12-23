@@ -514,3 +514,31 @@ Depends on task 10 and on main being merged in (it is: the merge commit is in th
 
 Check: `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings; `dotnet test --solution CodeSwitchX.slnx`
 passes but for the known three.
+
+### The last measuring, on the final texts and cases
+
+After tasks 10 and 11, with main merged in, both states were played on the same 83 cases, three runs each: the prompts
+and briefing of main, and those of this branch.
+
+| | Cases passed | Runs passed | Tool calls a turn | Prompt, window / chat 0 |
+|---|---|---|---|---|
+| Main | 83 of 83 | 249 of 249 | 1.28 | 16,735 / 15,032 characters |
+| This branch | 83 of 83 | 249 of 249 | 1.23 | 16,719 / 15,010 characters |
+
+In this run the two do not differ in what passes. Over all runs of the day the one miss that came back (`g02`: in chat
+0 "Remember: …" answered with what goes on) happened in 3 of 8 runs with the prompts of main and in none of 10 with the
+new ones. Where a task is handed out to a chat the briefing names, a brain now sends at once (GitHub issues: 1.72 calls
+a turn against 2.28).
+
+Also from task 11's report, decided by the planner:
+
+- "A chat without a send_to name is not open in a VS Code tab" became "A chat that has none in list_chats either …":
+  the briefing leaves a name out that it would change, and has none when the Yard could not be read.
+- "Chat news tells you of a card" became "Chat news is what the user was just told of your window's chats, a card above
+  all": a turn that ended is in it too.
+- A run does not begin while a Claude Code session on the machine is called as a chat of the cases is
+  (`RealSessions`): with chats named like their titles, a session of the user's with such a name would get a brain's
+  message.
+- Left for a ticket: a chat started for issues is found again by a title that begins "Run gh issue", and Claude Code
+  gives most chats a title of its own, so it is hardly ever found and each issue starts a chat.
+
