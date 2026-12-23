@@ -259,8 +259,8 @@ One important finding and six small ones, each decided by the session that wrote
   started and has told nothing, where the user has most likely typed work of their own. That Claude Code refused such a message is not known in that turn (a refusal is no
   error to it), so the mark goes by one that never went out too. That stays, and is said at `ToldUnaskedAsync`.
 - **G2. What the user types into the chat in VS Code takes the mark away too**, by the ledger's entry of that turn (`OnLedgerChanged`): one that was asked something that is
-  no job for an issue. The ledger also announces the entries it has saved as the app starts, which can be before the marks are read. So `IssueChats.LoadAsync` leaves out a
-  chat that is known by then to have work in it, and saves the marks without it. That a job is told before the marks are read cannot be, as it takes a question of the
+  no job for an issue. What a chat was last asked before a restart is known before the marks are read (by the panel, since round 3: R1). So `IssueChats.LoadAsync` leaves out
+  a chat that is known by then to have work in it, and saves the marks without it. That a job is told before the marks are read cannot be, as it takes a question of the
   user's, and the shell reads them before its window shows: the test that claimed to hold that order did not, and is about the one that can be. What is still not seen: an
   answer the user gives on the chat's card, what another chat writes to it, and what is typed into it while the app is closed.
 - **G3. Four checks are closer.** `f03` and `f08` take 12 for the whole number, and `f08` a comment "on issue 12" as well. `j15` fails "Pushed two minutes ago.", and `a13` an

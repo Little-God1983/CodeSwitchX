@@ -199,9 +199,9 @@ public sealed class IssueChatsTests
     }
 
     /// <summary>
-    /// The ledger tells what each chat was last asked as the app starts, which can be before the saved marks are read. A chat that was asked for work is not marked by
-    /// them then, and is saved without its mark. Until they are read nothing is saved: that would take the marks of all the others. That a job is told before them
-    /// cannot be: it takes a question of the user's, and the shell reads them before its window shows.
+    /// What each chat was last asked before this run the panel takes from the ledger as it is made, which is before the shell has the saved marks read. A chat that was
+    /// asked for work is not marked by them then, and is saved without its mark. Until they are read nothing is saved: that would take the marks of all the others.
+    /// That a job is told before them cannot be: it takes a question of the user's, and the shell reads them before its window shows.
     /// </summary>
     [Fact]
     public async Task A_chat_known_to_have_work_in_it_before_the_saved_marks_are_read_is_not_marked_by_them()

@@ -55,8 +55,8 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     /// The saved marks, but for a chat that is known already to have work in it. Unreadable ones mark no chat, and the next issue starts one. Never throws.
     /// </summary>
     /// <remarks>
-    /// No chat is marked before this: that takes a question of the user's, and the shell awaits this before its window shows. What a chat was last asked can come
-    /// before it, as the ledger tells that while the app starts.
+    /// No chat is marked before this: that takes a question of the user's, and the shell awaits this before its window shows. What each chat was last asked before this
+    /// run comes first, as a rule: the panel takes that from the ledger as it is made, and the shell has the panel.
     /// </remarks>
     public async Task LoadAsync(CancellationToken ct)
     {

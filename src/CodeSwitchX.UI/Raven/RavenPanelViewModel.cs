@@ -525,6 +525,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (BriefedFrom is not null)
         {
             BriefedFrom.Changed += OnLedgerChanged;
+            // The ledger is made with the hosted services, long before the panel, and has told of its saved entries by now, with nobody here to hear it. So they are
+            // taken from it, as the Yard's rows take theirs; one it tells of all the same changes nothing the second time. Nothing is followed yet that one could end.
+            foreach (var entry in BriefedFrom.Entries)
+            {
+                OnLedgerChanged(entry);
+            }
         }
     }
 
@@ -539,8 +545,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>A chat's turn has ended, and the ledger has what came of it: what Raven is to follow up on may be over with it (#489). Any thread.</summary>
     /// <remarks>
-    /// What the user typed into the chat in VS Code is heard of here alone: "fix it", there too, puts work into a chat that was kept for GitHub issues (#507). As the
-    /// app starts, the ledger tells so of every chat it has an entry of.
+    /// What the user typed into the chat in VS Code is heard of here alone: "fix it", there too, puts work into a chat that was kept for GitHub issues (#507). So is
+    /// what they typed into it before this run of the app, by the entry the ledger has saved.
     /// </remarks>
     private void OnLedgerChanged(ChatLedgerEntry entry) => _dispatcher.Post(() =>
     {
