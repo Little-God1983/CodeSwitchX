@@ -80,6 +80,10 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     public ScenarioChat Failed(string? outcome = null, string? asked = null, double ago = AWhile) =>
         this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Failed, outcome, null, asked) };
 
+    /// <summary>Its last turn was stopped: what came of it the ledger does not know.</summary>
+    public ScenarioChat Stopped(string? asked = null, double ago = AWhile) =>
+        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Stopped, null, null, asked) };
+
     public ScenarioChat Working(double minutes = 6) => this with { State = SessionState.Working, Since = minutes };
 
     public ScenarioChat Asks(string question, params IReadOnlyList<string> options) => this with

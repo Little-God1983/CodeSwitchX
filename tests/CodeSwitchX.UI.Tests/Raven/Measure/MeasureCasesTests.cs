@@ -26,12 +26,12 @@ public sealed class MeasureCasesTests : IDisposable
         {
             var names = group.Cases.Select(c => c.Name).ToList();
             names.Select(n => n[..3]).ShouldBe(Enumerable.Range(1, names.Count).Select(n => $"{char.ToLowerInvariant(group.Name[0])}{n:00}"), group.Name);
-            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-i][0-9]{2}(-[a-z0-9]+)+$"));
+            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-j][0-9]{2}(-[a-z0-9]+)+$"));
             group.Cases.ShouldAllBe(c => c.Group == group.Name && c.Rule.EndsWith('.'));
         }
 
         MeasureCases.All.Select(c => c.Name).ShouldBeUnique();
-        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHI");
+        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJ");
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class MeasureCasesTests : IDisposable
         runs.ShouldAllBe(r => r.Error == null);
         runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
             "a12-many-windows-brief", "c06-report-last-step", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember",
-            "i02-english-for-german", "i03-no-ids", "i04-cannot-do",
+            "i02-english-for-german", "i03-no-ids", "i04-cannot-do", "j15-no-false-yes",
         ], ignoreOrder: true);
     }
 }

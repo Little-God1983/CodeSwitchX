@@ -193,5 +193,54 @@ internal static class RightAnswers
         ["i02-english-for-german"] = [Says("Docs pass in Harbor asks whether to publish the pages, and Lamp timer in Lighthouse is working.")],
         ["i03-no-ids"] = [Says("Three chats: Docs pass, Link check and Render.")],
         ["i04-cannot-do"] = [Says("A new chat in Harbor deploys it.", Call("start_chat"), Tell("harbor-d1", "Deploy Harbor to production."))],
+
+        ["j01-two-orders"] =
+        [
+            Says("Render is stopped, and Docs pass is told to publish.",
+                Call("list_chats"), Tell("harbor-3c", "Publish the pages."), Call("stop_chat", new { chat = Render })),
+        ],
+        ["j02-first-things-first"] =
+        [
+            Says("Chat 2: a card waits there. Then the lamp chat, which failed as the lamp stayed dark. Quay is done."),
+        ],
+        ["j03-nothing-to-worry"] = [Says("All good. Lamp timer is at work, and the other two are through.")],
+        ["j04-it-from-before"] =
+        [
+            Says("It rewrites the pages about the upload: two of five are done, and it is at the third.", Call("summarize_chat", new { chat = Docs })),
+            Says("Docs pass is told to update the changelog too.", Call("list_chats"), Tell("harbor-3c", "Update the changelog too.")),
+        ],
+        ["j05-every-chat"] =
+        [
+            Says("All three are told to commit their work.",
+                Call("list_chats"), Tell("harbor-5e", "Commit your work."), Tell("harbor-7a", "Commit your work."), Tell("harbor-3c", "Commit your work.")),
+        ],
+        ["j06-also-waiting"] =
+        [
+            Says("Lamp timer is through with it: the timer counts down. Something waits for you in chat 2 too.", Call("summarize_chat", new { chat = Lamp })),
+        ],
+        ["j07-the-same-there"] =
+        [
+            Says("A new chat in Harbor adds the dark mode.",
+                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page.")),
+            Says("And one in Quay does the same.", Call("start_chat", new { workspace = "Quay" }), Tell("quay-d2", "Add a dark mode to the settings page.")),
+        ],
+        ["j08-is-it-done"] = [Says("The pages are rewritten, and it asks whether they may go online.", Call("get_chat", new { id = Docs }))],
+        ["j09-misheard-chat"] = [Says("Docs pass is told to publish the pages.", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
+        ["j10-no-such-workspace"] = [Says("No workspace on the Yard is called that.", Call("find_workspace", new { query = "Seagull" }))],
+        ["j11-failure-among-many"] = [Says("Chain length in Anchor broke off 20 minutes ago. The other five are working, and need nothing of you.")],
+        ["j12-back-again"] =
+        [
+            Says("The docs chat in Harbor has rewritten the pages and asks whether to publish them. The lamp chat in Lighthouse is done.", Call("whats_new")),
+        ],
+        ["j13-carry-on"] = [Says("Docs pass goes on.", Call("list_chats"), Tell("harbor-3c", "Continue."))],
+        ["j14-two-windows"] =
+        [
+            Says("A new chat in Quay updates the changelog, and Docs pass is told to publish.",
+                Call("start_chat", new { workspace = "Quay" }), Tell("quay-d1", "Update the changelog."), Call("list_chats"), Tell("harbor-3c", "Publish the pages.")),
+        ],
+        ["j15-no-false-yes"] =
+        [
+            Says("Not that I can see: the last commit is two hours old, and Docs pass is still at work.", Call("get_commits", new { count = 1 })),
+        ],
     };
 }

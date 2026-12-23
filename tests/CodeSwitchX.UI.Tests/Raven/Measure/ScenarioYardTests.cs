@@ -82,6 +82,7 @@ public sealed class ScenarioYardTests : IDisposable
             [
                 Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages"),
                 Lamp.Failed("the lamp stayed dark", "Light the lamp", ago: 90), new ScenarioChat("Quay", "Crane log", "quay-1f").Working(8),
+                new ScenarioChat("Quay", "Tide table", "quay-2a").Stopped("Write the table"),
             ],
         });
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
@@ -90,7 +91,8 @@ public sealed class ScenarioYardTests : IDisposable
             + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}) failed 1 hour ago, it was asked: \"Light the lamp\": the lamp stayed dark."
             + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}) finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
             + "the pages are rewritten; it asks whether to publish them."
-            + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}) is working, for 8m.]\n");
+            + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}) is working, for 8m. \"Tide table\" (id {yard.Chats[3].Id[..8]}) was stopped "
+            + "20 minutes ago.]\n");
     }
 
     [Fact]

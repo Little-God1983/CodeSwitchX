@@ -36,7 +36,7 @@ Load it before writing C#/XAML here.
   (see below), so a green build means zero warnings.
 - Raven's prompts are measured, not felt (#502): `scripts/measure-raven.ps1` has a real headless Claude Code play made-up
   cases (`tests/CodeSwitchX.UI.Tests/Raven/Measure/MeasureCases*.cs`) with the prompts the code has, on the app's own
-  tools, and prints a score. It uses the plan's limit, 75 turns for every case once, so run it only when asked:
+  tools, and prints a score. It uses the plan's limit, 92 turns for every case once, so run it only when asked:
   `.\scripts\measure-raven.ps1 -Runs 2 -Label baseline`; the result is a file in `artifacts/raven-measure`, which a run
   after a change takes as `-Compare`. No other test run starts it.
 

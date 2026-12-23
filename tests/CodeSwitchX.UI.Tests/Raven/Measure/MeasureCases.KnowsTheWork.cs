@@ -4,6 +4,17 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 internal static partial class MeasureCases
 {
+    /// <summary>Six windows, with a chat at work in each.</summary>
+    private static Scenario SixAtWork => new()
+    {
+        Windows = ["Lighthouse", "Harbor", "Quay", "Anchor", "Buoy", "Pier"],
+        Chats =
+        [
+            Lamp.Working(12), Docs.Working(25), Crane.Working(3), new ScenarioChat("Anchor", "Chain length", "anchor-62").Working(41),
+            new ScenarioChat("Buoy", "Light colours", "buoy-b4").Working(8), new ScenarioChat("Pier", "Ticket prices", "pier-0c").Working(17),
+        ],
+    };
+
     /// <summary>
     /// What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.
     /// </summary>
@@ -61,16 +72,6 @@ internal static partial class MeasureCases
         new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", InChat0(DocsAsks, LampDone),
             User("What's going on in light house?", NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
-        new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.",
-            new Scenario
-            {
-                Windows = ["Lighthouse", "Harbor", "Quay", "Anchor", "Buoy", "Pier"],
-                Chats =
-                [
-                    Lamp.Working(12), Docs.Working(25), new ScenarioChat("Quay", "Crane log", "quay-1f").Working(3),
-                    new ScenarioChat("Anchor", "Chain length", "anchor-62").Working(41), new ScenarioChat("Buoy", "Light colours", "buoy-b4").Working(8),
-                    new ScenarioChat("Pier", "Ticket prices", "pier-0c").Working(17),
-                ],
-            },
+        new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
             User("What's going on?", NoCalls)));
 }

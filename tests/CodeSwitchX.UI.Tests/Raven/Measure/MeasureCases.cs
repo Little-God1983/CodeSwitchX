@@ -13,7 +13,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// </remarks>
 internal static partial class MeasureCases
 {
-    public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest];
+    public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest,
+        ChiefOfStaff];
 
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 
@@ -22,6 +23,7 @@ internal static partial class MeasureCases
     private static readonly ScenarioChat LinkCheck = new("Harbor", "Link check", "harbor-7a");
     private static readonly ScenarioChat Render = new("Harbor", "Render", "harbor-5e");
     private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "lighthouse-4e");
+    private static readonly ScenarioChat Crane = new("Quay", "Crane log", "quay-1f");
 
     /// <summary>Its turn is over, and it asks for the user's word at the end of it: it has no card, so that word goes to it as a message.</summary>
     private static readonly ScenarioChat DocsAsks =
