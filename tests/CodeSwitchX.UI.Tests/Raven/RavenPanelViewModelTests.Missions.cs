@@ -1426,6 +1426,30 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// Claude Code did not know who was meant by the name alone: it sent nothing, and gave a ref to send again with. The message that went out names the same chat,
+    /// and is followed. The one that did not is not; the chat was followed for that one by luck before it was known for a refusal.
+    /// </summary>
+    [WpfFact]
+    public async Task A_message_sent_again_with_the_ref_Claude_Code_asked_for_is_followed()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([
+            new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "publish the pages" })),
+            new BrainToolResult("s1", Failed: true),
+            new BrainToolCall("s2", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a [3fa9c1]", message = "publish the pages" })),
+            new BrainToolResult("s2", Failed: false),
+        ], Says("The docs are published."));
+
+        await AsksInAsync(vm, 2, "have the docs published");
+        Following(vm).ShouldHaveSingleItem();
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        LastSaid(vm).Text.ShouldBe("The docs are published.");
+    }
+
+    /// <summary>
     /// The Yard is slow to say which chat it was, and Raven's turn is over by then. A message that went out is followed all the same, and the user reads
     /// so; one that did not is not. The chat was at work: the end of whatever it was at counts, as when the Yard is quick. It is not looked for again, which
     /// would take it for one just started.

@@ -2572,6 +2572,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>The tool Raven's brain tells a chat something with, by its send name (<see cref="YardChat.SendName"/>).</summary>
     private const string SendTool = "SendMessage";
 
+    /// <summary>
+    /// The send name a SendMessage call goes to; null for a call that names none. Where the name alone did not say who is meant, Claude Code sends nothing and
+    /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out.
+    /// </summary>
+    private static string? SentTo(string input) =>
+        SentText(input, "to") is { } to ? to.EndsWith(']') && to.LastIndexOf(" [", StringComparison.Ordinal) is > 0 and var at ? to[..at] : to : null;
+
     /// <summary>A text a SendMessage call is given: the name it goes to ("to"), what the chat is told ("message"); null for input without it.</summary>
     private static string? SentText(string input, string field)
     {
@@ -3099,7 +3106,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                         {
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489).
                             var followed = BriefedFrom is not null && mission is not { IsLastStep: true };
-                            var handout = handouts[call.Id] = new Handout(call.Id, SentText(call.Input, "to"), followed ? SentText(call.Input, "message") : null,
+                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? SentText(call.Input, "message") : null,
                                 brain, question, mission, chat, question?.Mutes ?? _mutes);
                             handout.Look = FollowMessageAsync(handout);
                         }
