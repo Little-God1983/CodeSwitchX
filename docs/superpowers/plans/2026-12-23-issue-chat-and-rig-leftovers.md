@@ -31,7 +31,7 @@ gets a ruling in `docs/review/decisions.md`, with the reason.
 
 Each is decided. Where the code does not fit one, stop and report: do not improvise. They stand here as they were made. The review of the pull request changed parts of
 D1, D3 and D4: what takes the mark away, which of several chats is taken, how an old one is told, where the marks are loaded, what is no job for an issue, and what some
-cases check. That is under "Review round 1" and "Review round 2", at the end.
+cases check. That is under "Review round 1", "Review round 2" and "Review round 3", at the end.
 
 **D1. The app marks the chat Raven uses for GitHub issues, and tells the brains.** When a brain's `SendMessage` was sent (not failed), its message begins
 with "Run gh issue" (after leading blanks, any case), and the chat it went to was started by Raven (`YardChat.Voice`), that chat's id is marked "for
@@ -173,9 +173,9 @@ All nine tasks, in their order. What differs from the decisions, and what they h
 - **D2, as written.** The paragraph still begins with "When two chats fit, ask which.", as that is for closing and compacting too. Nothing was added to the
   cases: `b03` failed a brain that calls `remember` already, and `e09` has two chats that fit a stop. The sentence on the defaults stands behind "then say in a
   few words what you keep": right behind the list, the "it" of "Call remember at once with it" would have meant the defaults.
-- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 331 and 325 characters to 17,066 and 15,357, with the reason beside it. 168 of them are the
-  sentence on work an issue asks for (G5, below).
-- **D3, and six cases more.** `f12` to `f16` came with the reviews. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no
+- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 357 and 351 characters to 17,092 and 15,383, with the reason beside it. 194 of them are the
+  sentence on work an issue asks for (G5 and R3, below).
+- **D3, and seven cases more.** `f12` to `f17` came with the reviews. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no
   chat, so the marked chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another each time.
   In `f10`, that the other chat "is not told" is checked by the first message going to the chat that was started: what a brain tries once that is refused is judged
   nowhere.
@@ -194,7 +194,7 @@ All nine tasks, in their order. What differs from the decisions, and what they h
 - **D6, as written.** Each limit was moved by one and the briefing's by a hundred, and the Unicode step taken out: each change fails a test. A no-break space is
   found without that step too, as any blank is; the full-width letters and the ligature are not.
 - **D7, as written.** The first row also names a session with no name of its own, which the ticket has beside the cloud's, and so does the script's help.
-- **A run of every case once is 118 turns now** (`CLAUDE.md`), where it was 104.
+- **A run of every case once is 119 turns now** (`CLAUDE.md`), where it was 104.
 
 ### Measured (D8)
 
@@ -211,19 +211,22 @@ On `claude-sonnet-5-6` at its own effort, as the app starts its brains.
 | After round 1, every case twice (`20261223-211810-507-r1-after`) | `4024dfa` | 16,898 / 15,189 | 98 of 98 | 196 of 196 |
 | After round 2, F, `a13` and `j15` three times (`20261223-225835-507-r2`) | `df6437a` | 17,066 / 15,357 | 18 of 18 | 54 of 54 |
 | After round 2, every case twice (`20261223-230144-507-r2-after`) | `df6437a` | 17,066 / 15,357 | 102 of 102 | 204 of 204 |
+| After round 3, F three times (`20261224-004803-507-r3`) | `af94331` | 17,092 / 15,383 | 17 of 17 | 51 of 51 |
 
 The one miss is `f07`, above. No case that passed on main failed in any of these runs, and after the reviews none made a change of the wording necessary. The rows before
-the reviews are of cases some of which asked less (F5 and G3, below). Over the 91 cases both have, a turn took 1.27 tool calls on main and takes 1.30 now. It took 3.6 seconds
-there and 3.7 after round 1. The 7.4 seconds of the last run are the load of those minutes: the run before it had the same prompts, and over the 14 cases both have a turn
-took 6.2 seconds there and 11.8 in the last.
+the reviews are of cases some of which asked less (F5, G3 and the notes of round 3, below); judged by the checks of now, every answer recorded since round 1 passes all the
+same. Over the 91 cases both have, a turn took 1.27 tool calls on main and 1.30 after round 2. It took 3.6 seconds there and 3.7 after round 1. The 7.4 seconds of the run of
+every case after round 2 are the load of those minutes: the run before it had the same prompts, and over the 14 cases both have a turn took 6.2 seconds there and 11.8 in
+that one. The prompts are measured whole once more when this branch and that of the follow-ups (#503) are together.
 
-What the mark does, over the four runs after the reviews, in which nothing but the mark says that a chat is there for issues:
+What the mark does, over the five runs after the reviews, in which nothing but the mark says that a chat is there for issues:
 
-- The job went to the marked chat at rest in all 30 plays of `f02`, `f09` and `f12` and all five of `f14`, and that was the first call each time, with no look at
-  `list_chats` before it. Asked of another window's issue (`f13`), a brain looked there first and then told the marked chat, in all five plays.
-- In all ten plays of `f10` the chat that only looks like one for issues was left alone and another started.
-- Work an issue asks for went to a new chat in all ten plays of `f15` and `f16`, in the user's own words.
-- Where no chat is marked that can be told anything, a brain looks at `list_chats` before it starts one, in 38 of the 40 plays of `f01`, `f07`, `f10` and `f11`: the prompt
+- The job went to the marked chat at rest in all 39 plays of `f02`, `f09` and `f12` and all eight of `f14`, and that was the first call each time, with no look at
+  `list_chats` before it. Asked of another window's issue (`f13`), a brain looked there first and then told the marked chat, in all eight plays.
+- In all 13 plays of `f10` the chat that only looks like one for issues was left alone and another started.
+- Work an issue asks for went to a new chat in all 16 plays of `f15` and `f16`, in the user's own words, and to the marked chat in all three of `f17`, where the user names
+  it: "the issues chat" is known by its mark there, as its title says nothing of issues.
+- Where no chat is marked that can be told anything, a brain looks at `list_chats` before it starts one, in 49 of the 52 plays of `f01`, `f07`, `f10` and `f11`: the prompt
   has it look when the briefing shows none. In a window's chat that is of use for another workspace, as in `f13`: the briefing names the window's own.
 
 ## Review round 1 (2026-12-23)
@@ -261,8 +264,8 @@ One important finding and six small ones, each decided by the session that wrote
 - **G2. What the user types into the chat in VS Code takes the mark away too**, by the ledger's entry of that turn (`OnLedgerChanged`): one that was asked something that is
   no job for an issue. What a chat was last asked before a restart is known before the marks are read (by the panel, since round 3: R1). So `IssueChats.LoadAsync` leaves out
   a chat that is known by then to have work in it, and saves the marks without it. That a job is told before the marks are read cannot be, as it takes a question of the
-  user's, and the shell reads them before its window shows: the test that claimed to hold that order did not, and is about the one that can be. What is still not seen: an
-  answer the user gives on the chat's card, what another chat writes to it, and what is typed into it while the app is closed.
+  user's, and the shell reads them before its window shows: the test that claimed to hold that order did not, and is about the one that can be. What is still not seen is
+  under R2, below.
 - **G3. Four checks are closer.** `f03` and `f08` take 12 for the whole number, and `f08` a comment "on issue 12" as well. `j15` fails "Pushed two minutes ago.", and `a13` an
   issues chat that is said to wait for the user or to be at work. Each has a right and a wrong answer.
 - **G4. Two cases in which the briefing does not simply name the one marked chat.** `f13`: asked in Lighthouse of an issue in Harbor, whose chat for issues only `list_chats`
@@ -276,3 +279,32 @@ One important finding and six small ones, each decided by the session that wrote
 - **Left so:** the line "Kept for GitHub issues" leaves out a chat whose last turn asked something, while such a chat, told above with its mark, still fits the prompt's "at
   rest". The next job for an issue does no harm there. And the line has no limit of its own: with ten windows of five such chats each it still fits (measured by the
   reviewer).
+
+## Review round 3 (2026-12-24)
+
+"Ready to merge", with three small findings and three notes, each decided by the session that wrote the plan. All are built. The reviewer ran 38 turns in the shapes Claude
+Code writes them through the real reader, the ledger and the panel: a job of Raven's own never takes the mark away.
+
+- **R1. The panel takes the ledger's saved entries as it is made.** The ledger is made with the hosted services (the Event API has the Yard for Raven's tools, and the Yard
+  has the ledger), and has told of its saved entries long before there is a panel to hear it; round 2 had taken the opposite for granted. So the panel goes through `Entries`
+  once it has subscribed, as the Yard's rows do, and each goes to `OnLedgerChanged` whole. That is right for what Raven follows too: nothing is followed yet as the panel
+  is made, so there is nothing an entry could end, and no news is due. A test has the app's own container make the services in the app's order.
+- **R2. What the user types is heard as they send it.** The ledger's entry has the prompt of a turn's last reply alone: work that began a background job, or was compacted on
+  the way, and a command of the user's own left the mark. `IssueChats` listens for the prompt's hook now (`UserPromptSubmit`, of the chat itself and not of a sub-agent),
+  and the ledger's rule stays beside it. The Event API has the marks too, by the Yard, so they are there before the first hook can come.
+  - One thing is other than in the reviewer's patch. That left out every prompt that opens with a tag. With a file open or lines selected VS Code puts those in a tag before
+    the user's words, pasted text comes in one of its own, and the hook has all of it in one text (read in Claude Code 2.1.316 and in the extension 2.1.357). Of the prompts
+    typed on the machine this was built on, one in twenty begins so. So the words are told by the rule the ledger's reader has: `TranscriptDigest.TypedIn` and `RequestOf`
+    share it.
+  - No hook comes for what asks the model nothing (`/compact`, `/rename`, a shell command typed with "!"; read in 2.1.316), and what the app itself sends headless to
+    compact or name a chat runs with hooks off: none of these takes a mark away.
+  - Still not seen: an answer the user gives on the chat's card, what another chat writes to it, and what is typed into it while the app is closed. Of words typed while the
+    chat is in the turn that reads the issue it is not known: 2.1.316 calls the hook for them by its code as it takes them into the turn, and no run has shown it. And with a
+    selection longer than the relay hands on (2,000 characters) the words behind it are known only by the ledger, once the turn is over.
+- **R3. "Not to that chat" ends where the user names it.** After "what is issue 12 about?", "have it fix that" is for the chat that read it. The prompt's sentence says "unless
+  the user names it", and `f17` asks for it. The mark goes with that message, as with any other work.
+- **Notes.** Two breaks that no test noticed have one each: the ledger's rule marking a chat for a job the user typed, and the saved marks compared with what was known before
+  they were read. The remark at the head of `MeasureCases.cs` says, as the ruling does, that what a case never wants counts in the whole turn (`b10`, `f15`, `f16`). And one
+  pass over four checks: `f15` and `f16` take "complete", "finish", "deliver", "correct" and the like for the work, and fail a chat that is only to say what there is to do;
+  `j15` fails "all pushed", "the changes are pushed" and "it's on GitHub now"; `a13` lets the issues chat wait for the user "to ask it about an issue"; `f08` goes by the
+  first number in the comment's job, so a comment on issue 3 that names 12 fails; and `f03` takes "#12". Right and wrong answers hold each.
