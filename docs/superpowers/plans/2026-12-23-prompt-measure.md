@@ -544,8 +544,8 @@ Also from task 11's report, decided by the planner:
 
 ## Review round 1 of the pull request (#504): what it found, and what became of it
 
-Verdict: not yet, but close; nothing High. The reviewer went through the old prompts rule by rule (its table is in the
-pull request's comment) and tried the rig's safety and the cases.
+Verdict: not yet, but close; nothing High. The reviewer went through the old prompts rule by rule (its table is in a
+comment of the pull request) and tried the rig's safety and the cases.
 
 - **Fixed (1, Medium): a brain's message could still reach a real chat.** The guard looked for the chats' send names
   only, and once before a run. A brain that does wrong sends to a chat's title (seen once: "Link check", while that
@@ -574,6 +574,39 @@ pull request's comment) and tried the rig's safety and the cases.
   kind of request is still said, and the cases on issues pass; no case words a search or a comment.
 - **Left (10, Low):** "from now on use Opus" stands under "Notes" ("from now on …") and under the defaults. `b03` now
   fails a brain that keeps a note for it, and none did in nine runs.
+- **Fixed with 1 (11, Low):** the sessions were read before the environment was put right, so with
+  `CLAUDE_CONFIG_DIR` set in the terminal alone the guard looked in another folder than the brains use; and a record
+  open for writing was skipped. Not mended: a record that a killed session left counts as one that runs.
 - **Left (12, 13, Low):** two cases ask words the app usually takes itself; a run that is broken off writes no result
   and leaves its folders in the temp folder. Both go to the ticket for leftovers.
+
+## Review round 2 of the pull request: what it found, and what became of it
+
+Verdict: not yet, for one point (1); nothing wrong in how the app behaves.
+
+- **Fixed (1, Medium): the guard compared names otherwise than Claude Code does.** Read in the text of the installed
+  Claude Code (not run): a name is taken in lower case with dashes for blanks, so `link-check` is "Link check"; where
+  nobody has the name and one session's name begins with it, it answers "Re-send with the ref to confirm you mean: …";
+  and it suggests names up to two letters off. So a session called `link-check` got a brain's message at once, and a
+  brain that sent to the title "Render" was offered a real "Render the intro clips", which the sentence new since round
+  1 ("unless it tells you which to send again with") told it to take. Now the guard takes names as Claude Code does
+  (the same, a name that one of the cases' begins, one up to two letters off), and the prompt says "unless it asks for
+  that same name with a ref added".
+- **What no guard here can see:** by the same source `SendMessage` also finds the account's cloud and Remote Control
+  sessions by their title, and those have no record on this machine. The pull request's text said that no message of a
+  test brain can reach a real chat; it says now what is so.
+- **Fixed (3, 4, Low):** both looks of the guard are in the part of the run the tests play, so a test holds each; a
+  session that comes up in the middle ends the run as "not whole", with an exit code that is not 0, where it had gone
+  on with every later case an error and the shares printed as if measured.
+- **Fixed (2, Medium): eight of the tightened cases still passed the same wrong claim in everyday words** ("It's
+  closed.", "I've just closed it"), two let a wrong brain through (`b13`, `b08`), and a few right answers failed ("say
+  the word and I'll close it", "nothing was closed"). 13 wrong answers and 15 right ones in other words are tests now.
+  All recorded runs judged again by these checks come out as before.
+- **Fixed (5, 6, 7, Low):** seven more rules of the prompts have a pin; the briefing's limit is a number in its test
+  again; three long lines are wrapped; this record names finding 11.
+- **Taken (8, Low):** "The chat is the one the user means." said nothing. It is "When two chats fit, ask which.", with
+  a case for it (`e09`: two chats called docs, "Stop the docs chat").
+- **Outside this pull request, noted on #503:** since #489 the panel cuts any " […]" off the end of a name a message
+  goes to, so a chat titled "Fix the parser [2]" is told its task and not followed. Claude Code's refs are 6 to 12 hex
+  digits.
 
