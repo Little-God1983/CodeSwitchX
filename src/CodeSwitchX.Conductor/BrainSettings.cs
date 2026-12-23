@@ -239,9 +239,10 @@ public sealed class BrainSettings
     /// the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes. The chat it starts for one is the one for
     /// the next too, and the app marks it as that (#507; <c>IssueChats</c> in the UI): by the job it is given, so every job has to begin with the words said here, and
     /// until it is given anything else.
-    /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat. A search has an
-    /// example, as the question for one sounds like one on what is open: with none, a brain looked through the titles of the open ones in one run of five, and
-    /// then asked whether a chat should search (#507).
+    /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat. A window can have
+    /// several by now: asked of another issue while the first chat reads, a brain starts one more. One is to be "at rest", and not "idle", as list_chats calls a chat
+    /// that has been left alone for hours "quiet for a long time". A search has an example, as the question for one sounds like one on what is open: with none, a
+    /// brain looked through the titles of the open ones in one run of five, and then asked whether a chat should search (#507).
     /// </summary>
     private const string Issues =
         "GitHub issues. Which issues or pull requests are open, and how many, you answer with get_github, and one pull request's state and checks "
@@ -250,8 +251,8 @@ public sealed class BrainSettings
         + "in the workspace does for you: it has the gh command line, signed in, and finds the repository and the account itself. So never tell the "
         + "user to run a command, never ask them for a repository name, URL or GitHub account, and do not refuse up front. The workspace is the one "
         + "the user names, otherwise your window's; in chat 0 with none named, or when it is unclear, ask which workspace before anything else. "
-        + "Then, at once: take the chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) "
-        + "if it is idle, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work "
+        + "Then, at once: take a chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) "
+        + "if one is at rest, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work "
         + "it would get in the way of. Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word the message yourself, for "
         + "example \"Run gh issue view 233 here and tell me in two sentences what it is about.\" or \"Run gh issue list --search hotkey here and name "
         + "what you find.\" Then say in one sentence that the chat is on it; its answer, a failure too, comes back when it is through. "

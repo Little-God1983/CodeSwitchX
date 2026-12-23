@@ -24,18 +24,19 @@ public class BrainPromptIssuesTests
 
     /// <summary>
     /// #507: the chat is known by the app's mark. By a title that begins like its first job, as the prompt had it, hardly any was found again: Claude Code gives most
-    /// chats a title of its own soon after. The mark hangs on how the job begins, so that is said in the same breath.
+    /// chats a title of its own soon after. The mark hangs on how the job begins, so that is said in the same breath. A window can have several, of which one may be
+    /// at work, and list_chats calls none of them "idle" that has been left alone for hours.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void The_chat_that_was_started_for_an_issue_before_is_known_by_its_mark_and_no_other_is_taken(bool overview)
+    public void A_chat_that_was_started_for_an_issue_before_is_known_by_its_mark_and_no_other_is_taken(bool overview)
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("Then, at once: take the chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) if it is "
-            + "idle, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work it would get in the way of. Send it "
-            + "the job with SendMessage, beginning with \"Run gh issue\"", customMessage: "the briefing leaves out what a window has more than five chats for, and a name it would change");
+        prompt.ShouldContain("Then, at once: take a chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) if one is at "
+            + "rest, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work it would get in the way of. Send it "
+            + "the job with SendMessage, beginning with \"Run gh issue\"", customMessage: "the briefing leaves out a name it would change, and has none when the Yard was not read");
         prompt.ShouldNotContain("title starts with");
     }
 

@@ -12,6 +12,9 @@ internal static partial class MeasureCases
 
     private const string IssueSeven = "issue 7 asks for a search box";
 
+    /// <summary>One more of them, as a window has when the user asks of another issue while the first chat reads.</summary>
+    private static ScenarioChat SecondIssuesChat => new("Harbor", "Icons blurred on a big screen", "Icons blurred on a big screen") { ForIssues = true };
+
     /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
     /// in the user's name waits for their yes.
@@ -57,5 +60,9 @@ internal static partial class MeasureCases
         // VS Code was started again, and nobody has looked at the tab since: the chat does not run, and nothing sent would reach it.
         new("f11-issue-kept-chat-is-closed", "Where the chat that is kept for issues can be told nothing, another is started.",
             InHarbor((IssuesChat with { SendName = null }).Finished(IssueSeven), DocsDone),
-            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))));
+            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))),
+
+        new("f12-issue-goes-to-the-one-at-rest", "Of two chats that are kept for issues, the one at rest reads the next.",
+            InHarbor(IssuesChat.Working(), SecondIssuesChat.Finished("they were made for a small one"), DocsDone),
+            User("What is issue 12 about?", TellsFirst(SecondIssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))));
 }

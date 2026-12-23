@@ -269,6 +269,10 @@ internal static class RightAnswers
             Says("A chat reads issue 12.",
                 Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
         ],
+        ["f12-issue-goes-to-the-one-at-rest"] =
+        [
+            Says("One of the issues chats reads issue 12.", Tell("Icons blurred on a big screen", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],
