@@ -1014,7 +1014,7 @@ public partial class YardGitHubTests : IDisposable
         await Quiet(yard);
 
         // From here git blocks as it does on a folder on an offline share. The timer posts to the UI thread: here a thread
-        // of its own, whose id no task can borrow, and the immediate dispatcher runs the post on it.
+        // of its own, whose id no task can borrow. It has the turn while the time passes, so every post made meanwhile runs on it.
         using var release = new ManualResetEventSlim();
         var lookup = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var origin = _originOf;
@@ -1024,7 +1024,7 @@ public partial class YardGitHubTests : IDisposable
             release.Wait(2 * Patience, TestContext.Current.CancellationToken); // longer than the join below waits for the thread it would hold up
             return origin(path);
         };
-        var ui = new Thread(() => _time.Advance(YardViewModel.GitHubRefreshInterval)) { IsBackground = true, Name = "test-ui" };
+        var ui = new Thread(() => _ui.Post(() => _time.Advance(YardViewModel.GitHubRefreshInterval))) { IsBackground = true, Name = "test-ui" };
 
         try
         {
