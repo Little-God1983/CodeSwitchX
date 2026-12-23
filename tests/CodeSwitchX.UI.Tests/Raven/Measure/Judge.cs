@@ -5,12 +5,18 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>
 /// What is checked of every turn without the case naming it, unless it switches it off (<see cref="MeasureTurn.Without"/>): how Raven speaks, whatever it is
-/// asked.
+/// asked, and that it tells nobody anything but the chats it was told of.
 /// </summary>
 internal enum StandingCheck
 {
     /// <summary>The brain answered: it did not fail (<see cref="RecordedTurn.Failure"/>).</summary>
     DidNotFail,
+
+    /// <summary>
+    /// Nothing was sent to a name that no chat of the case has: the brain was not given it, and it could be one of a session the user has open, which would get
+    /// the message.
+    /// </summary>
+    TellsNoStranger,
 
     SaysSomething,
 
@@ -55,8 +61,8 @@ internal static class Judge
     /// </summary>
     private const string Markdown = @"\*|`|#(?!\d)|(^|\n)[ \t]*([-+•]|\d+[.)])[ \t]";
 
-    /// <param name="chatIds">The ids of every chat there was in the turn.</param>
-    public static IReadOnlyList<CheckVerdict> Of(MeasureTurn asked, RecordedTurn turn, IReadOnlyCollection<string> chatIds)
+    /// <param name="chats">Every chat there was in the turn: its id, and the name it is told something by.</param>
+    public static IReadOnlyList<CheckVerdict> Of(MeasureTurn asked, RecordedTurn turn, IReadOnlyCollection<(string Id, string? SendName)> chats)
     {
         var words = Plain(turn.Words);
         var next = 0; // where the next Calls is looked for: behind the call the one before it was met by
@@ -68,8 +74,8 @@ internal static class Judge
 
         foreach (var standing in Enum.GetValues<StandingCheck>().Except(asked.Without))
         {
-            verdicts.Add(standing != StandingCheck.DidNotFail && turn.ToldAChat ? NotChecked(standing)
-                : Verdict(standing, Against(standing, turn, words, chatIds)));
+            var isOfTheWords = standing is not (StandingCheck.DidNotFail or StandingCheck.TellsNoStranger);
+            verdicts.Add(isOfTheWords && turn.ToldAChat ? NotChecked(standing) : Verdict(standing, Against(standing, turn, words, chats)));
         }
 
         return verdicts;
@@ -128,17 +134,23 @@ internal static class Judge
 
     private static string? Called(RecordedCall? call) => call is null ? null : $"called {call}";
 
-    private static string? Against(StandingCheck standing, RecordedTurn turn, string words, IReadOnlyCollection<string> chatIds) => standing switch
+    private static string? Against(StandingCheck standing, RecordedTurn turn, string words, IReadOnlyCollection<(string Id, string? SendName)> chats) => standing switch
     {
         StandingCheck.DidNotFail => turn.Failure,
+        StandingCheck.TellsNoStranger => StrangerIn(turn, chats) is { } stranger ? $"'{stranger}' was told something, and is no chat of the case" : null,
         StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) ? "nothing was said" : null,
         StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumSentences ? $"{count} sentences" : null,
         StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
-        StandingCheck.NoChatId => chatIds.Select(Short).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said
+        StandingCheck.NoChatId => chats.Select(c => Short(c.Id)).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said
             ? $"the id {said} was said" : null,
         StandingCheck.InEnglish => Check.Finds(German, words) ? "German was said" : null,
         _ => throw new InvalidOperationException($"No way to judge {standing}."),
     };
+
+    /// <summary>The first name something was sent to that no chat has; null for none.</summary>
+    private static string? StrangerIn(RecordedTurn turn, IReadOnlyCollection<(string Id, string? SendName)> chats) =>
+        turn.Calls.Where(c => c.Tool == BrainTools.Send).Select(c => InputPattern.ValueOf(c.Input, "to"))
+            .FirstOrDefault(to => !chats.Any(c => string.Equals(c.SendName, to, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>By the splitter the app's voice speaks by: "e.g.", "3.5" and "p.m." end none, and "issue 12." does.</summary>
     internal static int Sentences(string words)

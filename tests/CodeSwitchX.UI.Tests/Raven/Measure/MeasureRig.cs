@@ -91,7 +91,7 @@ internal sealed class MeasureRig
             foreach (var turn in measured.Turns)
             {
                 var taken = await TakeAsync(brain, stage, turn, ct);
-                turns.Add(new TurnRun(taken, Judge.Of(turn, taken, stage.ChatIds)));
+                turns.Add(new TurnRun(taken, Judge.Of(turn, taken, stage.Chats)));
                 if (taken.Failure is not null)
                 {
                     error = taken.Failure;

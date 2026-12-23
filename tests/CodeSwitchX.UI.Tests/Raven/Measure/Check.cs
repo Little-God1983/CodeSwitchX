@@ -72,7 +72,8 @@ internal sealed record InputPattern(string? Whole, params IReadOnlyList<(string 
 
     public bool Fits(string input) => (Whole is null || Check.Finds(Whole, input)) && Arguments.All(a => Check.Finds(a.Text, ValueOf(input, a.Name)));
 
-    private static string ValueOf(string input, string argument)
+    /// <summary>The value of the argument in the input of a call, as a pattern sees it.</summary>
+    internal static string ValueOf(string input, string argument)
     {
         using var document = JsonDocument.Parse(input);
         return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty(argument, out var value)

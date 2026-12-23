@@ -122,7 +122,7 @@ public sealed class ScenarioYardTests : IDisposable
         (started.Id, started.Title, started.State, started.Voice, started.HasTab).ShouldBe((first.Chat.Id, "New chat", SessionState.Idle, true, true));
         actions.StartedByRaven(started.Id).ShouldBeTrue();
         actions.StartedByRaven(Docs.Id).ShouldBeFalse();
-        yard.EveryId.ShouldBe([Docs.Id, first.Chat.Id, second.Chat.Id], ignoreOrder: true);
+        yard.Everyone.ShouldBe([(Docs.Id, "harbor-3c"), (first.Chat.Id, "harbor-d1"), (second.Chat.Id, "lighthouse-d2")], ignoreOrder: true);
         Acts.ShouldBe(["start_chat: Harbor, opus, extra high", "start_chat: Lighthouse"]);
     }
 
@@ -159,7 +159,7 @@ public sealed class ScenarioYardTests : IDisposable
 
         yard.Chats.ShouldHaveSingleItem().Title.ShouldBe("Lamp timer");
         yard.Entries.ShouldBeEmpty();
-        yard.EveryId.ShouldContain(Docs.Id);
+        yard.Everyone.ShouldContain((Docs.Id, "harbor-3c"));
         Acts.ShouldBe(["close_chat: Docs pass"]);
     }
 

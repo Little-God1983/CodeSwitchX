@@ -14,7 +14,7 @@ internal sealed class ScenarioYard : IYardDirectory
     private readonly TimeProvider _time;
     private readonly List<YardChat> _chats = [];
     private readonly Dictionary<string, ChatLedgerEntry> _entries = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _everyone = new(StringComparer.Ordinal);
     private int _started;
 
     public ScenarioYard(Scenario scenario, TimeProvider time)
@@ -75,14 +75,14 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    /// <summary>The ids of all the chats there have been on it, those closed since too.</summary>
-    public IReadOnlyCollection<string> EveryId
+    /// <summary>All the chats there have been on it, those closed since too: the id of each, and the name it is told something by.</summary>
+    public IReadOnlyCollection<(string Id, string? SendName)> Everyone
     {
         get
         {
             lock (_gate)
             {
-                return [.. _ids];
+                return [.. _everyone.Select(c => (c.Key, c.Value))];
             }
         }
     }
@@ -148,7 +148,7 @@ internal sealed class ScenarioYard : IYardDirectory
     private void Show(YardChat chat)
     {
         _chats.Add(chat);
-        _ids.Add(chat.Id);
+        _everyone[chat.Id] = chat.SendName;
     }
 
     private static YardWorkspace WindowOf(string name, int number)

@@ -58,8 +58,8 @@ internal sealed class CaseStage : IAsyncDisposable
     /// <summary>What has reached the app so far.</summary>
     public IReadOnlyList<RecordedAct> Acts => _acts.All;
 
-    /// <inheritdoc cref="ScenarioYard.EveryId"/>
-    public IReadOnlyCollection<string> ChatIds => _yard.EveryId;
+    /// <inheritdoc cref="ScenarioYard.Everyone"/>
+    public IReadOnlyCollection<(string Id, string? SendName)> Chats => _yard.Everyone;
 
     /// <summary>The server runs, the notes are kept and the cards wait: the brain can be asked.</summary>
     public static async Task<CaseStage> SetAsync(AppPaths paths, Scenario scenario, TimeProvider time, CancellationToken ct)

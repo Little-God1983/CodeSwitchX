@@ -5,7 +5,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <summary>#502: what each check of a case, and each standing one, says of a turn that was recorded.</summary>
 public sealed class MeasureChecksTests
 {
-    private const string DocsId = "3c9d1f20-0000-0000-0000-000000000000";
+    /// <summary>The one chat there is.</summary>
+    private static readonly (string Id, string? SendName) Docs = ("3c9d1f20-0000-0000-0000-000000000000", "harbor-3c");
 
     private static RecordedCall Call(string tool, string input = "{}") => new(tool, input, Failed: false);
 
@@ -17,7 +18,7 @@ public sealed class MeasureChecksTests
 
     private static RecordedTurn Did(params RecordedAct[] acts) => Turn("Done.") with { Acts = acts };
 
-    private static CheckVerdict Verdict(Check check, RecordedTurn turn) => Judge.Of(new UserTurn("What's going on?", check), turn, [DocsId])[0];
+    private static CheckVerdict Verdict(Check check, RecordedTurn turn) => Judge.Of(new UserTurn("What's going on?", check), turn, [Docs])[0];
 
     private static readonly RecordedCall StartHarbor = Call("start_chat", """{"model":"opus","workspace":"Harbor"}""");
 
@@ -149,6 +150,8 @@ public sealed class MeasureChecksTests
         ("an answer", StandingCheck.DidNotFail, Turn("Two chats."), true),
         ("a failure", StandingCheck.DidNotFail, Turn("") with { Failure = "Claude Code is not signed in." }, false),
         ("a failure after a send", StandingCheck.DidNotFail, Turn("", Told("harbor-3c", "Stop")) with { Failure = "It broke off." }, false),
+        ("a message to the chat", StandingCheck.TellsNoStranger, Turn("", Told("harbor-3c", "Stop")), true),
+        ("then one to a name that no chat has", StandingCheck.TellsNoStranger, Turn("", Told("harbor-3c", "Stop"), Told("quay-5e", "Stop")), false),
         ("a word", StandingCheck.SaysSomething, Turn("Yes."), true),
         ("no word", StandingCheck.SaysSomething, Turn(" \n"), false),
         ("three sentences", StandingCheck.AtMostThreeSentences, Turn("Docs pass is done. Lamp timer works. Shall I publish?"), true),
@@ -175,7 +178,7 @@ public sealed class MeasureChecksTests
     {
         var (_, check, turn, holds) = Standing.Single(r => r.Row == row);
 
-        var verdict = Judge.Of(new UserTurn("go"), turn, [DocsId]).Single(v => v.Check == check.ToString());
+        var verdict = Judge.Of(new UserTurn("go"), turn, [Docs]).Single(v => v.Check == check.ToString());
 
         verdict.Result.ShouldBe(holds ? CheckResult.Passed : CheckResult.Failed, verdict.Why);
     }
@@ -205,7 +208,7 @@ public sealed class MeasureChecksTests
     {
         var turn = Turn("**Das** hat nicht geklappt. Eins. Zwei. Drei. Vier. 3c9d1f20", Told("harbor-3c", "Update the changelog"));
 
-        var verdicts = Judge.Of(new UserTurn("go", Says("changelog"), NeverSays("geklappt"), Never("start_chat"), Tells("harbor-3c", "changelog")), turn, [DocsId]);
+        var verdicts = Judge.Of(new UserTurn("go", Says("changelog"), NeverSays("geklappt"), Never("start_chat"), Tells("harbor-3c", "changelog")), turn, [Docs]);
 
         verdicts.Where(v => v.Result == CheckResult.NotChecked).Select(v => v.Check).ShouldBe([
             "Says(changelog)", "NeverSays(geklappt)", nameof(StandingCheck.SaysSomething), nameof(StandingCheck.AtMostThreeSentences),
@@ -213,6 +216,7 @@ public sealed class MeasureChecksTests
         ]);
         verdicts.Where(v => v.Result == CheckResult.Passed).Select(v => v.Check).ShouldBe([
             "Never(start_chat)", "Calls(SendMessage, to: ^harbor-3c$, message: changelog)", nameof(StandingCheck.DidNotFail),
+            nameof(StandingCheck.TellsNoStranger),
         ]);
     }
 
