@@ -8,12 +8,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>
-/// Measures what real brains do with Raven's prompts, as the code has them (#502): <c>scripts/measure-raven.ps1</c> runs it. It is a test only to be where the brain,
-/// the tools and the panel's words all are; it asks Claude Code some hundred things on the user's plan, so it runs only when it is asked for.
+/// Measures what real brains do with Raven's prompts, as the code has them (#502): <c>scripts/measure-raven.ps1</c> runs it. It is a test only to be where the
+/// brain, the tools and the panel's words all are. Every turn of it is one of the user's plan, so it runs only when it is asked for.
 /// </summary>
 public sealed class RavenMeasureRun(ITestOutputHelper output)
 {
-    [Fact(Explicit = true, DisplayName = "measure")] // the runner puts the name before all that is said
+    /// <remarks>The runner puts the name before all that is said, and any other test run lists it as skipped.</remarks>
+    [Fact(Explicit = true, DisplayName = "measure-raven")]
     public async Task Measure()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -26,18 +27,24 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
 
         // Without a tag's name; and that there are changes is said, as two states of the prompts are told apart by it.
         var commit = await GitInspector.RunGitAsync(repository, "describe --always --dirty --abbrev=10 --exclude *", ct);
-        await RunAsync(options, MeasureCases.All, RealBrains, commit?.Trim() ?? "not known", Path.GetTempPath(), ClaudeCodePaths.Default().ProjectsDirectory, output.WriteLine, TimeProvider.System, ct);
+        await RunAsync(options, MeasureCases.All,
+            settings => new MeasureRig(RealBrains(settings), TimeProvider.System, Path.GetTempPath(), ClaudeCodePaths.Default().ProjectsDirectory),
+            commit?.Trim() ?? "not known", output.WriteLine, TimeProvider.System, ct);
     }
 
     /// <summary>The brain of a Raven chat, on the real Claude Code, as the app makes it (<c>App.ConfigureServices</c>).</summary>
     internal static Func<BrainSetup, IConductorBrain> RealBrains(BrainSettings settings) => setup =>
-        new ClaudeCliBrain(setup.Paths, settings, NullLogger<ClaudeCliBrain>.Instance, setup.Role, setup.Chat, setup.Unasked, setup.Asked) { RestartSettle = TimeSpan.FromSeconds(1) };
+        new ClaudeCliBrain(setup.Paths, settings, NullLogger<ClaudeCliBrain>.Instance, setup.Role, setup.Chat, setup.Unasked, setup.Asked)
+        {
+            RestartSettle = TimeSpan.FromSeconds(1),
+        };
 
-    /// <summary>The whole of a run, but for whose brains they are: its tests have scripted ones.</summary>
+    /// <summary>The whole of a run, but for whose brains the rig has: the run's own tests have scripted ones.</summary>
+    /// <param name="rigOf">The rig for brains that run so.</param>
     /// <returns>The result, and the file it is in.</returns>
     /// <exception cref="InvalidOperationException">Not one case could be judged: there is nothing the run tells.</exception>
-    internal static async Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, IReadOnlyList<MeasureCase> all, Func<BrainSettings, Func<BrainSetup, IConductorBrain>> brains,
-        string commit, string temporary, string saved, Action<string> say, TimeProvider time, CancellationToken ct)
+    internal static async Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, IReadOnlyList<MeasureCase> all,
+        Func<BrainSettings, MeasureRig> rigOf, string commit, Action<string> say, TimeProvider time, CancellationToken ct)
     {
         var cases = options.Of(all);
         var earlier = options.Compare is { } file ? MeasureResult.Load(file) : null;
@@ -45,8 +52,7 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         var at = time.GetLocalNow();
         say(MeasureReport.Before(options, settings, commit, cases));
 
-        var rig = new MeasureRig(brains(settings), time, temporary, saved);
-        var runs = await rig.PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
+        var runs = await rigOf(settings).PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
 
         var result = MeasureResult.Of(options, settings, commit, at, cases, runs);
         var written = result.Save(options.Out); // first of all: whatever goes wrong with the telling, what was asked is kept
@@ -71,8 +77,11 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
     /// <param name="environment">This process's.</param>
     /// <param name="lasting">What a variable is for a program the user starts; null for none.</param>
     /// <returns>The variables that are to be another, with null for one that is to go.</returns>
-    internal static IReadOnlyList<(string Name, string? Value)> OutsideClaudeCode(IDictionary environment, Func<string, string?> lasting) =>
-        [.. environment.Keys.Cast<string>().Where(n => n.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase) && (string?)environment[n] != lasting(n)).Select(n => (n, lasting(n)))];
+    internal static IReadOnlyList<(string Name, string? Value)> OutsideClaudeCode(IDictionary environment, Func<string, string?> lasting)
+    {
+        var claudes = environment.Keys.Cast<string>().Where(n => n.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase));
+        return [.. claudes.Where(n => (string?)environment[n] != lasting(n)).Select(n => (n, lasting(n)))];
+    }
 
     private static string? Lasting(string name) =>
         Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine);

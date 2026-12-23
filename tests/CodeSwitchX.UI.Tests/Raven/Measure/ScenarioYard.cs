@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Yard;
@@ -29,8 +27,9 @@ internal sealed class ScenarioYard : IYardDirectory
         {
             var window = Windows.Single(w => w.Name == chat.Window);
             var since = now.AddMinutes(-chat.Since);
-            Show(new YardChat(chat.Id, chat.Title, window.Id, window.Name, chat.State, chat.State == SessionState.Waiting, since, "", "claude-opus-5-5", "Edit", 0.3, null,
-                window.RootPath, SendName: chat.SendName, WorkspaceNumber: window.Number, HasTab: chat.SendName is not null, TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed));
+            Show(new YardChat(chat.Id, chat.Title, window.Id, window.Name, chat.State, chat.State == SessionState.Waiting, since, "", "claude-opus-5-5", "Edit",
+                0.3, null, window.RootPath, SendName: chat.SendName, WorkspaceNumber: window.Number, HasTab: chat.SendName is not null,
+                TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed));
             if (chat.LastTurn is { } turn)
             {
                 _entries[chat.Id] = new ChatLedgerEntry(chat.Id, window.Id, turn.Kind, since, turn.Asked, turn.Outcome, turn.Asks);
@@ -101,9 +100,9 @@ internal sealed class ScenarioYard : IYardDirectory
         lock (_gate)
         {
             var number = ++_started;
-            var chat = new YardChat(new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"{window.Name}, started {number}"))).ToString("D"), ChatRowViewModel.NewChatTitle, window.Id, window.Name,
-                SessionState.Idle, false, _time.GetUtcNow(), "", model, null, 0, null, window.RootPath, Voice: true, SendName: $"{window.Name.ToLowerInvariant()}-{0xd0 + number:x2}",
-                WorkspaceNumber: window.Number, HasTab: true);
+            var chat = new YardChat(ScenarioChat.IdOf($"{window.Name}, started {number}"), ChatRowViewModel.NewChatTitle, window.Id, window.Name,
+                SessionState.Idle, false, _time.GetUtcNow(), "", model, null, 0, null, window.RootPath, Voice: true,
+                SendName: $"{window.Name.ToLowerInvariant()}-{0xd0 + number:x2}", WorkspaceNumber: window.Number, HasTab: true);
             Show(chat);
             return chat;
         }
@@ -155,7 +154,8 @@ internal sealed class ScenarioYard : IYardDirectory
     private static YardWorkspace WindowOf(string name, int number)
     {
         var folder = $@"C:\Repos\{name}";
-        return new YardWorkspace(FakeYardDirectory.WorkspaceOf(name), name, "Apps", folder, [new YardFolder(name, folder)], [new YardGitLine(null, "main", "clean")], number);
+        return new YardWorkspace(FakeYardDirectory.WorkspaceOf(name), name, "Apps", folder, [new YardFolder(name, folder)],
+            [new YardGitLine(null, "main", "clean")], number);
     }
 
     /// <summary>What the chat is stopped on, as its hook hands it to the app; null for nothing.</summary>
@@ -164,13 +164,19 @@ internal sealed class ScenarioYard : IYardDirectory
         var id = chat.Id.Replace("-", "", StringComparison.Ordinal);
         if (chat.Question is { } question)
         {
-            var step = new HookEvent { SessionId = chat.Id, EventName = "PreToolUse", At = at, Cwd = window.RootPath, ToolName = "AskUserQuestion", ToolUseId = $"toolu_{id[..12]}" };
+            var step = new HookEvent
+            {
+                SessionId = chat.Id, EventName = "PreToolUse", At = at, Cwd = window.RootPath, ToolName = "AskUserQuestion", ToolUseId = $"toolu_{id[..12]}",
+            };
             return new ChatAsk(step.ToolUseId, step, [question]);
         }
 
         if (chat.Command is { } command)
         {
-            var step = new HookEvent { SessionId = chat.Id, EventName = "PermissionRequest", At = at, Cwd = window.RootPath, ToolName = "Bash", ToolInputHash = command };
+            var step = new HookEvent
+            {
+                SessionId = chat.Id, EventName = "PermissionRequest", At = at, Cwd = window.RootPath, ToolName = "Bash", ToolInputHash = command,
+            };
             var risks = PermissionRisks.OfCommand(command, window.RootPath);
             return new ChatAsk(id, step, [], new ChatPermission("Bash", "run a command", command, null, Risks: risks.Count > 0 ? risks : null));
         }

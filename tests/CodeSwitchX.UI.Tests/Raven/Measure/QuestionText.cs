@@ -10,8 +10,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <param name="Windows">The windows on the Yard.</param>
 /// <param name="Entries">What the chat ledger has of the chats' last turns, one a chat.</param>
 /// <param name="Cards">What chats are stopped on, held for the user in Raven's panel (<see cref="ChatAsks.Open"/>).</param>
-internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList<YardChat> Chats, IReadOnlyList<ChatLedgerEntry> Entries, IReadOnlyList<ChatAsk> Cards, IRavenNotes Notes,
-    DateTimeOffset Now);
+internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList<YardChat> Chats, IReadOnlyList<ChatLedgerEntry> Entries,
+    IReadOnlyList<ChatAsk> Cards, IRavenNotes Notes, DateTimeOffset Now);
 
 /// <summary>
 /// The text a brain is asked with (#502), composed as the panel does it: its own way there is the panel's private code, which has a window, a voice and a clock
@@ -34,9 +34,9 @@ internal static class QuestionText
     {
         var about = known.Chats.Single(c => c.Title == report.Chat);
         var ended = known.Entries.Single(e => e.SessionId == about.Id);
-        var window = WindowOf(known, chat);
-        var mission = new Missions.Mission(report.Task is null ? null : "the send", about.Id, about.WorkspaceId, about.Title, about.Workspace, brain,
-            window is null ? RavenChat.Yard() : RavenChat.Of(window.Id, window.Number, window.Name), report.Said, report.Task, ended.At, report.Step, Aloud: true, WasWorking: false);
+        var raven = WindowOf(known, chat) is { } window ? RavenChat.Of(window.Id, window.Number, window.Name) : RavenChat.Yard();
+        var mission = new Missions.Mission(report.Task is null ? null : "the send", about.Id, about.WorkspaceId, about.Title, about.Workspace, brain, raven,
+            report.Said, report.Task, ended.At, report.Step, Aloud: true, WasWorking: false);
         return InFront(known, chat) + Missions.Report(mission, ended, known.Now);
     }
 
@@ -55,15 +55,18 @@ internal static class QuestionText
 
     private static string NotesFor(Known known, YardWorkspace? window)
     {
-        static NoteWorkspace Noted(YardWorkspace window) => new(window.Id, window.RootPath);
         var yard = known.Windows.Select(Noted).ToList();
         var lines = from note in window is null ? known.Notes.All : known.Notes.For(Noted(window), yard)
-                    let about = note.WorkspaceId is null ? "everything" : string.Join(" and ", known.Windows.Where(w => note.IsOf(Noted(w), yard)).Select(w => w.Name))
+                    let about = AboutOf(note)
                     where about.Length > 0
                     select $"({about}) {note.Text.TrimEnd('.')}";
         return string.Join("; ", lines) is { Length: > 0 } notes
             ? $"[Notes the user told you to keep: {TextCut.OneLine(notes).Replace('[', '(').Replace(']', ')')}.]\n"
             : "";
+
+        static NoteWorkspace Noted(YardWorkspace window) => new(window.Id, window.RootPath);
+        string AboutOf(RavenNote note) => note.WorkspaceId is null ? "everything"
+            : string.Join(" and ", known.Windows.Where(w => note.IsOf(Noted(w), yard)).Select(w => w.Name));
     }
 
     /// <summary>What the cards of the window ask. Chat 0 is told of none: it knows from the briefing how many wait, and where.</summary>

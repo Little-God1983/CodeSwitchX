@@ -5,11 +5,13 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// Afterwards it goes, and with it what Claude Code keeps elsewhere for a brain that ran in it: its conversation.
 /// </summary>
 /// <param name="temporary">Where it is made.</param>
-/// <param name="saved">Where Claude Code keeps conversations, a folder for each folder it ran in: that one's path, with a dash for all that is no letter or digit.</param>
+/// <param name="saved">
+/// Where Claude Code keeps conversations, a folder for each folder it ran in: that one's path, with a dash for all that is no letter or digit.
+/// </param>
 internal sealed class CaseFolder(string temporary, string saved)
 {
     /// <summary>A process that was just ended lets go of its folder a moment later.</summary>
-    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
 
     private const int MostTries = 40;
 

@@ -19,7 +19,7 @@ internal sealed record BrainSetup(AppPaths Paths, BrainRole Role, BrainChat Chat
 internal sealed class CaseStage : IAsyncDisposable
 {
     /// <summary>How long the server may take to end the calls that are still on: a brain that is gone makes none.</summary>
-    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time;
     private readonly int _chat;
@@ -45,8 +45,9 @@ internal sealed class CaseStage : IAsyncDisposable
         _asks.Closed += closed => _yard.Work(closed.Ask.SessionId); // answered, the chat goes on
         _notes = new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), time);
         var asked = new AskedChats();
-        _server = new EventApiService(paths, bus, new AccessTokenStore(paths), time, NullLoggerFactory.Instance, new EventApiOptions { EnableNamedPipe = false, LoopbackPort = 0 }, _yard,
-            new ScenarioActions(_yard, scenario, _asks, _acts), asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes);
+        _server = new EventApiService(paths, bus, new AccessTokenStore(paths), time, NullLoggerFactory.Instance,
+            new EventApiOptions { EnableNamedPipe = false, LoopbackPort = 0 }, _yard, new ScenarioActions(_yard, scenario, _asks, _acts),
+            asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes);
         var window = _chat == 0 ? null : (Guid?)_yard.Windows.Single(w => w.Number == _chat).Id;
         Brain = new BrainSetup(paths, window is null ? BrainRole.Overview : BrainRole.Raven,
             BrainChat.Of(window, new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), new UnaskedTurns(), asked);

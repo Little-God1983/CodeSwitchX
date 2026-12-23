@@ -29,7 +29,8 @@ public sealed class MeasureOutputTests : IDisposable
         foreach (var options in new[] { Read(), Read([.. MeasureOptions.Variables.Select(v => (v["RAVEN_MEASURE_".Length..], (string?)" "))]) })
         {
             options.Cases.ShouldBe(["*"]);
-            (options.Runs, options.Parallel, options.Model, options.Effort, options.Label, options.Compare, options.Out).ShouldBe((1, 4, null, null, "run", null, @"C:\out"));
+            (options.Runs, options.Parallel, options.Model, options.Effort).ShouldBe((1, 4, null, null));
+            (options.Label, options.Compare, options.Out).ShouldBe(("run", null, @"C:\out"));
             options.Of(MeasureCases.All).Count.ShouldBe(MeasureCases.All.Count);
             var settings = options.ToSettings();
             (settings.Model, settings.OverviewModel, settings.Effort).ShouldBe((BrainSettings.DefaultModel, BrainSettings.DefaultOverviewModel, null));
@@ -42,8 +43,8 @@ public sealed class MeasureOutputTests : IDisposable
         var file = Path.Combine(_folder, "earlier.json");
         File.WriteAllText(file, "{}");
 
-        var options = Read(("CASES", "a01*, C0?-report-told"), ("RUNS", "2"), ("PARALLEL", "8"), ("MODEL", " claude-opus-5-6 "), ("EFFORT", "high"), ("LABEL", "after the rewrite"), ("COMPARE", file),
-            ("OUT", @"D:\results"));
+        var options = Read(("CASES", "a01*, C0?-report-told"), ("RUNS", "2"), ("PARALLEL", "8"), ("MODEL", " claude-opus-5-6 "), ("EFFORT", "high"),
+            ("LABEL", "after the rewrite"), ("COMPARE", file), ("OUT", @"D:\results"));
 
         (options.Runs, options.Parallel, options.Label, options.Compare, options.Out).ShouldBe((2, 8, "after the rewrite", file, @"D:\results"));
         options.Of(MeasureCases.All).Select(c => c.Name).ShouldBe(["a01-overview-going-on", "c01-report-told"]);
@@ -58,27 +59,38 @@ public sealed class MeasureOutputTests : IDisposable
     [InlineData("PARALLEL", "-1", "RAVEN_MEASURE_PARALLEL is a whole number from 1 on, not '-1'.")]
     [InlineData("EFFORT", "loud", "RAVEN_MEASURE_EFFORT is one of low, medium, high, xhigh, max, not 'loud'.")]
     [InlineData("COMPARE", @"C:\no\such\file.json", @"RAVEN_MEASURE_COMPARE names no file: 'C:\no\such\file.json'.")]
-    public void What_cannot_be_meant_is_refused(string name, string value, string why) => Should.Throw<ArgumentException>(() => Read((name, value))).Message.ShouldBe(why);
+    public void What_cannot_be_meant_is_refused(string name, string value, string why) =>
+        Should.Throw<ArgumentException>(() => Read((name, value))).Message.ShouldBe(why);
 
     [Fact]
     public void A_wildcard_that_fits_no_case_is_refused_beside_one_that_does() =>
-        Should.Throw<ArgumentException>(() => Read(("CASES", "a01*,z*")).Of(MeasureCases.All)).Message.ShouldStartWith("No case is called like 'z*'. There are: a01-overview-going-on, ");
+        Should.Throw<ArgumentException>(() => Read(("CASES", "a01*,z*")).Of(MeasureCases.All)).Message
+            .ShouldStartWith("No case is called like 'z*'. There are: a01-overview-going-on, ");
 
     // Three cases of two groups, made up: what they ask is not asked here.
     private static readonly MeasureCase Told = new("a01-told", "What was done is told.", new Scenario(), new UserTurn("What's going on?", NoCalls));
-    private static readonly MeasureCase Asked = new("a02-asked", "A close is asked first.", new Scenario(), new UserTurn("Close it.", Never("close_chat")), new UserTurn("Yes.", Calls("close_chat")));
-    private static readonly MeasureCase Stopped = new("b01-stopped", "A stop is done.", new Scenario(), new UserTurn("Stop it.", Calls("stop_chat"), Acted("stop_chat")));
-    private static readonly IReadOnlyList<MeasureCase> Three = [.. new MeasureGroup("A", "Tells", Told, Asked).Cases, .. new MeasureGroup("B", "Does", Stopped).Cases];
+    private static readonly MeasureCase Asked = new("a02-asked", "A close is asked first.", new Scenario(),
+        new UserTurn("Close it.", Never("close_chat")), new UserTurn("Yes.", Calls("close_chat")));
 
-    private static CaseRun Ran(MeasureCase measured, int run, bool passes, string? error = null) => new(measured.Name, Three.Single(c => c.Name == measured.Name).Group, run, error,
-        [
-            new TurnRun(new RecordedTurn("[Briefing]\nThe question", [new RecordedCall("list_chats", """{"filter":"all"}""", Failed: false)], [new RecordedAct("stop_chat", "Docs pass")],
-                    "It is \"done\".\nShall I?", TimeSpan.FromSeconds(3.21)),
-                [new CheckVerdict("NoCalls", passes ? CheckResult.Passed : CheckResult.Failed, passes ? null : "called list_chats"), new CheckVerdict("InEnglish", CheckResult.NotChecked, "a send")]),
-        ], []);
+    private static readonly MeasureCase Stopped = new("b01-stopped", "A stop is done.", new Scenario(),
+        new UserTurn("Stop it.", Calls("stop_chat"), Acted("stop_chat")));
 
-    private static MeasureResult ResultOf(string label, params CaseRun[] runs) => MeasureResult.Of(Read(("LABEL", label)), new BrainSettings { Model = "claude-opus-5-6", Effort = "high" }, "0123456789", At,
-        [.. Three.Where(c => runs.Any(r => r.Case == c.Name))], runs);
+    private static readonly IReadOnlyList<MeasureCase> Three =
+        [.. new MeasureGroup("A", "Tells", Told, Asked).Cases, .. new MeasureGroup("B", "Does", Stopped).Cases];
+
+    private static CaseRun Ran(MeasureCase measured, int run, bool passes, string? error = null)
+    {
+        var turn = new RecordedTurn("[Briefing]\nThe question", [new RecordedCall("list_chats", """{"filter":"all"}""", Failed: false)],
+            [new RecordedAct("stop_chat", "Docs pass")], "It is \"done\".\nShall I?", TimeSpan.FromSeconds(3.21));
+        var quiet = passes ? new CheckVerdict("NoCalls", CheckResult.Passed) : new CheckVerdict("NoCalls", CheckResult.Failed, "called list_chats");
+        var group = Three.Single(c => c.Name == measured.Name).Group;
+        return new CaseRun(measured.Name, group, run, error, [new TurnRun(turn, [quiet, new CheckVerdict("InEnglish", CheckResult.NotChecked, "a send")])], []);
+    }
+
+    private static readonly BrainSettings OpusAtHigh = new() { Model = "claude-opus-5-6", Effort = "high" };
+
+    private static MeasureResult ResultOf(string label, params CaseRun[] runs) =>
+        MeasureResult.Of(Read(("LABEL", label)), OpusAtHigh, "0123456789", At, [.. Three.Where(c => runs.Any(r => r.Case == c.Name))], runs);
 
     /// <summary>A brain does not answer twice alike: a case passes by the better half of its runs, and one of two is no better half.</summary>
     [Theory]
@@ -100,8 +112,10 @@ public sealed class MeasureOutputTests : IDisposable
         (result.Totals.Passed, result.Totals.Errors).ShouldBe((verdict == "Passed" ? 1 : 0, verdict == "Error" ? 1 : 0));
     }
 
-    private static MeasureResult Mixed(string label = "baseline") => ResultOf(label, Ran(Told, 1, true), Ran(Told, 2, true), Ran(Asked, 1, true), Ran(Asked, 2, false), Ran(Stopped, 1, false),
-        Ran(Stopped, 2, true, "Claude Code is not signed in."));
+    private static MeasureResult Mixed(string label = "baseline") => ResultOf(label, Ran(Told, 1, true), Ran(Told, 2, true), Ran(Asked, 1, true),
+        Ran(Asked, 2, false), Ran(Stopped, 1, false), Ran(Stopped, 2, true, "Claude Code is not signed in."));
+
+    private static string? Text(JsonElement of, string name) => of.GetProperty(name).GetString();
 
     [Fact]
     public void The_file_has_what_was_measured_and_every_turn_of_it()
@@ -112,20 +126,24 @@ public sealed class MeasureOutputTests : IDisposable
         using var written = JsonDocument.Parse(File.ReadAllText(file));
         var top = written.RootElement;
         top.EnumerateObject().Select(p => p.Name).ShouldBe(["label", "at", "commit", "model", "overviewModel", "effort", "prompts", "totals", "cases"]);
-        (top.GetProperty("label").GetString(), top.GetProperty("commit").GetString(), top.GetProperty("model").GetString(), top.GetProperty("overviewModel").GetString(), top.GetProperty("effort").GetString())
+        (Text(top, "label"), Text(top, "commit"), Text(top, "model"), Text(top, "overviewModel"), Text(top, "effort"))
             .ShouldBe(("after the rewrite: 1/2", "0123456789", "claude-opus-5-6", BrainSettings.DefaultOverviewModel, "high"));
-        (top.GetProperty("prompts").GetProperty("window").GetInt32(), top.GetProperty("prompts").GetProperty("overview").GetInt32()).ShouldBe((BrainSettings.SystemPrompt.Length, BrainSettings.OverviewPrompt.Length));
-        top.GetProperty("totals").GetRawText().ReplaceLineEndings("").Replace(" ", "").ShouldBe("""{"cases":3,"passed":1,"errors":0,"share":0.3333,"runs":6,"runsPassed":3}""");
+        var prompts = top.GetProperty("prompts");
+        (prompts.GetProperty("window").GetInt32(), prompts.GetProperty("overview").GetInt32())
+            .ShouldBe((BrainSettings.SystemPrompt.Length, BrainSettings.OverviewPrompt.Length));
+        top.GetProperty("totals").GetRawText().ReplaceLineEndings("").Replace(" ", "")
+            .ShouldBe("""{"cases":3,"passed":1,"errors":0,"share":0.3333,"runs":6,"runsPassed":3}""");
 
         var one = top.GetProperty("cases")[2];
-        (one.GetProperty("name").GetString(), one.GetProperty("group").GetString(), one.GetProperty("rule").GetString(), one.GetProperty("verdict").GetString()).ShouldBe(("b01-stopped", "B Does", "A stop is done.", "failed"));
-        one.GetProperty("runs")[1].GetProperty("error").GetString().ShouldBe("Claude Code is not signed in.");
+        (Text(one, "name"), Text(one, "group"), Text(one, "rule"), Text(one, "verdict")).ShouldBe(("b01-stopped", "B Does", "A stop is done.", "failed"));
+        Text(one.GetProperty("runs")[1], "error").ShouldBe("Claude Code is not signed in.");
         var turn = one.GetProperty("runs")[0].GetProperty("turns")[0];
-        (turn.GetProperty("given").GetString(), turn.GetProperty("words").GetString(), turn.GetProperty("seconds").GetDouble()).ShouldBe(("[Briefing]\nThe question", "It is \"done\".\nShall I?", 3.2));
-        (turn.GetProperty("calls")[0].GetProperty("tool").GetString(), turn.GetProperty("calls")[0].GetProperty("input").GetString(), turn.GetProperty("calls")[0].GetProperty("failed").GetBoolean())
-            .ShouldBe(("list_chats", """{"filter":"all"}""", false));
+        (Text(turn, "given"), Text(turn, "words"), turn.GetProperty("seconds").GetDouble())
+            .ShouldBe(("[Briefing]\nThe question", "It is \"done\".\nShall I?", 3.2));
+        var call = turn.GetProperty("calls")[0];
+        (Text(call, "tool"), Text(call, "input"), call.GetProperty("failed").GetBoolean()).ShouldBe(("list_chats", """{"filter":"all"}""", false));
         turn.GetProperty("reachedTheApp")[0].GetString().ShouldBe("stop_chat: Docs pass");
-        turn.GetProperty("checks").EnumerateArray().Select(c => (c.GetProperty("check").GetString(), c.GetProperty("result").GetString(), c.GetProperty("why").GetString()))
+        turn.GetProperty("checks").EnumerateArray().Select(c => (Text(c, "check"), Text(c, "result"), Text(c, "why")))
             .ShouldBe([("NoCalls", "failed", "called list_chats"), ("InEnglish", "notChecked", "a send")]);
     }
 
@@ -156,8 +174,9 @@ public sealed class MeasureOutputTests : IDisposable
     [Fact]
     public void How_many_turns_are_about_to_run_is_said_first()
     {
-        MeasureReport.Before(Read(("RUNS", "2"), ("PARALLEL", "3")), new BrainSettings { Model = "claude-opus-5-6", Effort = "high" }, "0123456789", Three).ShouldBe(
-            $"About to run 8 turns with real brains: 3 cases, 2 times each, 3 at a time, on claude-opus-5-6, chat 0 on {BrainSettings.DefaultOverviewModel}, effort high, commit 0123456789.");
+        MeasureReport.Before(Read(("RUNS", "2"), ("PARALLEL", "3")), OpusAtHigh, "0123456789", Three).ShouldBe(
+            "About to run 8 turns with real brains: 3 cases, 2 times each, 3 at a time, on claude-opus-5-6, "
+            + $"chat 0 on {BrainSettings.DefaultOverviewModel}, effort high, commit 0123456789.");
         MeasureReport.Before(Read(), new BrainSettings { Model = "m", OverviewModel = "m" }, "0123456789", [Told]).ShouldBe(
             "About to run 1 turn with real brains: 1 case, once each, 4 at a time, on m, effort default, commit 0123456789.");
     }
@@ -214,10 +233,14 @@ public sealed class MeasureOutputTests : IDisposable
         var earlier = ResultOf("baseline", Ran(Told, 1, true), Ran(Asked, 1, false), Ran(Stopped, 1, true));
         var now = ResultOf("rewrite", Ran(Told, 1, false), Ran(Asked, 1, true), Ran(Stopped, 1, true));
         now = now with { Cases = [.. now.Cases, now.Cases[0] with { Name = other.Name, Group = other.Group }] };
-        earlier = earlier with { Cases = [.. earlier.Cases, earlier.Cases[0] with { Name = "c09-gone", Group = "C Gone" }] };
+        earlier = earlier with
+        {
+            Cases = [.. earlier.Cases, earlier.Cases[0] with { Name = "c09-gone", Group = "C Gone" }], Prompts = new PromptCharacters(30123, 27001),
+        };
 
         MeasureReport.Against(earlier, now).ShouldBe($"""
-            Against baseline, 23 Dec 2026 09:05 (commit 0123456789, claude-opus-5-6, effort high, {BrainSettings.SystemPrompt.Length} and {BrainSettings.OverviewPrompt.Length} characters):
+            Against baseline, 23 Dec 2026 09:05 (commit 0123456789, claude-opus-5-6, effort high):
+            The prompts had 30123 and 27001 characters, and have {BrainSettings.SystemPrompt.Length} and {BrainSettings.OverviewPrompt.Length}.
             Group                             Cases  Earlier    Now
             A Tells                               2      50%    50%
             B Does                                1     100%   100%
@@ -235,7 +258,7 @@ public sealed class MeasureOutputTests : IDisposable
         var told = MeasureReport.Against(Mixed(), Mixed());
 
         told.ShouldEndWith("All                                   3      33%    33%");
-        told.Split('\n').Length.ShouldBe(5);
+        told.Split('\n').Length.ShouldBe(6);
     }
 
     [Fact]
@@ -244,15 +267,25 @@ public sealed class MeasureOutputTests : IDisposable
         MeasureReport.Uncovered(Three).ShouldStartWith("No case expects: answer_permission, answer_question, back_to_yard, close_idle_chats, ");
         MeasureReport.Uncovered(Three).ShouldNotContain("close_chat,", customMessage: "it is called for");
         MeasureReport.Uncovered(Three).ShouldNotContain("stop_chat");
-        var all = new MeasureCase("a01-all", "All.", new Scenario(), new UserTurn("Go.", [.. BrainTools.Offered.Select((t, i) => i % 3 == 0 ? Calls(t) : i % 3 == 1 ? Last(t) : Either(NoCalls, Acted(t)))]));
+
+        var ways = new Func<string, Check>[] { t => Calls(t), t => Last(t), t => Either(NoCalls, Acted(t)) };
+        var all = new MeasureCase("a01-all", "All.", new Scenario(), new UserTurn("Go.", [.. BrainTools.Offered.Select((t, i) => ways[i % ways.Length](t))]));
         MeasureReport.Uncovered([all]).ShouldBe("Every tool is expected by a case.");
-        MeasureReport.Uncovered([all with { Turns = [new UserTurn("Go.", Never([.. BrainTools.Offered]))] }]).ShouldContain("stop_chat", customMessage: "a call that must not be is none that is expected");
+        MeasureReport.Uncovered([all with { Turns = [new UserTurn("Go.", Never([.. BrainTools.Offered]))] }])
+            .ShouldContain("stop_chat", customMessage: "a call that must not be is none that is expected");
     }
 
-    private async Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said) => await RavenMeasureRun.RunAsync(options, MeasureCases.All,
-        _ => setup => new ScriptedBrain(setup, play), "0123456789", Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName, Path.Combine(_folder, "home"), said.Add, TimeProvider.System, Ct);
+    private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said)
+    {
+        var temporary = Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName;
+        return RavenMeasureRun.RunAsync(options, MeasureCases.All,
+            _ => new MeasureRig(setup => new ScriptedBrain(setup, play), TimeProvider.System, temporary, Path.Combine(_folder, "home")), "0123456789", said.Add,
+            TimeProvider.System, Ct);
+    }
 
-    /// <summary>All of a run but Claude Code: it says what it is about to do, tells of each case as it ends, and has it all in a file, which the next one compares with.</summary>
+    /// <summary>
+    /// All of a run but Claude Code: it says what it is about to do, tells of each case as it ends, and has it all in a file, which the next one compares with.
+    /// </summary>
     [Fact]
     public async Task A_run_says_what_it_does_and_writes_down_what_came_of_it()
     {
@@ -265,7 +298,8 @@ public sealed class MeasureOutputTests : IDisposable
             turn.Say("It is stopped.");
         }, said);
 
-        said[0].ShouldBe($"About to run 2 turns with real brains: 2 cases, once each, 1 at a time, on {BrainSettings.DefaultModel}, effort default, commit 0123456789.");
+        said[0].ShouldBe("About to run 2 turns with real brains: 2 cases, once each, 1 at a time, "
+            + $"on {BrainSettings.DefaultModel}, effort default, commit 0123456789.");
         said[1].ShouldStartWith("  failed  a12-many-windows-brief, ");
         said[2].ShouldStartWith("  passed  e01-stop-at-once, ");
         said[3].ShouldBe("\n" + MeasureReport.Table(result));
@@ -289,7 +323,9 @@ public sealed class MeasureOutputTests : IDisposable
         return Task.CompletedTask;
     };
 
-    /// <summary>Claude Code is not signed in, say: no score is told as if one had been measured, and the exit code tells the script. What there is, is kept.</summary>
+    /// <summary>
+    /// Claude Code is not signed in, say: no score is told as if one had been measured, and the exit code tells the script. What there is, is kept.
+    /// </summary>
     [Fact]
     public async Task A_run_in_which_nothing_could_be_judged_fails()
     {
@@ -331,8 +367,8 @@ public sealed class MeasureOutputTests : IDisposable
     [Fact]
     public async Task The_real_brains_are_the_app_s()
     {
-        var paths = new AppPaths(_folder);
-        var setup = new BrainSetup(paths, BrainRole.Raven, BrainChat.Of(Guid.NewGuid(), new BrainSessionFile(Path.Combine(_folder, "sessions.json"))), new UnaskedTurns(), new AskedChats());
+        var chat = BrainChat.Of(Guid.NewGuid(), new BrainSessionFile(Path.Combine(_folder, "sessions.json")));
+        var setup = new BrainSetup(new AppPaths(_folder), BrainRole.Raven, chat, new UnaskedTurns(), new AskedChats());
 
         await using var brain = RavenMeasureRun.RealBrains(new BrainSettings())(setup);
 
@@ -348,7 +384,8 @@ public sealed class MeasureOutputTests : IDisposable
     {
         var environment = new Dictionary<string, string?>
         {
-            ["PATH"] = @"C:\bin", ["CLAUDECODE"] = "1", ["claude_code_session"] = "x", ["CLAUDE_CONFIG_DIR"] = @"C:\claude", ["CLAUDE_EFFORT"] = "max", ["ANTHROPIC_BASE_URL"] = "http://proxy",
+            ["PATH"] = @"C:\bin", ["CLAUDECODE"] = "1", ["claude_code_session"] = "x", ["CLAUDE_CONFIG_DIR"] = @"C:\claude", ["CLAUDE_EFFORT"] = "max",
+            ["ANTHROPIC_BASE_URL"] = "http://proxy",
         };
 
         RavenMeasureRun.OutsideClaudeCode(environment, name => name switch

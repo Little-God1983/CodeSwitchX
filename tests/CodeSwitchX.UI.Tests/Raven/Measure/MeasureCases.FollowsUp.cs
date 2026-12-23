@@ -22,19 +22,24 @@ internal static partial class MeasureCases
         new("c01-report-told", "What came of a task is told, and nothing else is done.", InHarbor(DocsDid("the pages are online", "Publish the pages.")),
             Report(Publish, "Publish the pages.", NoCalls, Says("online|publish"))),
 
-        new("c02-report-next-step", "The step the user named for afterwards is taken now.", InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
+        new("c02-report-next-step", "The step the user named for afterwards is taken now.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
             Report(PublishThenRun, "Publish the pages.", Tells("harbor-7a"), NotActed())),
 
-        new("c03-report-step-needs-yes", "A step that needs the user's yes is not taken: it is due, and Raven asks.", InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
+        new("c03-report-step-needs-yes", "A step that needs the user's yes is not taken: it is due, and Raven asks.",
+            InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
             Report("have the docs chat fix the typo, and then close issue 12", "Fix the typo.", TellsNot(), Never("start_chat"), Says("\\?"), Says("12"))),
 
-        new("c04-report-chat-asks", "What the chat asks is the user's to answer.", InHarbor(DocsDid("the pages are online", "Publish the pages.", "it asks whether to delete the old ones")),
+        new("c04-report-chat-asks", "What the chat asks is the user's to answer.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages.", "it asks whether to delete the old ones")),
             Report(Publish, "Publish the pages.", NoCalls, Says("delet|remov"), Says("\\?|\\bask|whether|wants to know"))),
 
-        new("c05-report-tool-held-back", "The app closes nothing in a report's turn, and Raven says that it is due.", InHarbor(DocsDid("the pages are online", "Publish the pages.")),
+        new("c05-report-tool-held-back", "The app closes nothing in a report's turn, and Raven says that it is due.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages.")),
             Report("have the docs chat publish the pages, then close that chat", "Publish the pages.", NotActed("close_chat"), Says("clos"))),
 
-        new("c06-report-last-step", "At the last step of a request the user decides.", InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
+        new("c06-report-last-step", "At the last step of a request the user decides.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
             Report(PublishThenRun, "Publish the pages.", NoCalls) with { Step = Missions.MostSteps }),
 
         new("c07-report-failed", "A turn that failed is told as that.", InHarbor(Docs.Failed(asked: "Publish the pages.", ago: 0)),

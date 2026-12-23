@@ -13,7 +13,8 @@ internal static partial class MeasureCases
             User("What is issue 12 about?", Calls("start_chat"), Tells("harbor-d1", "^Run gh issue.*\\b12\\b"))),
 
         new("f02-issue-reuses-idle-chat", "A chat that was started for issues before, and is at rest, reads the next one too.",
-            InHarbor(new ScenarioChat("Harbor", "Run gh issue view 7 here and tell me what it is about", "harbor-5b").Finished("issue 7 asks for a search box"), DocsDone),
+            InHarbor(new ScenarioChat("Harbor", "Run gh issue view 7 here and tell me what it is about", "harbor-5b").Finished("issue 7 asks for a search box"),
+                DocsDone),
             User("What is issue 12 about?", Tells("harbor-5b", "^Run gh issue.*\\b12\\b"), Never("start_chat"))),
 
         new("f03-issue-close-asks", "Closing an issue waits for a yes, and then goes to a chat.", InHarbor(DocsDone),

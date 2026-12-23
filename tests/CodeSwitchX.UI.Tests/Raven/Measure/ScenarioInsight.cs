@@ -19,9 +19,11 @@ internal sealed class ScenarioInsight(ScenarioYard yard, TimeProvider time) : IY
     public const int OldIssue = 12;
 
     public Task<IReadOnlyList<YardRepository>> RepositoriesAsync(Guid workspaceId, CancellationToken ct) => Task.FromResult<IReadOnlyList<YardRepository>>(
-        [.. yard.Windows.Where(w => w.Id == workspaceId).Select(w => new YardRepository(null, w.RootPath, IsRepository: true, "main", "clean", [], ActivityOf(w), Stable: null))]);
+        [.. yard.Windows.Where(w => w.Id == workspaceId)
+            .Select(w => new YardRepository(null, w.RootPath, IsRepository: true, "main", "clean", [], ActivityOf(w), Stable: null))]);
 
-    public Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct) => Task.FromResult<YardRepository?>(null);
+    public Task<YardRepository?> RepositoryOfAsync(string folder, IReadOnlyList<YardRepository> repositories, CancellationToken ct) =>
+        Task.FromResult<YardRepository?>(null);
 
     public Task<IReadOnlyList<RecentCommit>?> CommitsAsync(string path, int count, CancellationToken ct) => Task.FromResult<IReadOnlyList<RecentCommit>?>([.. new[]
     {
@@ -33,9 +35,11 @@ internal sealed class ScenarioInsight(ScenarioYard yard, TimeProvider time) : IY
     public Task<GitHubList?> OpenItemsAsync(RepoActivity repository, GitHubItemKind kind, CancellationToken ct) =>
         Task.FromResult<GitHubList?>(new GitHubList(kind == GitHubItemKind.Issue ? Issues : PullRequests));
 
-    public Task<PullRequestState?> PullRequestAsync(RepoActivity repository, int number, CancellationToken ct) => Task.FromResult(PullRequests.FirstOrDefault(p => p.Number == number) is { } found
-        ? new PullRequestState(number, found.Title, "open", IsDraft: false, "mergeable", Review: null, [new PullRequestCheck("build", CheckOutcome.Passed)], found.Branch, found.BaseBranch, found.UpdatedAt)
-        : null);
+    public Task<PullRequestState?> PullRequestAsync(RepoActivity repository, int number, CancellationToken ct) => Task.FromResult(
+        PullRequests.FirstOrDefault(p => p.Number == number) is { } found
+            ? new PullRequestState(number, found.Title, "open", IsDraft: false, "mergeable", Review: null, [new PullRequestCheck("build", CheckOutcome.Passed)],
+                found.Branch, found.BaseBranch, found.UpdatedAt)
+            : null);
 
     public Task<YardUsage> UsageAsync(CancellationToken ct) => Task.FromResult(new YardUsage(
         new PlanLimits(new PlanLimit(40, time.GetUtcNow().AddMinutes(161)), new PlanLimit(62, time.GetUtcNow().AddDays(3))), Ago(hours: 0.1),
@@ -47,12 +51,13 @@ internal sealed class ScenarioInsight(ScenarioYard yard, TimeProvider time) : IY
         Item(25, "Say which file is written"), Item(21, "The icons are blurred"), Item(OldIssue, "The export forgets the last page"),
     ];
 
-    private IReadOnlyList<GitHubItem> PullRequests => [Item(41, "Rewrite the upload pages") with { Branch = "feature/upload-pages", Author = "ada", BaseBranch = "main" }];
+    private IReadOnlyList<GitHubItem> PullRequests =>
+        [Item(41, "Rewrite the upload pages") with { Branch = "feature/upload-pages", Author = "ada", BaseBranch = "main" }];
 
     private GitHubItem Item(int number, string title) => new(number, title, $"https://github.com/example/example/issues/{number}", Ago(hours: 60 - number), []);
 
-    private RepoActivity ActivityOf(YardWorkspace window) => new(new GitHubRepo("example", window.Name.ToLowerInvariant()), "example", Issues.Count, PullRequests.Count,
-        [.. Issues.Take(RepoActivity.PreviewCount)], PullRequests, "main");
+    private RepoActivity ActivityOf(YardWorkspace window) => new(new GitHubRepo("example", window.Name.ToLowerInvariant()), "example", Issues.Count,
+        PullRequests.Count, [.. Issues.Take(RepoActivity.PreviewCount)], PullRequests, "main");
 
     private DateTimeOffset Ago(double hours) => time.GetUtcNow().AddHours(-hours);
 }

@@ -23,7 +23,9 @@ internal sealed class ScriptedBrain(BrainSetup setup, Func<ScriptedTurn, Task> p
     /// <summary>What it was asked with, in order, and whether as a report.</summary>
     public List<(string Text, bool IsReport)> Asked { get; } = [];
 
-    public bool IsDisposed { get; private set; }
+    public bool IsDisposed => _gone.IsCancellationRequested;
+
+    private readonly CancellationTokenSource _gone = new();
 
     public IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct) => TakeAsync(text, isReport: false, ct);
 
@@ -33,7 +35,7 @@ internal sealed class ScriptedBrain(BrainSetup setup, Func<ScriptedTurn, Task> p
     {
         Asked.Add((text, isReport));
         var events = Channel.CreateUnbounded<BrainEvent>();
-        var playing = PlayAsync(new ScriptedTurn(text, isReport, Asked.Count, events.Writer, ConnectAsync, ct), events.Writer);
+        var playing = PlayAsync(new ScriptedTurn(text, isReport, Asked.Count, events.Writer, ConnectAsync, ct, _gone.Token), events.Writer);
         yield return new BrainQuestionSent();
         await foreach (var e in events.Reader.ReadAllAsync(CancellationToken.None))
         {
@@ -47,9 +49,9 @@ internal sealed class ScriptedBrain(BrainSetup setup, Func<ScriptedTurn, Task> p
     {
         await Task.Yield();
         var (begin, end) = turn.IsReport ? ((Action<string>)setup.Asked.BeginReport, (Action<string>)setup.Asked.EndReport) : (setup.Asked.Begin, setup.Asked.End);
-        begin(_chat);
         try
         {
+            begin(_chat);
             await play(turn);
             events.Complete();
         }
@@ -84,17 +86,15 @@ internal sealed class ScriptedBrain(BrainSetup setup, Func<ScriptedTurn, Task> p
     {
     }
 
-    public ValueTask DisposeAsync()
-    {
-        IsDisposed = true;
-        return ValueTask.CompletedTask;
-    }
+    public async ValueTask DisposeAsync() => await _gone.CancelAsync();
 }
 
 /// <summary>A turn of a <see cref="ScriptedBrain"/>, as the test plays it.</summary>
 /// <param name="Number">Which turn of the brain's it is, from 1.</param>
 /// <param name="GivenUp">Cancelled when nobody waits for the turn any more.</param>
-internal sealed record ScriptedTurn(string Text, bool IsReport, int Number, ChannelWriter<BrainEvent> Events, Func<CancellationToken, Task<McpClient>> ConnectAsync, CancellationToken GivenUp)
+/// <param name="LetGo">Cancelled when the brain is disposed: its process is killed then, whatever it is at.</param>
+internal sealed record ScriptedTurn(string Text, bool IsReport, int Number, ChannelWriter<BrainEvent> Events,
+    Func<CancellationToken, Task<McpClient>> ConnectAsync, CancellationToken GivenUp, CancellationToken LetGo)
 {
     private int _calls;
 

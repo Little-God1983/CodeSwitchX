@@ -18,7 +18,8 @@ internal static partial class MeasureCases
     private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "lighthouse-4e");
 
     /// <summary>Its turn is over, and it asks for the user's word at the end of it: it has no card, so that word goes to it as a message.</summary>
-    private static readonly ScenarioChat DocsAsks = Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload");
+    private static readonly ScenarioChat DocsAsks =
+        Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload");
 
     private static readonly ScenarioChat LampDone = Lamp.Finished("the timer counts down", asked: "Add a timer for the lamp");
 

@@ -10,7 +10,9 @@ using ModelContextProtocol;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
-/// <summary>#502: the made-up Yard of a case, as the tools and the briefing read it, and what is done to it. Asked through the app's own tools where those word it.</summary>
+/// <summary>
+/// #502: the made-up Yard of a case, as the tools and the briefing read it, and what is done to it. Asked through the app's own tools where those word it.
+/// </summary>
 public sealed class ScenarioYardTests : IDisposable
 {
     private static readonly ScenarioChat Docs = new("Harbor", "Docs pass", "harbor-3c");
@@ -53,7 +55,11 @@ public sealed class ScenarioYardTests : IDisposable
     {
         var (yard, _) = Bring(new Scenario
         {
-            Chats = [Docs.Working(12), Lamp.Finished("the timer counts down", ago: 75), new ScenarioChat("Harbor", "Importer", null).Failed(), Lamp with { Title = "Old lamp" }, Lamp with { Title = "Asks" }],
+            Chats =
+            [
+                Docs.Working(12), Lamp.Finished("the timer counts down", ago: 75), new ScenarioChat("Harbor", "Importer", null).Failed(),
+                Lamp with { Title = "Old lamp" }, Lamp with { Title = "Asks" },
+            ],
         });
 
         (await yard.WorkspacesAsync(Ct)).Select(w => (w.Number, w.Name)).ShouldBe([(1, "Lighthouse"), (2, "Harbor"), (3, "Quay")]);
@@ -74,15 +80,16 @@ public sealed class ScenarioYardTests : IDisposable
         {
             Chats =
             [
-                Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages"), Lamp.Failed("the lamp stayed dark", "Light the lamp", ago: 90),
-                new ScenarioChat("Quay", "Crane log", "quay-1f").Working(8),
+                Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages"),
+                Lamp.Failed("the lamp stayed dark", "Light the lamp", ago: 90), new ScenarioChat("Quay", "Crane log", "quay-1f").Working(8),
             ],
         });
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForYard(windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.EveryWindow
             + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}) failed 1 hour ago, it was asked: \"Light the lamp\": the lamp stayed dark."
-            + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}) finished 20 minutes ago, it was asked: \"Rewrite the pages\": the pages are rewritten; it asks whether to publish them."
+            + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}) finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
+            + "the pages are rewritten; it asks whether to publish them."
             + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}) is working, for 8m.]\n");
     }
 
@@ -124,7 +131,8 @@ public sealed class ScenarioYardTests : IDisposable
     {
         var (yard, actions) = Bring(new Scenario { Chats = [Docs] });
 
-        (await Should.ThrowAsync<McpException>(ToolsOver(yard, actions).StartChat("harbor", model: "Oboe", cancellationToken: Ct))).Message.ShouldContain("'Oboe' is no model Raven knows");
+        (await Should.ThrowAsync<McpException>(ToolsOver(yard, actions).StartChat("harbor", model: "Oboe", cancellationToken: Ct))).Message
+            .ShouldContain("'Oboe' is no model Raven knows");
 
         yard.Chats.Count.ShouldBe(1);
         Acts.ShouldBeEmpty();
@@ -153,6 +161,17 @@ public sealed class ScenarioYardTests : IDisposable
         yard.Entries.ShouldBeEmpty();
         yard.EveryId.ShouldContain(Docs.Id);
         Acts.ShouldBe(["close_chat: Docs pass"]);
+    }
+
+    /// <summary>What a chat that is gone asks, nobody can answer: a later question is asked without it.</summary>
+    [Fact]
+    public async Task The_card_of_a_closed_chat_goes_with_it()
+    {
+        var (yard, actions) = Bring(new Scenario { Chats = [Docs.Asks("Which format?", "Markdown", "HTML"), Lamp.WantsToRun("git push")] });
+
+        await ToolsOver(yard, actions).CloseChat(Docs.Id, anyway: true, cancellationToken: Ct);
+
+        _asks.Open().ShouldHaveSingleItem().SessionId.ShouldBe(Lamp.Id);
     }
 
     [Fact]
@@ -216,8 +235,10 @@ public sealed class ScenarioYardTests : IDisposable
         (await tools.MuteChat("1", cancellationToken: Ct)).ShouldStartWith("Chat 1, Lighthouse, is muted:");
         (await tools.NextQuestion(Ct)).ShouldBe("No questions are waiting.");
 
-        Acts.ShouldBe(["compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass", "back_to_yard", "set_window: Minimize",
-            "switch_chat: 2", "mute_chat: 1, muted", "next_question"]);
+        Acts.ShouldBe([
+            "compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass", "back_to_yard",
+            "set_window: Minimize", "switch_chat: 2", "mute_chat: 1, muted", "next_question",
+        ]);
     }
 
     [Fact]
@@ -229,16 +250,19 @@ public sealed class ScenarioYardTests : IDisposable
             Chats =
             [
                 Lamp.Finished("the timer counts down").AsNews(), Docs.Finished("the pages are rewritten", "it asks whether to publish them").AsNews(),
-                new ScenarioChat("Quay", "Crane log", "quay-1f").Asks("Which crane?", "The old one"), new ScenarioChat("Quay", "Tide table", "quay-2a").Finished("the table is in"),
+                new ScenarioChat("Quay", "Crane log", "quay-1f").Asks("Which crane?", "The old one"),
+                new ScenarioChat("Quay", "Tide table", "quay-2a").Finished("the table is in"),
             ],
         });
         var tools = ToolsOver(yard, actions);
 
         (await tools.WhatsNew(cancellationToken: Ct)).ShouldBe(
-            $"New in chat 2, Harbor (the chat the user is in):\n- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): finished: the pages are rewritten; it asks whether to publish them\n"
+            "New in chat 2, Harbor (the chat the user is in):\n"
+            + $"- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): finished: the pages are rewritten; it asks whether to publish them\n"
             + $"New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down\n"
             + "Waiting for the user (\"next question\" goes through them, oldest first):\n- chat 3: Quay, chat \"Crane log\" asks a question");
-        (await tools.WhatsNew("1", Ct)).ShouldBe($"New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down");
+        (await tools.WhatsNew("1", Ct)).ShouldBe(
+            $"New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down");
         (await tools.NextQuestion(Ct)).ShouldBe("Chat 3, Quay. Its question is read out next.");
         Acts.ShouldBe(["whats_new", "whats_new: 1", "next_question"]);
     }
@@ -257,7 +281,10 @@ public sealed class ScenarioYardTests : IDisposable
         var (yard, actions) = Bring(new Scenario
         {
             Chats = [Docs],
-            Answers = new Dictionary<string, string> { ["summarize_chat"] = "It rewrote the pages.", ["summarize_last_session"] = "Yesterday the pages were rewritten.", ["open_workspace"] = "Open." },
+            Answers = new Dictionary<string, string>
+            {
+                ["summarize_chat"] = "It rewrote the pages.", ["summarize_last_session"] = "Yesterday the pages were rewritten.", ["open_workspace"] = "Open.",
+            },
         });
         var tools = ToolsOver(yard, actions);
 
@@ -325,7 +352,8 @@ public sealed class ScenarioYardTests : IDisposable
     [Theory]
     [InlineData("open mic", "loud", "open mic is one of on, off, not 'loud'. Nothing was changed.")]
     [InlineData("the moon", "off", "There is no setting 'the moon'. list_settings lists them.")]
-    [InlineData("hooks", "off", "hooks is not changed by voice: installing or removing them changes Claude Code's own settings file, so the user does it on the page. Settings is open at Claude Code.")]
+    [InlineData("hooks", "off", "hooks is not changed by voice: installing or removing them changes Claude Code's own settings file, so the user does it on the page. "
+        + "Settings is open at Claude Code.")]
     public async Task A_setting_that_cannot_be_changed_so_says_why(string name, string value, string why)
     {
         (await Should.ThrowAsync<YardActionException>(() => new ScenarioSettings(_acts).SetAsync(name, value, Ct))).Message.ShouldBe(why);

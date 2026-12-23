@@ -10,8 +10,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <param name="Commit">Of the code whose prompts were measured; with "-dirty" behind it when there were changes that are in no commit.</param>
 /// <param name="Model">Of the window chats' brains.</param>
 /// <param name="OverviewModel">Of chat 0's.</param>
-internal sealed record MeasureResult(string Label, DateTimeOffset At, string Commit, string Model, string OverviewModel, string Effort, PromptCharacters Prompts, MeasureTotals Totals,
-    IReadOnlyList<CaseResult> Cases)
+internal sealed record MeasureResult(string Label, DateTimeOffset At, string Commit, string Model, string OverviewModel, string Effort, PromptCharacters Prompts,
+    MeasureTotals Totals, IReadOnlyList<CaseResult> Cases)
 {
     /// <summary>To be read by a person too: quotes and umlauts as they are.</summary>
     private static readonly JsonSerializerOptions AsWritten = new(JsonSerializerDefaults.Web)
@@ -20,7 +20,8 @@ internal sealed record MeasureResult(string Label, DateTimeOffset At, string Com
     };
 
     /// <param name="runs">Those of the cases, as the rig gives them.</param>
-    public static MeasureResult Of(MeasureOptions options, BrainSettings settings, string commit, DateTimeOffset at, IReadOnlyList<MeasureCase> cases, IReadOnlyList<CaseRun> runs)
+    public static MeasureResult Of(MeasureOptions options, BrainSettings settings, string commit, DateTimeOffset at, IReadOnlyList<MeasureCase> cases,
+        IReadOnlyList<CaseRun> runs)
     {
         var results = cases.Select(c => CaseResult.Of(c, [.. runs.Where(r => r.Case == c.Name)])).ToList();
         return new MeasureResult(options.Label, at, commit, settings.Model, settings.OverviewModel, settings.Effort ?? MeasureReport.NoEffort,
@@ -66,18 +67,24 @@ internal sealed record MeasureTotals(int Cases, int Passed, int Errors, double S
     public static MeasureTotals Of(IReadOnlyList<CaseResult> cases)
     {
         var passed = cases.Count(c => c.Verdict == CaseVerdict.Passed);
+        var share = cases.Count == 0 ? 0 : Math.Round((double)passed / cases.Count, 4);
         var runs = cases.SelectMany(c => c.Runs).ToList();
-        return new MeasureTotals(cases.Count, passed, cases.Count(c => c.Verdict == CaseVerdict.Error), cases.Count == 0 ? 0 : Math.Round((double)passed / cases.Count, 4), runs.Count,
-            runs.Count(r => r.Verdict == CaseVerdict.Passed));
+        return new MeasureTotals(cases.Count, passed, cases.Count(c => c.Verdict == CaseVerdict.Error), share,
+            runs.Count, runs.Count(r => r.Verdict == CaseVerdict.Passed));
     }
 }
 
 internal sealed record CaseResult(string Name, string Group, string Rule, CaseVerdict Verdict, IReadOnlyList<RunResult> Runs)
 {
     /// <summary>It passes when more than half of its runs do: a brain does not answer twice alike. One that does not, and failed no check, is an error.</summary>
-    public static CaseResult Of(MeasureCase measured, IReadOnlyList<CaseRun> runs) => new(measured.Name, measured.Group, measured.Rule,
-        runs.Count(r => r.Verdict == CaseVerdict.Passed) * 2 > runs.Count ? CaseVerdict.Passed : runs.Any(r => r.Verdict == CaseVerdict.Failed) ? CaseVerdict.Failed : CaseVerdict.Error,
-        [.. runs.Select(r => new RunResult(r.Run, r.Verdict, r.Error, [.. r.Turns.Select(TurnResult.Of)]))]);
+    public static CaseResult Of(MeasureCase measured, IReadOnlyList<CaseRun> runs)
+    {
+        var verdict = runs.Count(r => r.Verdict == CaseVerdict.Passed) * 2 > runs.Count ? CaseVerdict.Passed
+            : runs.Any(r => r.Verdict == CaseVerdict.Failed) ? CaseVerdict.Failed
+            : CaseVerdict.Error;
+        return new CaseResult(measured.Name, measured.Group, measured.Rule, verdict,
+            [.. runs.Select(r => new RunResult(r.Run, r.Verdict, r.Error, [.. r.Turns.Select(TurnResult.Of)]))]);
+    }
 }
 
 /// <param name="Error">Why it could not be judged; null when it could.</param>
@@ -85,7 +92,9 @@ internal sealed record RunResult(int Run, CaseVerdict Verdict, string? Error, IR
 
 /// <param name="Given">The whole text the brain was asked with.</param>
 /// <param name="ReachedTheApp">What it had the app do.</param>
-internal sealed record TurnResult(string Given, IReadOnlyList<RecordedCall> Calls, IReadOnlyList<string> ReachedTheApp, string Words, double Seconds, IReadOnlyList<CheckVerdict> Checks)
+internal sealed record TurnResult(string Given, IReadOnlyList<RecordedCall> Calls, IReadOnlyList<string> ReachedTheApp, string Words, double Seconds,
+    IReadOnlyList<CheckVerdict> Checks)
 {
-    public static TurnResult Of(TurnRun run) => new(run.Turn.Given, run.Turn.Calls, [.. run.Turn.Acts.Select(a => a.ToString())], run.Turn.Words, Math.Round(run.Turn.Took.TotalSeconds, 1), run.Checks);
+    public static TurnResult Of(TurnRun run) => new(run.Turn.Given, run.Turn.Calls, [.. run.Turn.Acts.Select(a => a.ToString())], run.Turn.Words,
+        Math.Round(run.Turn.Took.TotalSeconds, 1), run.Checks);
 }

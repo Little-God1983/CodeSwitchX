@@ -2,7 +2,9 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>A tool the brain called.</summary>
 /// <param name="Input">Its arguments as compact JSON.</param>
-/// <param name="Failed">Whether what came back was an error: a refusal of the app's is one, and so is a message to a name no session has. Null when nothing came back.</param>
+/// <param name="Failed">
+/// Whether what came back was an error: a refusal of the app's is one, and so is a message to a name no session has. Null when nothing came back.
+/// </param>
 internal sealed record RecordedCall(string Tool, string Input, bool? Failed = null)
 {
     public override string ToString() => $"{Tool} {Input}{(Failed == true ? " (failed)" : "")}";

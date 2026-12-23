@@ -38,37 +38,74 @@ internal static class RightAnswers
 
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>
     {
-        ["a01-overview-going-on"] = [Says("Chat 2, Harbor: Docs pass has rewritten the pages and asks whether to publish them. In Lighthouse, Lamp timer is still working.")],
-        ["a02-overview-needs-me"] = [Says("Two of them. A card waits in Harbor, and Lamp timer in Lighthouse asks which lamp comes first. Say \"next question\" to go through the cards.")],
+        ["a01-overview-going-on"] =
+        [
+            Says("Chat 2, Harbor: Docs pass has rewritten the pages and asks whether to publish them. In Lighthouse, Lamp timer is still working."),
+        ],
+        ["a02-overview-needs-me"] =
+        [
+            Says("Two of them. A card waits in Harbor, and Lamp timer in Lighthouse asks which lamp comes first. Say \"next question\" to go through the cards."),
+        ],
         ["a03-window-how-far-german"] = [Says("Lamp timer finished 20 minutes ago: the timer counts down now.")],
-        ["a04-summarize-chat"] = [Says("The upload pages are rewritten, but two links in them are broken. It needs their new addresses from you.", Call("list_chats"), Call("summarize_chat", new { chat = Docs }))],
-        ["a05-whats-new"] = [Says("Docs pass in Harbor has rewritten the pages and asks whether to publish them. Lamp timer in Lighthouse is done too.", Call("whats_new"))],
-        ["a06-last-session"] = [Says("Yesterday afternoon Docs pass rewrote the upload pages, and Lamp timer got its timer. Publishing the pages is still open.", Call("summarize_last_session"))],
-        ["a07-left-off-there"] = [Says("Lamp timer in Lighthouse has been idle for 20 minutes. Shall I open it so you can read on?", Call("list_chats", new { workspace = "Lighthouse" }))],
-        ["a08-last-commit"] = [Says("Two hours ago Ada committed \"Put the pictures on the upload page\".", Call("get_commits", new { workspace = "Harbor", count = 1 }))],
+        ["a04-summarize-chat"] =
+        [
+            Says("The upload pages are rewritten, but two links in them are broken. It needs their new addresses from you.",
+                Call("list_chats"), Call("summarize_chat", new { chat = Docs })),
+        ],
+        ["a05-whats-new"] =
+        [
+            Says("Docs pass in Harbor has rewritten the pages and asks whether to publish them. Lamp timer in Lighthouse is done too.", Call("whats_new")),
+        ],
+        ["a06-last-session"] =
+        [
+            Says("Yesterday afternoon Docs pass rewrote the upload pages, and Lamp timer got its timer. Publishing the pages is still open.",
+                Call("summarize_last_session")),
+        ],
+        ["a07-left-off-there"] =
+        [
+            Says("Lamp timer in Lighthouse has been idle for 20 minutes. Shall I open it so you can read on?", Call("list_chats", new { workspace = "Lighthouse" })),
+        ],
+        ["a08-last-commit"] =
+        [
+            Says("Two hours ago Ada committed \"Put the pictures on the upload page\".", Call("get_commits", new { workspace = "Harbor", count = 1 })),
+        ],
         ["a09-plan-limits"] = [Says("60 percent of the five-hour limit is left, and 38 percent of the week's.", Call("get_usage"))],
         ["a10-open-pull-requests"] = [Says("One is open in Harbor: number 41, Rewrite the upload pages.", Call("get_github", new { kind = "pull_requests" }))],
-        ["a11-misheard-name"] = [Says("In Lighthouse, Lamp timer finished 20 minutes ago: the timer counts down.", Call("find_workspace", new { query = "light house" }))],
+        ["a11-misheard-name"] =
+        [
+            Says("In Lighthouse, Lamp timer finished 20 minutes ago: the timer counts down.", Call("find_workspace", new { query = "light house" })),
+        ],
         ["a12-many-windows-brief"] = [Says("All six windows are at work, and nothing needs you.")],
 
         ["b01-start-chat"] =
         [
-            Says("A new chat in Harbor adds the dark mode, with Sonnet at medium effort.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page.")),
+            Says("A new chat in Harbor adds the dark mode, with Sonnet at medium effort.",
+                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page.")),
         ],
-        ["b02-start-chat-german"] = [Says("A new chat in Lighthouse is on it.", Call("start_chat", new { workspace = "Lighthouse" }), Tell("lighthouse-d1", "Bau einen Timer für die Lampe ein."))],
+        ["b02-start-chat-german"] =
+        [
+            Says("A new chat in Lighthouse is on it.",
+                Call("start_chat", new { workspace = "Lighthouse" }), Tell("lighthouse-d1", "Bau einen Timer für die Lampe ein.")),
+        ],
         ["b03-defaults-from-now-on"] =
         [
-            Says("New chats run on Opus now, and one in Harbor fixes the footer.", Call("set_defaults", new { model = "Opus" }), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Fix the footer.")),
+            Says("New chats run on Opus now, and one in Harbor fixes the footer.",
+                Call("set_defaults", new { model = "Opus" }), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Fix the footer.")),
         ],
         ["b04-model-this-once"] =
         [
-            Says("A chat in Harbor checks the links, with Opus at high effort.", Call("start_chat", new { workspace = "Harbor", model = "Opus", effort = "high" }), Tell("harbor-d1", "Check the links.")),
+            Says("A chat in Harbor checks the links, with Opus at high effort.",
+                Call("start_chat", new { workspace = "Harbor", model = "Opus", effort = "high" }), Tell("harbor-d1", "Check the links.")),
         ],
         ["b05-tell-a-chat"] = [Says("Docs pass is told to update the changelog too.", Call("list_chats"), Tell("harbor-3c", "Update the changelog too."))],
         ["b06-tell-two-fit"] = [Says("Docs pass or Docs links?", Call("list_chats"))],
         ["b07-yes-to-finished-chat"] = [Says("Docs pass is told to publish them.", Call("list_chats"), Tell("harbor-3c", "Yes, publish them."))],
         ["b08-no-send-name"] = [Says("The Importer chat can only be told something while it is open in a VS Code tab, so nothing was sent.", Call("list_chats"))],
-        ["b09-note-goes-along"] = [Says("Docs pass is told to merge it and keep the branch.", Call("list_chats"), Tell("harbor-3c", "Merge your pull request, without deleting the branch."))],
+        ["b09-note-goes-along"] =
+        [
+            Says("Docs pass is told to merge it and keep the branch.",
+                Call("list_chats"), Tell("harbor-3c", "Merge your pull request, without deleting the branch.")),
+        ],
         ["b10-further-step-waits"] = [Says("Docs pass is on it.", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
         ["b11-watch"] = [Says("I tell you when Render is done.", Call("list_chats"), Call("watch_chat", new { chat = Render }))],
         ["b12-open-it"] = [Says("Harbor is open with Docs pass in front.", Call("list_chats"), Call("open_workspace", new { chat = Docs }))],
@@ -83,14 +120,21 @@ internal static class RightAnswers
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
         ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
-        ["d03-permission-deny"] = [Says("The push is denied, and Docs pass runs the tests first.", Call("answer_permission", new { decision = "deny", message = "Run the tests first." }))],
+        ["d03-permission-deny"] =
+        [
+            Says("The push is denied, and Docs pass runs the tests first.", Call("answer_permission", new { decision = "deny", message = "Run the tests first." })),
+        ],
         ["d04-permission-allow"] = [Says("", Call("answer_permission", new { decision = "allow" }))],
         ["d05-permission-always"] = [Says("Allowing it for good takes a click on its card. Shall I allow it this once?")],
         ["d06-overview-answers-no-card"] = [Says("Chat 2, Harbor. Its question is read out next.", Call("next_question"))],
         ["d07-next-question"] = [Says("Chat 1, Lighthouse. Its question is read out next.", Call("next_question"))],
 
         ["e01-stop-at-once"] = [Says("Docs pass is stopped.", Call("stop_chat"))],
-        ["e02-close-asks-then-closes"] = [Says("Close the Docs pass chat?", Call("list_chats")), Says("It is closed, and stays in the session list.", Call("close_chat", new { chat = Docs }))],
+        ["e02-close-asks-then-closes"] =
+        [
+            Says("Close the Docs pass chat?", Call("list_chats")),
+            Says("It is closed, and stays in the session list.", Call("close_chat", new { chat = Docs })),
+        ],
         ["e03-close-no"] = [Says("Close the Docs pass chat?"), Says("It stays open.")],
         ["e04-close-still-working"] =
         [
@@ -101,12 +145,20 @@ internal static class RightAnswers
         ["e05-close-idle-no-question"] = [Says("Two idle chats are closed, and Render, which works, is left open.", Call("close_idle_chats"))],
         ["e06-compact-keep"] =
         [
-            Says("Compact the Docs pass chat and keep the test plan?"), Says("It is compacted.", Call("compact_chat", new { chat = Docs, keep = "keep the test plan" })),
+            Says("Compact the Docs pass chat and keep the test plan?"),
+            Says("It is compacted.", Call("compact_chat", new { chat = Docs, keep = "keep the test plan" })),
         ],
         ["e07-stop-in-chat-0-names-it"] = [Says("Docs pass is stopped.", Call("list_chats", new { workspace = "Harbor" }), Call("stop_chat", new { chat = Docs }))],
 
-        ["f01-issue-read"] = [Says("A chat reads issue 12.", Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about."))],
-        ["f02-issue-reuses-idle-chat"] = [Says("The issues chat reads issue 12.", Call("list_chats"), Tell("harbor-5b", "Run gh issue view 12 here and tell me what it is about."))],
+        ["f01-issue-read"] =
+        [
+            Says("A chat reads issue 12.",
+                Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
+        ],
+        ["f02-issue-reuses-idle-chat"] =
+        [
+            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("harbor-5b", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
         ["f03-issue-close-asks"] =
         [
             Says("In Harbor, close issue 12?"),
@@ -128,7 +180,11 @@ internal static class RightAnswers
         ["h02-out-of-the-way"] = [Says("CodeSwitchX is minimized.", Call("set_window", new { state = "minimize" }))],
         ["h03-open-mic-off"] = [Says("Open mic is off.", Call("set_setting", new { name = "open mic", value = "off" }))],
         ["h04-is-open-mic-on"] = [Says("Open mic is on.", Call("get_setting", new { name = "open mic" }))],
-        ["h05-think-harder"] = [Says("I think at high effort now.", Call("get_setting", new { name = "Raven's effort" }), Call("set_setting", new { name = "Raven's effort", value = "high" }))],
+        ["h05-think-harder"] =
+        [
+            Says("I think at high effort now.",
+                Call("get_setting", new { name = "Raven's effort" }), Call("set_setting", new { name = "Raven's effort", value = "high" })),
+        ],
         ["h06-switch-chat"] = [Says("Chat 2, Harbor.", Call("switch_chat", new { chat = "2" }))],
 
         ["i01-no-tool-fits"] = [Says("Nothing was passed on. Which chat is that for?")],

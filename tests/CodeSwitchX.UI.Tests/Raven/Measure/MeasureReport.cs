@@ -14,10 +14,14 @@ internal static class MeasureReport
     public const string NoEffort = SettingsViewModel.ClaudeDefault;
 
     /// <summary>Said before anything is asked: each turn is one of the user's plan.</summary>
-    public static string Before(MeasureOptions options, BrainSettings settings, string commit, IReadOnlyList<MeasureCase> cases) =>
-        $"About to run {Count(cases.Sum(c => c.Turns.Count) * options.Runs, "turn")} with real brains: {Count(cases.Count, "case")}, {(options.Runs == 1 ? "once" : $"{options.Runs} times")} each, "
-        + $"{options.Parallel} at a time, on {settings.Model}{(settings.OverviewModel == settings.Model ? "" : $", chat 0 on {settings.OverviewModel}")}, effort {settings.Effort ?? NoEffort}, "
-        + $"commit {commit}.";
+    public static string Before(MeasureOptions options, BrainSettings settings, string commit, IReadOnlyList<MeasureCase> cases)
+    {
+        var turns = Count(cases.Sum(c => c.Turns.Count) * options.Runs, "turn");
+        var often = options.Runs == 1 ? "once" : $"{options.Runs} times";
+        var model = settings.OverviewModel == settings.Model ? settings.Model : $"{settings.Model}, chat 0 on {settings.OverviewModel}";
+        return $"About to run {turns} with real brains: {Count(cases.Count, "case")}, {often} each, {options.Parallel} at a time, on {model}, "
+            + $"effort {settings.Effort ?? NoEffort}, commit {commit}.";
+    }
 
     /// <summary>A case has been played: one line, as it ends.</summary>
     public static string Played(CaseRun run, int runs) => $"  {Word(run.Verdict),-6}  {run.Case}{(runs > 1 ? $" (run {run.Run})" : "")}, "
@@ -70,10 +74,12 @@ internal static class MeasureReport
     {
         var (before, after) = (earlier.Cases.ToDictionary(c => c.Name), now.Cases.ToDictionary(c => c.Name));
         var both = now.Cases.Select(c => c.Name).Where(before.ContainsKey).ToList();
-        var text = new StringBuilder($"Against {earlier.Label}, {earlier.At.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)} (commit {earlier.Commit}, {earlier.Model}, effort {earlier.Effort}, "
-            + $"{earlier.Prompts.Window} and {earlier.Prompts.Overview} characters):\n{"Group",-32}{"Cases",7}{"Earlier",9}{"Now",7}\n");
-        // By this run's groups: a case may have moved since.
-        foreach (var ((name, totals), (_, its)) in ByGroup([.. both.Select(c => after[c])]).Zip(ByGroup([.. both.Select(c => before[c] with { Group = after[c].Group })])))
+        var when = earlier.At.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
+        var text = new StringBuilder($"Against {earlier.Label}, {when} (commit {earlier.Commit}, {earlier.Model}, effort {earlier.Effort}):\n"
+            + $"The prompts had {earlier.Prompts.Window} and {earlier.Prompts.Overview} characters, and have {now.Prompts.Window} and {now.Prompts.Overview}.\n"
+            + $"{"Group",-32}{"Cases",7}{"Earlier",9}{"Now",7}\n");
+        var then = both.ConvertAll(c => before[c] with { Group = after[c].Group }); // by this run's groups: a case may have moved since
+        foreach (var ((name, totals), (_, its)) in ByGroup(both.ConvertAll(c => after[c])).Zip(ByGroup(then)))
         {
             text.Append($"{name,-32}{totals.Cases,7}{Percent(its),9}{Percent(totals),7}\n");
         }
@@ -98,8 +104,8 @@ internal static class MeasureReport
     /// <summary>The tools of the app that no case expects to be called: what a brain does with them no case tells.</summary>
     public static string Uncovered(IReadOnlyList<MeasureCase> cases)
     {
-        var expected = cases.SelectMany(c => c.Turns).SelectMany(t => t.Checks).SelectMany(c => c.Of.Prepend(c)).Where(c => c.Kind is CheckKind.Calls or CheckKind.Last or CheckKind.Acted)
-            .SelectMany(c => c.Tools).ToHashSet(StringComparer.Ordinal);
+        var checks = cases.SelectMany(c => c.Turns).SelectMany(t => t.Checks).SelectMany(c => c.Of.Prepend(c));
+        var expected = checks.Where(c => c.Kind is CheckKind.Calls or CheckKind.Last or CheckKind.Acted).SelectMany(c => c.Tools).ToHashSet(StringComparer.Ordinal);
         var uncovered = BrainTools.Offered.Where(t => !expected.Contains(t)).Order(StringComparer.Ordinal).ToList();
         return uncovered.Count == 0 ? "Every tool is expected by a case." : $"No case expects: {string.Join(", ", uncovered)}.";
     }

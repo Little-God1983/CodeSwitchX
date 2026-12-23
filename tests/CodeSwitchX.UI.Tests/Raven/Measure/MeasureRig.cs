@@ -40,7 +40,7 @@ internal sealed class MeasureRig
     internal static readonly TimeSpan TurnLimit = TimeSpan.FromSeconds(120);
 
     /// <summary>How long a turn that is given up has to end, once its brain is gone.</summary>
-    private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(10);
 
     private readonly Func<BrainSetup, IConductorBrain> _brains;
     private readonly TimeProvider _time;
@@ -120,19 +120,20 @@ internal sealed class MeasureRig
         using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Through the door the app takes for each: in a report's turn few of the tools act (#489).
         var taking = listener.ListenAsync(turn is ReportTurn ? brain.ReportAsync(given, over.Token) : brain.AskAsync(given, over.Token));
-        if (await Task.WhenAny(taking, Task.Delay(TurnLimit, _time, over.Token)) != taking)
+        var inTime = await Task.WhenAny(taking, Task.Delay(TurnLimit, _time, over.Token)) == taking;
+        ct.ThrowIfCancellationRequested(); // broken off: whatever the brain makes of that, it is no answer to judge
+        if (inTime)
         {
-            ct.ThrowIfCancellationRequested();
+            await taking;
+            await over.CancelAsync(); // the limit is not waited for any more
+        }
+        else
+        {
             listener.GiveUp($"The turn took longer than {TurnLimit.TotalSeconds:0} seconds.");
             await over.CancelAsync();
             await brain.DisposeAsync(); // its process with it, which may not listen any more
             await Task.WhenAny(taking, Task.Delay(EndLimit, _time, CancellationToken.None));
             _ = taking.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // told already
-        }
-        else
-        {
-            await taking;
-            await over.CancelAsync(); // the limit is not waited for any more
         }
 
         return listener.Heard(given, [.. stage.Acts.Skip(before)], _time.GetElapsedTime(began));

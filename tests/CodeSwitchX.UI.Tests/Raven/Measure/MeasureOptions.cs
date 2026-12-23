@@ -15,7 +15,8 @@ internal sealed record MeasureOptions
     private const string Prefix = "RAVEN_MEASURE_";
 
     /// <summary>The names of the variables; blank or not there, each is its default.</summary>
-    public static readonly IReadOnlyList<string> Variables = [.. new[] { "CASES", "RUNS", "PARALLEL", "MODEL", "EFFORT", "LABEL", "COMPARE", "OUT" }.Select(v => Prefix + v)];
+    public static readonly IReadOnlyList<string> Variables =
+        [.. new[] { "CASES", "RUNS", "PARALLEL", "MODEL", "EFFORT", "LABEL", "COMPARE", "OUT" }.Select(v => Prefix + v)];
 
     /// <summary>Wildcards for the names of the cases: "a01*", "c*".</summary>
     public IReadOnlyList<string> Cases { get; init; } = ["*"];

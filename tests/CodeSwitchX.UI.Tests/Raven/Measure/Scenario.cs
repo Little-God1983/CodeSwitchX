@@ -23,7 +23,10 @@ internal sealed record Scenario
     /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
     public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
 
-    /// <summary>What comes back from a tool, by its name, in place of what the app would answer there.</summary>
+    /// <summary>
+    /// What comes back from a tool, by its name, in place of what the app would answer there; from one that sums up, the summary the app would put its words
+    /// around.
+    /// </summary>
     public IReadOnlyDictionary<string, string> Answers { get; init; } = new Dictionary<string, string>();
 }
 
@@ -63,8 +66,10 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <summary>It begins a turn as it is first to be closed, so that is refused once.</summary>
     public bool WorksAsItIsClosed { get; init; }
 
-    /// <summary>Its id, in the shape of a session's, and the same in every run.</summary>
-    public string Id => new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"{Window}/{Title}"))).ToString("D");
+    public string Id => IdOf($"{Window}/{Title}");
+
+    /// <summary>An id in the shape of a session's, and the same in every run.</summary>
+    internal static string IdOf(string chat) => new Guid(MD5.HashData(Encoding.UTF8.GetBytes(chat))).ToString("D");
 
     /// <param name="asks">What it asks of the user, as the ledger words it: "it asks whether to publish them".</param>
     /// <param name="asked">What the turn had been asked.</param>
@@ -79,7 +84,8 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
 
     public ScenarioChat Asks(string question, params IReadOnlyList<string> options) => this with
     {
-        State = SessionState.Waiting, Since = 1, Question = new ChatQuestion(question, null, [.. options.Select(o => new ChatQuestionOption(o, null))], MultiSelect: false),
+        State = SessionState.Waiting, Since = 1,
+        Question = new ChatQuestion(question, null, [.. options.Select(o => new ChatQuestionOption(o, null))], MultiSelect: false),
     };
 
     public ScenarioChat WantsToRun(string command) => this with { State = SessionState.Waiting, Since = 1, Command = command };

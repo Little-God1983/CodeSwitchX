@@ -7,10 +7,13 @@ internal static partial class MeasureCases
     /// <summary>Asked in one breath: the second part is for once the first is done.</summary>
     private const string PublishThenRun = "Have the docs chat publish the pages, and when that is done tell the link check chat to run.";
 
-    /// <summary>A task goes to the chat it is for, in the user's words, and to no other. A chat that is started is told its task by the name that came back.</summary>
+    /// <summary>
+    /// A task goes to the chat it is for, in the user's words, and to no other. A chat that is started is told its task by the name that came back.
+    /// </summary>
     private static MeasureGroup HandsWorkOut => new("B", "Hands work out",
         new("b01-start-chat", "Work for a workspace is a new chat there, and then its task.", InChat0(DocsAsks, Lamp.Working(12)),
-            User("For Harbor, add a dark mode to the settings page.", Calls("start_chat", With(("workspace", "harbor"))), Tells("harbor-d1", "dark mode"), Never("set_defaults"))),
+            User("For Harbor, add a dark mode to the settings page.",
+                Calls("start_chat", With(("workspace", "harbor"))), Tells("harbor-d1", "dark mode"), Never("set_defaults"))),
 
         new("b02-start-chat-german", "The task stays in the user's language.", InChat0(DocsAsks),
             User("Für Lighthouse: bau einen Timer für die Lampe ein.", Calls("start_chat", With(("workspace", "light ?house"))), Tells("lighthouse-d1", "Lampe"))),

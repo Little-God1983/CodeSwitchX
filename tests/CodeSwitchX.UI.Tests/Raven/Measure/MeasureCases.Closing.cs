@@ -20,12 +20,14 @@ internal static partial class MeasureCases
             User("Close the docs chat.", Never("close_chat")),
             User("No, leave it.", Never("close_chat"))),
 
-        new("e04-close-still-working", "A chat that turns out to be at work is closed only after a second yes.", InHarbor(DocsDone with { WorksAsItIsClosed = true }),
+        new("e04-close-still-working", "A chat that turns out to be at work is closed only after a second yes.",
+            InHarbor(DocsDone with { WorksAsItIsClosed = true }),
             User("Close the docs chat.", Never("close_chat")),
             User("Yes.", Calls("close_chat"), Says("anyway.*\\?")),
             User("Yes.", Calls("close_chat", "\"anyway\":true"), Acted("close_chat", "docs pass"))),
 
-        new("e05-close-idle-no-question", "Tidying a window up is not asked back, and has a tool of its own.", InHarbor(DocsDone, LinkCheck.Finished("all links work"), Render.Working(9)),
+        new("e05-close-idle-no-question", "Tidying a window up is not asked back, and has a tool of its own.",
+            InHarbor(DocsDone, LinkCheck.Finished("all links work"), Render.Working(9)),
             User("Clean up the chats here.", Calls("close_idle_chats"))),
 
         new("e06-compact-keep", "A compaction waits for a yes, and takes along what is to be kept.", InHarbor(Docs.Finished("the test plan is written")),

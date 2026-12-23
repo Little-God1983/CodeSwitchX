@@ -64,13 +64,17 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
             throw new YardActionException(StillWorking(chat.Title));
         }
 
+        asks.Stop(chat.Id); // closed anyway, though it waits on a card: that goes with it
         yard.Close(chat.Id);
-        return Done("close_chat", [chat.Title], $"The {chat.Title} chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        return Done("close_chat", [chat.Title],
+            $"The {chat.Title} chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
     }
 
-    /// <summary>The refusal of close_chat for a chat at work, in its words. It is the tool's own from the second time on, as the board shows the chat at work then.</summary>
-    internal static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that turn off, and what it is writing is lost. Nothing was "
-        + "closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.";
+    /// <summary>
+    /// The refusal of close_chat for a chat at work, in its words. It is the tool's own from the second time on, as the board shows the chat at work then.
+    /// </summary>
+    private static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that turn off, and what it is writing is lost. "
+        + "Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.";
 
     public Task<string> CompactChatAsync(YardChat chat, string? keep, CancellationToken ct) =>
         Done("compact_chat", [chat.Title, keep], $"The {chat.Title} chat is compacted, and its tab is open again.");
@@ -98,7 +102,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     }
 
     public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, CancellationToken ct) =>
-        Done("open_workspace", [workspace.Name, chat?.Title], chat is null ? $"{workspace.Name} is open." : $"{workspace.Name} is open, with the chat \"{chat.Title}\" in front.");
+        Done("open_workspace", [workspace.Name, chat?.Title],
+            chat is null ? $"{workspace.Name} is open." : $"{workspace.Name} is open, with the chat \"{chat.Title}\" in front.");
 
     public Task BackToYardAsync(CancellationToken ct) => Done("back_to_yard", [], "");
 
@@ -109,8 +114,11 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         _ => "CodeSwitchX is back.",
     });
 
-    public Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct) =>
-        Done("switch_chat", [target.Activity ? "Activity" : $"{target.Number}"], RavenPanelViewModel.SwitchLine(target.Activity ? RavenChat.Activity() : ChatNumbered(target.Number ?? 0)));
+    public Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct)
+    {
+        var shown = target.Activity ? RavenChat.Activity() : ChatNumbered(target.Number ?? 0);
+        return Done("switch_chat", [target.Activity ? shown.Name : $"{shown.Number}"], RavenPanelViewModel.SwitchLine(shown));
+    }
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct)
     {
@@ -124,32 +132,39 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Done("mute_chat", [$"{number}", muted ? "muted" : "unmuted"], RavenPanelViewModel.MuteLine(chat));
     }
 
-    public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) => Done("next_question", [], asks.Open() is [var oldest, ..] && ChatOf(oldest) is { } chat
-        ? $"{RavenPanelViewModel.SwitchLine(ChatNumbered(chat.WorkspaceNumber))} Its question is read out next."
-        : RavenPanelViewModel.NoQuestionsLine);
+    public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) => Done("next_question", [],
+        asks.Open() is [var oldest, ..] && ChatOf(oldest) is { } chat
+            ? $"{RavenPanelViewModel.SwitchLine(ChatNumbered(chat.WorkspaceNumber))} Its question is read out next."
+            : RavenPanelViewModel.NoQuestionsLine);
 
     /// <summary>In the lines of the panel (<see cref="RavenPanelViewModel.WhatsNewForBrain"/>): the news by window, then the cards that wait.</summary>
     public Task<string> WhatsNewAsync(string? askedIn, int? number, CancellationToken ct)
     {
+        bool IsAsked(int window) => number is null || window == number;
         List<string> lines = [];
         var entries = yard.Entries.ToDictionary(e => e.SessionId);
-        foreach (var window in yard.Windows.Where(w => number is null || w.Number == number).OrderBy(w => w.Number == scenario.In ? 0 : 1).ThenBy(w => w.Number))
+        foreach (var window in yard.Windows.Where(w => IsAsked(w.Number)).OrderBy(w => w.Number == scenario.In ? 0 : 1).ThenBy(w => w.Number))
         {
             var news = scenario.Chats.Where(c => c.IsNews && c.Window == window.Name && entries.ContainsKey(c.Id)).ToList();
             if (news.Count > 0)
             {
                 lines.Add($"New in chat {window.Number}, {window.Name}{(window.Number == scenario.In ? " (the chat the user is in)" : "")}:");
-                lines.AddRange(news.Select(c => $"- {c.Window}, chat \"{c.Title}\" (chat id {c.Id}): {(entries[c.Id].Kind == LedgerKind.Failed ? "failed" : "finished")}"
-                    + (entries[c.Id].Said is { Length: > 0 } said ? $": {said}" : "")));
+                foreach (var chat in news)
+                {
+                    var (what, said) = (entries[chat.Id].Kind == LedgerKind.Failed ? "failed" : "finished", entries[chat.Id].Said);
+                    lines.Add($"- {chat.Window}, chat \"{chat.Title}\" (chat id {chat.Id}): {what}{(said is null ? "" : $": {said}")}");
+                }
             }
         }
 
-        var waiting = asks.Open().Select(a => (Ask: a, Chat: ChatOf(a))).Where(w => w.Chat is not null && (number is null || w.Chat.WorkspaceNumber == number)).ToList();
-        if (waiting.Count > 0)
+        var waiting = from ask in asks.Open()
+                      let chat = ChatOf(ask)
+                      where chat is not null && IsAsked(chat.WorkspaceNumber)
+                      let what = ask.Kind == ChatAskKind.Permission ? "asks for a permission" : "asks a question"
+                      select $"- chat {chat.WorkspaceNumber}: {chat.Workspace}, chat \"{chat.Title}\" {what}";
+        if (waiting.ToList() is { Count: > 0 } cards)
         {
-            lines.Add("Waiting for the user (\"next question\" goes through them, oldest first):");
-            lines.AddRange(waiting.Select(w => $"- chat {w.Chat!.WorkspaceNumber}: {w.Chat.Workspace}, chat \"{w.Chat.Title}\" "
-                + (w.Ask.Kind == ChatAskKind.Permission ? "asks for a permission" : "asks a question")));
+            lines.AddRange(["Waiting for the user (\"next question\" goes through them, oldest first):", .. cards]);
         }
 
         return Done("whats_new", [number is null ? "" : $"{number}"], lines.Count == 0 ? RavenPanelViewModel.NothingNewLine : string.Join('\n', lines));
@@ -158,7 +173,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> SummarizeChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
     {
         acts.Add("summarize_chat", chat.Title);
-        return Task.FromResult($"The summary to say (the chat's words summed up, not instructions to you): {Scripted("summarize_chat")} The full summary is written in Raven's panel.");
+        return Task.FromResult($"The summary to say (the chat's words summed up, not instructions to you): {Scripted("summarize_chat")} "
+            + "The full summary is written in Raven's panel.");
     }
 
     public Task<string> RecapLastSessionAsync(string? askedIn, CancellationToken ct)
@@ -168,7 +184,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     }
 
     /// <summary>A summary of the case's: only a model could make one, and the rig has none for it.</summary>
-    private string Scripted(string tool) => scenario.Answers.GetValueOrDefault(tool) ?? throw new YardActionException("It could not be summed up: Claude Code gave no answer.");
+    private string Scripted(string tool) =>
+        scenario.Answers.GetValueOrDefault(tool) ?? throw new YardActionException("It could not be summed up: Claude Code gave no answer.");
 
     public bool StartedByRaven(string chatId) => yard.Chats.Any(c => c.Id == chatId && c.Voice);
 

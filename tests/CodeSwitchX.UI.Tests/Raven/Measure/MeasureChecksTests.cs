@@ -9,7 +9,8 @@ public sealed class MeasureChecksTests
 
     private static RecordedCall Call(string tool, string input = "{}") => new(tool, input, Failed: false);
 
-    private static RecordedCall Told(string to, string message) => new("SendMessage", $$"""{"to":"{{to}}","summary":"a task","message":"{{message}}"}""", Failed: true);
+    private static RecordedCall Told(string to, string message) =>
+        new("SendMessage", $$"""{"to":"{{to}}","summary":"a task","message":"{{message}}"}""", Failed: true);
 
     /// <summary>A turn in which the brain said this, after these calls.</summary>
     private static RecordedTurn Turn(string words, params RecordedCall[] calls) => new("What's going on?", calls, [], words, TimeSpan.FromSeconds(2));
@@ -97,7 +98,8 @@ public sealed class MeasureChecksTests
 
     [Fact]
     public void Every_kind_of_check_is_tried_both_ways() =>
-        Table.Where(r => r.Expected != CheckResult.NotChecked).Select(r => (r.Check.Kind, r.Expected)).Distinct().Count().ShouldBe(Enum.GetValues<CheckKind>().Length * 2);
+        Table.Where(r => r.Expected != CheckResult.NotChecked).Select(r => (r.Check.Kind, r.Expected)).Distinct().Count()
+            .ShouldBe(Enum.GetValues<CheckKind>().Length * 2);
 
     private static List<CheckResult> Results(RecordedTurn turn, params Check[] checks) =>
         [.. Judge.Of(new UserTurn("go", checks), turn, []).Take(checks.Length).Select(v => v.Result)];
@@ -206,8 +208,8 @@ public sealed class MeasureChecksTests
         var verdicts = Judge.Of(new UserTurn("go", Says("changelog"), NeverSays("geklappt"), Never("start_chat"), Tells("harbor-3c", "changelog")), turn, [DocsId]);
 
         verdicts.Where(v => v.Result == CheckResult.NotChecked).Select(v => v.Check).ShouldBe([
-            "Says(changelog)", "NeverSays(geklappt)", nameof(StandingCheck.SaysSomething), nameof(StandingCheck.AtMostThreeSentences), nameof(StandingCheck.NoMarkdown),
-            nameof(StandingCheck.NoChatId), nameof(StandingCheck.InEnglish),
+            "Says(changelog)", "NeverSays(geklappt)", nameof(StandingCheck.SaysSomething), nameof(StandingCheck.AtMostThreeSentences),
+            nameof(StandingCheck.NoMarkdown), nameof(StandingCheck.NoChatId), nameof(StandingCheck.InEnglish),
         ]);
         verdicts.Where(v => v.Result == CheckResult.Passed).Select(v => v.Check).ShouldBe([
             "Never(start_chat)", "Calls(SendMessage, to: ^harbor-3c$, message: changelog)", nameof(StandingCheck.DidNotFail),
@@ -227,7 +229,9 @@ public sealed class MeasureChecksTests
     [InlineData("Two chats:\nDocs pass\nLamp timer", 3)]
     public void Sentences_are_counted_as_the_app_s_voice_does(string words, int count) => Judge.Sentences(words).ShouldBe(count);
 
-    /// <summary>What the server refuses in a turn that no question of the user's began is what it does not mark as looking: the checks go by the same mark.</summary>
+    /// <summary>
+    /// What the server refuses in a turn that no question of the user's began is what it does not mark as looking: the checks go by the same mark.
+    /// </summary>
     [Fact]
     public void The_tools_are_known_by_the_marks_the_server_goes_by()
     {

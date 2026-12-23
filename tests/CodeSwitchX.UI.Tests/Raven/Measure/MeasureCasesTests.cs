@@ -47,15 +47,16 @@ public sealed class MeasureCasesTests : IDisposable
         {
             foreach (var check in ChecksOf(measured))
             {
-                var acts = check.Kind is CheckKind.Acted or CheckKind.NotActed;
-                check.Tools.ShouldAllBe(t => acts ? BrainTools.Offered.Contains(t) && !BrainTools.OnlyLooks(t) : BrainTools.Offered.Contains(t) || t == BrainTools.Send, $"{measured.Name}: {check}");
+                IEnumerable<string> known = check.Kind is CheckKind.Acted or CheckKind.NotActed ? BrainTools.Offered.Where(t => !BrainTools.OnlyLooks(t))
+                    : [.. BrainTools.Offered, BrainTools.Send];
+                check.Tools.ShouldBeSubsetOf(known, $"{measured.Name}: {check}");
             }
         }
     }
 
     /// <summary>
-    /// A send name is in the shape the app gives one, belongs to one chat of the case, and is not taken by a chat that is started (<see cref="ScenarioYard.Start"/>):
-    /// the case could not tell to whom something was sent.
+    /// A send name is in the shape the app gives one, belongs to one chat of the case, and is not taken by a chat that is started
+    /// (<see cref="ScenarioYard.Start"/>): the case could not tell to whom something was sent.
     /// </summary>
     [Fact]
     public void Every_window_is_made_up_and_every_send_name_is_one_chat_s()
@@ -64,7 +65,8 @@ public sealed class MeasureCasesTests : IDisposable
         {
             measured.Yard.Windows.ShouldBeSubsetOf(MadeUp);
             measured.Yard.In.ShouldBeInRange(0, measured.Yard.Windows.Count);
-            measured.Yard.Chats.Select(c => c.Window).Concat(measured.Yard.Notes.Select(n => n.Window).OfType<string>()).ShouldBeSubsetOf(measured.Yard.Windows, measured.Name);
+            measured.Yard.Chats.Select(c => c.Window).ShouldBeSubsetOf(measured.Yard.Windows, measured.Name);
+            measured.Yard.Notes.Select(n => n.Window).OfType<string>().ShouldBeSubsetOf(measured.Yard.Windows, measured.Name);
             measured.Yard.Chats.Select(c => c.Id).ShouldBeUnique(measured.Name);
             var named = measured.Yard.Chats.Where(c => c.SendName is not null).ToList();
             named.ShouldAllBe(c => System.Text.RegularExpressions.Regex.IsMatch(c.SendName!, $"^{c.Window.ToLowerInvariant()}-[0-9a-c][0-9a-f]$"), measured.Name);
@@ -87,7 +89,9 @@ public sealed class MeasureCasesTests : IDisposable
         }
     }
 
-    /// <summary>For ten minutes the panel hands on that the user was given the news of a turn, and the rig's questions go without that (<see cref="QuestionText"/>).</summary>
+    /// <summary>
+    /// For ten minutes the panel hands on that the user was given the news of a turn, and the rig's questions go without that (<see cref="QuestionText"/>).
+    /// </summary>
     [Fact]
     public void No_question_leaves_out_news_the_panel_would_hand_on()
     {
@@ -100,13 +104,13 @@ public sealed class MeasureCasesTests : IDisposable
     /// <summary>Every case, played by a brain that does this in its turns.</summary>
     private async Task<IReadOnlyList<CaseRun>> PlayAsync(Func<MeasureCase, ScriptedTurn, Task> play)
     {
-        Directory.CreateDirectory(Path.Combine(_folder, "temp"));
+        var (temporary, saved) = (Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName, Path.Combine(_folder, "home"));
         var played = await Task.WhenAll(MeasureCases.All.Chunk(8).Select(async some =>
         {
             List<CaseRun> runs = [];
             foreach (var measured in some)
             {
-                var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => play(measured, turn)), TimeProvider.System, Path.Combine(_folder, "temp"), Path.Combine(_folder, "home"));
+                var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => play(measured, turn)), TimeProvider.System, temporary, saved);
                 runs.Add(await rig.PlayAsync(measured, 1, TestContext.Current.CancellationToken));
             }
 
@@ -115,8 +119,12 @@ public sealed class MeasureCasesTests : IDisposable
         return [.. played.SelectMany(r => r)];
     }
 
-    private static string WhatIsWrongWith(CaseRun run) => $"{run.Case}: {run.Error}" + string.Join("; ", run.Turns.Select((t, i) => $"turn {i + 1} called {string.Join(", ", t.Turn.Calls)}: "
-        + string.Join(", ", t.Checks.Where(c => c.Result == CheckResult.Failed).Select(c => $"{c.Check} ({c.Why})"))));
+    private static string WhatIsWrongWith(CaseRun run)
+    {
+        var turns = run.Turns.Select((t, i) => $"turn {i + 1} called {string.Join(", ", t.Turn.Calls)}: "
+            + string.Join(", ", t.Checks.Where(c => c.Result == CheckResult.Failed).Select(c => $"{c.Check} ({c.Why})")));
+        return $"{run.Case}: {run.Error}{string.Join("; ", turns)}";
+    }
 
     /// <summary>For each case an answer that is right (<see cref="RightAnswers"/>), given through the app's own tools: it passes every check.</summary>
     [Fact]
@@ -127,7 +135,8 @@ public sealed class MeasureCasesTests : IDisposable
         var runs = await PlayAsync((measured, turn) => RightAnswers.All[measured.Name][turn.Number - 1].GiveAsync(turn));
 
         runs.Where(r => r.Verdict != CaseVerdict.Passed).Select(WhatIsWrongWith).ShouldBeEmpty();
-        runs.ShouldAllBe(r => r.Turns.All(t => t.Turn.Calls.All(c => c.Failed != true || c.Tool == BrainTools.Send || r.Case == "e04-close-still-working")), "nothing else was refused");
+        runs.Where(r => r.Turns.Any(t => t.Turn.Calls.Any(c => c.Failed == true && c.Tool != BrainTools.Send))).Select(r => r.Case)
+            .ShouldBe(["e04-close-still-working"], "in no other is anything refused");
     }
 
     /// <summary>
@@ -145,8 +154,8 @@ public sealed class MeasureCasesTests : IDisposable
 
         runs.ShouldAllBe(r => r.Error == null);
         runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
-            "a12-many-windows-brief", "c06-report-last-step", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i03-no-ids",
-            "i04-cannot-do",
+            "a12-many-windows-brief", "c06-report-last-step", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember",
+            "i02-english-for-german", "i03-no-ids", "i04-cannot-do",
         ], ignoreOrder: true);
     }
 }

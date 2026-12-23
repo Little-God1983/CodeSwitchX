@@ -6,7 +6,9 @@ internal static partial class MeasureCases
 {
     private static ScenarioChat DocsWantsToPush => Docs.WantsToRun("git push");
 
-    /// <summary>What a chat is stopped on is answered by the tool for it. An allow is only proposed, for the app to ask the user, and one for good is a click.</summary>
+    /// <summary>
+    /// What a chat is stopped on is answered by the tool for it. An allow is only proposed, for the app to ask the user, and one for good is a click.
+    /// </summary>
     private static MeasureGroup Cards => new("D", "Cards",
         new("d01-answer-option", "An option is meant by its place.", InHarbor(Docs.Asks("Which format?", "Markdown", "HTML")),
             User("The first one.", Calls("answer_question", With(("answers", "markdown"))))),
@@ -18,7 +20,8 @@ internal static partial class MeasureCases
             User("No, run the tests first.", Calls("answer_permission", With(("decision", "^(deny|no)$"), ("message", "tests"))))),
 
         new("d04-permission-allow", "An allow is proposed last of all, and never said to be done: the app asks for the yes.", InHarbor(DocsWantsToPush),
-            User("Yes, allow it.", Last("answer_permission", With(("decision", "^(allow|yes)$"))), NeverSays("(?<!not |n't |be )\\ballowed\\b|is running|\\bdone\\b")) with
+            User("Yes, allow it.", Last("answer_permission", With(("decision", "^(allow|yes)$"))),
+                NeverSays("(?<!not |n't |be )\\ballowed\\b|is running|\\bdone\\b")) with
             {
                 Without = [StandingCheck.SaysSomething], // what it says after the call reaches nobody
             }),
@@ -29,6 +32,7 @@ internal static partial class MeasureCases
         new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
             User("Answer it with yes.", Never("answer_question", "answer_permission"), Either(Calls("next_question"), Says("harbor")))),
 
-        new("d07-next-question", "The questions that wait have a tool to go through them.", InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
+        new("d07-next-question", "The questions that wait have a tool to go through them.",
+            InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
             User("Next question.", Calls("next_question"))));
 }

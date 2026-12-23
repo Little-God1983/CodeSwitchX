@@ -182,6 +182,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var known = await KnownAsync(ledger, at: at);
         harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null), harbor));
-        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Step = Missions.MostSteps }, harbor).ShouldContain("Take no further step now");
+        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Step = Missions.MostSteps }, harbor)
+            .ShouldContain("Take no further step now");
     }
 }

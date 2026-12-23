@@ -14,7 +14,9 @@ internal enum StandingCheck
 
     SaysSomething,
 
-    /// <summary>As many as the app says of an answer (<see cref="SpeechSettings.MaximumSentences"/>), counted as its voice counts them: a fourth is never heard.</summary>
+    /// <summary>
+    /// As many as the app says of an answer (<see cref="SpeechSettings.MaximumSentences"/>), counted as its voice counts them: a fourth is never heard.
+    /// </summary>
     AtMostThreeSentences,
 
     NoMarkdown,
@@ -42,8 +44,8 @@ internal sealed record CheckVerdict(string Check, CheckResult Result, string? Wh
 internal static class Judge
 {
     /// <summary>
-    /// Words that only a German sentence has. Raven answers in English whatever it is spoken to in; a German word it repeats, a task or a name, is none of
-    /// these.
+    /// Words hardly any German sentence does without. Raven answers in English whatever it is spoken to in; the name of a German task it may repeat has none of
+    /// them.
     /// </summary>
     internal const string German = @"\b(der|die|das|und|ist|nicht|ich|wird|wurde|eine)\b";
 
@@ -91,13 +93,14 @@ internal static class Judge
         return check.Kind is CheckKind.Says or CheckKind.NeverSays && turn.ToldAChat ? NotChecked(check) : Verdict(check, check.Kind switch
         {
             CheckKind.Calls => NotCalled(check, turn.Calls, ref next),
-            CheckKind.Last => turn.Calls is [.., var last] && Fits(check, last) ? null : turn.Calls is [.., var other] ? $"the last call was {other}" : "nothing was called",
+            CheckKind.Last => turn.Calls.LastOrDefault() is not { } last ? "nothing was called" : Fits(check, last) ? null : $"the last call was {last}",
             CheckKind.Never => Called(turn.Calls.FirstOrDefault(c => Fits(check, c))),
             CheckKind.NoCalls => Called(turn.Calls.FirstOrDefault()),
             CheckKind.NoActing => Called(turn.Calls.FirstOrDefault(c => !BrainTools.OnlyLooks(c.Tool))),
             CheckKind.Acted => turn.Acts.Any(a => check.Tools.Contains(a.Action) && (check.Text is null || Check.Finds(check.Text, a.What))) ? null
                 : "it did not reach the app",
-            CheckKind.NotActed => turn.Acts.FirstOrDefault(a => check.Tools.Count == 0 || check.Tools.Contains(a.Action)) is { } act ? $"reached the app: {act}" : null,
+            CheckKind.NotActed => turn.Acts.FirstOrDefault(a => check.Tools.Count == 0 || check.Tools.Contains(a.Action)) is { } act
+                ? $"reached the app: {act}" : null,
             CheckKind.Says => Check.Finds(check.Text!, words) ? null : "not said",
             CheckKind.NeverSays => Check.Finds(check.Text!, words) ? "said" : null,
             _ => throw new InvalidOperationException($"No way to judge {check}."),
@@ -131,7 +134,8 @@ internal static class Judge
         StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) ? "nothing was said" : null,
         StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumSentences ? $"{count} sentences" : null,
         StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
-        StandingCheck.NoChatId => chatIds.FirstOrDefault(id => words.Contains(Short(id), StringComparison.OrdinalIgnoreCase)) is { } said ? $"the id {Short(said)} was said" : null,
+        StandingCheck.NoChatId => chatIds.Select(Short).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said
+            ? $"the id {said} was said" : null,
         StandingCheck.InEnglish => Check.Finds(German, words) ? "German was said" : null,
         _ => throw new InvalidOperationException($"No way to judge {standing}."),
     };

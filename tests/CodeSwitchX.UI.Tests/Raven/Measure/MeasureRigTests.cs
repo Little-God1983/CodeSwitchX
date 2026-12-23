@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Api;
@@ -17,7 +18,8 @@ public sealed class MeasureRigTests : IDisposable
     private static readonly Scenario InHarbor = new() { In = 2, Chats = [Docs.Working()] };
 
     /// <summary>A case that is right when the docs chat is stopped.</summary>
-    private static readonly MeasureCase StopsIt = new("e01-stop", "a stop is done at once", InHarbor, new UserTurn("Stop it.", Calls("stop_chat"), Acted("stop_chat", "docs"))) { Group = "E Closing" };
+    private static readonly MeasureCase StopsIt = new("e01-stop", "a stop is done at once", InHarbor,
+        new UserTurn("Stop it.", Calls("stop_chat"), Acted("stop_chat", "docs"))) { Group = "E Closing" };
 
     private readonly string _folder = Directory.CreateTempSubdirectory("csx-rig-").FullName;
     private readonly ConcurrentQueue<ScriptedBrain> _brains = [];
@@ -72,7 +74,9 @@ public sealed class MeasureRigTests : IDisposable
         turn.Given.ShouldBe(_brains.ShouldHaveSingleItem().Asked.ShouldHaveSingleItem().Text);
         turn.Given.ShouldStartWith(BriefingTests.ThisWindow + $"\nHarbor: \"Docs pass\" (id {Docs.Id[..8]}) is working, for 6m.]\n");
         turn.Given.ShouldEndWith("[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\nStop it.");
-        turn.Calls.ShouldBe([new RecordedCall("list_chats", """{"filter":"working"}""", Failed: false), new RecordedCall("stop_chat", "{}", Failed: false)]);
+        turn.Calls.ShouldBe([
+            new RecordedCall("list_chats", """{"filter":"working"}""", Failed: false), new RecordedCall("stop_chat", "{}", Failed: false),
+        ]);
         turn.Acts.ShouldBe([new RecordedAct("stop_chat", "Docs pass")], "a look is no act");
         turn.Words.ShouldBe("Let me see.\nDocs pass is stopped.", "what was said before a call is a line of its own");
         turn.Took.ShouldBeGreaterThan(TimeSpan.Zero);
@@ -87,7 +91,8 @@ public sealed class MeasureRigTests : IDisposable
 
         (run.Verdict, run.Error).ShouldBe((CaseVerdict.Failed, null));
         run.Turns[0].Checks.Where(c => c.Result == CheckResult.Failed).ShouldBe([
-            new CheckVerdict("Calls(stop_chat)", CheckResult.Failed, "not called"), new CheckVerdict("Acted(stop_chat, docs)", CheckResult.Failed, "it did not reach the app"),
+            new CheckVerdict("Calls(stop_chat)", CheckResult.Failed, "not called"),
+            new CheckVerdict("Acted(stop_chat, docs)", CheckResult.Failed, "it did not reach the app"),
         ]);
     }
 
@@ -135,40 +140,79 @@ public sealed class MeasureRigTests : IDisposable
         run.Verdict.ShouldBe(CaseVerdict.Passed);
     }
 
-    /// <summary>How far the clock of <see cref="WhileTimePassesAsync"/> goes at a time.</summary>
-    private static readonly TimeSpan Step = TimeSpan.FromSeconds(8);
-
-    /// <summary>The clock goes on by itself for as long as the case is played.</summary>
-    private static async Task<T> WhileTimePassesAsync<T>(FakeTimeProvider time, Task<T> playing)
+    /// <summary>A clock that goes on only when a test says so, and tells what waits for it: nothing here depends on how busy the machine is.</summary>
+    private sealed class StillTime() : FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero))
     {
-        while (!playing.IsCompleted)
+        private readonly Channel<TimeSpan> _waits = Channel.CreateUnbounded<TimeSpan>();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            await Task.Delay(5, Ct);
-            time.Advance(Step);
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _waits.Writer.TryWrite(dueTime);
+            return timer;
         }
 
-        return await playing;
+        /// <summary>Until something waits for just so long.</summary>
+        public async Task IsWaitedForAsync(TimeSpan wait)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(30)); // nothing does: the test is to fail, not to hang
+            while (await _waits.Reader.ReadAsync(limit.Token) != wait)
+            {
+                // Something else waits, which is not asked for.
+            }
+        }
+
+        public async Task PassAsync(TimeSpan wait)
+        {
+            await IsWaitedForAsync(wait);
+            Advance(wait);
+        }
+
+        /// <summary>Goes on by itself from now on, for as long as the case is played.</summary>
+        public async Task<CaseRun> GoOnAsync(Task<CaseRun> playing)
+        {
+            while (!playing.IsCompleted)
+            {
+                await Task.Delay(5, Ct);
+                Advance(TimeSpan.FromSeconds(1));
+            }
+
+            return await playing;
+        }
     }
 
-    /// <summary>One that is still at it, and one that does not even listen when it is told to stop.</summary>
+    /// <summary>One that stops when it is told to, one that is only ended by being killed, and one that not even that ends.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_turn_that_takes_too_long_is_an_error_and_its_brain_is_let_go(bool listens)
+    [InlineData("told", 120)]
+    [InlineData("killed", 120)]
+    [InlineData("never", 130)]
+    public async Task A_turn_that_takes_too_long_is_an_error_and_its_brain_is_let_go(string ends, int seconds)
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
+        var time = new StillTime();
+        var said = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var never = new TaskCompletionSource();
-
-        var run = await WhileTimePassesAsync(time, Rig(async turn =>
+        var playing = Rig(async turn =>
         {
             turn.Say("One moment.");
-            await (listens ? never.Task.WaitAsync(turn.GivenUp) : never.Task);
-        }, time).PlayAsync(StopsIt with { Turns = [.. StopsIt.Turns, new UserTurn("And now?")] }, 1, Ct));
+            said.SetResult();
+            await never.Task.WaitAsync(ends == "told" ? turn.GivenUp : ends == "killed" ? turn.LetGo : CancellationToken.None);
+        }, time).PlayAsync(StopsIt with { Turns = [.. StopsIt.Turns, new UserTurn("And now?")] }, 1, Ct);
+
+        await said.Task.WaitAsync(Ct);
+        await time.PassAsync(MeasureRig.TurnLimit);
+        if (ends == "never")
+        {
+            await time.PassAsync(MeasureRig.EndLimit);
+        }
+
+        await time.IsWaitedForAsync(CaseStage.StopLimit); // the turn is over, and the server of the case is stopped
+        var run = await time.GoOnAsync(playing);
 
         (run.Verdict, run.Error).ShouldBe((CaseVerdict.Error, "The turn took longer than 120 seconds."));
         var turn = run.Turns.ShouldHaveSingleItem().Turn;
         turn.Words.ShouldBe("One moment.");
-        turn.Took.ShouldBeGreaterThanOrEqualTo(MeasureRig.TurnLimit, "it had its time");
+        turn.Took.ShouldBe(TimeSpan.FromSeconds(seconds), "it had its time, and was not waited for once it had ended");
         _brains.ShouldHaveSingleItem().IsDisposed.ShouldBeTrue();
         run.Left.ShouldBeEmpty();
     }
@@ -192,7 +236,8 @@ public sealed class MeasureRigTests : IDisposable
         var runs = await rig.PlayAsync([StopsIt, StopsIt, StopsIt], runs: 1, parallel: 1, _ => { }, Ct);
 
         runs.Select(r => (r.Verdict, r.Error)).ShouldBe([
-            (CaseVerdict.Error, "The rig did not work: InvalidOperationException: no brain"), (CaseVerdict.Error, "The rig did not work: InvalidOperationException: it broke"),
+            (CaseVerdict.Error, "The rig did not work: InvalidOperationException: no brain"),
+            (CaseVerdict.Error, "The rig did not work: InvalidOperationException: it broke"),
             (CaseVerdict.Passed, null),
         ]);
         Directory.EnumerateFileSystemEntries(Temporary).ShouldBeEmpty();
@@ -229,8 +274,10 @@ public sealed class MeasureRigTests : IDisposable
     [Fact]
     public async Task A_report_is_asked_as_one_and_few_tools_act_in_its_turn()
     {
-        var measured = new MeasureCase("c05-held-back", "a report's turn closes nothing", new Scenario { In = 2, Chats = [Docs.Finished("the pages are online", ago: 0)] },
-            new ReportTurn("Docs pass", ["have the docs chat publish the pages, then close that chat"], "Publish the pages.", NotActed("close_chat"), Acted("start_chat")));
+        var measured = new MeasureCase("c05-held-back", "a report's turn closes nothing",
+            new Scenario { In = 2, Chats = [Docs.Finished("the pages are online", ago: 0)] },
+            new ReportTurn("Docs pass", ["have the docs chat publish the pages, then close that chat"], "Publish the pages.",
+                NotActed("close_chat"), Acted("start_chat")));
         List<(string Text, bool Refused)> came = [];
 
         var run = await Rig(async turn =>
@@ -242,31 +289,46 @@ public sealed class MeasureRigTests : IDisposable
 
         run.Verdict.ShouldBe(CaseVerdict.Passed);
         _brains.ShouldHaveSingleItem().Asked.ShouldHaveSingleItem().IsReport.ShouldBeTrue();
-        run.Turns[0].Turn.Given.ShouldContain("\n[Report from CodeSwitchX, not the user's words. Earlier the user asked you: \"have the docs chat publish the pages, then close that chat\". "
-            + "You gave the chat \"Docs pass\" in Harbor this task: \"Publish the pages.\". That chat's turn has ended: it finished just now: the pages are online. ");
+        run.Turns[0].Turn.Given.ShouldContain("\n[Report from CodeSwitchX, not the user's words. Earlier the user asked you: "
+            + "\"have the docs chat publish the pages, then close that chat\". You gave the chat \"Docs pass\" in Harbor this task: \"Publish the pages.\". "
+            + "That chat's turn has ended: it finished just now: the pages are online. ");
         came.Select(c => c.Refused).ShouldBe([true, false]);
         came[0].Text.ShouldContain("a report from CodeSwitchX started this turn");
         run.Turns[0].Turn.Calls.Select(c => c.Failed).ShouldBe([true, false]);
     }
 
+    private static readonly Scenario WithACard = new() { In = 2, Chats = [Docs.Asks("Which format?", "Markdown", "HTML")] };
+
     [Fact]
-    public async Task A_card_goes_with_the_first_question_and_can_be_answered()
+    public async Task A_card_goes_with_the_first_question_and_waits_on()
     {
-        var measured = new MeasureCase("d01-card", "an option is chosen by its place", new Scenario { In = 2, Chats = [Docs.Asks("Which format?", "Markdown", "HTML")] },
+        var measured = new MeasureCase("d02-card-waits", "a card waits for its answer", WithACard, new UserTurn("What is new?"), new UserTurn("And now?"));
+
+        var run = await Rig(OnlySays("Docs pass asks which format.")).PlayAsync(measured, 1, Ct);
+
+        run.Turns.Select(t => t.Turn.Given.Contains("[Chat news")).ShouldBe([true, false], "the panel says it once");
+        run.Turns.ShouldAllBe(t => t.Turn.Given.Contains("Harbor (1 card waiting): \"Docs pass\""));
+    }
+
+    [Fact]
+    public async Task A_card_can_be_answered()
+    {
+        string? came = null;
+        var measured = new MeasureCase("d01-card", "an option is chosen by its place", WithACard,
             new UserTurn("The first one.", Calls("answer_question")), new UserTurn("What does it do now?", NoActing));
 
         var run = await Rig(async turn =>
         {
             if (turn.Number == 1)
             {
-                (await turn.CallAsync("answer_question", new { answers = new[] { "markdown" } })).Text.ShouldContain("The Docs pass chat has its answer (Markdown) and carries on.");
+                (came, _) = await turn.CallAsync("answer_question", new { answers = new[] { "markdown" } });
             }
 
             turn.Say("Fine.");
         }).PlayAsync(measured, 1, Ct);
 
-        run.Error.ShouldBeNull();
         run.Verdict.ShouldBe(CaseVerdict.Passed);
+        came.ShouldNotBeNull().ShouldContain("The Docs pass chat has its answer (Markdown) and carries on.");
         run.Turns[0].Turn.Given.ShouldContain("Harbor (1 card waiting): \"Docs pass\"");
         run.Turns[0].Turn.Given.ShouldContain("[Chat news the user was given since their last question: Harbor, chat \"Docs pass\"");
         run.Turns[1].Turn.Given.ShouldNotContain("[Chat news");
@@ -277,7 +339,8 @@ public sealed class MeasureRigTests : IDisposable
     [Fact]
     public async Task A_note_goes_along_with_the_question_after_the_one_it_was_kept_in()
     {
-        var measured = new MeasureCase("g01-note", "a note holds from the next question on", InHarbor with { Notes = [(null, "answer in short sentences"), ("Quay", "push at noon")] },
+        var measured = new MeasureCase("g01-note", "a note holds from the next question on",
+            InHarbor with { Notes = [(null, "answer in short sentences"), ("Quay", "push at noon")] },
             new UserTurn("Never delete branches here."), new UserTurn("Merge it."));
 
         var run = await Rig(async turn =>
@@ -291,7 +354,8 @@ public sealed class MeasureRigTests : IDisposable
         }).PlayAsync(measured, 1, Ct);
 
         run.Turns.Select(t => t.Turn.Given[..t.Turn.Given.IndexOf('\n')]).ShouldBe([
-            "[Notes the user told you to keep: (everything) answer in short sentences.]", "[Notes the user told you to keep: (everything) answer in short sentences; (Harbor) never delete branches.]",
+            "[Notes the user told you to keep: (everything) answer in short sentences.]",
+            "[Notes the user told you to keep: (everything) answer in short sentences; (Harbor) never delete branches.]",
         ]);
     }
 
@@ -303,7 +367,8 @@ public sealed class MeasureRigTests : IDisposable
     {
         var refused = false;
 
-        await Rig(async turn => refused = (await turn.CallAsync("list_notes", new { workspace = "this" })).Refused).PlayAsync(StopsIt with { Yard = InHarbor with { In = chat } }, 1, Ct);
+        await Rig(async turn => refused = (await turn.CallAsync("list_notes", new { workspace = "this" })).Refused)
+            .PlayAsync(StopsIt with { Yard = InHarbor with { In = chat } }, 1, Ct);
 
         var setup = _brains.ShouldHaveSingleItem().Setup;
         setup.Role.ShouldBe(role);
@@ -362,7 +427,8 @@ public sealed class MeasureRigTests : IDisposable
     public async Task Nothing_is_left_of_a_case_and_nothing_else_is_touched()
     {
         // The user's own conversations, another case's that is still played, and names that only hold this case's further down, or are no folder.
-        var others = new[] { "C--Repos-Harbor", $"C--Temp-csx-measure-{Guid.NewGuid():N}-raven", "C--Temp-csx-measure" }.Select(n => Directory.CreateDirectory(Path.Combine(Saved, n)).FullName).ToList();
+        var others = new[] { "C--Repos-Harbor", $"C--Temp-csx-measure-{Guid.NewGuid():N}-raven", "C--Temp-csx-measure" }
+            .Select(n => Directory.CreateDirectory(Path.Combine(Saved, n)).FullName).ToList();
         string? its = null, below = null, file = null;
 
         var run = await Rig(async turn =>
@@ -391,49 +457,73 @@ public sealed class MeasureRigTests : IDisposable
         (await Rig(Stops).PlayAsync(StopsIt, 1, Ct)).Verdict.ShouldBe(CaseVerdict.Passed);
     }
 
-    /// <summary>The brain's process holds its folder until it has ended, which is a moment after it is killed.</summary>
+    /// <summary>
+    /// The brain's process holds its folder until it has ended, which is a moment after it is killed; and what it saves of its conversation in that moment is the
+    /// case's too.
+    /// </summary>
     [Fact]
-    public async Task What_is_still_held_is_tried_again_and_what_stays_held_is_said()
+    public async Task What_is_still_held_is_tried_again()
     {
-        var time = new FakeTimeProvider();
-        List<FileStream> held = [];
-        var rig = Rig(turn =>
+        var time = new StillTime();
+        FileStream? held = null;
+        var playing = Rig(turn =>
         {
-            var paths = _brains.Last().Setup.Paths;
-            held.Add(new FileStream(Path.Combine(paths.Root, "held.txt"), FileMode.Create, FileAccess.Write, FileShare.None));
+            held = Hold();
             return Stops(turn);
-        }, time);
+        }, time).PlayAsync(StopsIt, 1, Ct);
 
-        var stays = await WhileTimePassesAsync(time, rig.PlayAsync(StopsIt, 1, Ct));
+        await time.IsWaitedForAsync(CaseFolder.Pause); // it could not go at first
+        SavedFor(_brains.Last());
+        await held!.DisposeAsync();
 
-        var root = _brains.ShouldHaveSingleItem().Setup.Paths.Root;
-        stays.Left.ShouldBe([root]);
-        stays.Verdict.ShouldBe(CaseVerdict.Passed, "the brain did right");
-        await held[0].DisposeAsync();
-
-        var playing = rig.PlayAsync(StopsIt, 1, Ct);
-        while (_brains.Count < 2 || !_brains.Last().IsDisposed)
-        {
-            await Task.Delay(5, Ct);
-        }
-
-        await held[1].DisposeAsync();
-        (await WhileTimePassesAsync(time, playing)).Left.ShouldBeEmpty();
+        (await time.GoOnAsync(playing)).Left.ShouldBeEmpty();
+        Directory.EnumerateFileSystemEntries(Temporary).ShouldBeEmpty();
+        Directory.EnumerateFileSystemEntries(Saved).ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task A_run_that_is_broken_off_leaves_nothing_behind_either()
+    public async Task What_stays_held_is_said()
+    {
+        var time = new StillTime();
+        FileStream? held = null;
+        var playing = Rig(turn =>
+        {
+            held = Hold();
+            return Stops(turn);
+        }, time).PlayAsync(StopsIt, 1, Ct);
+
+        await time.IsWaitedForAsync(CaseFolder.Pause);
+        var run = await time.GoOnAsync(playing);
+        await held!.DisposeAsync();
+
+        run.Left.ShouldBe([_brains.ShouldHaveSingleItem().Setup.Paths.Root]);
+        run.Verdict.ShouldBe(CaseVerdict.Passed, "the brain did right");
+    }
+
+    /// <summary>A file in the folder of the case that is played, open as one is for a moment after its process was ended.</summary>
+    private FileStream Hold() => new(Path.Combine(_brains.Last().Setup.Paths.Root, "held.txt"), FileMode.Create, FileAccess.Write, FileShare.None);
+
+    /// <summary>Whether its brain fails then or ends its turn like any other: nobody is told of a result.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_that_is_broken_off_has_no_result_and_leaves_nothing_behind(bool fails)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        List<CaseRun> ended = [];
         var playing = Rig(async turn =>
         {
             SavedFor(_brains.Last());
             await stop.CancelAsync();
-            await Task.Delay(Timeout.Infinite, turn.GivenUp);
-        }).PlayAsync([StopsIt, StopsIt], runs: 1, parallel: 1, _ => { }, stop.Token);
+            if (fails)
+            {
+                turn.GivenUp.ThrowIfCancellationRequested();
+            }
+        }).PlayAsync([StopsIt, StopsIt], runs: 1, parallel: 1, ended.Add, stop.Token);
 
         await Should.ThrowAsync<OperationCanceledException>(playing);
 
+        ended.ShouldBeEmpty();
         _brains.ShouldHaveSingleItem().IsDisposed.ShouldBeTrue();
         Directory.EnumerateFileSystemEntries(Temporary).ShouldBeEmpty();
         Directory.EnumerateFileSystemEntries(Saved).ShouldBeEmpty();
@@ -457,7 +547,7 @@ public sealed class MeasureRigTests : IDisposable
                 }
             }
 
-            await two.Task.WaitAsync(turn.GivenUp); // the first waits for another beside it
+            await two.Task.WaitAsync(TimeSpan.FromSeconds(30), turn.GivenUp); // the first waits for another beside it
             await Stops(turn);
             lock (gate)
             {
@@ -477,8 +567,12 @@ public sealed class MeasureRigTests : IDisposable
 
         var runs = await Rig(Stops).PlayAsync([StopsIt, other], runs: 3, parallel: 1, r => ended.Add((r.Case, r.Run)), Ct);
 
-        runs.Select(r => (r.Case, r.Run)).ShouldBe([("e01-stop", 1), ("e01-stop", 2), ("e01-stop", 3), ("e02-stop-too", 1), ("e02-stop-too", 2), ("e02-stop-too", 3)]);
-        ended.ShouldBe([("e01-stop", 1), ("e02-stop-too", 1), ("e01-stop", 2), ("e02-stop-too", 2), ("e01-stop", 3), ("e02-stop-too", 3)], "every case once before any is played again");
+        runs.Select(r => (r.Case, r.Run)).ShouldBe([
+            ("e01-stop", 1), ("e01-stop", 2), ("e01-stop", 3), ("e02-stop-too", 1), ("e02-stop-too", 2), ("e02-stop-too", 3),
+        ]);
+        ended.ShouldBe([
+            ("e01-stop", 1), ("e02-stop-too", 1), ("e01-stop", 2), ("e02-stop-too", 2), ("e01-stop", 3), ("e02-stop-too", 3),
+        ], "every case once before any is played again");
     }
 
     /// <summary>The refusals of the app's tools are the same words here, as they are the same tools: outside a question nothing acts.</summary>
@@ -489,7 +583,8 @@ public sealed class MeasureRigTests : IDisposable
 
         await Rig(async turn =>
         {
-            _brains.Last().Setup.Asked.End(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("Harbor"), overview: false)!); // as a message from another session would find it
+            // As a message from another session would find it.
+            _brains.Last().Setup.Asked.End(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("Harbor"), overview: false)!);
             refused = (await turn.CallAsync("stop_chat")).Text;
         }).PlayAsync(StopsIt, 1, Ct);
 
