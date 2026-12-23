@@ -186,6 +186,12 @@ public sealed class ChatBrains(Func<Guid?, IConductorBrain> create, int warm = C
             return Inner.AskAsync(text, ct);
         }
 
+        public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct)
+        {
+            _pool.Use(this);
+            return Inner.ReportAsync(report, ct);
+        }
+
         public void WarmUp()
         {
             _pool.Use(this);
@@ -211,6 +217,8 @@ public sealed class ChatBrains(Func<Guid?, IConductorBrain> create, int warm = C
             await Task.CompletedTask;
             yield return new BrainFailed("Raven's brain has shut down with CodeSwitchX.");
         }
+
+        public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct) => AskAsync(report, ct);
 
         public void WarmUp()
         {

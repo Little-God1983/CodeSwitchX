@@ -195,6 +195,28 @@ public class AppHostTests
         }
     }
 
+    /// <summary>
+    /// #489: the panel follows up on what Raven handed out only when it is given the ledger and a brain for each chat, both optional parameters; without
+    /// one of them no result would ever come back to a brain. It listens until the app closes.
+    /// </summary>
+    [Fact]
+    public void The_app_s_panel_is_told_of_every_turn_s_end_until_the_app_closes()
+    {
+        var ledger = Substitute.For<IChatLedger>();
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(ledger));
+        RavenPanelViewModel panel;
+        using (var host = builder.Build())
+        {
+            panel = host.Services.GetRequiredService<RavenPanelViewModel>();
+
+            ledger.Received(1).Changed += Arg.Is<Action<ChatLedgerEntry>>(h => h.Target == panel); // the Yard listens to it too
+            ledger.DidNotReceive().Changed -= Arg.Is<Action<ChatLedgerEntry>>(h => h.Target == panel);
+        }
+
+        ledger.Received(1).Changed -= Arg.Is<Action<ChatLedgerEntry>>(h => h.Target == panel);
+    }
+
     /// <summary>#488: the Event API's parameter is optional, so without its registration the tools that read the Yard would silently not be served.</summary>
     [Fact]
     public void The_Event_API_is_given_what_the_Yard_shows_beyond_the_board()

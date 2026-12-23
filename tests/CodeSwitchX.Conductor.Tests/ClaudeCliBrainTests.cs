@@ -76,6 +76,60 @@ public sealed class ClaudeCliBrainTests : IDisposable
             new BrainToolResult("t1", Failed: false), new BrainToolResult("t2", Failed: true), new BrainText("chats."), new BrainTextEnded()]);
     }
 
+    /// <summary>
+    /// A name no running session has is no error of SendMessage's to Claude Code: it answers that nothing was sent, as any result. That is told as failed, so
+    /// the chat is not followed for a task it never got (#489). What an app's tool answers is never read so.
+    /// </summary>
+    [Theory]
+    [InlineData("SendMessage", """{"success":false,"message":"No agent named 'harbor-3c' is reachable.\nCheck the spelling, or use the agent ID from a background agent's spawn result."}""", true)]
+    [InlineData("SendMessage", """{"success":true,"message":"Message queued for the main conversation's next turn."}""", false)]
+    [InlineData("SendMessage", """{"message":"sent"}""", false)]
+    [InlineData("SendMessage", """{"success":"false"}""", false)]
+    [InlineData("SendMessage", "[false]", false)]
+    [InlineData("SendMessage", "Sent.", false)]
+    [InlineData("SendMessage", null, false)]
+    [InlineData("mcp__codeswitchx__list_chats", """{"success":false}""", false)]
+    public async Task A_message_Claude_Code_says_it_did_not_send_is_told_as_failed(string tool, string? answered, bool failed)
+    {
+        var brain = Brain();
+        Answer(new FunctionCallContent("t1", tool, new Dictionary<string, object?> { ["to"] = "harbor-3c" }) { InformationalOnly = true },
+            new FunctionResultContent("t1", answered), new ClaudeCliAnswerEndedContent());
+
+        var events = await AskAsync(brain);
+
+        events.OfType<BrainToolResult>().ShouldHaveSingleItem().ShouldBe(new BrainToolResult("t1", failed));
+    }
+
+    /// <summary>A tool of the app's that comes back while a message is on its way is not read as one, whatever it answers.</summary>
+    [Fact]
+    public async Task What_an_app_s_tool_answers_beside_a_message_is_not_read_as_a_refusal()
+    {
+        var brain = Brain();
+        Answer(new FunctionCallContent("t1", "SendMessage", new Dictionary<string, object?> { ["to"] = "harbor-3c" }) { InformationalOnly = true },
+            new FunctionCallContent("t2", "mcp__codeswitchx__list_chats", new Dictionary<string, object?>()) { InformationalOnly = true },
+            new FunctionResultContent("t2", """{"success":false}"""), new FunctionResultContent("t1", """{"success":true,"message":"Message queued."}"""),
+            new ClaudeCliAnswerEndedContent());
+
+        var events = await AskAsync(brain);
+
+        events.OfType<BrainToolResult>().ShouldBe([new BrainToolResult("t2", Failed: false), new BrainToolResult("t1", Failed: false)]);
+    }
+
+    /// <summary>Each call's result is read for itself: of two messages, the one that went out is not failed by the one that did not.</summary>
+    [Fact]
+    public async Task Of_two_messages_only_the_one_that_did_not_go_out_is_told_as_failed()
+    {
+        var brain = Brain();
+        Answer(new FunctionCallContent("t1", "SendMessage", new Dictionary<string, object?> { ["to"] = "harbor-3c" }) { InformationalOnly = true },
+            new FunctionCallContent("t2", "SendMessage", new Dictionary<string, object?> { ["to"] = "quay-1a" }) { InformationalOnly = true },
+            new FunctionResultContent("t2", """{"success":true,"message":"Message queued."}"""), new FunctionResultContent("t1", """{"success":false,"message":"No agent."}"""),
+            new ClaudeCliAnswerEndedContent());
+
+        var events = await AskAsync(brain);
+
+        events.OfType<BrainToolResult>().ShouldBe([new BrainToolResult("t2", Failed: false), new BrainToolResult("t1", Failed: true)]);
+    }
+
     [Theory]
     [InlineData("mcp__codeswitchx__list_chats", "list_chats")]
     [InlineData("SendMessage", "SendMessage")]
@@ -574,6 +628,136 @@ public sealed class ClaudeCliBrainTests : IDisposable
         _asked.IsAsked(chat).ShouldBeFalse();
         follow(ClaudeCliQuestionState.None);
         _asked.IsUnverified(chat).ShouldBeFalse();
+    }
+
+    /// <summary>How the brain's chat stands by what the brain has said of its turns: in its user's question, in a report's turn (#489), or in neither.</summary>
+    private string Marked()
+    {
+        var chat = YardMcp.ChatKey(Window3, overview: false)!;
+        return (_asked.IsAsked(chat), _asked.IsInReport(chat)) switch
+        {
+            (false, false) => "neither",
+            (true, false) => "asked",
+            (false, true) => "report",
+            _ => "both",
+        };
+    }
+
+    /// <summary>
+    /// A turn as the session runs one: it says the turn is the one it was given once the echo of what it was given comes, and that it is over at its
+    /// end. How the chat is marked meanwhile, and after, is kept.
+    /// </summary>
+    /// <param name="joined">Another session's message is folded into the turn: the rest of it is that message's too.</param>
+    private async IAsyncEnumerable<ChatResponseUpdate> Turn(List<string> marks, Task? gate = null, bool joined = false)
+    {
+        var follow = _session.Options.QuestionStateChanged!;
+        marks.Add(Marked());
+        yield return new ChatResponseUpdate(ChatRole.Assistant, [new ClaudeCliQuestionSentContent()]);
+        await (gate ?? Task.CompletedTask);
+        follow(ClaudeCliQuestionState.Asked);
+        marks.Add(Marked());
+        if (joined)
+        {
+            follow(ClaudeCliQuestionState.None);
+            marks.Add(Marked());
+        }
+
+        yield return new ChatResponseUpdate(ChatRole.Assistant, "Done.");
+        follow(ClaudeCliQuestionState.None);
+        marks.Add(Marked());
+    }
+
+    private static async Task<List<BrainEvent>> ReportAsync(IConductorBrain brain, string report = "It is done.")
+    {
+        var events = new List<BrainEvent>();
+        await foreach (var e in brain.ReportAsync(report, Ct))
+        {
+            events.Add(e);
+        }
+
+        return events;
+    }
+
+    /// <summary>#489: a report goes to the session as a question does, by the same echo, and is marked as what it is: nobody asked for its turn.</summary>
+    [Fact]
+    public async Task A_report_s_turn_is_marked_as_one_until_it_is_over_and_a_question_s_as_the_user_s()
+    {
+        var brain = Brain();
+        List<string> report = [], question = [], joined = [];
+
+        _session.Answer = (_, _) => Turn(report);
+        (await ReportAsync(brain, "It is done.")).ShouldBe([new BrainQuestionSent(), new BrainText("Done.")]);
+        _session.Answer = (_, _) => Turn(question);
+        await AskAsync(brain, "And now?");
+        _session.Answer = (_, _) => Turn(joined, joined: true);
+        await ReportAsync(brain);
+
+        _session.Asked.ShouldBe(["It is done.", "And now?", "It is done."]);
+        report.ShouldBe(["neither", "report", "neither"]);
+        question.ShouldBe(["neither", "asked", "neither"]);
+        joined.ShouldBe(["neither", "report", "neither", "neither"], "another session's message joined the turn: it is not the report's any more");
+    }
+
+    /// <summary>
+    /// The session says that a turn it was given runs, not which. One asked while another runs is not given its mark, whichever of them is the report:
+    /// the user's question would be refused its tools, or the report given all of them.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_turn_asked_behind_another_does_not_change_what_that_one_is_marked_as(bool reportFirst)
+    {
+        var brain = Brain();
+        List<string> first = [], second = [];
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.Answer = (text, _) => text == "first" ? Turn(first, gate.Task) : Turn(second);
+
+        var running = reportFirst ? ReportAsync(brain, "first") : AskAsync(brain, "first");
+        while (first.Count == 0)
+        {
+            await Task.Delay(5, Ct);
+        }
+
+        var behind = reportFirst ? AskAsync(brain, "second") : ReportAsync(brain, "second");
+        await Task.Delay(50, Ct);
+        _session.Read.Count.ShouldBe(1, "it waits for the one that runs");
+        gate.SetResult();
+        await Task.WhenAll(running, behind);
+
+        string[] report = ["neither", "report", "neither"], question = ["neither", "asked", "neither"];
+        first.ShouldBe(reportFirst ? report : question);
+        second.ShouldBe(reportFirst ? question : report);
+    }
+
+    /// <summary>A turn given up while it waits for the one before it leaves the brain to the next.</summary>
+    [Fact]
+    public async Task A_report_cancelled_while_it_waits_for_its_turn_is_cancelled_and_holds_nothing_up()
+    {
+        var brain = Brain();
+        List<string> marks = [];
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.Answer = (_, _) => Turn(marks, gate.Task);
+        var running = AskAsync(brain, "first");
+        while (marks.Count == 0)
+        {
+            await Task.Delay(5, Ct);
+        }
+
+        using var gone = new CancellationTokenSource();
+        var waiting = Task.Run(async () =>
+        {
+            await foreach (var _ in brain.ReportAsync("It is done.", gone.Token))
+            {
+            }
+        }, Ct);
+        gone.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting);
+
+        gate.SetResult();
+        await running;
+        _session.Answer = (_, _) => Turn(marks);
+        await AskAsync(brain, "second");
+        marks.ShouldBe(["neither", "asked", "neither", "neither", "asked", "neither"]);
     }
 
     [Fact]

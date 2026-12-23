@@ -174,6 +174,40 @@ public sealed class ChatBrainsTests : IDisposable
         brains[w[3]].Rests.ShouldBe(0);
     }
 
+    /// <summary>#489: a report reaches the brain as one, never as a question, in whose turn it would be let act on anything; and it uses the brain as one does.</summary>
+    [Fact]
+    public async Task A_report_reaches_the_chat_s_brain_as_a_report_and_keeps_it_warm()
+    {
+        var brains = new Dictionary<Guid, CountingBrain>();
+        using var pool = new ChatBrains(window => brains[window ?? Guid.Empty] = new CountingBrain(), warm: 1);
+        var (first, second) = (new Guid(1, 0, 0, new byte[8]), new Guid(2, 0, 0, new byte[8]));
+        await AskAsync(pool.For(first), "Hi");
+
+        await foreach (var _ in pool.For(second).ReportAsync("It is done.", TestContext.Current.CancellationToken))
+        {
+        }
+
+        brains[second].Reported.ShouldBe(["It is done."]);
+        brains[second].Running.ShouldBeTrue();
+        brains[first].Reported.ShouldBeEmpty();
+        brains[first].Rests.ShouldBe(1, "it fell behind the one just used");
+    }
+
+    [Fact]
+    public async Task A_report_after_the_pool_is_disposed_is_answered_as_a_question_is()
+    {
+        var pool = new ChatBrains(_ => new CountingBrain());
+        pool.Dispose();
+
+        var events = new List<BrainEvent>();
+        await foreach (var e in pool.For(Window3).ReportAsync("It is done.", TestContext.Current.CancellationToken))
+        {
+            events.Add(e);
+        }
+
+        events.ShouldBe([new BrainFailed("Raven's brain has shut down with CodeSwitchX.")]);
+    }
+
     [Fact]
     public void Disposing_the_pool_disposes_every_brain_and_a_brain_it_handed_out_does_not()
     {
@@ -213,11 +247,20 @@ public sealed class ChatBrainsTests : IDisposable
 
         public bool Disposed { get; private set; }
 
+        /// <summary>What it was asked with a report of the app's (#489), and not as a question.</summary>
+        public List<string> Reported { get; } = [];
+
         public async IAsyncEnumerable<BrainEvent> AskAsync(string text, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
             Running = true;
             await Task.Yield();
             yield return new BrainText("Hi.");
+        }
+
+        public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct)
+        {
+            Reported.Add(report);
+            return AskAsync(report, ct);
         }
 
         public void WarmUp() => Running = true;

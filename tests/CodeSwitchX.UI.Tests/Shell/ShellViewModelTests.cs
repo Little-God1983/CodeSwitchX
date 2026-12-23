@@ -726,6 +726,16 @@ public class ShellViewModelTests
         shell.SwitchChat(new CodeSwitchX.Core.Yard.ChatSwitch(9, false, false)).ShouldBeNull();
     }
 
+    /// <summary>#489: "tell me when it is done" is the panel's to note, which knows whether a question of the user's is being answered.</summary>
+    [Fact]
+    public void A_chat_to_watch_is_noted_by_the_panel()
+    {
+        var chat = new CodeSwitchX.Core.Yard.YardChat("docs", "Docs pass", _h.App.Id, "Harbor", SessionState.Working, false, DateTimeOffset.UnixEpoch, "1m", null, null, 0, null, null);
+
+        ((IRavenShell)_h.Shell).Watch(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, chat)
+            .ShouldBe("Nothing was noted: no question of the user's is being answered here.");
+    }
+
     [Fact]
     public async Task Choosing_a_raven_chat_does_not_open_its_window()
     {

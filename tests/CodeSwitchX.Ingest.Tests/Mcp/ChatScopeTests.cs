@@ -84,6 +84,7 @@ public sealed class ChatScopeTests
         await looking.ListChats(workspace: "all", cancellationToken: Ct);
         await looking.GetChat("cccc", Ct);
         await acting.StopChat("aaaa", Ct);
+        await acting.WatchChat("aaaa", Ct);
         await acting.OpenWorkspace("CodeSwitchX", cancellationToken: Ct);
         await acting.SwitchChat("chat 1", cancellationToken: Ct);
         await acting.SwitchChat("Yard", cancellationToken: Ct);
@@ -95,6 +96,7 @@ public sealed class ChatScopeTests
             (key, FakeYard.CodeSwitchXId, "list_chats"),
             (key, FakeYard.DiffusionId, "get_chat"),
             (key, FakeYard.CodeSwitchXId, "stop_chat"),
+            (key, FakeYard.CodeSwitchXId, "watch_chat"),
             (key, FakeYard.CodeSwitchXId, "open_workspace"),
             (key, FakeYard.CodeSwitchXId, "switch_chat"),
             (key, null, "switch_chat"),
@@ -152,6 +154,20 @@ public sealed class ChatScopeTests
         var error = await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.None).StopChat(cancellationToken: Ct));
 
         error.Message.ShouldStartWith("Say which chat to stop");
+    }
+
+    /// <summary>#489: in a window's chat "tell me when it is done" is of the one chat working there, not of one that waits for the user beside it.</summary>
+    [Fact]
+    public async Task Tell_me_when_it_is_done_in_a_window_s_chat_watches_the_chat_working_there()
+    {
+        (await new YardActionTools(_yard, _actions, scope: InCodeSwitchX).WatchChat(cancellationToken: Ct)).ShouldBe("Speech gate is watched.");
+        _actions.Watched.ShouldNotBeNull().AskedIn.ShouldBe(FakeYard.CodeSwitchXId.ToString("D"));
+
+        (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: InDiffusion).WatchChat(cancellationToken: Ct)))
+            .Message.ShouldStartWith("No chat in Diffusion-Full is working");
+        (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).WatchChat(cancellationToken: Ct)))
+            .Message.ShouldStartWith("Say which chat to watch");
+        _actions.Calls.ShouldBe(["watch_chat"]);
     }
 
     [Fact]

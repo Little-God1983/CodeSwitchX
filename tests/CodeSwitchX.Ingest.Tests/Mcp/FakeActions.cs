@@ -92,6 +92,16 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult("stopped");
     }
 
+    /// <summary>The chat to watch, and the Raven chat that asked for it (#489).</summary>
+    public (YardChat Chat, string? AskedIn)? Watched { get; private set; }
+
+    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        Act("watch_chat");
+        Watched = (chat, askedIn);
+        return Task.FromResult($"{chat.Title} is watched.");
+    }
+
     public Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct)
     {
         Act($"set_defaults {model} {effort}");

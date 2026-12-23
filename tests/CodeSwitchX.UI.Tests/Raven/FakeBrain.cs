@@ -6,7 +6,11 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// <summary>A brain that answers each question with <see cref="Answer"/>, at once, or once <see cref="Gate"/> opens.</summary>
 internal sealed class FakeBrain : IConductorBrain
 {
+    /// <summary>What it was asked, with a question or with a report (<see cref="Reported"/>), in order.</summary>
     public List<string> Asked { get; } = [];
+
+    /// <summary>Those of <see cref="Asked"/> it was asked with a report of the app's, no word of the user's (#489).</summary>
+    public List<string> Reported { get; } = [];
 
     public int WarmUps => Volatile.Read(ref _warmUps);
 
@@ -54,6 +58,13 @@ internal sealed class FakeBrain : IConductorBrain
         {
             await ending.Task.WaitAsync(ct);
         }
+    }
+
+    /// <summary>Answered as a question is (<see cref="Answer"/>).</summary>
+    public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct)
+    {
+        Reported.Add(report);
+        return AskAsync(report, ct);
     }
 
     /// <summary>While set and not completed, a turn waits for it after its last event: Claude Code's bookkeeping before its result.</summary>

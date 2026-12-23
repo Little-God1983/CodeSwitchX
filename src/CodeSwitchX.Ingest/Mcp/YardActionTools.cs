@@ -8,14 +8,15 @@ using static CodeSwitchX.Ingest.Mcp.ToolActs;
 namespace CodeSwitchX.Ingest.Mcp;
 
 /// <summary>
-/// What Raven's brain can do on the Yard, as MCP tools: open, stop and close Claude chats in a workspace's VS Code by voice, answer
+/// What Raven's brain can do on the Yard, as MCP tools: open, stop, watch and close Claude chats in a workspace's VS Code by voice, answer
 /// a chat's question waiting in Raven's panel, deny its permission prompt or propose to allow it (the user's yes, checked by the
 /// app, allows), set the model
 /// and effort chats start with, and move between the Yard and a workspace. Names are matched here, like the looking tools
 /// match them; what cannot be done comes back as a tool error in words the brain can repeat. Asked from a window's Raven
 /// chat (<see cref="ChatScope"/>), a tool given no workspace or chat acts on that window: "stop it" there stops the chat
 /// working in it. Naming another one acts on that one. A Raven chat's brain in a turn no question of its user's started (a
-/// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193).
+/// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193);
+/// in the turn of a report of the app's, every one but start_chat (#489).
 /// </summary>
 [McpServerToolType]
 public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null)
@@ -27,7 +28,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "send_to name: then send it its task with SendMessage to that name, or it does nothing. Leave model "
         + "and effort out to use the defaults; give them only when the user wants them for this one chat. In a window's chat, leave "
         + "workspace out for that window. A chat started in another window than the chat the user is in moves the user to that "
-        + "window's Raven chat, where the new chat's news comes, unless your answer is about other windows too: say so in a few words.")]
+        + "window's Raven chat, where the new chat's news comes, unless your answer is about other windows too: say so in a few words. "
+        + "In a turn a report from CodeSwitchX started, the user is not moved: do not say so.")]
     public async Task<StartedChatView> StartChat(
         [Description("The workspace or project as the user named it, matched like find_workspace. Left out: the window of the chat the user is in.")]
         string? workspace = null,
@@ -463,6 +465,29 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         }
 
         return await Act(() => actions.StopChatAsync(one, cancellationToken)).ConfigureAwait(false);
+    }
+
+    // Not read-only: what it notes starts a turn of the brain later on, which only the user may ask for (#489).
+    [McpServerTool(Name = "watch_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Watches a chat at work for the user (\"tell me when the ... is done\", \"let me know when the tests are through\", \"watch the "
+        + "render\"): you are told when the chat's turn ends, and tell the user then what came of it. Not needed for a chat you just gave a "
+        + "task to: that one is followed anyway. Say in a few words that you will tell them. In a window's chat, leave chat out for the one "
+        + "chat working in that window.")]
+    public async Task<string> WatchChat(
+        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        // One that only waits on a background job is at work for the user: "watch the render" means that.
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou, "to watch", "is working", cancellationToken).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "watch_chat");
+        if (one.State != SessionState.Working && !one.NeedsYou)
+        {
+            throw new McpException($"The {one.Title} chat is not working on anything now, so there is nothing to wait for.");
+        }
+
+        return await Act(() => actions.WatchChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "answer_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]

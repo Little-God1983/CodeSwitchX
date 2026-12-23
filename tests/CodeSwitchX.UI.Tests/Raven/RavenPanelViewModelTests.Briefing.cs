@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -18,24 +19,34 @@ public sealed partial class RavenPanelViewModelTests
     private static readonly Guid Harbor = FakeYardDirectory.WorkspaceOf("Harbor");
     private static readonly Guid Quay = FakeYardDirectory.WorkspaceOf("Quay");
 
+    /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here. Null for a prompt with no words.</summary>
+    private readonly Dictionary<string, string?> _askedOf = [];
+
+    /// <summary>What the ledger of <see cref="BriefedVmAsync"/> saves its entries in.</summary>
+    private readonly FakeLedgerStore _ledgerStore = new();
+
     /// <summary>What the window chats were summed up by before: it stands ready, and is not asked.</summary>
     private readonly FakeBrain _idleSummarizer = new() { Answer = _ => [new BrainText("A summary.")] };
 
     /// <summary>Three windows, each with an idle chat; the user is in chat 0.</summary>
+    /// <param name="stopped">Whether Raven stopped the chat's turn; it stopped none, without it.</param>
+    /// <param name="openMic">Open mic can be switched to (<see cref="ToOpenMicAsync"/>).</param>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
-        IRavenNotes? notes = null)
+        IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false)
     {
         _yard.Show("lamp", "Lighthouse", "Lamp timer");
         _yard.Show("docs", "Harbor", "Docs pass");
         _yard.Show("crane", "Quay", "Crane log");
-        var ledger = new ChatLedger(_bus, _ledgerTeller, new FakeLedgerStore(), _time, path => new LastTurn($"do {path}", "Done.", null), _ => false,
-            NullLogger<ChatLedger>.Instance);
+        var ledger = new ChatLedger(_bus, _ledgerTeller, _ledgerStore, _time, path => new LastTurn(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null),
+            stopped ?? (_ => false), NullLogger<ChatLedger>.Instance);
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
         _brain.Answer = _ => [new BrainText("Yard answer.")];
+        var told = news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null;
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null, _teller, asks: asks,
-            yard: _yard, brains: brains, summarizer: _idleSummarizer, ledger: ledger, notes: notes);
+            log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
+            sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null, ledger: ledger, notes: notes,
+            openMic: openMic ? _openMic : null);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);
@@ -46,10 +57,20 @@ public sealed partial class RavenPanelViewModelTests
     private async Task EndsWithAsync(ChatLedger ledger, string id, string said)
     {
         Outcomes((id, said));
+        await EndsNowAsync(ledger, id);
+    }
+
+    /// <summary>
+    /// The chat's turn ends now, and the ledger has its entry and has told the panel of it (#489). Its worker is done then, which the teller's rest says:
+    /// a turn that ends while it is not would wait for the clock to go on once more.
+    /// </summary>
+    private async Task EndsNowAsync(ChatLedger ledger, string id)
+    {
+        var rests = _ledgerTeller.Rests;
         var ended = _time.GetUtcNow();
         Changes(id, SessionState.Working, SessionState.Idle);
         _time.Advance(ChatLedger.Settle);
-        await Until(() => ledger.Of(id)?.At == ended);
+        await Until(() => ledger.Of(id)?.At == ended && _ledgerTeller.Rests > rests);
     }
 
     /// <summary>The user asks in the chat with the number, and it is answered.</summary>

@@ -806,6 +806,14 @@ public sealed class RavenActionsTests
             return Next;
         }
 
+        public List<(string? AskedIn, YardChat Chat)> Watched { get; } = [];
+
+        public string Watch(string? askedIn, YardChat chat)
+        {
+            Watched.Add((askedIn, chat));
+            return $"You are told when the {chat.Title} chat's turn ends.";
+        }
+
         public Task<string> WhatsNewAsync(string? askedIn, int? number) =>
             Task.FromResult($"News for {askedIn ?? "chat 0"}, {number?.ToString() ?? "every chat"}.");
 
@@ -1075,6 +1083,17 @@ public sealed class RavenActionsTests
 
         _shell.Next = null;
         (await _actions.NextQuestionAsync(null, Ct)).ShouldBe("No questions are waiting.");
+    }
+
+    /// <summary>#489: the panel notes it, for the Raven chat whose brain asks, and says what comes of that.</summary>
+    [Fact]
+    public async Task A_chat_to_watch_goes_to_the_panel_with_where_it_was_asked()
+    {
+        var chat = Chat("new-chat", "Fix the upload") with { State = SessionState.Working };
+
+        (await _actions.WatchChatAsync(chat, Diffusion.Id.ToString(), Ct)).ShouldBe("You are told when the Fix the upload chat's turn ends.");
+
+        _shell.Watched.ShouldBe([(Diffusion.Id.ToString(), chat)]);
     }
 
     [Fact]

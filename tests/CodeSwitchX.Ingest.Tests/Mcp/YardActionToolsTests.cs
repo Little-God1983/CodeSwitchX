@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -42,6 +43,17 @@ public sealed class YardActionToolsTests
         started.Chat.SendTo.ShouldBe("diffusionnexus-4f");
         started.Next.ShouldContain("SendMessage to \"diffusionnexus-4f\"");
     }
+
+    /// <summary>
+    /// The user goes along to the window of a chat started for their question, and hears so. In the turn of a report (#489) nobody is moved, and they were told that
+    /// they were all the same.
+    /// </summary>
+    [Fact]
+    public void Start_chat_has_the_brain_say_that_the_user_is_moved_but_not_in_a_report_s_turn() =>
+        typeof(YardActionTools).GetMethod(nameof(YardActionTools.StartChat))!.GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>()
+            .ShouldHaveSingleItem().Description.ShouldEndWith("A chat started in another window than the chat the user is in moves the user to that window's Raven chat, "
+                + "where the new chat's news comes, unless your answer is about other windows too: say so in a few words. In a turn a report from CodeSwitchX started, the "
+                + "user is not moved: do not say so.");
 
     [Fact]
     public async Task A_folder_named_apart_is_passed_on()
@@ -383,6 +395,49 @@ public sealed class YardActionToolsTests
         _yard.Chats[index] = _yard.Chats[index] with { WaitsOnJobs = true };
 
         (await Should.ThrowAsync<McpException>(() => Tools.StopChat(_yard.Chats[index].Id, Ct))).Message.ShouldContain("waits on a background job");
+
+        _actions.Calls.ShouldBeEmpty();
+    }
+
+    /// <summary>#489: "tell me when it is done", of a chat at work and of one stopped on the user, whose turn is not over either.</summary>
+    [Theory]
+    [InlineData("AAAAAAAA", "Speech gate")]
+    [InlineData("bbbbbbbb", "Raven brain")]
+    public async Task A_chat_whose_turn_is_not_over_is_watched_for_the_Raven_chat_that_asks(string chat, string title)
+    {
+        var said = await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).WatchChat(chat, Ct);
+
+        said.ShouldBe($"{title} is watched.");
+        var watched = _actions.Watched.ShouldNotBeNull();
+        (watched.Chat.Title, watched.AskedIn).ShouldBe((title, FakeYard.DiffusionId.ToString("D")));
+        _actions.Calls.ShouldBe(["watch_chat"]);
+    }
+
+    /// <summary>Its turn is over and a background job goes on (#332): "watch the render" means that one.</summary>
+    [Fact]
+    public async Task A_chat_that_waits_on_a_background_job_is_watched_too()
+    {
+        var index = _yard.Chats.FindIndex(c => c.State == SessionState.Working);
+        _yard.Chats[index] = _yard.Chats[index] with { WaitsOnJobs = true };
+
+        await Tools.WatchChat(_yard.Chats[index].Id, Ct);
+
+        _actions.Watched.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+    }
+
+    [Theory]
+    [InlineData(SessionState.Idle)]
+    [InlineData(SessionState.Starting)]
+    [InlineData(SessionState.Stale)]
+    [InlineData(SessionState.Errored)]
+    [InlineData(SessionState.Ended)]
+    public async Task A_chat_that_is_not_at_work_is_nothing_to_wait_for(SessionState state)
+    {
+        var index = _yard.Chats.FindIndex(c => c.Title == "Installer icons");
+        _yard.Chats[index] = _yard.Chats[index] with { State = state };
+
+        (await Should.ThrowAsync<McpException>(() => Tools.WatchChat("cccccccc", Ct))).Message
+            .ShouldBe("The Installer icons chat is not working on anything now, so there is nothing to wait for.");
 
         _actions.Calls.ShouldBeEmpty();
     }

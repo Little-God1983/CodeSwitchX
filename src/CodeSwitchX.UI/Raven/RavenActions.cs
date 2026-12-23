@@ -52,6 +52,12 @@ public interface IRavenShell
     string? NextQuestion(string? askedIn);
 
     /// <summary>
+    /// Notes that the brain of the Raven chat <paramref name="askedIn"/> names is to be told when the chat's turn ends (#489); what it is told
+    /// of that now.
+    /// </summary>
+    string Watch(string? askedIn, YardChat chat);
+
+    /// <summary>
     /// The news not read yet in every window's Raven chat, the chat of <paramref name="askedFrom"/> first, or only chat
     /// <paramref name="number"/>'s, and what waits for the user (#243); counted read once the answer telling it is heard.
     /// </summary>
@@ -594,6 +600,9 @@ public sealed class RavenActions : IYardActions
 
     public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) =>
         _ui.InvokeAsync(() => _shell().NextQuestion(askedIn) ?? RavenPanelViewModel.NoQuestionsLine, UiTimeout, ct);
+
+    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
+        _ui.InvokeAsync(() => _shell().Watch(askedIn, chat), UiTimeout, ct);
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct) => _ui.InvokeAsync(() => _shell().MuteChat(number, muted)
         ?? throw new YardActionException(number == 0

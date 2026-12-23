@@ -300,8 +300,11 @@ internal static class Briefing
 
     private static string Sentence(string text) => text[^1] is '.' or '!' or '?' or '…' ? text : text + ".";
 
-    /// <summary>"just now", "4 minutes ago", "2 hours ago", "3 days ago"; just now too for a clock set back since.</summary>
-    private static string Ago(TimeSpan passed) =>
+    /// <summary>
+    /// "just now", "4 minutes ago", "2 hours ago", "3 days ago"; just now too for a clock set back since. The report of a mission says it so too
+    /// (<see cref="Missions.Report"/>, #489): a brain is given both together.
+    /// </summary>
+    internal static string Ago(TimeSpan passed) =>
         passed.TotalMinutes < 1 ? "just now"
         : passed.TotalHours < 1 ? $"{Count((int)passed.TotalMinutes, "minute")} ago"
         : passed.TotalDays < 1 ? $"{Count((int)passed.TotalHours, "hour")} ago"
