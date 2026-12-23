@@ -2059,10 +2059,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 var asked = AddEntry(RavenLogKind.You, text, chat);
                 // The rest of a request split by a pause (#219): the first half has gone to the brain already, and its answer
                 // gives way to this one, so the brain is told what this goes on from. One not sent yet goes along anyway.
-                var earlier = continues && _namedQuestion is { Sent: true, Merged: false } first && first.Chat == chat
-                    ? $"[After a pause the user goes on from what they asked just before: \"{first.Text}\"]\n" : "";
+                var goesOnFrom = continues && _namedQuestion is { Sent: true, Merged: false } first && first.Chat == chat ? first : null;
                 var before = CurrentChat;
-                var question = Ask(text, ended, chat, aloud: true, out var tookOffer, asked, openMic: open is not null, earlier: earlier);
+                var question = Ask(text, ended, chat, aloud: true, out var tookOffer, asked, openMic: open is not null, goesOnFrom: goesOnFrom);
                 if (tookOffer && CurrentChat != before)
                 {
                     // A yes to "Next?" went to the next card's chat (#233): what was said behind it goes there, as after "chat three".
@@ -2198,16 +2197,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </remarks>
     /// <param name="asked">The words as written to the log, which go with the question wherever it goes (#180).</param>
     /// <param name="openMic">Said in Open mic: once its answer is heard, the follow-up runs (#217).</param>
-    /// <param name="earlier">Words that go along before these, as <see cref="AskBrain"/> takes them.</param>
+    /// <param name="goesOnFrom">The first half of the request, sent already, when a pause split it (#219): these words are the rest of it. Null for none.</param>
     /// <param name="aloud">The words were said, not typed: muted, what answers them is said all the same (#242).</param>
     /// <param name="tookOffer">The words were a yes to "Next?": they went to the next card's chat (#233).</param>
     /// <returns>The question, or null when the words were a yes to an allow or to "Next?".</returns>
     private Question? Ask(string text, DateTimeOffset ended, RavenChat chat, bool aloud, out bool tookOffer, RavenLogEntry? asked = null,
-        bool openMic = false, string earlier = "")
+        bool openMic = false, Question? goesOnFrom = null)
     {
         tookOffer = false;
-        // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489).
-        var before = _brainAsked && _exchange.Chat == chat ? _exchange.Lines : [];
+        // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489). So does the first half of one split by a pause.
+        var before = goesOnFrom?.Lines ?? (_brainAsked && _exchange.Chat == chat ? _exchange.Lines : []);
         _brainAsked = false; // these words answer it, whatever they are
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
@@ -2243,6 +2242,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return null;
         }
 
+        var earlier = goesOnFrom is null ? "" : $"[After a pause the user goes on from what they asked just before: \"{goesOnFrom.Text}\"]\n";
         return AskBrain(text, ended, chat, aloud, earlier, asked: asked, openMic: openMic, before: before);
     }
 

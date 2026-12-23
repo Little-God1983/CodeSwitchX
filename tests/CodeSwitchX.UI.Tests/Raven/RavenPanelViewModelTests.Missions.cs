@@ -6,6 +6,7 @@ using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Whisper;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -26,10 +27,10 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>As <see cref="BriefedVmAsync"/>, with news and a note, and each chat in a tab: SendMessage reaches it as "docs-1a".</summary>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> MissionsVmAsync(bool muted = false, bool sounds = false,
-        Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null)
+        Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false)
     {
         _notes.Add(null, "answer in short sentences");
-        var (vm, brains, _, ledger) = await BriefedVmAsync(news: true, notes: _notes, sounds: sounds, stopped: stopped, log: log);
+        var (vm, brains, _, ledger) = await BriefedVmAsync(news: true, notes: _notes, sounds: sounds, stopped: stopped, log: log, openMic: openMic);
         foreach (var id in new[] { "lamp", "docs", "crane" })
         {
             _yard.Named(id, $"{id}-1a");
@@ -300,6 +301,49 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"{answer}\".");
+    }
+
+    /// <summary>
+    /// In Open mic a pause ends the user's turn (#219), and what they say after a breath goes as a question of its own, once their brain has the first half.
+    /// That one hands the task out, and it is of the request the first half began: of the whole exchange, where that was an answer itself.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(null, "Have the pages published, and then have the crane chat tell the readers.")]
+    [InlineData(ThenTheReaders, "The docs one.")]
+    public async Task A_request_split_by_a_pause_is_repeated_whole(string? before, string firstHalf)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true, openMic: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var gives = Gives("docs", "publish the pages with the new names");
+        harbor.Answer = before is null ? AnswersEach(gives) : AnswersEach(Says("The docs chat or the pier chat?"), gives); // the first half is cut off before one
+        if (before is not null)
+        {
+            await AsksInAsync(vm, 2, before);
+        }
+
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await ToOpenMicAsync(vm);
+        var said = $"Raven, {firstHalf}";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
+        var sent = harbor.Sent.Count;
+        harbor.Gate = new TaskCompletionSource(); // it has the first half, and thinks
+        await TurnAsync(vm, answered: false);
+        await Until(() => harbor.Sent.Count == sent + 1);
+
+        said = "Use the new names.";
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+        await TurnAsync(vm, answered: false);
+        harbor.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        harbor.Asked[^1].ShouldEndWith($"[After a pause the user goes on from what they asked just before: \"{firstHalf}\"]\n"
+            + "[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\nUse the new names.");
+        await EndsAskedAsync(ledger, "docs", "publish the pages with the new names", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: " + (before is null ? "" : $"\"{before}\"; ")
+            + $"\"{firstHalf}\"; \"Use the new names.\".");
     }
 
     /// <summary>A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request.</summary>
