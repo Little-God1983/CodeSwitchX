@@ -257,8 +257,8 @@ public class AppHostTests
                 await Task.Delay(5, TestContext.Current.CancellationToken);
             }
 
-            (await making).ShouldBe(new ChatLedgerEntry("a", workspace, LedgerKind.Finished, new DateTimeOffset(2026, 12, 23, 11, 45, 0, TimeSpan.Zero), "Publish the pages",
-                "the pages are online", null));
+            (await making).ShouldBe(new CaughtUp(new ChatLedgerEntry("a", workspace, LedgerKind.Unseen, new DateTimeOffset(2026, 12, 23, 11, 45, 0, TimeSpan.Zero),
+                "Publish the pages", "the pages are online", null)));
         }
         finally
         {

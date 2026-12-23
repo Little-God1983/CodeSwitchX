@@ -211,8 +211,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     public static readonly TimeSpan RestoreSettle = TimeSpan.FromSeconds(20);
 
-    /// <summary>Cancelled as the app closes: nothing is caught up with any more. Not disposed: what is under way may still ask for its token.</summary>
+    /// <summary>How long after that it is looked at again, and again, for as long as nothing is known to have ended there: it was in a turn, and may be at rest by now.</summary>
+    public static readonly TimeSpan RestoreLook = TimeSpan.FromSeconds(60);
+
+    /// <summary>Cancelled as the app closes: nothing is looked for any more. Not disposed: what is under way may still ask for its token.</summary>
     private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>When this run of the app began, as far as the news goes: that has no line of a turn that ended before.</summary>
+    private readonly DateTimeOffset _began;
 
     /// <summary>
     /// Chat 0 is the overview: it has a brain of its own, briefed on every window from the ledger, or without one given each
@@ -453,6 +459,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _time = time;
         _logger = logger;
         _missions = new Missions(time, SaveFollowUps);
+        _began = time.GetUtcNow();
         _gesture = new PushToTalkGesture(time);
         _sounds = sounds;
         _picks = picks ?? new SoundPicks();
@@ -615,73 +622,110 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (restored.Count > 0)
+        LookForUnseenEnds();
+    }
+
+    /// <summary>What was followed before the restart, and is known to have ended by no turn yet.</summary>
+    private static bool IsLookedFor(Missions.Mission mission) => mission is { Restored: true, Due: null };
+
+    /// <summary>Begins to look for what was followed before the restart (<see cref="LookForUnseenEndsAsync"/>), where any of it waits and it is not looked for already.</summary>
+    private void LookForUnseenEnds()
+    {
+        if (BriefedFrom is { } ledger && PendingAfterRestart.IsCompleted && _missions.Open.Any(IsLookedFor))
         {
-            PendingAfterRestart = CatchUpAfterRestartAsync(ledger);
+            PendingAfterRestart = LookForUnseenEndsAsync(ledger);
         }
     }
 
-    /// <summary>The look for what ended while the app was closed (<see cref="CatchUpAfterRestartAsync"/>), from the start on until it is over; never faults.</summary>
+    /// <summary>The look for what ended while the app was closed (<see cref="LookForUnseenEndsAsync"/>), until there is nothing left to look for; never faults.</summary>
     internal Task PendingAfterRestart { get; private set; } = Task.CompletedTask;
+
+    /// <summary>One time of it (<see cref="LookOnceAsync"/>): the one under way, or the last. The tests wait for it.</summary>
+    internal Task PendingLook { get; private set; } = Task.CompletedTask;
 
     /// <summary>
     /// The turns that ended while the app was closed (#503): no hook told of them, so the ledger has nothing of them, and what is followed again would wait for them in vain. The
-    /// ledger is asked for those of the chats that are followed, and of no other: it takes a real model to word one, and a start is not to ask that for every chat there is. A chat
-    /// that is in a turn is left to its hooks, and one that has left the Yard is followed no longer. Never faults.
+    /// ledger is asked for those of the chats that are followed, and of no other: it takes a real model to word one, and a start is not to ask that for every chat there is. Again
+    /// and again, until none of them waits: one that is in a turn now is at rest later, and not every end of a turn has a hook to tell of it. Never faults.
     /// </summary>
-    private async Task CatchUpAfterRestartAsync(IChatLedger ledger)
+    private async Task LookForUnseenEndsAsync(IChatLedger ledger)
     {
         try
         {
-            await Task.Delay(RestoreSettle, _time, _closing.Token);
-            var chats = await ChatsNowAsync();
-            bool Waits(Missions.Mission mission) => mission is { Restored: true, Due: null };
-            _missions.Forget(m => Waits(m) && IsGone(m, chats));
-            // Side by side: the ledger words several turns in one question.
-            await Task.WhenAll(_missions.Open.Where(Waits).GroupBy(m => m.SessionId).Where(its => !IsInTurn(chats, its.Key)).Select(its => CatchUpWithAsync([.. its], ledger)));
+            for (var wait = RestoreSettle; _missions.Open.Any(IsLookedFor); wait = RestoreLook)
+            {
+                await Task.Delay(wait, _time, _closing.Token);
+                await (PendingLook = LookOnceAsync(ledger));
+            }
         }
-        catch (OperationCanceledException) when (_closing.IsCancellationRequested)
+        catch (Exception) when (_closing.IsCancellationRequested)
         {
-            // The app closes: the next start catches up.
+            // The app closes: the next start looks.
         }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Catching up with the chats Raven follows failed: what ended while the app was closed is not told");
-        }
-
-        static bool IsInTurn(IReadOnlyList<YardChat>? chats, string id) => chats?.FirstOrDefault(c => c.Id == id) is { } chat
-            && (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting);
     }
 
     /// <summary>
-    /// Has the ledger look for a turn of the one chat these are of that it knows nothing of. Later than all it does know, that is: a turn that was not the task's may have been seen
-    /// before the app was closed, and the task's own ended after that.
+    /// Looks at each of those chats that is not in a turn now, one the Yard does not show too: it may be closed, or hidden for a while, and its turn is over all the same.
     /// </summary>
-    private async Task CatchUpWithAsync(IReadOnlyList<Missions.Mission> its, IChatLedger ledger)
+    private async Task LookOnceAsync(IChatLedger ledger)
     {
-        var chat = its[0].SessionId;
-        var after = its.Min(m => m.NotedAt);
-        if (ledger.Of(chat)?.At is { } known && known > after)
+        try
         {
-            after = known;
-        }
+            if (await ChatsNowAsync() is not { } chats)
+            {
+                return; // which of them are in a turn is not known
+            }
 
-        foreach (var mission in its)
+            // Side by side: the ledger words several turns in one question.
+            await Task.WhenAll(_missions.Open.Where(IsLookedFor).GroupBy(m => m.SessionId).Where(its => !IsInTurn(its.Key))
+                .Select(its => LookAtAsync(its.Key, its.Min(m => m.WaitsSince), chats, ledger)));
+
+            bool IsInTurn(string id) => chats.FirstOrDefault(c => c.Id == id) is { } chat
+                && (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting);
+        }
+        catch (Exception ex) when (!_closing.IsCancellationRequested)
         {
-            mission.EndedUnseen = true; // before the ledger is asked: no report of that turn goes without it
+            _logger.LogWarning(ex, "Looking at the chats Raven follows since before the restart failed: they are looked at again");
         }
+    }
 
-        var ended = await ledger.CatchUpAsync(chat, after, _closing.Token);
-        if (ended is not null && _missions.Offer(ended) is not null)
+    /// <summary>
+    /// What the chat's turn came to, if one has ended since the chat was given its task. At rest with none, it has nothing to tell of any more: nobody saw the task reach it, or its
+    /// words cannot be read. So it is followed no longer, and the user reads that.
+    /// </summary>
+    /// <param name="since">The earliest that a turn's end is what one of those that follow the chat waits for.</param>
+    private async Task LookAtAsync(string chat, DateTimeOffset since, IReadOnlyList<YardChat> chats, IChatLedger ledger)
+    {
+        var found = await ledger.CatchUpAsync(chat, since, _closing.Token);
+        if (found.Entry is { } ended && _missions.Offer(ended) is not null)
         {
             ScheduleNews(); // it is announced too (OnLedgerChanged), before this or after it
         }
 
-        foreach (var mission in its.Where(m => ended is null || m.Due != ended))
+        if (found.NotYet)
         {
-            mission.EndedUnseen = false; // nothing had ended, or not what it waits for: its turn's end is still to be seen
+            return;
         }
+
+        bool IsOver(Missions.Mission mission) => mission.SessionId == chat && IsLookedFor(mission);
+        foreach (var over in _missions.Open.Where(IsOver).DistinctBy(ReportedIn))
+        {
+            AddEntry(RavenLogKind.Note, NothingSeenLine(TitleNow(over, chats)), ReportedIn(over));
+        }
+
+        _missions.Forget(IsOver);
     }
+
+    /// <summary>The Raven chat the mission's report is written in, or what stands for it: chat 0's when its window has left the list since.</summary>
+    private RavenChat ReportedIn(Missions.Mission mission) => Chats.Contains(mission.Chat) ? mission.Chat : YardChat;
+
+    /// <summary>What the Yard calls the mission's chat now, else what it did as the task was handed out: one Raven has just started is called something else soon after.</summary>
+    /// <param name="chats">As for <see cref="IsGone"/>.</param>
+    private static string TitleNow(Missions.Mission mission, IReadOnlyList<YardChat>? chats) => chats?.FirstOrDefault(c => c.Id == mission.SessionId)?.Title ?? mission.Title;
+
+    /// <summary>What the user reads where the report would have been written.</summary>
+    internal static string NothingSeenLine(string title) =>
+        $"Nothing was seen of the \"{title}\" chat's task since CodeSwitchX was restarted: it is no longer followed.";
 
     /// <summary>How many chats' questions wait for an answer here: the collapsed rail shows it.</summary>
     [ObservableProperty]
@@ -2644,6 +2688,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         handout.Failed = true; // the Yard may still be read for it
         _missions.Drop(handout.CallId);
+        LookForUnseenEnds(); // one from before a restart may be followed again, whose place the task that was not sent had taken
     }
 
     /// <summary>How often a chat that was told something, and is not on the Yard, is looked for (<see cref="FollowStartedAsync"/>), and for how long.</summary>
@@ -5292,7 +5337,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="reported">As for <see cref="InFront"/>.</param>
     private string FollowUpsFor(RavenChat chat, IReadOnlyList<YardChat>? chats, Missions.Mission? reported, DateTimeOffset now) => BriefedFrom is null ? "" :
         Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
-            chats?.FirstOrDefault(c => c.Id == m.SessionId)?.Title ?? m.Title, m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Ended: m.Due is not null,
+            TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Ended: m.Due is not null,
             m.AskedIn == chat ? null : m.AskedIn == YardChat ? "chat 0" : $"chat {m.AskedIn.Number} {m.AskedIn.Name}"))], now);
 
     /// <summary>The windows with their Raven chats, as a briefing names them.</summary>
@@ -7058,13 +7103,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// is written where the answer is that handed the task out. Told once the brain has the report: an answer the user talks over is not said again.
     /// The floor taken before that leaves the report due, for as soon as they are done; a brain that does not take it is asked once more, and then the
     /// user reads that they were not told. One that has it and says nothing, as it failed or the user talked first, leaves the turn to the news, also
-    /// where that had passed it over (<see cref="Unsaid"/>). A task that turns out to have begun a turn of its own waits for that one's end. Never faults.
+    /// where that had passed it over (<see cref="Unsaid"/>), or to a card of its own, where there is no news of it (<see cref="LeaveCard"/>). A task that turns
+    /// out to have begun a turn of its own waits for that one's end. Never faults.
     /// </summary>
     private async Task TellMissionAsync(Task previous, Missions.Mission mission, CancellationToken floor)
     {
         ISpokenReply? spoken = null;
         var (asked, told) = (false, false);
         var chat = mission.Chat;
+        IReadOnlyList<YardChat>? chats = null;
         try
         {
             await previous;
@@ -7075,7 +7122,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             // As for a question (AnswerInTurnAsync): what goes in front of it, as it is now.
             await RefreshNotesAsync();
-            var chats = await ChatsNowAsync();
+            chats = await ChatsNowAsync();
             if (IsGone(mission, chats))
             {
                 _missions.Forget(m => ReferenceEquals(m, mission)); // this one alone: where the others' chats are is asked as each is to be told
@@ -7107,7 +7154,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             _missions.TakeIn(mission, begunSince);
             asked = true;
-            chat = Chats.Contains(mission.Chat) ? mission.Chat : YardChat; // now: its window may have left the list since
+            chat = ReportedIn(mission);
             var now = _time.GetUtcNow();
             var report = InFront(mission.AskedIn, mission.Brain, chats, reported: mission) + Missions.Report(mission, ended, now);
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
@@ -7159,17 +7206,37 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (asked && !told && !_missions.IsDue(mission))
             {
                 _missions.GiveUp(mission); // its brain had the report, and not a word of it came
+                LeaveCard(mission, chats);
             }
             else if (asked && !told && !floor.IsCancellationRequested && ++mission.Tries >= ReportTries)
             {
                 // Not counted when the user took the floor: nothing is wrong with the brain then.
                 _missions.GiveUp(mission);
+                LeaveCard(mission, chats);
                 AddEntry(RavenLogKind.Warning, $"Raven could not tell what came of the \"{mission.Title}\" chat: its news card has it.", chat);
             }
 
             spoken?.Complete();
             _telling = false;
             UpdateState();
+        }
+    }
+
+    /// <summary>
+    /// The turn a report was to tell of is on a card, whatever became of the report. News has written it, or will, where the turn ended since the app was started; one that
+    /// ended before that is no news, and gets its card here (#503): given up without one, it was gone without a word. Shown and not said, as any news that old.
+    /// </summary>
+    /// <param name="chats">As for <see cref="IsGone"/>.</param>
+    private void LeaveCard(Missions.Mission mission, IReadOnlyList<YardChat>? chats)
+    {
+        if (mission.Due is { } turn && turn.At < _began)
+        {
+            var line = new ChatNewsLine(mission.SessionId, mission.WorkspaceId, mission.Workspace, TitleNow(mission, chats),
+                turn.Kind == LedgerKind.Failed ? ChatNewsKind.Failed : ChatNewsKind.Finished, Detail: null, Turn: null, Stale: true)
+            {
+                At = turn.At, Unseen = turn.Kind == LedgerKind.Unseen,
+            };
+            WriteNews([line], _time.GetUtcNow());
         }
     }
 
@@ -7182,11 +7249,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Whether there is nobody left to tell of the mission, or nothing (#489): the Raven chat it was asked in is gone, its brain with it, or its chat
-    /// is off the Yard.
+    /// is off the Yard. That says nothing of one from before a restart of the app (#503), which brings a chat back to the Yard only with its tab: what is known of its turn is told.
     /// </summary>
     /// <param name="chats">The chats the Yard shows; null when it could not be read, which says nothing of them.</param>
     private bool IsGone(Missions.Mission mission, IReadOnlyList<YardChat>? chats) =>
-        !Chats.Contains(mission.AskedIn) || chats?.All(c => c.Id != mission.SessionId) == true;
+        !Chats.Contains(mission.AskedIn) || (!mission.Restored && chats?.All(c => c.Id != mission.SessionId) == true);
 
     /// <summary>The card the user asked for goes first to be read out, with chat news only written too (#230).</summary>
     /// <param name="aloud">It was asked for aloud: read out while muted too (#242).</param>

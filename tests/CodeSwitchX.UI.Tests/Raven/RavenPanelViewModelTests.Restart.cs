@@ -8,7 +8,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 
 /// <summary>
 /// #503: what Raven follows outlives a restart of the app, which comes with every stable build. The file by itself: <see cref="FollowUpsFileTests"/>; what is followed again of what
-/// it has: <see cref="MissionsTests"/>.
+/// it has, and which turn ends it: <see cref="MissionsTests"/>.
 /// </summary>
 public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 {
@@ -43,10 +43,12 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     /// <summary>The app starts, and its panel follows what the run before has left: muted, as most of these are about what is written.</summary>
     /// <param name="again">It ran before.</param>
     /// <param name="before">What happens before the panel follows anything.</param>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> StartsAsync(bool again = false, Action<RavenPanelViewModel, FakeChatBrains>? before = null)
+    /// <param name="given">As for <see cref="BriefedVmAsync"/>.</param>
+    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> StartsAsync(bool again = false, Action<RavenPanelViewModel, FakeChatBrains>? before = null,
+        Func<ChatLedger, IChatLedger>? given = null)
     {
         // No news in the first run: its panel is there still once the app is started again, and would tell it too.
-        var (vm, brains, _, ledger) = await BriefedVmAsync(news: again, followUps: FollowUps(), again: again);
+        var (vm, brains, _, ledger) = await BriefedVmAsync(news: again, followUps: FollowUps(), again: again, given: given);
         foreach (var id in again ? [] : new[] { "lamp", "docs", "crane" })
         {
             _yard.Named(id, $"{id}-1a");
@@ -60,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
     /// <summary>The app is closed and started again: every brain is a new one, and the ledger has read what was saved of the chats' turns, or is about to.</summary>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> RestartsAsync((RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger) run,
-        int minutes = 10, Action<RavenPanelViewModel, FakeChatBrains>? before = null)
+        int minutes = 10, Action<RavenPanelViewModel, FakeChatBrains>? before = null, Func<ChatLedger, IChatLedger>? given = null)
     {
         await _followUpsFile!.FlushAsync();
         run.Vm.Dispose();
@@ -68,8 +70,11 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         _ledgerStore.Stored.Clear();
         _ledgerStore.Stored.AddRange(_ledgerStore.Saved.GroupBy(e => e.SessionId).Select(its => its.Last()));
         _time.Advance(TimeSpan.FromMinutes(minutes));
-        return await StartsAsync(again: true, before);
+        return await StartsAsync(again: true, before, given);
     }
+
+    /// <summary>The chat is in a turn, or at rest again, as the engine knows it: no hook tells of it, and nobody is told that a turn has ended.</summary>
+    private void Is(string id, SessionState state) => _yard.Now(id, state, needsYou: state == SessionState.Waiting, since: _time.GetUtcNow());
 
     /// <summary>
     /// The user hears what came of what they asked before the restart, from the brain of the chat they asked in, and what they said of it since they asked. A step their words
@@ -86,6 +91,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var (vm, brains, ledger) = await RestartsAsync(first);
         var harbor = (FakeBrain)brains.For(Harbor);
         harbor.Answer = Answers([], Gives("crane", "tell the readers", "The pages are online. Shall I have the readers told?"));
+        Is("docs", SessionState.Working);
         await AsksInAsync(vm, 2, "what are you waiting for?");
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
@@ -100,6 +106,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await EndsAskedAsync(ledger, "crane", "tell the readers", "the readers know");
         await TellsAllAsync(vm);
         Reports(harbor).Count.ShouldBe(1);
+        vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("nothing is left to look for");
         (await SavedAsync()).ShouldBeEmpty("it is told");
     }
 
@@ -115,6 +122,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var harbor = (FakeBrain)brains.For(Harbor);
         harbor.Answer = Answers(Gives("crane", "tell the readers"), Says("The pages are online. Shall I have the readers told?"), Gives("lamp", "light the lamp"));
         vm.SelectedChat = ChatNumbered(vm, 2); // where they read it
+        Is("docs", SessionState.Working);
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
@@ -151,7 +159,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var (vm, _, ledger) = await RestartsAsync(first, minutes: 30, (_, _) => _brain.Answer = Answers([], Says("The pages are online.")));
         if (!ledgerFirst)
         {
-            await TellsAllAsync(vm);
+            await GraceAsync(vm);
             Reports(_brain).ShouldBeEmpty();
             _ledgerStore.LoadGate.SetResult();
         }
@@ -207,12 +215,20 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await WithinAsync(vm.RestoreFollowUpsAsync());
 
         (await SavedAsync()).ShouldBe(["crane", "docs", "lamp"]);
+        Is("crane", SessionState.Working);
         await EndsAskedAsync(ledger, "docs", "check the links", "the links work");
         await TellsAllAsync(vm);
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the links checked and the lamp lit\".");
     }
 
-    private const string ClosedThen = "CodeSwitchX was closed when that turn ended, so this is from the chat's last words: whether the work ran to its end is not known. ";
+    // What ended while the app was closed: no hook told of it, and the panel looks for it.
+
+    private const string RanToItsEnd = " Whether the work ran to its end is not known. ";
+    private const string LaterTurn = "CodeSwitchX was closed in between, so this may be a later turn of that chat than the one for the task. ";
+
+    /// <summary>What a report says of a turn nobody saw end, whose last words came so many minutes ago.</summary>
+    private static string NotSeenToEnd(int minutesAgo, string came) =>
+        $"That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came {minutesAgo} minutes ago: {came}." + RanToItsEnd;
 
     /// <summary>The docs chat is given the pages to publish, by the brain of Harbor's chat, and the app is closed.</summary>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> PublishingAsTheAppClosesAsync(string words = ThenTheReaders)
@@ -232,27 +248,35 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// The chats that are followed have had their time to speak, and the panel is done with looking for what ended while the app was closed: the ledger has caught up with these, and
-    /// was asked for nothing else.
+    /// The time comes that the panel looks at what it followed before the restart, and it is done with that: the ledger has caught up with these chats, and was asked for nothing else.
     /// </summary>
-    private async Task CatchesUpAsync(RavenPanelViewModel vm, ChatLedger ledger, params string[] with)
+    /// <param name="again">It has looked before: a minute goes by, and not the first twenty seconds.</param>
+    private async Task LooksAsync(RavenPanelViewModel vm, ChatLedger ledger, bool again = false, params string[] with)
     {
-        _time.Advance(RavenPanelViewModel.RestoreSettle);
+        _time.Advance(again ? RavenPanelViewModel.RestoreLook : RavenPanelViewModel.RestoreSettle);
+        await SettleAsync();
         if (with.Length > 0)
         {
             await Until(() => ledger.InTheMaking.Count == with.Length);
             _time.Advance(ChatLedger.Settle);
         }
 
-        await WithinAsync(vm.PendingAfterRestart);
+        await WithinAsync(vm.PendingLook);
+        await SettleAsync();
         ledger.InTheMaking.ShouldBeEmpty();
         with.ShouldAllBe(id => ledger.Of(id) != null);
-        await SettleAsync();
+    }
+
+    /// <summary>What the brain of Harbor's chat is asked with now.</summary>
+    private async Task<string> AskedOfHarborAsync(RavenPanelViewModel vm, FakeChatBrains brains)
+    {
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        return ((FakeBrain)brains.For(Harbor)).Asked[^1];
     }
 
     /// <summary>
-    /// The chat was through while the app was closed, and no hook could tell of it: the follow-up would have waited in vain. The ledger is asked for that turn, once the chats that
-    /// work have had their time to say so, and for the chat that is followed alone. What it has is from the chat's last words, and the report says what that leaves open.
+    /// The chat was through while the app was closed: the follow-up would have waited in vain. The ledger is asked for that turn, once the chats that work have had their time to say
+    /// so, and for the chat that is followed alone. What it has is from the chat's last words, and that is said wherever it is told: in the report, and in the briefing after it.
     /// </summary>
     [WpfFact]
     public async Task What_ended_while_the_app_was_closed_is_reported_after_the_restart()
@@ -263,38 +287,134 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         _saidAt["lamp.jsonl"] = _time.GetUtcNow();
 
-        await CatchesUpAsync(vm, ledger, "docs");
+        await LooksAsync(vm, ledger, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports(harbor).ShouldHaveSingleItem().ShouldContain("That chat's turn has ended: it finished 5 minutes ago: the pages are online. " + ClosedThen + MissionsTests.Tell
-            + MissionsTests.NoStep);
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("this task: \"publish the pages\". " + NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell + MissionsTests.NoStep);
         LastSaid(vm).Text.ShouldBe("The pages are online, as far as I can tell.");
         _ledgerTeller.Asked.ShouldHaveSingleItem("a real model is asked for each");
         ledger.Of("lamp").ShouldBeNull("nobody follows it");
+        vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("nothing is left to look for");
+        (await SavedAsync()).ShouldBeEmpty();
+        (await AskedOfHarborAsync(vm, brains)).ShouldContain("\nHarbor: \"Docs pass\" (id docs, send_to \"docs-1a\") was last heard of 5 minutes ago: the pages are online.]\n");
+    }
+
+    /// <summary>
+    /// The user typed on in the chat while the app was closed: of its turns the last is all there is. It is told, as it may be all that came of it, and that it may have been another
+    /// turn than the task's: by its words alone it was not taken for that one, and the follow-up waited for hours.
+    /// </summary>
+    [WpfFact]
+    public async Task Of_a_chat_the_user_typed_on_in_the_report_says_that_it_may_be_another_turn()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        SaidLast("docs", 5, "mend the header", "the header is mended");
+
+        await LooksAsync(vm, ledger, with: "docs");
+        await TellsAllAsync(vm);
+
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the header is mended") + LaterTurn + MissionsTests.Tell + MissionsTests.NoStep);
         (await SavedAsync()).ShouldBeEmpty();
     }
 
-    /// <summary>One that is in a turn tells of its end by a hook, and that is seen: its report leaves nothing open.</summary>
-    [WpfTheory]
-    [InlineData(SessionState.Working)]
-    [InlineData(SessionState.Waiting)]
-    [InlineData(SessionState.Starting)]
-    public async Task A_chat_in_a_turn_after_the_restart_is_left_to_its_hooks(SessionState state)
+    /// <summary>
+    /// So is a turn that was seen to end before the app was closed, and was not taken for the task's then: it is the first there is, and is told as soon as the app has started. What
+    /// was left to be seen as the app was closed is not waited for any more.
+    /// </summary>
+    [WpfFact]
+    public async Task The_first_turn_known_to_have_ended_is_reported_whatever_it_was_asked()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        var harbor = (FakeBrain)brains.For(Harbor);
-        SaidLast("docs", 5, "publish the pages", "it is at the second page");
-        _yard.Now("docs", state, needsYou: state == SessionState.Waiting, since: _time.GetUtcNow().AddMinutes(-20));
-        await CatchesUpAsync(vm, ledger);
-        _saidAt.Clear();
+        var first = await PublishingAsTheAppClosesAsync();
+        await EndsAskedAsync(first.Ledger, "docs", "mend the header", "the header is mended");
+        await Until(() => _ledgerStore.Saved.Count == 1);
+        await TellsAllAsync(first.Vm);
+        Reports((FakeBrain)first.Brains.For(Harbor)).ShouldBeEmpty("in this run the task's own is still to come");
 
-        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        var (vm, brains, ledger) = await RestartsAsync(first, minutes: 20);
+        await Until(() => ledger.Of("docs") is not null);
+        await SettleAsync();
         await TellsAllAsync(vm);
 
-        var report = Reports(harbor).ShouldHaveSingleItem();
-        report.ShouldContain("it finished just now: the pages are online. " + MissionsTests.Tell);
-        report.ShouldNotContain(ClosedThen);
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("That chat's turn has ended: it finished 20 minutes ago: the header is mended. " + LaterTurn);
+        await LooksAsync(vm, ledger);
+        vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("nothing is left to look for");
+        _ledgerTeller.Asked.ShouldHaveSingleItem("for the turn before the restart");
+    }
+
+    /// <summary>
+    /// A turn was let go before the app was closed, as the chat had begun another: the user has it as the chat's news, and what is looked for came after it.
+    /// </summary>
+    [WpfFact]
+    public async Task What_came_after_a_turn_that_was_let_go_is_looked_for()
+    {
+        var first = await StartsAsync();
+        Is("docs", SessionState.Working);
+        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
+        await AsksInAsync(first.Vm, 2, ThenTheReaders);
+        await EndsAskedAsync(first.Ledger, "docs", "mend the header", "the header is mended");
+        await Until(() => _ledgerStore.Saved.Count == 1);
+        IsInAnotherTurn("docs"); // the task's own
+        await TellsAllAsync(first.Vm);
+        Reports((FakeBrain)first.Brains.For(Harbor)).ShouldBeEmpty();
+        Is("docs", SessionState.Idle);
+
+        var (vm, brains, ledger) = await RestartsAsync(first, minutes: 20);
+        await Until(() => ledger.Of("docs") is not null);
+        await SettleAsync();
+        await GraceAsync(vm);
+        Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty("that one was let go");
+        SaidLast("docs", 5, "publish the pages", "the pages are online");
+        await LooksAsync(vm, ledger, with: "docs");
+        await TellsAllAsync(vm);
+
+        ledger.Of("docs")!.Outcome.ShouldBe("the pages are online");
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
+    }
+
+    /// <summary>
+    /// One that is in a turn tells of its end by a hook, and that is seen: its report leaves nothing open but whose turn it was, when it was not asked the task. In a turn is one that
+    /// waits for the user too, also where only its tab says so, and the engine has it at rest.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(SessionState.Working, false, "publish the pages", "")]
+    [InlineData(SessionState.Waiting, true, "publish the pages", "")]
+    [InlineData(SessionState.Starting, false, "publish the pages", "")]
+    [InlineData(SessionState.Idle, true, "publish the pages", "")]
+    [InlineData(SessionState.Working, false, "mend the header", LaterTurn)]
+    public async Task A_chat_in_a_turn_after_the_restart_is_left_to_its_hooks(SessionState state, bool needsYou, string asked, string open)
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        SaidLast("docs", 5, "publish the pages", "it is at the second page");
+        _yard.Now("docs", state, needsYou, since: _time.GetUtcNow());
+        await LooksAsync(vm, ledger);
+        await LooksAsync(vm, ledger, again: true);
+        _saidAt.Clear();
+
+        await EndsAskedAsync(ledger, "docs", asked, "it is done");
+        await TellsAllAsync(vm);
+
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("it finished just now: it is done. " + open + MissionsTests.Tell);
         _ledgerTeller.Asked.ShouldHaveSingleItem();
+    }
+
+    /// <summary>
+    /// The chat is in a turn as the panel looks, and comes to rest with no hook to tell of it: its Stop was lost, or the user broke it off. So the panel looks again, a minute later.
+    /// </summary>
+    [WpfFact]
+    public async Task A_chat_that_comes_to_rest_with_no_hook_is_found_at_a_later_look()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        SaidLast("docs", 5, "publish the pages", "it is at the second page");
+        Is("docs", SessionState.Working);
+        await LooksAsync(vm, ledger);
+        Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty();
+
+        Is("docs", SessionState.Idle);
+        SaidLast("docs", 0, "publish the pages", "the pages are online");
+        await LooksAsync(vm, ledger, again: true, with: "docs");
+        await TellsAllAsync(vm);
+
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(
+            "That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came 1 minute ago: the pages are online." + RanToItsEnd + MissionsTests.Tell);
     }
 
     /// <summary>
@@ -309,78 +429,125 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         _time.Advance(RavenPanelViewModel.RestoreSettle - TimeSpan.FromMilliseconds(1));
         await SettleAsync();
-        _yard.Now("docs", SessionState.Working, since: _time.GetUtcNow());
+        Is("docs", SessionState.Working);
         _time.Advance(TimeSpan.FromMilliseconds(1));
-        await WithinAsync(vm.PendingAfterRestart);
+        await SettleAsync();
+        await WithinAsync(vm.PendingLook);
         await TellsAllAsync(vm);
 
         ledger.InTheMaking.ShouldBeEmpty();
         _ledgerTeller.Asked.ShouldBeEmpty();
         Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty();
+        (await SavedAsync()).ShouldBe(["docs"]);
     }
 
-    /// <summary>The chat has said nothing since it was given the task: the message is still to reach it, or its words cannot be read. Its turn's end is seen when it comes.</summary>
-    [WpfFact]
-    public async Task With_nothing_said_since_the_task_its_turn_s_end_is_still_waited_for()
+    /// <summary>
+    /// The chat is at rest and has said nothing since it was given the task: that never reached it, or its words cannot be read. Nothing is left to wait for, and the user reads that
+    /// where they would have read the report. Waited for, it was "still at work" for six hours.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task With_nothing_said_since_the_task_the_user_reads_that_nothing_is_followed(bool known)
     {
         var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 60, "mend the header", "the header is mended");
-        await CatchesUpAsync(vm, ledger);
-        _saidAt.Clear();
-        FollowUpsIn(await AskedOfHarborAsync(vm, brains)).ShouldContain("; still at work.]");
+        _yard.Titled("docs", "Pages online");
+        if (!known)
+        {
+            _yard.Gone("docs"); // closed for long: the engine has forgotten it too
+        }
 
-        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
-        await TellsAllAsync(vm);
+        await LooksAsync(vm, ledger);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldNotContain(ClosedThen);
-    }
-
-    /// <summary>What the brain of Harbor's chat is asked with now.</summary>
-    private async Task<string> AskedOfHarborAsync(RavenPanelViewModel vm, FakeChatBrains brains)
-    {
-        await AsksInAsync(vm, 2, "what are you waiting for?");
-        return ((FakeBrain)brains.For(Harbor)).Asked[^1];
-    }
-
-    /// <summary>
-    /// The user had typed something into the chat as the task came, and that turn's end was seen before the app was closed. The task's own ended after that: the ledger is asked for
-    /// what is later than all it knows, or it would look no further than the turn it has.
-    /// </summary>
-    [WpfFact]
-    public async Task The_task_s_own_turn_is_found_behind_one_that_was_seen()
-    {
-        var first = await PublishingAsTheAppClosesAsync();
-        await EndsAskedAsync(first.Ledger, "docs", "mend the header", "the header is mended");
-        await Until(() => _ledgerStore.Saved.Count == 1);
-        var (vm, brains, ledger) = await RestartsAsync(first, minutes: 20);
-        await Until(() => ledger.Of("docs") is not null);
-        SaidLast("docs", 5, "publish the pages", "the pages are online");
-
-        await CatchesUpAsync(vm, ledger, "docs");
-        await Until(() => ledger.Of("docs")!.Outcome == "the pages are online");
-        await TellsAllAsync(vm);
-
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("it finished 5 minutes ago: the pages are online. " + ClosedThen);
+        var title = known ? "Pages online" : "Docs pass";
+        Notes(vm).ShouldBe([(ChatNumbered(vm, 2), $"Nothing was seen of the \"{title}\" chat's task since CodeSwitchX was restarted: it is no longer followed.")]);
+        vm.PendingAfterRestart.IsCompleted.ShouldBeTrue();
+        (await SavedAsync()).ShouldBeEmpty();
+        FollowUpsIn(await AskedOfHarborAsync(vm, brains)).ShouldBeEmpty();
+        _ledgerTeller.Asked.ShouldBeEmpty();
     }
 
     /// <summary>
-    /// The last words are of a turn the user began in the chat while the app was closed: nothing says what came of the task, and what the next turn that is asked it comes to is seen.
+    /// No tile shows the chat: its tab was closed, or it sat idle for long. The engine knows it all the same, and what its turn came to is told; in a turn there, it is left to end.
     /// </summary>
-    [WpfFact]
-    public async Task Last_words_on_something_else_are_not_reported_as_the_task_s()
+    [WpfTheory]
+    [InlineData(SessionState.Ended, false)]
+    [InlineData(SessionState.Working, true)]
+    public async Task What_a_chat_did_that_the_Yard_does_not_show_is_reported_too(SessionState state, bool later)
     {
         var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        var harbor = (FakeBrain)brains.For(Harbor);
-        SaidLast("docs", 5, "mend the header", "the header is mended");
-        await CatchesUpAsync(vm, ledger, "docs");
-        await TellsAllAsync(vm);
-        Reports(harbor).ShouldBeEmpty();
-        _saidAt.Clear();
+        SaidLast("docs", 5, "publish the pages", "the pages are online");
+        _hidden["docs"] = _yard.Find("docs")! with { State = state };
+        _yard.Gone("docs");
 
-        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        if (later)
+        {
+            await LooksAsync(vm, ledger);
+            (await SavedAsync()).ShouldBe(["docs"], "it is in a turn, as the engine has it");
+            _hidden["docs"] = _hidden["docs"] with { State = SessionState.Idle };
+        }
+
+        await LooksAsync(vm, ledger, again: later, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports(harbor).ShouldHaveSingleItem().ShouldNotContain(ClosedThen);
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(later ? 6 : 5, "the pages are online"));
+        Notes(vm).ShouldBeEmpty();
+    }
+
+    /// <summary>The Yard could not be read at the first look, which says nothing of the chats: they are neither dropped for that nor caught up with in the middle of a turn.</summary>
+    [WpfFact]
+    public async Task A_Yard_that_does_not_answer_at_the_first_look_is_asked_again()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        SaidLast("docs", 5, "publish the pages", "the pages are online");
+        _yard.Gate = new TaskCompletionSource();
+        _time.Advance(RavenPanelViewModel.RestoreSettle);
+        await SettleAsync();
+        _time.Advance(TimeSpan.FromSeconds(3)); // it is waited for no longer
+        await WithinAsync(vm.PendingLook);
+        ledger.InTheMaking.ShouldBeEmpty();
+        (await SavedAsync()).ShouldBe(["docs"]);
+
+        _yard.Gate.SetResult();
+        await LooksAsync(vm, ledger, again: true, with: "docs");
+        await TellsAllAsync(vm);
+
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
+    }
+
+    /// <summary>The ledger as the panel has it, whose announcements do not come: what it makes, only who asks for it knows.</summary>
+    private sealed class UnannouncedLedger(ChatLedger ledger) : IChatLedger
+    {
+        public event Action<ChatLedgerEntry>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public ChatLedgerEntry? Of(string sessionId) => ledger.Of(sessionId);
+
+        public IReadOnlyList<ChatLedgerEntry> Entries => ledger.Entries;
+
+        public IReadOnlyList<ChatLedgerEntry> InTheMaking => ledger.InTheMaking;
+
+        public Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct) => ledger.EntryAsync(sessionId, turnEndedAt, ct);
+
+        public Task<CaughtUp> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct) => ledger.CatchUpAsync(sessionId, after, ct);
+    }
+
+    /// <summary>What the ledger comes back with is before the panel as soon as it is asked for, though it is announced a moment later: what is found is not given up meanwhile.</summary>
+    [WpfFact]
+    public async Task What_is_found_is_reported_before_the_ledger_has_announced_it()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync(), given: l => new UnannouncedLedger(l));
+        SaidLast("docs", 5, "publish the pages", "the pages are online");
+
+        await LooksAsync(vm, ledger, with: "docs");
+        await TellsAllAsync(vm);
+
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
+        Notes(vm).ShouldBeEmpty();
     }
 
     /// <summary>Two Raven chats had the docs chat do something: the ledger is asked for its turn once, and each of the reports says what it is made of.</summary>
@@ -388,43 +555,126 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     public async Task Two_that_follow_one_chat_are_told_of_the_turn_nobody_saw_end_alike()
     {
         var first = await StartsAsync();
-        _yard.Now("docs", SessionState.Working);
+        Is("docs", SessionState.Working);
         ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
         ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
         await AsksInAsync(first.Vm, 2, "have the docs published");
         await AsksInAsync(first.Vm, 3, "and the links checked");
-        _yard.Now("docs", SessionState.Idle);
+        Is("docs", SessionState.Idle);
         var (vm, brains, ledger) = await RestartsAsync(first);
         SaidLast("docs", 5, "publish the pages", "the pages are online");
 
-        await CatchesUpAsync(vm, ledger, "docs");
+        await LooksAsync(vm, ledger, with: "docs");
         await TellsAllAsync(vm);
 
-        foreach (var window in new[] { Harbor, Quay })
-        {
-            Reports((FakeBrain)brains.For(window)).ShouldHaveSingleItem().ShouldContain("the pages are online. " + ClosedThen);
-        }
-
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
+        Reports((FakeBrain)brains.For(Quay)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + LaterTurn + MissionsTests.Tell);
         _ledgerTeller.Asked.ShouldHaveSingleItem();
     }
 
-    /// <summary>The chat was closed too, and is off the Yard: there is nothing to tell any more, as where the app runs on.</summary>
+    /// <summary>
+    /// The user gives the chat something new in the first seconds, which takes the place of what was followed; and that message is refused. What was followed is so again, and looked for,
+    /// though nothing was left to look for as the panel looked.
+    /// </summary>
     [WpfFact]
-    public async Task A_chat_that_is_off_the_Yard_after_the_restart_is_followed_no_longer()
+    public async Task What_a_task_that_was_not_sent_had_taken_the_place_of_is_looked_for_again()
     {
-        var (vm, _, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "the pages are online");
-        (await SavedAsync()).ShouldBe(["docs"], "the Yard may not have it yet");
-        _yard.Gone("docs");
+        var harbor = (FakeBrain)brains.For(Harbor);
+        // A call of its own: Gives has one id for each chat, and the call before the restart had that.
+        harbor.Answer = Answers(Gives("docs", "check the links", failed: true).Select(e => e switch
+        {
+            BrainToolCall call => call with { Id = "another call" },
+            BrainToolResult result => result with { Id = "another call" },
+            _ => e,
+        }));
+        harbor.Pause = new TaskCompletionSource(); // it is made, and its answer is not there yet
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        Type(vm, "have the links checked");
+        await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Action));
+        await LooksAsync(vm, ledger);
+        vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("the new task is followed as any");
 
-        await CatchesUpAsync(vm, ledger);
+        harbor.Pause.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        await LooksAsync(vm, ledger, with: "docs");
+        await TellsAllAsync(vm);
 
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("this task: \"publish the pages\". That chat's turn was not seen to end");
+    }
+
+    /// <summary>
+    /// The brain is asked with the report, and not a word of it comes: it fails, does not take it, or the user talks first. No news of this run has the turn, so its card is written then:
+    /// given up without one, it was gone without a word. It says of the turn what is known.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("the user talks", true)]
+    [InlineData("it fails", true)]
+    [InlineData("it does not take it", true)]
+    [InlineData("it fails", false)]
+    public async Task A_report_after_a_restart_that_comes_to_nothing_leaves_a_card(string how, bool unseen)
+    {
+        var first = await PublishingAsTheAppClosesAsync();
+        if (!unseen)
+        {
+            first.Vm.PressMic(TalkInput.MicButton); // the user talks on as the app is closed
+            await EndsAskedAsync(first.Ledger, "docs", "publish the pages", "the pages are online");
+            await Until(() => _ledgerStore.Saved.Count == 1);
+        }
+
+        var (vm, brains, ledger) = await RestartsAsync(first);
+        vm.IsMuted = false;
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([], how == "it fails" ? [new BrainFailed("The limit is reached.")] : Says("The docs are published."));
+        harbor.FailsBeforeSent = how == "it does not take it";
+        if (unseen)
+        {
+            SaidLast("docs", 5, "publish the pages", "the pages are online");
+            await LooksAsync(vm, ledger, with: "docs");
+        }
+
+        await Until(() => ledger.Of("docs") is not null);
+        await SettleAsync();
+        if (how == "the user talks")
+        {
+            harbor.Gate = new TaskCompletionSource();
+            await TellingBeginsAsync(vm, () => harbor.Sent.Count == 1);
+            await TalksOverAsync(vm);
+            harbor.Gate = null;
+        }
+
+        await TellsAllAsync(vm);
+        await TellsAllAsync(vm);
+
+        var ended = unseen ? "was not seen to end" : "finished";
+        var card = vm.Log.Where(e => e.Kind == RavenLogKind.News).ShouldHaveSingleItem();
+        card.Chat.ShouldBe(ChatNumbered(vm, 2));
+        card.Lines.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe($"Harbor · Docs pass: {ended} (older than 2 minutes)");
+        vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldContain($"- Harbor, chat \"Docs pass\" (chat id docs): {ended}: the pages are online");
+        Said().ShouldNotContain("published");
+        vm.Log.Count(e => e.Kind == RavenLogKind.Warning && e.Text.EndsWith("chat: its news card has it.", StringComparison.Ordinal)).ShouldBe(how == "it does not take it" ? 1 : 0);
         (await SavedAsync()).ShouldBeEmpty();
-        vm.ChangeFollowUp(null, null, drop: true).ShouldBe("Nothing is followed now.");
+    }
+
+    /// <summary>A turn that ended since the app was started is news as ever, and has its card from there: one, and not another.</summary>
+    [WpfFact]
+    public async Task A_report_that_comes_to_nothing_leaves_a_turn_of_this_run_to_its_news()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers([], [new BrainFailed("The limit is reached.")]);
+        Is("docs", SessionState.Working);
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+        await TellsAllAsync(vm);
+
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).ShouldHaveSingleItem().Lines.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("Harbor · Docs pass: finished");
     }
 
     [WpfFact]
-    public async Task Closed_again_before_the_chats_had_their_time_the_app_catches_up_with_nothing()
+    public async Task Closed_again_before_the_chats_had_their_time_the_app_looks_for_nothing()
     {
         var (vm, _, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "the pages are online");

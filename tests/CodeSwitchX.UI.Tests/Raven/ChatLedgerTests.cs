@@ -312,11 +312,17 @@ public sealed class ChatLedgerTests : IDisposable
     private void Knows(string id, SessionState state = SessionState.Idle) =>
         _known[id] = ChatNewsTests.Chat(id, state, _time.GetUtcNow().AddHours(-1)) with { WorkspaceId = Window };
 
-    /// <summary>The ledger is asked to catch up with the chat from an hour ago on.</summary>
-    private Task<ChatLedgerEntry?> CatchUpAsync(ChatLedger ledger, string id, int minutesAgo = 60) =>
-        ledger.CatchUpAsync(id, _time.GetUtcNow().AddMinutes(-minutesAgo), TestContext.Current.CancellationToken);
+    /// <summary>What the ledger comes back with when it is not known yet: the chat is to be looked at again.</summary>
+    private static readonly CaughtUp NotYet = new(null, NotYet: true);
 
-    /// <summary>No hook told of the turn's end, so its entry is made of the chat's last words, at the time of those; it is an entry as any then.</summary>
+    /// <summary>The ledger is asked to catch up with the chat from an hour ago on. One that never came back would hold the test for good, and not fail it.</summary>
+    private Task<CaughtUp> CatchUpAsync(ChatLedger ledger, string id) =>
+        ledger.CatchUpAsync(id, _time.GetUtcNow().AddMinutes(-60), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// No hook told of the turn's end, so its entry is made of the chat's last words, at the time of those, and says that nobody saw it end; it is an entry as any then. The teller
+    /// is asked what those words come to, as of a turn that finished.
+    /// </summary>
     [Fact]
     public async Task A_turn_nobody_saw_end_gets_its_entry_from_the_chat_s_last_words()
     {
@@ -327,34 +333,38 @@ public sealed class ChatLedgerTests : IDisposable
 
         var making = CatchUpAsync(ledger, "a");
         await Until(() => ledger.InTheMaking.Count == 1);
-        ledger.InTheMaking.ShouldBe([new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, null, null, null)]);
+        ledger.InTheMaking.ShouldBe([new ChatLedgerEntry("a", Window, LedgerKind.Unseen, at, null, null, null)]);
         await PassUntil(() => making.IsCompleted);
 
-        var entry = (await making).ShouldNotBeNull();
-        entry.ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, "publish the pages", "outcome 1", "it asks about 1"));
+        var found = await making;
+        var entry = new ChatLedgerEntry("a", Window, LedgerKind.Unseen, at, "publish the pages", "outcome 1", "it asks about 1");
+        found.ShouldBe(new CaughtUp(entry));
         _teller.Asked.ShouldHaveSingleItem().ShouldEndWith("\n1. finished. Asked: \"publish the pages\". Its whole reply: \"They are online. Shall I tell the others?\"");
         ledger.Of("a").ShouldBe(entry);
         _store.Saved.ShouldBe([entry]);
         await Until(() => Changed().Count == 1);
         Changed().ShouldBe([entry]);
-        (await CatchUpAsync(ledger, "a")).ShouldBeNull("it is known now");
+        (await CatchUpAsync(ledger, "a")).ShouldBe(found, "it is known now");
         _reads.ShouldBe(1);
     }
 
-    /// <summary>There is nothing to catch up with, or a hook will tell of it: no question is spent on it, and nobody waits.</summary>
+    /// <summary>
+    /// There is nothing to catch up with, or a hook will tell of it: no question is spent on it, and nobody waits. Which of the two it is, is said: with nothing there whoever
+    /// follows the chat waits in vain, and a chat in a turn, or a transcript that is held for the moment, is looked at again.
+    /// </summary>
     [Theory]
-    [InlineData("not known")]
-    [InlineData("on no tile")]
-    [InlineData("no chat yet")]
-    [InlineData("working")]
-    [InlineData("waiting")]
-    [InlineData("starting")]
-    [InlineData("no words")]
-    [InlineData("no time")]
-    [InlineData("nothing later")]
-    [InlineData("just that")]
-    [InlineData("the transcript is held")]
-    public async Task With_nothing_to_catch_up_with_no_entry_is_made(string why)
+    [InlineData("not known", false)]
+    [InlineData("on no tile", false)]
+    [InlineData("no chat yet", false)]
+    [InlineData("working", true)]
+    [InlineData("waiting", true)]
+    [InlineData("starting", true)]
+    [InlineData("no words", false)]
+    [InlineData("no time", false)]
+    [InlineData("nothing later", false)]
+    [InlineData("just that", false)]
+    [InlineData("the transcript is held", true)]
+    public async Task With_nothing_to_catch_up_with_no_entry_is_made(string why, bool notYet)
     {
         var after = _time.GetUtcNow().AddMinutes(-60);
         Knows("a", why switch { "working" => SessionState.Working, "waiting" => SessionState.Waiting, "starting" => SessionState.Starting, _ => SessionState.Idle });
@@ -375,7 +385,7 @@ public sealed class ChatLedgerTests : IDisposable
         };
         var ledger = Ledger();
 
-        (await CatchUpAsync(ledger, "a").WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await CatchUpAsync(ledger, "a")).ShouldBe(new CaughtUp(null, notYet));
 
         ledger.Entries.ShouldBeEmpty();
         ledger.InTheMaking.ShouldBeEmpty();
@@ -396,16 +406,21 @@ public sealed class ChatLedgerTests : IDisposable
 
         await PassUntil(() => making.IsCompleted);
 
-        (await making).ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+        (await making).Entry.ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
     }
 
-    /// <summary>The ledger has that turn, or a later one: saved before the app was closed, told by a hook since, or being made.</summary>
+    /// <summary>
+    /// The ledger has that turn, or a later one: saved before the app was closed, told by a hook since, or being made. That one is it, by how it ended and when; made anew from the
+    /// words in the transcript, it would be one nobody saw end, a moment earlier.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task What_the_ledger_has_already_or_makes_is_not_made_again(bool inTheMaking)
     {
         Knows("a");
+        var said = _time.GetUtcNow();
+        _turn = _ => new LastTurn("do a", "Did a.", null, said);
         var ledger = Ledger();
         var at = Ends("a");
         if (!inTheMaking)
@@ -413,13 +428,14 @@ public sealed class ChatLedgerTests : IDisposable
             await EntryAsync("a", at);
         }
 
-        var reads = Volatile.Read(ref _reads);
-        (await CatchUpAsync(ledger, "a").WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldBeNull();
+        var making = CatchUpAsync(ledger, "a");
+        await PassUntil(() => making.IsCompleted);
 
-        await EntryAsync("a", at);
+        (await making).ShouldBe(new CaughtUp(new ChatLedgerEntry("a", Window, LedgerKind.Finished, at, "do a", "outcome 1", "it asks about 1")));
         _teller.Asked.ShouldHaveSingleItem();
-        reads.ShouldBeInRange(0, 1, "the transcript was read for the turn's end alone");
-        (await ledger.CatchUpAsync("a", at, TestContext.Current.CancellationToken)).ShouldBeNull("nothing was said after that");
+        _store.Saved.ShouldHaveSingleItem();
+        Volatile.Read(ref _reads).ShouldBe(1, "the transcript was read for the turn's end alone");
+        (await ledger.CatchUpAsync("a", at, TestContext.Current.CancellationToken)).ShouldBe(default, "nothing was said after that");
     }
 
     /// <summary>The teller is asked one question at a time, whatever it is about: a start that catches up with several chats does not start as many of it.</summary>
@@ -447,12 +463,15 @@ public sealed class ChatLedgerTests : IDisposable
         _teller.Gate.SetResult();
         await PassUntil(() => making.IsCompleted);
 
-        (await making).Select(e => e!.SessionId).ShouldBe(["b", "c"]);
+        (await making).Select(f => f.Entry!.SessionId).ShouldBe(["b", "c"]);
         _teller.Asked.Count.ShouldBe(2);
         _teller.Asked[1].ShouldContain("exactly 2 lines,");
     }
 
-    /// <summary>A hook speaks after all: as the transcript is read, or while the teller is at another chat's turn. Its turn is the chat's last, and the one from the transcript gets no entry.</summary>
+    /// <summary>
+    /// A hook speaks after all: as the transcript is read, or while the teller is at another chat's turn. Its turn is the chat's last, and the one from the transcript gets no entry.
+    /// What the ledger comes back with is that turn's; or, with its own dropped by then, that it is not known yet.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -479,8 +498,9 @@ public sealed class ChatLedgerTests : IDisposable
         _teller.Gate?.SetResult();
         await PassUntil(() => making.IsCompleted);
 
-        (await making).ShouldBeNull();
-        (await EntryAsync("a", at)).ShouldNotBeNull().Asked.ShouldBe("now the tests");
+        var entry = (await EntryAsync("a", at)).ShouldNotBeNull();
+        (entry.Asked, entry.Kind).ShouldBe(("now the tests", LedgerKind.Finished));
+        (await making).ShouldBe(asItIsRead ? new CaughtUp(entry) : NotYet);
         _store.Saved.Where(e => e.SessionId == "a").ShouldHaveSingleItem().At.ShouldBe(at);
     }
 
@@ -500,8 +520,8 @@ public sealed class ChatLedgerTests : IDisposable
         if (appCloses)
         {
             ledger.Dispose();
-            (await making.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldBeNull();
-            (await ledger.CatchUpAsync("a", _time.GetUtcNow().AddHours(-1), TestContext.Current.CancellationToken)).ShouldBeNull();
+            (await making.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldBe(NotYet);
+            (await CatchUpAsync(ledger, "a")).ShouldBe(NotYet);
             ledger.InTheMaking.ShouldBeEmpty();
         }
         else

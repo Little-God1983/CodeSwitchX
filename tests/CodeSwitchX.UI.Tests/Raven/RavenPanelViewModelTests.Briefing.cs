@@ -28,6 +28,9 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What the ledger of <see cref="BriefedVmAsync"/> saves its entries in.</summary>
     private readonly FakeLedgerStore _ledgerStore = new();
 
+    /// <summary>The chats the engine knows and no tile shows, as they are (#503): one whose tab was closed, or that sat idle for long.</summary>
+    private readonly Dictionary<string, YardChat> _hidden = [];
+
     /// <summary>What the window chats were summed up by before: it stands ready, and is not asked.</summary>
     private readonly FakeBrain _idleSummarizer = new() { Answer = _ => [new BrainText("A summary.")] };
 
@@ -36,9 +39,10 @@ public sealed partial class RavenPanelViewModelTests
     /// <param name="openMic">Open mic can be switched to (<see cref="ToOpenMicAsync"/>).</param>
     /// <param name="followUps">Where what Raven follows is saved; nowhere, without it.</param>
     /// <param name="again">The app was started before (<see cref="RestartsAsync"/>): the chats are on the Yard.</param>
+    /// <param name="given">The ledger as the panel is given it; as it is, without it.</param>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
         IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false,
-        FollowUpsFile? followUps = null, bool again = false)
+        FollowUpsFile? followUps = null, bool again = false, Func<ChatLedger, IChatLedger>? given = null)
     {
         if (!again)
         {
@@ -48,7 +52,8 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         LastTurn LastTurnIn(string? path) => new(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null, _saidAt.TryGetValue(path!, out var at) ? at : null);
-        SessionSnapshot? SessionOf(string id) => _yard.Find(id) is { } chat ? ChatNewsTests.Chat(id, chat.State, chat.StateSince) with { WorkspaceId = chat.WorkspaceId } : null;
+        SessionSnapshot? SessionOf(string id) => (_yard.Find(id) ?? _hidden.GetValueOrDefault(id)) is { } chat
+            ? ChatNewsTests.Chat(id, chat.State, chat.StateSince) with { WorkspaceId = chat.WorkspaceId } : null;
         var ledger = new ChatLedger(_bus, _ledgerTeller, _ledgerStore, _time, LastTurnIn, stopped ?? (_ => false), NullLogger<ChatLedger>.Instance, sessionOf: SessionOf);
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
@@ -56,8 +61,8 @@ public sealed partial class RavenPanelViewModelTests
         var told = news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null;
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
-            sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null, ledger: ledger, notes: notes,
-            openMic: openMic ? _openMic : null, followUps: followUps);
+            sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null,
+            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);

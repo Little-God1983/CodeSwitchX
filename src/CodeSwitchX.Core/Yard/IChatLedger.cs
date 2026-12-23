@@ -10,11 +10,16 @@ public enum LedgerKind
 
     /// <summary>Raven stopped it.</summary>
     Stopped,
+
+    /// <summary>
+    /// Nobody saw it end, as the app was closed (#503): the entry is of the chat's last words, at the time they were written. Whether its work ran to its end is not known.
+    /// </summary>
+    Unseen,
 }
 
 /// <summary>What a chat's last turn came to, as the app keeps it (#486).</summary>
 /// <param name="WorkspaceId">Where the engine placed the chat when the turn ended; null for a chat on no workspace.</param>
-/// <param name="At">When the turn ended.</param>
+/// <param name="At">When the turn ended; of one nobody saw end, when its last words were written.</param>
 /// <param name="Asked">
 /// What the user, or Raven for them, asked it, in short; null when the turn's prompt was no request in words, or its words were not found,
 /// and when it was another chat's message (#487): that is no wish of the user's.
@@ -26,6 +31,11 @@ public sealed record ChatLedgerEntry(string SessionId, Guid? WorkspaceId, Ledger
     /// <summary>The outcome and what it asks as one clause, as Raven says it after "Chat X finished:"; null with neither.</summary>
     public string? Said => Outcome is { Length: > 0 } && Ask is { Length: > 0 } ? $"{Outcome}; {Ask}" : Outcome ?? Ask;
 }
+
+/// <summary>What the ledger has of a chat's turns since some time, once it has looked (<see cref="IChatLedger.CatchUpAsync"/>, #503). With neither, nothing has ended since.</summary>
+/// <param name="Entry">The last one that is over; null for none.</param>
+/// <param name="NotYet">None is as far as is known by now, and one may be soon: the chat is in a turn, or the entry did not come to be. It is to be looked at again.</param>
+public readonly record struct CaughtUp(ChatLedgerEntry? Entry, bool NotYet = false);
 
 /// <summary>
 /// The ledger (#486): what every chat's last turn came to, made once when the turn ends and kept, so whoever tells the user about a
@@ -53,13 +63,13 @@ public interface IChatLedger
     Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct);
 
     /// <summary>
-    /// The entry of the chat's last turn, made from its transcript for a turn whose end no hook told of, as the app was closed then (#503); returned once it is made, which is as
-    /// any: kept, saved and announced. A turn that ended so counts as finished, at the time of its last words: whether its work ran to its end nothing says. Null when nothing was
-    /// made: the ledger has an entry of the chat that ended after <paramref name="after"/>, or one in the making; the chat is not known, is on no workspace, is no chat yet or is in
-    /// a turn, whose end a hook tells of; or its transcript has no words from after that. Never throws but for cancellation.
+    /// The entry of the chat's last turn that ended after that: the one the ledger has or is making, or one it makes now, from the chat's transcript, for a turn whose end no
+    /// hook told of, as the app was closed then (<see cref="LedgerKind.Unseen"/>, #503). Returned once it is made, which is as any: kept, saved and announced. A chat that is in
+    /// a turn is left to its hooks. There is none of a chat the engine does not know, one on no workspace or one that is no chat yet, nor when its transcript has no words from
+    /// after that. Whether a tile shows the chat does not matter. Never throws but for cancellation.
     /// </summary>
     /// <param name="after">What the chat said until then is known, or of no interest.</param>
-    Task<ChatLedgerEntry?> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct);
+    Task<CaughtUp> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct);
 
     /// <summary>An entry was made, or loaded at the start. Raised on any thread.</summary>
     event Action<ChatLedgerEntry>? Changed;

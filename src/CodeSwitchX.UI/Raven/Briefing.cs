@@ -276,7 +276,8 @@ internal static class Briefing
 
     /// <summary>
     /// A chat that waits for the user, or works. The entry is the turn before's, unless the turn has only just ended: what came of that one is
-    /// told, but not what it asked, which the user has answered by now. With nothing known of what came of it, that it finished says nothing.
+    /// told, but not what it asked, which the user has answered by now. With nothing known of what came of it, that it finished says nothing, and that it was
+    /// heard of says no more.
     /// </summary>
     private static Told InItsTurn(string who, YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
@@ -289,7 +290,8 @@ internal static class Briefing
 
         var doing = chat.State == SessionState.Starting ? "starting" : "working";
         var time = chat.StateFor is [>= '0' and <= '9', ..] ? $", for {chat.StateFor}" : ""; // blank before the row's first tick
-        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept && (entry.Kind != LedgerKind.Finished || entry.Outcome is { Length: > 0 })
+        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept
+            && (entry.Kind is LedgerKind.Failed or LedgerKind.Stopped || entry.Outcome is { Length: > 0 })
             ? $"; its turn before {Ended(entry, now)}{After(entry with { Ask = null })}"
             : "";
         return new Told(Place.Works, chat.StateSince, $"{who} is {doing}{time}{asked}{before}");
@@ -317,11 +319,12 @@ internal static class Briefing
     /// </summary>
     private static bool Works(YardChat chat) => chat.State == SessionState.Starting || !ChatNews.StillHolds(ChatNewsKind.Finished, chat);
 
-    /// <summary>"finished 20 minutes ago", "was stopped just now".</summary>
+    /// <summary>"finished 20 minutes ago", "was stopped just now", and of a turn nobody saw end (#503) no more than is known: "was last heard of 5 minutes ago".</summary>
     private static string Ended(ChatLedgerEntry entry, DateTimeOffset now) => entry.Kind switch
     {
         LedgerKind.Failed => "failed ",
         LedgerKind.Stopped => "was stopped ",
+        LedgerKind.Unseen => "was last heard of ",
         _ => "finished ",
     } + Ago(now - entry.At);
 

@@ -122,6 +122,15 @@ public class ChatRowViewModelTests
         ChatRowViewModel.LastTurnTipOf(null, TimeProvider.System).ShouldBeNull();
     }
 
+    /// <summary>#503: nobody saw it end, as the app was closed. When the chat said its last words is known, and not that it finished.</summary>
+    [Fact]
+    public void A_last_turn_nobody_saw_end_is_told_as_what_was_last_heard()
+    {
+        Tip(Now, LedgerKind.Unseen, asked: "publish the pages", outcome: "it is about to publish the pages")
+            .ShouldBe(Lines("Asked: publish the pages", "Last heard of 14:00: it is about to publish the pages"));
+        Tip(Now.AddHours(-15), LedgerKind.Unseen).ShouldBe("Last heard of 22 Sep 23:00.");
+    }
+
     [Theory]
     [InlineData(-13, "01:00")] // still today where the user is, though yesterday in UTC
     [InlineData(-15, "22 Sep 23:00")]

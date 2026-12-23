@@ -31,6 +31,7 @@ public class ChatLedgerStoreTests : IAsyncLifetime
             Entry("whole"),
             new("bare", null, LedgerKind.Stopped, _now.AddMinutes(1), null, null, null),
             new("failed", Guid.NewGuid(), LedgerKind.Failed, _now.AddMinutes(2), "run the tests", null, "it needs you to log in"),
+            new("unseen", Guid.NewGuid(), LedgerKind.Unseen, _now.AddMinutes(-3), "publish the pages", "it is about to publish the pages", null),
         ];
         foreach (var entry in entries)
         {

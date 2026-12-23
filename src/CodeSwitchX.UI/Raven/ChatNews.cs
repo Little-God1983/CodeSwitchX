@@ -22,8 +22,11 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>When the chat's turn ended, or it began to wait: by it the chat ledger finds the turn's entry (#486).</summary>
     public DateTimeOffset At { get; init; }
 
+    /// <summary>Nobody saw the turn end, as the app was closed (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
+    public bool Unseen { get; init; }
+
     /// <summary>What happened, as the card and Raven say it ("finished", "needs you").</summary>
-    public string What => Kind switch
+    public string What => Unseen ? "was not seen to end" : Kind switch
     {
         ChatNewsKind.Finished => "finished",
         ChatNewsKind.NeedsYou => "needs you",

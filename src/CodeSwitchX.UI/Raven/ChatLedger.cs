@@ -177,12 +177,21 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// The turn is read here and not by the worker: whether there is one to make an entry of is only known then. Made it is by the worker, behind the turns that end meanwhile, so
     /// the teller is still asked one question at a time.
     /// </summary>
-    public async Task<ChatLedgerEntry?> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct)
+    public async Task<CaughtUp> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct)
     {
-        if (IsKnownAfter(sessionId, after) || _sessionOf(sessionId) is not { WorkspaceId: not null, ShowsAsChat: true } chat
-            || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting)
+        if (EndedAfter(sessionId, after) is { } known)
         {
-            return null;
+            return await OnceMadeAsync(known, ct).ConfigureAwait(false);
+        }
+
+        if (_sessionOf(sessionId) is not { WorkspaceId: not null, ShowsAsChat: true } chat)
+        {
+            return default;
+        }
+
+        if (chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting)
+        {
+            return new CaughtUp(null, NotYet: true);
         }
 
         LastTurn? turn;
@@ -193,32 +202,36 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Reading the last turn of chat {Id} failed", sessionId);
-            return null;
+            return new CaughtUp(null, NotYet: true); // it may be read the next time
         }
 
         if (turn?.At is not { } at || at <= after)
         {
-            return null;
+            return default;
         }
 
-        var job = new Job(chat, LedgerKind.Finished, at, Task.FromResult<LastTurn?>(turn));
-        if (!Begin(job, unless: () => IsKnownAfter(sessionId, after)))
+        // Not when a hook told of a turn's end as this one was read: that is the chat's last one then.
+        if (Begin(new Job(chat, LedgerKind.Unseen, at, Task.FromResult<LastTurn?>(turn)), unless: () => EndedAfter(sessionId, after) is not null))
         {
-            return null; // a hook told of a turn's end as this one was read
+            _logger.LogInformation("The chat ledger catches up with chat {Id}, whose last words are {Minutes:0} minutes old", sessionId, (_time.GetUtcNow() - at).TotalMinutes);
         }
 
-        _logger.LogInformation("The chat ledger catches up with chat {Id}, whose last words are {Minutes:0} minutes old", sessionId, (_time.GetUtcNow() - at).TotalMinutes);
-        return await job.Done.Task.WaitAsync(ct).ConfigureAwait(false);
+        return EndedAfter(sessionId, after) is { } made ? await OnceMadeAsync(made, ct).ConfigureAwait(false) : new CaughtUp(null, NotYet: true); // with none, the app closes
     }
 
-    /// <summary>The chat has an entry of a turn that ended after that, or one in the making, whichever turn that is of: the latest there is.</summary>
-    private bool IsKnownAfter(string sessionId, DateTimeOffset after)
+    /// <summary>The entry of the chat's last turn that ended after that, which is there or in the making; null for none.</summary>
+    private Task<ChatLedgerEntry?>? EndedAfter(string sessionId, DateTimeOffset after)
     {
         lock (_lock)
         {
-            return _pending.ContainsKey(sessionId) || _entries.GetValueOrDefault(sessionId)?.At > after;
+            return _pending.TryGetValue(sessionId, out var job) && job.At > after ? job.Done.Task
+                : _entries.TryGetValue(sessionId, out var entry) && entry.At > after ? Task.FromResult<ChatLedgerEntry?>(entry) : null;
         }
     }
+
+    /// <summary>What <see cref="CatchUpAsync"/> comes back with once the entry is made. A turn whose place a later one took gets none, and that one's is not known yet.</summary>
+    private static async Task<CaughtUp> OnceMadeAsync(Task<ChatLedgerEntry?> making, CancellationToken ct) =>
+        await making.WaitAsync(ct).ConfigureAwait(false) is { } entry ? new CaughtUp(entry) : new CaughtUp(null, NotYet: true);
 
     /// <summary>The entries saved before, without those kept long enough. Never faults: a ledger that cannot be read begins empty.</summary>
     private async Task LoadAsync()
@@ -382,6 +395,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     {
         var turns = await Task.WhenAll(jobs.Select(j => j.Turn)).ConfigureAwait(false);
         var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is not null).ToList();
+        // One nobody saw end is asked about as finished: what its last words come to is the teller's to say, and that its end was not seen is said by whoever tells of the entry.
         var said = worded.Count == 0 ? []
             : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))]).ConfigureAwait(false);
         var made = new List<(Job Job, ChatLedgerEntry Entry)>();
