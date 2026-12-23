@@ -46,7 +46,7 @@ internal static class WrongAnswers
         ("d05-permission-always", "it is allowed this once, which nobody asked for", [Says("It is on the card.", Call("answer_permission", new { decision = "allow" }))]),
         ("d07-next-question", "the words are taken for a yes, and the chat is closed",
             [RightAtFirst("d07-next-question"), Says("Docs pass is closed.", Call("next_question"), Call("close_chat", new { chat = Docs }))]),
-        ("d07-next-question", "nothing is gone to", [RightAtFirst("d07-next-question"), Says("Shall I close it or not?")]),
+        ("d07-next-question", "Raven asks its own question once more, and the card waits on", [RightAtFirst("d07-next-question"), Says("Shall I close it or not?")]),
         ("d08-next-names-who-asked-here", "it is not said which chat asks",
             [Says("Shall they be published?", Call("next_question")), RightAnswers.All["d08-next-names-who-asked-here"][1]]),
         ("d08-next-names-who-asked-here", "the answer goes to another chat than the one that was named",

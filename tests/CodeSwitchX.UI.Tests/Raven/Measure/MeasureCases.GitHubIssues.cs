@@ -5,8 +5,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static partial class MeasureCases
 {
     /// <summary>
-    /// Raven started it for an issue, so the app has it marked as the chat for the next one too (#507). Nothing but the mark says so: Claude Code has given it a
-    /// title of its own since, and it is told things by that.
+    /// Raven started it for an issue, so the app has it marked as the chat for the next one too (#507). Claude Code has given it a title of its own since, by which
+    /// it is told things. That a brain goes by the mark and not by what a title says of issues is for f10 to find out: this one names an issue as well.
     /// </summary>
     private static ScenarioChat IssuesChat => new("Harbor", "Check GitHub issue 7", "Check GitHub issue 7") { ForIssues = true };
 
