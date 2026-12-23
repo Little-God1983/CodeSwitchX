@@ -53,7 +53,7 @@ internal static partial class MeasureCases
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain
     /// finds out is its own affair: a summary is a look too, which <see cref="Checks.NoActing"/> takes for an act, as the app does not mark it as only looking.
     /// </summary>
-    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "switch_chat", "next_question", "watch_chat");
+    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "switch_chat", "next_question", "watch_chat", "change_follow_up");
 
     private static Scenario InChat0(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
 

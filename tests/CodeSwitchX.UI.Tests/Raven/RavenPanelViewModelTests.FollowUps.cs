@@ -1,4 +1,6 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -108,6 +110,213 @@ public sealed partial class RavenPanelViewModelTests
         FollowUpsIn(harbor.Asked[2]).ShouldContain("\n\"Docs pass\" in Harbor (id docs): ", customMessage: "it is off the Yard: by the name it was noted with, until its report comes due");
     }
 
+    /// <summary>What change_follow_up answers the brain that calls it, in the order of the calls.</summary>
+    private readonly List<string> _changes = [];
+
+    /// <summary>The chat as the Yard shows it now, as the tool that is given its id finds it.</summary>
+    private async Task<YardChat> OnTheYardAsync(string id) => (await _yard.ChatsAsync(CancellationToken.None)).Single(c => c.Id == id);
+
+    /// <summary>The brain of the chat has change_follow_up do this in the turn of the user's question, and says so.</summary>
+    /// <param name="chat">The chat the brain gives; null for none.</param>
+    /// <param name="by">The window whose brain it is; null for chat 0's.</param>
+    private IEnumerable<BrainEvent> ChangesFollowUp(RavenPanelViewModel vm, YardChat? chat, bool drop = false, Guid? by = null)
+    {
+        yield return new BrainToolCall("c", "change_follow_up", "{}");
+        _changes.Add(vm.ChangeFollowUp(YardMcp.ChatKey(by, overview: by is null), chat, drop));
+        yield return new BrainToolResult("c", false);
+        yield return new BrainText("Noted.");
+    }
+
+    private static List<(RavenChat Chat, string Text)> Notes(RavenPanelViewModel vm) => [.. vm.Log.Where(e => e.Kind == RavenLogKind.Note).Select(e => (e.Chat, e.Text))];
+
+    /// <summary>
+    /// "Forget the readers": the further step is called off while the first is still at it. The brain that is told what came of that has the user's word on it, in their own
+    /// words and after what they had asked, though its conversation may have begun anew since; and so has any question before that.
+    /// </summary>
+    [WpfFact]
+    public async Task What_the_user_says_later_of_what_is_followed_is_in_its_report()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var docs = await OnTheYardAsync("docs");
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), ChangesFollowUp(vm, docs, by: Harbor), Says("The docs."));
+        await AsksInAsync(vm, 2, ThenTheReaders);
+
+        await AsksInAsync(vm, 2, "forget the readers");
+
+        _changes.ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
+        vm.Shown.TakeLast(4).Select(e => (e.Kind, e.Text)).ShouldBe([
+            (RavenLogKind.You, "forget the readers"),
+            (RavenLogKind.Action, "change_follow_up"),
+            (RavenLogKind.Note, "The \"Docs pass\" chat is followed with what you said now."),
+            (RavenLogKind.Raven, "Noted."),
+        ]);
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        FollowUpsIn(harbor.Asked[^1]).ShouldContain($"for the user's words \"{ThenTheReaders} / forget the readers\"; still at work.]");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"forget the readers\".");
+    }
+
+    /// <summary>
+    /// Two Raven chats had the docs chat do something, and the user says in a third that a step is off: they hear one Raven, and that holds for whatever is reported of that
+    /// chat. With no chat given it is the one that is followed, however many follow it. What answered Raven's question back goes along with it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_user_says_later_goes_to_every_follow_up_of_that_chat_wherever_it_was_asked_for(bool named)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (lighthouse, harbor, quay) = ((FakeBrain)brains.For(Lighthouse), (FakeBrain)brains.For(Harbor), (FakeBrain)brains.For(Quay));
+        lighthouse.Answer = Answers(Gives("docs", "publish the pages"));
+        harbor.Answer = Answers(Gives("docs", "check the links"));
+        quay.Answer = AnswersEach(Says("Which step?"), ChangesFollowUp(vm, named ? await OnTheYardAsync("docs") : null, by: Quay));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 1, "have the docs published");
+        await AsksInAsync(vm, 2, "and the links checked");
+
+        await AsksInAsync(vm, 3, "forget a step of the docs");
+        await AsksInAsync(vm, 3, "the last");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        _changes.ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
+        UserSaid(Reports(lighthouse).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"have the docs published\"; \"forget a step of the docs\"; \"the last\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"and the links checked\"; \"forget a step of the docs\"; \"the last\".");
+        Notes(vm).ShouldContain((ChatNumbered(vm, 3), "The \"Docs pass\" chat is followed with what you said now."), "where the user said it");
+    }
+
+    /// <summary>"Never mind the docs": no brain is asked with a report of it, whichever had asked for it, and what the turn comes to is the chat's news.</summary>
+    [WpfFact]
+    public async Task What_the_user_wants_to_hear_of_no_more_is_followed_by_nobody_and_told_as_news()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var (lighthouse, harbor) = ((FakeBrain)brains.For(Lighthouse), (FakeBrain)brains.For(Harbor));
+        lighthouse.Answer = Answers([.. Gives("docs", "publish the pages"), .. Gives("lamp", "light the lamp")]);
+        harbor.Answer = AnswersEach(Gives("docs", "check the links"), Gives("docs", "and mend them"), ChangesFollowUp(vm, await OnTheYardAsync("docs"), drop: true, by: Harbor));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 1, "have the docs published and the lamp lit");
+        await AsksInAsync(vm, 2, "and the links checked");
+        await AsksInAsync(vm, 2, "and mended");
+
+        await AsksInAsync(vm, 2, "never mind the docs");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        _changes.ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
+        Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following the \"Docs pass\" chat."));
+        Reports(lighthouse).Concat(Reports(harbor)).ShouldBeEmpty();
+        Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+        Reports(lighthouse).ShouldHaveSingleItem().ShouldContain("You gave the chat \"Lamp timer\" in Lighthouse", customMessage: "the other one is followed as ever");
+    }
+
+    /// <summary>Its turn had ended already, and the news had left the line of it to the report. With nobody to report it, the app says the line after all.</summary>
+    [WpfFact]
+    public async Task What_is_followed_no_longer_as_its_report_is_next_is_said_as_the_news_it_was_left_out_of()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), ChangesFollowUp(vm, null, drop: true, by: Harbor));
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.PressMic(TalkInput.MicButton); // the user talks as it ends
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+
+        await AsksInAsync(vm, 2, "never mind the docs");
+        await TellsAllAsync(vm);
+
+        FollowUpsIn(harbor.Asked[^1]).ShouldContain("; its turn has ended, and its report is next.]");
+        Reports(harbor).ShouldBeEmpty();
+        Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
+    }
+
+    /// <summary>The brain is told which there are, and changes none of them on a guess; and what is not followed is said to be that.</summary>
+    [WpfFact]
+    public async Task What_is_meant_has_to_be_one_that_is_followed()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var crane = await OnTheYardAsync("crane");
+        const string nothing = "Nothing is followed now.";
+        harbor.Answer = AnswersEach(ChangesFollowUp(vm, null, by: Harbor), ChangesFollowUp(vm, crane, drop: true, by: Harbor), [.. Gives("docs", "publish the pages"), .. Gives("lamp", "light the lamp")],
+            ChangesFollowUp(vm, null, by: Harbor), ChangesFollowUp(vm, null, drop: true, by: Harbor), ChangesFollowUp(vm, crane, by: Harbor));
+        await AsksInAsync(vm, 2, "forget the second step");
+        await AsksInAsync(vm, 2, "never mind the crane");
+        _changes.ShouldBe([nothing, nothing]);
+        await AsksInAsync(vm, 2, "have the docs published and the lamp lit");
+        _changes.Clear();
+
+        await AsksInAsync(vm, 2, "forget the second step");
+        await AsksInAsync(vm, 2, "never mind it");
+        await AsksInAsync(vm, 2, "forget the crane");
+
+        const string which = "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.";
+        _changes.ShouldBe([which, which, "The Crane log chat is not followed."]);
+        Notes(vm).ShouldNotContain(n => n.Text.Contains("what you said now") || n.Text.StartsWith("No longer"));
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published and the lamp lit\".");
+    }
+
+    /// <summary>
+    /// Only what is said in a question of the user's can be added: a brain in any other turn, and a caller that is no Raven chat, are told so. That a chat is to be followed
+    /// no longer needs no words of theirs, and the tool is closed to a brain that nobody asked (ToolActs): its line is where the report would have been.
+    /// </summary>
+    [WpfFact]
+    public async Task With_no_question_being_answered_nothing_is_added()
+    {
+        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
+        await AsksInAsync(vm, 2, "have the docs published");
+        var docs = await OnTheYardAsync("docs");
+        const string nothing = "Nothing was noted: no question of the user's is being answered here.";
+
+        vm.ChangeFollowUp(YardMcp.ChatKey(Harbor, overview: false), docs, drop: false).ShouldBe(nothing);
+        vm.ChangeFollowUp(YardMcp.OverviewChat, null, drop: false).ShouldBe(nothing);
+        vm.ChangeFollowUp(null, docs, drop: false).ShouldBe(nothing);
+        Notes(vm).Count.ShouldBe(1);
+
+        vm.ChangeFollowUp(null, docs, drop: true).ShouldStartWith("No longer followed: the Docs pass chat.");
+        Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following the \"Docs pass\" chat."));
+        vm.ChangeFollowUp(null, docs, drop: true).ShouldBe("Nothing is followed now.");
+    }
+
+    /// <summary>
+    /// What comes of the work answers what the user said last: typed first and changed aloud, with Raven muted, it is said. Raven muted while that is answered, it is only
+    /// written, as any answer to what was said before a mute.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false, "The docs are published.")]
+    [InlineData(true, "")]
+    public async Task What_comes_of_it_is_said_when_the_user_changed_it_aloud(bool mutedMeanwhile, string said)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: !mutedMeanwhile);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("The docs are published.")
+            : text.EndsWith("forget the readers", StringComparison.Ordinal) ? Silently(ChangesFollowUp(vm, null, by: Harbor)) : Gives("docs", "publish the pages");
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        harbor.Gate = new TaskCompletionSource();
+
+        await SaysAsync(vm, "forget the readers");
+        await Until(() => harbor.Sent.Count == 2);
+        vm.IsMuted = true;
+        harbor.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        vm.IsMuted = !mutedMeanwhile;
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        LastSaid(vm).Text.ShouldBe("The docs are published.");
+        Said().ShouldBe(said);
+    }
+
+    /// <summary>What the brain does, without what it says of it.</summary>
+    private static IEnumerable<BrainEvent> Silently(IEnumerable<BrainEvent> events) => events.Where(e => e is not BrainText);
+
     /// <summary>With one brain for every chat there is no ledger to follow anything by, and nothing is told of it.</summary>
     [WpfFact]
     public async Task A_panel_that_briefs_nobody_tells_of_no_follow_up()
@@ -117,5 +326,6 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 1, "what are you waiting for?");
 
         FollowUpsIn(_brain.Asked.ShouldHaveSingleItem()).ShouldBeEmpty();
+        vm.ChangeFollowUp(YardMcp.OverviewChat, null, drop: true).ShouldBe("Nothing is followed now.");
     }
 }

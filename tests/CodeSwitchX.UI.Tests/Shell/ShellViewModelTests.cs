@@ -736,6 +736,11 @@ public class ShellViewModelTests
             .ShouldBe("Nothing was noted: no question of the user's is being answered here.");
     }
 
+    /// <summary>#503: so is what the user says later of it. This panel has no ledger, and follows nothing.</summary>
+    [Fact]
+    public void A_follow_up_is_changed_by_the_panel() =>
+        ((IRavenShell)_h.Shell).ChangeFollowUp(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, null, drop: true).ShouldBe("Nothing is followed now.");
+
     [Fact]
     public async Task Choosing_a_raven_chat_does_not_open_its_window()
     {

@@ -116,6 +116,19 @@ internal sealed class Missions(TimeProvider time)
             }
         }
 
+        /// <summary>
+        /// The user says more of it while it is followed (<see cref="Missions.Add"/>): after what they said before, as the later holds. A line they have said before and say
+        /// again counts as said now: "forget the links", "no, check them", and "forget the links" once more. Of many the first, which is the request, and the last stay, as
+        /// of an exchange (<see cref="MostLines"/>).
+        /// </summary>
+        /// <param name="lines">The last of them is what they say now, and those before it the exchange it is said in.</param>
+        internal void Hear(IReadOnlyList<string> lines, bool aloud, bool onlyWritten)
+        {
+            List<string> said = [.. UserLines.Union(lines).Where(l => l != lines[^1]), lines[^1]];
+            UserLines = said.Count <= MostLines ? said : [said[0], .. said.TakeLast(MostLines - 1)];
+            (Aloud, OnlyWritten) = (aloud, onlyWritten);
+        }
+
         /// <summary>Raven is muted now: what is still to come of it is quiet, and so is the one it took the place of, which may get that back.</summary>
         internal void Quiet()
         {
@@ -179,6 +192,13 @@ internal sealed class Missions(TimeProvider time)
         _missions.Add(mission);
         return mission;
     }
+
+    /// <summary>
+    /// The user says something later of what the mission is for (#503): "forget the second step", "and when that is done, run the tests too". Its report repeats that too, and
+    /// is said, or only written, as what they said last is answered.
+    /// </summary>
+    /// <param name="lines">As for <see cref="Mission.Hear"/>.</param>
+    internal void Add(Mission mission, IReadOnlyList<string> lines, bool aloud, bool onlyWritten) => mission.Hear(lines, aloud, onlyWritten);
 
     /// <summary>The call that was to send the task failed: nothing was handed out, and what its mission had replaced is followed again.</summary>
     internal void Drop(string callId)
@@ -357,7 +377,10 @@ internal sealed class Missions(TimeProvider time)
     /// </summary>
     internal void GiveUp(Mission mission) => Remove(mission);
 
-    /// <summary>Forgets the missions there is nobody left to tell of, or nothing: their Raven chat is gone, or their chat.</summary>
+    /// <summary>
+    /// Forgets the missions there is nobody left to tell of, or nothing: their Raven chat is gone, or their chat. And those the user wants to hear of no more (#503). What one
+    /// took the place of goes with it.
+    /// </summary>
     internal void Forget(Func<Mission, bool> gone) => _missions.RemoveAll(m => gone(m));
 
     /// <summary>Raven was muted: what comes of all that was asked for before is only written (<see cref="Mission.OnlyWritten"/>).</summary>

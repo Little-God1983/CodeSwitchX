@@ -766,6 +766,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     string IRavenShell.Watch(string? askedIn, YardChat chat) => Raven.Watch(askedIn, chat);
 
+    string IRavenShell.ChangeFollowUp(string? askedIn, YardChat? chat, bool drop) => Raven.ChangeFollowUp(askedIn, chat, drop);
+
     Task<string> IRavenShell.WhatsNewAsync(string? askedIn, int? number) => Raven.WhatsNewWithHeldAsync(askedIn, number);
 
     void IRavenShell.WriteSummary(string? askedIn, string text, bool late) => Raven.WriteSummary(askedIn, text, late);

@@ -709,6 +709,62 @@ public sealed class MissionsTests
         _missions.Open.ShouldBeEmpty("they are waited for no longer");
     }
 
+    /// <summary>
+    /// The user says something later of work that is followed (#503): after what they said before, in the order it was said, and none twice. Said again, a line counts as
+    /// said now: what they said last holds, and "forget the links" once more is not what they said before they took it back.
+    /// </summary>
+    [Fact]
+    public void What_the_user_says_later_is_added_in_the_order_it_was_said_and_none_of_it_twice()
+    {
+        var mission = _missions.Note(Mission() with { UserLines = ["publish them, then check the links", "the docs one"] });
+
+        _missions.Add(mission, ["the docs one", "forget the links"], aloud: true, onlyWritten: false);
+        mission.UserLines.ShouldBe(["publish them, then check the links", "the docs one", "forget the links"]);
+
+        _missions.Add(mission, ["no, check them"], aloud: true, onlyWritten: false);
+        _missions.Add(mission, ["forget the links"], aloud: true, onlyWritten: false);
+        mission.UserLines.ShouldBe(["publish them, then check the links", "the docs one", "no, check them", "forget the links"]);
+    }
+
+    /// <summary>What was wanted is the first of them, and what holds now the last: of many, one in between is left out, as of a long exchange.</summary>
+    [Fact]
+    public void Of_many_lines_the_first_and_the_last_three_stay()
+    {
+        Missions.MostLines.ShouldBe(4);
+        var mission = _missions.Note(Mission() with { UserLines = ["publish them", "one", "two", "three"] });
+
+        _missions.Add(mission, ["four", "five"], aloud: true, onlyWritten: false);
+
+        mission.UserLines.ShouldBe(["publish them", "three", "four", "five"]);
+    }
+
+    /// <summary>What comes of it answers what they said last: said aloud it is said, typed it is said only while Raven speaks, and said before a mute it is only written.</summary>
+    [Fact]
+    public void What_comes_of_it_is_said_as_what_the_user_said_last_is_answered()
+    {
+        var mission = _missions.Note(Mission());
+
+        _missions.Add(mission, ["forget the links"], aloud: false, onlyWritten: true);
+        (mission.Aloud, mission.OnlyWritten).ShouldBe((false, true));
+        _missions.Add(mission, ["and tell the others"], aloud: true, onlyWritten: false);
+
+        (mission.Aloud, mission.OnlyWritten).ShouldBe((true, false));
+    }
+
+    /// <summary>The user wants to hear of it no more: what it had taken the place of goes too, and does not come back with a call that failed.</summary>
+    [Fact]
+    public void One_that_is_forgotten_takes_with_it_what_it_took_the_place_of()
+    {
+        _missions.Note(Mission());
+        _missions.Note(Mission("and check the links", call: "t9"));
+
+        _missions.Forget(m => m.SessionId == "docs");
+        _missions.Drop("t9");
+
+        _missions.Open.ShouldBeEmpty();
+        _missions.Offer(Ends()).ShouldBeNull();
+    }
+
     // What a brain is told of it, word for word (#503).
 
     internal const string FollowUps =

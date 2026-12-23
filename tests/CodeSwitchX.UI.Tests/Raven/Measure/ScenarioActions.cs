@@ -93,6 +93,9 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
 
+    public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct) =>
+        Done("change_follow_up", [chat?.Title, drop ? "drop" : null], "Nothing is followed now.");
+
     public Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct)
     {
         _chats.Defaults = new ChatDefaults(ChatSettings.Blank(model) is { } m ? _chats.DefaultModelOf(m) : Defaults.Model,

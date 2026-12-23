@@ -460,6 +460,38 @@ public sealed class YardActionToolsTests
         _actions.Calls.ShouldBeEmpty();
     }
 
+    /// <summary>#503: "forget the second step", "never mind the tests". The follow-ups in front of the question give the start of the chat's id; whatever the chat does by now, it is that one.</summary>
+    [Theory]
+    [InlineData("AAAAAAAA", false, "Speech gate")]
+    [InlineData(" cccccccc ", true, "Installer icons")]
+    [InlineData(null, true, null)]
+    [InlineData("  ", false, null)]
+    public async Task A_follow_up_is_changed_for_the_Raven_chat_that_asks(string? chat, bool drop, string? title)
+    {
+        var said = await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).ChangeFollowUp(chat, drop, Ct);
+
+        said.ShouldBe(drop ? "It is followed no longer." : "It is noted.", "what the app says of it");
+        var changed = _actions.FollowUpChanged.ShouldNotBeNull();
+        (changed.Chat?.Title, changed.Drop, changed.AskedIn).ShouldBe((title, drop, FakeYard.DiffusionId.ToString("D")));
+    }
+
+    [Fact]
+    public async Task A_follow_up_of_a_chat_the_Yard_does_not_show_is_not_changed()
+    {
+        (await Should.ThrowAsync<McpException>(() => Tools.ChangeFollowUp("eeeeeeee", cancellationToken: Ct))).Message.ShouldBe("The Yard shows no chat 'eeeeeeee'.");
+
+        _actions.Calls.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// #503: what is added is what the user said, which the app has itself. A text of the brain's would go into the report as the user's words, and a further step would be
+    /// taken on what they never said.
+    /// </summary>
+    [Fact]
+    public void No_argument_of_change_follow_up_takes_words() =>
+        typeof(YardActionTools).GetMethod(nameof(YardActionTools.ChangeFollowUp))!.GetParameters().Select(p => (p.Name, p.ParameterType))
+            .ShouldBe([("chat", typeof(string)), ("drop", typeof(bool)), ("cancellationToken", typeof(CancellationToken))]);
+
     [Fact]
     public async Task A_chat_VS_Code_cannot_close_is_said()
     {

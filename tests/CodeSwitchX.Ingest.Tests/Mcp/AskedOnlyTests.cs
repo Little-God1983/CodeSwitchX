@@ -142,7 +142,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         await using var client = await ConnectAsync(InCodeSwitchX);
         var acting = await ToolsAsync(client, acting: true);
         string[] some = ["remember", "forget", "set_setting", "set_defaults", "close_chat", "close_idle_chats", "compact_chat", "stop_chat", "answer_question",
-            "answer_permission", "mute_chat", "watch_chat", "whats_new", "start_chat"];
+            "answer_permission", "mute_chat", "watch_chat", "change_follow_up", "whats_new", "start_chat"];
         some.ShouldBeSubsetOf(acting);
         _asked.BeginReport(InCodeSwitchX);
 
@@ -179,6 +179,26 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         _asked.Begin(InCodeSwitchX);
         (await client.CallToolAsync("watch_chat", cancellationToken: Ct)).IsError.ShouldNotBe(true);
         _actions.Watched.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+    }
+
+    /// <summary>
+    /// What is noted with it the report gives back as the user's words, and a further step is taken on them (#503): neither a chat's message nor a report may have a step
+    /// called off, named, or a chat followed no longer.
+    /// </summary>
+    [Fact]
+    public async Task Change_follow_up_is_a_tool_that_acts()
+    {
+        await using var client = await ConnectAsync(InCodeSwitchX);
+        (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "change_follow_up").ProtocolTool.Annotations.ShouldNotBeNull().ReadOnlyHint.ShouldBe(false);
+
+        Text(await client.CallToolAsync("change_follow_up", cancellationToken: Ct)).ShouldContain(ToolActs.NotAsked);
+        _asked.BeginReport(InCodeSwitchX);
+        Text(await client.CallToolAsync("change_follow_up", cancellationToken: Ct)).ShouldContain(ToolActs.ReportOnly);
+        _actions.FollowUpChanged.ShouldBeNull();
+
+        _asked.Begin(InCodeSwitchX);
+        Text(await client.CallToolAsync("change_follow_up", new Dictionary<string, object?> { ["drop"] = true }, cancellationToken: Ct)).ShouldBe("It is followed no longer.");
+        _actions.FollowUpChanged.ShouldBe((null, true, InCodeSwitchX));
     }
 
     [Fact]

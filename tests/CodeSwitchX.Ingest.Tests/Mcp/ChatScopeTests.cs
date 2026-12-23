@@ -85,6 +85,8 @@ public sealed class ChatScopeTests
         await looking.GetChat("cccc", Ct);
         await acting.StopChat("aaaa", Ct);
         await acting.WatchChat("aaaa", Ct);
+        await acting.ChangeFollowUp("aaaa", cancellationToken: Ct);
+        await acting.ChangeFollowUp(cancellationToken: Ct);
         await acting.OpenWorkspace("CodeSwitchX", cancellationToken: Ct);
         await acting.SwitchChat("chat 1", cancellationToken: Ct);
         await acting.SwitchChat("Yard", cancellationToken: Ct);
@@ -97,11 +99,12 @@ public sealed class ChatScopeTests
             (key, FakeYard.DiffusionId, "get_chat"),
             (key, FakeYard.CodeSwitchXId, "stop_chat"),
             (key, FakeYard.CodeSwitchXId, "watch_chat"),
+            (key, FakeYard.CodeSwitchXId, "change_follow_up"),
             (key, FakeYard.CodeSwitchXId, "open_workspace"),
             (key, FakeYard.CodeSwitchXId, "switch_chat"),
             (key, null, "switch_chat"),
             (key, null, "back_to_yard"),
-        ], "the chat's own window is none to follow; every window's chats is about none of them; Activity is no chat to be in");
+        ], "the chat's own window is none to follow; every window's chats is about none of them, nor is the one follow-up there is; Activity is no chat to be in");
     }
 
     [Fact]

@@ -63,6 +63,16 @@ public interface IYardActions
     /// no Raven chat, for which nothing is noted.</param>
     Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct);
 
+    /// <summary>
+    /// The user says something later of work that is followed for them (#503). What they say in the question that is being answered is added to what they asked, so the
+    /// report on that chat repeats it: a step called off, one more, or one put otherwise. Or the chat is followed no longer, whichever Raven chat asked for it. Returns
+    /// what the brain that asks is told of it: done, or why not.
+    /// </summary>
+    /// <param name="chat">The chat that is followed; null for the one follow-up there is.</param>
+    /// <param name="drop">Follow it no longer: what its turn comes to is told as any chat's news.</param>
+    /// <param name="askedIn">As for <see cref="WatchChatAsync"/>: only words said in a question of the user's are added.</param>
+    Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct);
+
     /// <summary>Changes the defaults; a null leaves that one as it is.</summary>
     Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct);
 

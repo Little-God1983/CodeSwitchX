@@ -2634,12 +2634,67 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Writes that Raven follows up on the chat (#489), never said: Raven says itself what runs where. A line of the question's, it moves with
-    /// it; null in the turn of a report.
+    /// What the user says later of work that is followed for them (change_follow_up, #503): "forget the second step", "and when that is done, run the tests too". Their own
+    /// words, those of the question that is being answered in the Raven chat <paramref name="askedIn"/> names, are added to each follow-up of that chat, whichever Raven chat
+    /// it was asked for in, and its report repeats them. The brain gives no text for it: the report presents what is added as the user's, and a further step is taken on it.
+    /// Or, dropped, that chat is followed no longer, and what its turn comes to is told as any chat's news. Returns what the brain is told of it now. UI thread.
     /// </summary>
-    private void SayFollowed(Missions.Mission mission, Question? question)
+    /// <param name="chat">The chat that is followed; null for the one there is.</param>
+    public string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)
     {
-        var line = AddEntry(RavenLogKind.Note, $"Following the \"{mission.Title}\" chat: you are told what comes of it.", mission.Chat);
+        var open = BriefedFrom is null ? [] : _missions.Open;
+        if (open.Count == 0)
+        {
+            return "Nothing is followed now.";
+        }
+
+        List<Missions.Mission> its = [.. open.Where(m => chat is null || m.SessionId == chat.Id)];
+        if (its is not [var first, ..])
+        {
+            return $"The {chat!.Title} chat is not followed.";
+        }
+
+        if (its.DistinctBy(m => m.SessionId).ToList() is { Count: > 1 } several)
+        {
+            return $"Several chats are followed: {string.Join("; ", several.Select(m => $"{m.Title} (id {Briefing.Short(m.SessionId)})"))}. Call this again with the id of "
+                + "the one the user means, or ask them.";
+        }
+
+        var title = chat?.Title ?? first.Title;
+        var question = QuestionAskedIn(askedIn);
+        if (drop)
+        {
+            _missions.Forget(m => m.SessionId == first.SessionId);
+            NoteFollowUp($"No longer following the \"{title}\" chat.", question?.Chat ?? first.Chat, question);
+            ScheduleNews(); // a turn that was passed over for its report is news again
+            return $"No longer followed: the {title} chat. What its turn comes to is told as any chat's news.";
+        }
+
+        if (question is null)
+        {
+            return "Nothing was noted: no question of the user's is being answered here.";
+        }
+
+        var mutedSince = question.Mutes != _mutes; // then it is only written, as whatever was asked for before a mute (Missions.Mission.OnlyWritten)
+        foreach (var mission in its)
+        {
+            _missions.Add(mission, question.Lines, aloud: question.Aloud && !mutedSince, onlyWritten: mutedSince);
+        }
+
+        NoteFollowUp($"The \"{title}\" chat is followed with what you said now.", question.Chat, question);
+        return $"Noted for the {title} chat: its report will repeat what the user said now.";
+    }
+
+    /// <summary>Writes that Raven follows up on the chat (#489).</summary>
+    /// <param name="question">As for <see cref="NoteFollowUp"/>.</param>
+    private void SayFollowed(Missions.Mission mission, Question? question) =>
+        NoteFollowUp($"Following the \"{mission.Title}\" chat: you are told what comes of it.", mission.Chat, question);
+
+    /// <summary>Writes a line on what Raven follows, never said: Raven says itself what runs where.</summary>
+    /// <param name="question">The question whose turn did it: a line of its, it moves with it. Null in the turn of a report.</param>
+    private void NoteFollowUp(string text, RavenChat chat, Question? question)
+    {
+        var line = AddEntry(RavenLogKind.Note, text, chat);
         question?.Entries.Add(line);
     }
 

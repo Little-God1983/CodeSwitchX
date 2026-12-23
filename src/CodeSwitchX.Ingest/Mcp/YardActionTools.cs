@@ -8,10 +8,10 @@ using static CodeSwitchX.Ingest.Mcp.ToolActs;
 namespace CodeSwitchX.Ingest.Mcp;
 
 /// <summary>
-/// What Raven's brain can do on the Yard, as MCP tools: open, stop, watch and close Claude chats in a workspace's VS Code by voice, answer
-/// a chat's question waiting in Raven's panel, deny its permission prompt or propose to allow it (the user's yes, checked by the
-/// app, allows), set the model
-/// and effort chats start with, and move between the Yard and a workspace. Names are matched here, like the looking tools
+/// What Raven's brain can do on the Yard, as MCP tools: open, stop, watch and close Claude chats in a workspace's VS Code by voice, change
+/// what Raven follows for the user, answer a chat's question waiting in Raven's panel, deny its permission prompt or propose to allow it
+/// (the user's yes, checked by the app, allows), set the model and effort chats start with, and move between the Yard and a workspace.
+/// Names are matched here, like the looking tools
 /// match them; what cannot be done comes back as a tool error in words the brain can repeat. Asked from a window's Raven
 /// chat (<see cref="ChatScope"/>), a tool given no workspace or chat acts on that window: "stop it" there stops the chat
 /// working in it. Naming another one acts on that one. A Raven chat's brain in a turn no question of its user's started (a
@@ -490,6 +490,23 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         }
 
         return await Act(() => actions.WatchChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
+    }
+
+    // Not read-only: a further step is taken, or not, on what it notes, so only the user's own words may change it (#503).
+    [McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Changes a follow-up on the user's word. What they say now about work Raven follows (\"forget the second step\", \"don't push after all\", "
+        + "\"and when it is done, run the tests too\") is added to what they asked, and the report gives it back to you then: call it, and say in a few "
+        + "words that it is noted. With drop true the chat is no longer followed (\"never mind the tests\", \"stop watching the render\"). The follow-ups "
+        + "stand in front of the question, each with its chat's id.")]
+    public async Task<string> ChangeFollowUp(
+        [Description("The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is.")]
+        string? chat = null,
+        [Description("True only when the user no longer wants to hear of that work at all. Left out, their words are added.")] bool drop = false,
+        CancellationToken cancellationToken = default)
+    {
+        // What was said goes along by itself, and is no argument: the report gives it back as the user's words, and a brain could put others there.
+        var one = string.IsNullOrWhiteSpace(chat) ? null : On(await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "change_follow_up");
+        return await Act(() => actions.ChangeFollowUpAsync(one, drop, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "answer_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]

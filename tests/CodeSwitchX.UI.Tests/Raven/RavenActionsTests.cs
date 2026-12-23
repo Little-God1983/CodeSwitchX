@@ -814,6 +814,14 @@ public sealed class RavenActionsTests
             return $"You are told when the {chat.Title} chat's turn ends.";
         }
 
+        public List<(string? AskedIn, YardChat? Chat, bool Drop)> FollowUpsChanged { get; } = [];
+
+        public string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)
+        {
+            FollowUpsChanged.Add((askedIn, chat, drop));
+            return $"Noted for the {chat?.Title ?? "one"} chat.";
+        }
+
         public Task<string> WhatsNewAsync(string? askedIn, int? number) =>
             Task.FromResult($"News for {askedIn ?? "chat 0"}, {number?.ToString() ?? "every chat"}.");
 
@@ -1107,6 +1115,18 @@ public sealed class RavenActionsTests
         (await _actions.WatchChatAsync(chat, Diffusion.Id.ToString(), Ct)).ShouldBe("You are told when the Fix the upload chat's turn ends.");
 
         _shell.Watched.ShouldBe([(Diffusion.Id.ToString(), chat)]);
+    }
+
+    /// <summary>#503: the panel has what is followed, and the words of the question the brain that asks is at.</summary>
+    [Fact]
+    public async Task A_changed_follow_up_goes_to_the_panel_with_where_it_was_asked()
+    {
+        var chat = Chat("new-chat", "Fix the upload") with { State = SessionState.Working };
+
+        (await _actions.ChangeFollowUpAsync(chat, drop: true, Diffusion.Id.ToString(), Ct)).ShouldBe("Noted for the Fix the upload chat.");
+        (await _actions.ChangeFollowUpAsync(null, drop: false, null, Ct)).ShouldBe("Noted for the one chat.");
+
+        _shell.FollowUpsChanged.ShouldBe([(Diffusion.Id.ToString(), chat, true), (null, null, false)]);
     }
 
     [Fact]

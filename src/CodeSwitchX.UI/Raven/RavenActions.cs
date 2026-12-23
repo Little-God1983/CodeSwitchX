@@ -60,6 +60,12 @@ public interface IRavenShell
     string Watch(string? askedIn, YardChat chat);
 
     /// <summary>
+    /// Adds what the user says in the question asked in <paramref name="askedIn"/>'s chat to what Raven follows for them of the chat, or follows it no longer (#503);
+    /// what the brain is told of that. Null for the one follow-up there is.
+    /// </summary>
+    string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop);
+
+    /// <summary>
     /// The news not read yet in every window's Raven chat, the chat <paramref name="askedIn"/> names first, or only chat
     /// <paramref name="number"/>'s, and what waits for the user (#243), with what chats asked at the end of their turns (#499);
     /// the news is counted read once the answer telling it is heard.
@@ -610,6 +616,9 @@ public sealed class RavenActions : IYardActions
 
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         _ui.InvokeAsync(() => _shell().Watch(askedIn, chat), UiTimeout, ct);
+
+    public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct) =>
+        _ui.InvokeAsync(() => _shell().ChangeFollowUp(askedIn, chat, drop), UiTimeout, ct);
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct) => _ui.InvokeAsync(() => _shell().MuteChat(number, muted)
         ?? throw new YardActionException(number == 0
