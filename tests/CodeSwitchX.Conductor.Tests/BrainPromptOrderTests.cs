@@ -48,12 +48,16 @@ public class BrainPromptOrderTests
     }
 
     /// <summary>
-    /// The prompts before these had grown by a rule for each thing that went wrong, up to these lengths. A rule that is added is a sentence made shorter somewhere
-    /// else; where that cannot be, the limit is raised here, with the reason beside it.
+    /// The prompts before these had grown by a rule for each thing that went wrong, up to 16,735 and 15,032 characters. A rule that is added is a sentence made shorter
+    /// somewhere else; where that cannot be, the limit is raised here, with the reason beside it.
     /// </summary>
+    /// <remarks>
+    /// Raised by 571 for what the user says later of work that is followed (#503): the follow-ups in front of each question and the tool that changes them are new to the
+    /// brains, and no other sentence says any of it. To make room for that, rules that hold as they are measured would have been worded anew.
+    /// </remarks>
     [Theory]
-    [InlineData(false, 16_735)]
-    [InlineData(true, 15_032)]
+    [InlineData(false, 16_735 + 571)]
+    [InlineData(true, 15_032 + 571)]
     public void Neither_prompt_is_longer_than_the_one_it_took_the_place_of(bool overview, int before) =>
         Prompt(overview).Length.ShouldBeLessThanOrEqualTo(before);
 

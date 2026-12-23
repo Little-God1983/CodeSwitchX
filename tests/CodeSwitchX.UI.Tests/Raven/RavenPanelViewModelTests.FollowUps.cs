@@ -156,7 +156,9 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"forget the readers\".");
+        var report = Reports(harbor).ShouldHaveSingleItem();
+        UserSaid(report).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"forget the readers\".");
+        report.ShouldContain("\"forget the readers\". " + MissionsTests.LaterHolds, customMessage: "it is not taken for a step that is due");
     }
 
     /// <summary>

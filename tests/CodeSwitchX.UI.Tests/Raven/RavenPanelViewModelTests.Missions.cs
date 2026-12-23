@@ -67,8 +67,12 @@ public sealed partial class RavenPanelViewModelTests
         return text => text.Contains("[Report from CodeSwitchX") ? [] : questions[asked++];
     }
 
-    /// <summary>What the report says the user said: "Earlier the user asked you: …", up to what the chat was given.</summary>
-    private static string UserSaid(string report) => report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
+    /// <summary>What the report says the user said: "Earlier the user asked you: …", without the sentence on what of it holds, up to what the chat was given.</summary>
+    private static string UserSaid(string report)
+    {
+        var said = report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
+        return said.Replace(" " + MissionsTests.LaterHolds.TrimEnd(), "");
+    }
 
     /// <summary>A minute later, or so many seconds, the chat's turn, which was asked this, ends, and the ledger has what came of it.</summary>
     /// <param name="asked">Null for a turn a command, a background job's end or another chat's message began: the ledger has no words of the user's for it.</param>
