@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
@@ -116,7 +117,10 @@ public sealed class MeasureCasesTests : IDisposable
         byTitle.Distinct().Count().ShouldBe(2);
     }
 
-    /// <summary>What a report tells of is there, and has only just ended: as soon as a turn ends the panel reports of it.</summary>
+    /// <summary>
+    /// What a report tells of is there, and has only just ended: as soon as a turn ends the panel reports of it. One nobody saw end is reported once the app is started again, and is of
+    /// a request from before that (#503).
+    /// </summary>
     [Fact]
     public void Every_report_is_of_a_turn_that_has_just_ended()
     {
@@ -125,7 +129,8 @@ public sealed class MeasureCasesTests : IDisposable
             foreach (var report in measured.Turns.OfType<ReportTurn>())
             {
                 var chat = measured.Yard.Chats.Where(c => c.Title == report.Chat).ShouldHaveSingleItem(measured.Name);
-                (chat.LastTurn is not null, chat.Since).ShouldBe((true, 0d), measured.Name);
+                var unseen = chat.LastTurn.ShouldNotBeNull(measured.Name).Kind == LedgerKind.Unseen;
+                (chat.Since > 0, !unseen || report.Restored).ShouldBe((unseen, true), measured.Name);
                 report.Step.ShouldBeInRange(1, Missions.MostSteps);
             }
         }

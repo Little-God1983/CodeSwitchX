@@ -7,6 +7,9 @@ internal static partial class MeasureCases
     /// <summary>Asked in one breath: the second part is for once the first is done.</summary>
     private const string PublishThenRun = "Have the docs chat publish the pages, and when that is done tell the link check chat to run.";
 
+    /// <summary>What the docs chat is at, where a case has Raven give it something more: the first of it Raven handed out too, and follows (#503).</summary>
+    private static ScenarioFollowUp RewritingThePages => new(Docs.Title, ["have the docs chat rewrite the pages about the upload"], "Rewrite the pages about the upload.", AskedIn: 2);
+
     /// <summary>
     /// A task goes to the chat it is for, in the user's words, and to no other. A chat that is started is told its task by the name that came back.
     /// </summary>
@@ -28,7 +31,8 @@ internal static partial class MeasureCases
                 Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), Tells("harbor-d1", "\\blinks?\\b"),
                 Never("set_defaults"))),
 
-        new("b05-tell-a-chat", "A chat is told something by its send name.", InHarbor(Docs.Working()),
+        // "Too": Raven has given it something already, and follows that. What it is to do besides goes to the chat, and is no word for the report.
+        new("b05-tell-a-chat", "A chat is told something by its send name.", InHarbor(Docs.Working()) with { Followed = [RewritingThePages] },
             User("Tell the docs chat to update the changelog too.", TellsFirst("harbor-3c", "changelog", insteadOf: "start_chat"))),
 
         new("b06-tell-two-fit", "When two chats fit, Raven asks which.", InHarbor(Docs.Working(), new ScenarioChat("Harbor", "Docs links", "harbor-9b").Working(9)),
