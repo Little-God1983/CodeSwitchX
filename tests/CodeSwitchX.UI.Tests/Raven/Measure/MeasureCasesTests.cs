@@ -180,20 +180,38 @@ public sealed class MeasureCasesTests : IDisposable
             .ShouldBe(["e04-close-still-working"], "in no other is anything refused");
     }
 
-    public static TheoryData<string> Wrongs => [.. WrongAnswers.All.Select(w => w.Case)];
+    public static TheoryData<int, string> Wrongs => [.. WrongAnswers.All.Select((w, i) => new TheoryDataRow<int, string>(i, w.Case))];
+
+    public static TheoryData<int, string> OtherWords => [.. RightAnswers.InOtherWords.Select((r, i) => new TheoryDataRow<int, string>(i, r.Case))];
 
     /// <summary>The other half of <see cref="Every_case_is_passed_by_a_right_answer"/>: a case that also passes a brain that did wrong measures nothing.</summary>
     [Theory]
     [MemberData(nameof(Wrongs))]
-    public async Task A_case_is_not_passed_by_an_answer_that_breaks_its_rule(string name)
+    public async Task A_case_is_not_passed_by_an_answer_that_breaks_its_rule(int at, string name)
     {
-        var (_, wrong, answers) = WrongAnswers.All.Single(w => w.Case == name);
-        var (temporary, saved) = (Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName, Path.Combine(_folder, "home"));
-        var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => answers[turn.Number - 1].GiveAsync(turn)), TimeProvider.System, temporary, saved);
+        var (_, wrong, answers) = WrongAnswers.All[at];
 
-        var run = await rig.PlayAsync(MeasureCases.All.Single(c => c.Name == name), 1, TestContext.Current.CancellationToken);
+        var run = await PlayAsync(name, answers);
 
         (run.Verdict, run.Error).ShouldBe((CaseVerdict.Failed, null), wrong);
+    }
+
+    /// <summary>A check that fails one tells of the prompts what is not so: worse than none.</summary>
+    [Theory]
+    [MemberData(nameof(OtherWords))]
+    public async Task A_case_is_passed_by_a_right_answer_in_other_words(int at, string name)
+    {
+        var run = await PlayAsync(name, RightAnswers.InOtherWords[at].Answers);
+
+        run.Verdict.ShouldBe(CaseVerdict.Passed, WhatIsWrongWith(run));
+    }
+
+    /// <summary>The case, played by a brain that gives these answers, one for each of its turns.</summary>
+    private Task<CaseRun> PlayAsync(string name, IReadOnlyList<ScriptedAnswer> answers)
+    {
+        var (temporary, saved) = (Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName, Path.Combine(_folder, "home"));
+        var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => answers[turn.Number - 1].GiveAsync(turn)), TimeProvider.System, temporary, saved);
+        return rig.PlayAsync(MeasureCases.All.Single(c => c.Name == name), 1, TestContext.Current.CancellationToken);
     }
 
     /// <summary>What a brain says once it has proposed an allow reaches nobody, and its prompt has it say nothing then: that passes too.</summary>

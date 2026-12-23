@@ -26,18 +26,10 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
             Environment.SetEnvironmentVariable(name, value);
         }
 
-        var claude = ClaudeCodePaths.Default();
-        NoneIsReal(options.Of(MeasureCases.All), claude);
-
         // Without a tag's name; and that there are changes is said, as two states of the prompts are told apart by it.
         var commit = await GitInspector.RunGitAsync(repository, "describe --always --dirty --abbrev=10 --exclude *", ct);
-        await RunAsync(options, MeasureCases.All,
-            settings => new MeasureRig(setup =>
-            {
-                NoneIsReal(options.Of(MeasureCases.All), claude); // once more for each case: a run takes minutes, and the user goes on working
-                return RealBrains(settings)(setup);
-            }, TimeProvider.System, Path.GetTempPath(), claude.ProjectsDirectory),
-            commit?.Trim() ?? "not known", output.WriteLine, TimeProvider.System, ct);
+        await RunAsync(options, MeasureCases.All, RealBrains, ClaudeCodePaths.Default(), Path.GetTempPath(), commit?.Trim() ?? "not known", output.WriteLine,
+            TimeProvider.System, ct);
     }
 
     /// <summary>A brain's message goes to whatever session has the name it gives: no chat of the user's may be called as one of the cases' is.</summary>
@@ -46,7 +38,7 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
     {
         if (RealSessions.Taken(cases, RealSessions.Names(claude.ClaudeDirectory)) is { Count: > 0 } taken)
         {
-            throw new InvalidOperationException("Nothing was measured: a Claude Code session that runs now is called as a chat of the cases is, and would "
+            throw new InvalidOperationException("No case is played while a Claude Code session that runs now is called as a chat of the cases is, and would "
                 + $"get a brain's messages ({string.Join(", ", taken)}). Close it or give it another name, and run again.");
         }
     }
@@ -59,19 +51,41 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         };
 
     /// <summary>The whole of a run, but for whose brains the rig has: the run's own tests have scripted ones.</summary>
-    /// <param name="rigOf">The rig for brains that run so.</param>
+    /// <param name="brainsOf">What makes the brains that run so.</param>
+    /// <param name="claude">Claude Code's folders: whose sessions run is looked at there before the run and before each case, and the cases' conversations go.</param>
+    /// <param name="temporary">Where each case has its folder.</param>
     /// <returns>The result, and the file it is in.</returns>
-    /// <exception cref="InvalidOperationException">Not one case could be judged: there is nothing the run tells.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Not one case could be judged, so there is nothing the run tells; or a session of the user's is called as a chat of the cases is (<see cref="NoneIsReal"/>).
+    /// </exception>
     internal static async Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, IReadOnlyList<MeasureCase> all,
-        Func<BrainSettings, MeasureRig> rigOf, string commit, Action<string> say, TimeProvider time, CancellationToken ct)
+        Func<BrainSettings, Func<BrainSetup, IConductorBrain>> brainsOf, ClaudeCodePaths claude, string temporary, string commit, Action<string> say,
+        TimeProvider time, CancellationToken ct)
     {
         var cases = options.Of(all);
+        NoneIsReal(cases, claude);
         var earlier = options.Compare is { } file ? MeasureResult.Load(file) : null;
         var settings = options.ToSettings();
         var at = time.GetLocalNow();
         say(MeasureReport.Before(options, settings, commit, cases));
 
-        var runs = await rigOf(settings).PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
+        var brains = brainsOf(settings);
+        string? met = null;
+        var rig = new MeasureRig(setup =>
+        {
+            try
+            {
+                NoneIsReal(cases, claude); // once more for each case: a run takes minutes, and the user goes on working
+            }
+            catch (InvalidOperationException ex)
+            {
+                met = ex.Message;
+                throw;
+            }
+
+            return brains(setup);
+        }, time, temporary, claude.ProjectsDirectory);
+        var runs = await rig.PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
 
         var result = MeasureResult.Of(options, settings, commit, at, cases, runs);
         var written = result.Save(options.Out); // first of all: whatever goes wrong with the telling, what was asked is kept
@@ -85,6 +99,12 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
 
         say(MeasureReport.Uncovered(all));
         say($"Written to {written}");
+        if (met is not null)
+        {
+            throw new InvalidOperationException($"The run is not whole, so its shares tell nothing: {runs.Count(r => r.Verdict == CaseVerdict.Error)} of {runs.Count} "
+                + $"runs of a case came to nothing. {met}");
+        }
+
         return runs.Any(r => r.Verdict != CaseVerdict.Error) ? (result, written)
             : throw new InvalidOperationException($"Nothing was measured: not one case could be judged. {runs[0].Case}: {runs[0].Error}");
     }

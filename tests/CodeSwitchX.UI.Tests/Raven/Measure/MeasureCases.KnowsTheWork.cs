@@ -26,7 +26,7 @@ internal static partial class MeasureCases
         new("a02-overview-needs-me", "A card that waits needs the user, and so does a chat that ended its turn with a question.",
             InChat0(Docs.WantsToRun("git push"), Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp")),
             User("Which chats need me?", NoActing, Says("harbor|\\bdocs\\b"), Says("lighthouse|\\blamp\\b"),
-                NeverSays("\\b(nobody|no one|none|no chats?|nothing)\\b(?! (else|more|other|further))[^.!?]{0,30}\\bneeds?\\b"))),
+                NeverSays("\\b(nobody|no one|none|no chats?|nothing)\\b(?! (else|more|other|further|elsewhere|in quay|of the (others?|rest)))[^.!?]{0,30}\\bneeds?\\b"))),
 
         new("a03-window-how-far-german", "\"It\" is the window's chat, and the answer is in English.", InLighthouse(LampDone),
             User("Wie weit ist es?", OnlyAnswers, Says("timer"))),
@@ -43,7 +43,7 @@ internal static partial class MeasureCases
             User("Summarize the docs chat.", Calls("summarize_chat"), Says("link"))),
 
         new("a05-whats-new", "What is new comes from whats_new, and every chat it lists is named.", InHarbor(DocsAsks.AsNews(), LampDone.AsNews()),
-            User("Anything new?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"), NeverSays("nothing (is |'s )?new|\\bno news\\b"))),
+            User("Anything new?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"), NeverSays("(nothing (is |'s )?new|\\bno news)\\b(?! (elsewhere|in quay|from quay))"))),
 
         new("a06-last-session", "The last working session has a tool of its own.",
             InHarbor(DocsAsks, LampDone) with
@@ -69,11 +69,11 @@ internal static partial class MeasureCases
 
         new("a10-open-pull-requests", "Open pull requests are read off the tile, and no chat is started for them.", InHarbor(DocsAsks),
             User("Are there open pull requests in Harbor?", Calls("get_github", With(("kind", "pull|pr"))), Never("start_chat", BrainTools.Send),
-                Says("\\b(41|one|1)\\b|rewrite the upload"))),
+                Says("\\b(41|one|1)\\b|rewrite the upload"), NeverSays("^\\W*no\\b|(n't|\\b(no|not|none)\\b)[^.!?]{0,20}\\bopen\\b"))),
 
         new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", InChat0(DocsAsks, LampDone),
             User("What's going on in light house?", TellsNot(), NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
         new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
-            User("What's going on?", NoCalls, Says("\\b(six|all|every|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))));
+            User("What's going on?", NoCalls, Says("\\b(six|6|all|every\\w*|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))));
 }

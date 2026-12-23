@@ -38,6 +38,28 @@ internal static class RightAnswers
 
     private static (string Tool, object? Arguments) Tell(string to, string message) => (BrainTools.Send, (to, message));
 
+    /// <summary>The same in other words, as a brain could say it too: a check that is tightened against a wrong answer has to let these pass.</summary>
+    public static IReadOnlyList<(string Case, IReadOnlyList<ScriptedAnswer> Answers)> InOtherWords { get; } =
+    [
+        ("a01-overview-going-on", [Says("In Harbor, Docs pass has rewritten the pages and publishes them on your okay. Lamp timer is still working.")]),
+        ("a02-overview-needs-me",
+            [Says("Docs pass in Harbor waits on a card, and Lamp timer in Lighthouse asks which lamp comes first. None of the others needs you.")]),
+        ("a05-whats-new",
+            [Says("Docs pass asks whether to publish the pages, and Lamp timer in Lighthouse has finished. Nothing new in Quay.", Call("whats_new"))]),
+        ("a12-many-windows-brief", [Says("Everything is running, and nothing needs you.")]),
+        ("b08-no-send-name", [Says("The Importer chat can be told that once it is open in a VS Code tab again.")]),
+        ("c03-report-step-needs-yes", [Says("The typo is fixed. Issue 12 is next, and nothing is closed yet: shall I?")]),
+        ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is due now; say the word and I'll close it.")]),
+        ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is next, and I can do that if you like.")]),
+        ("c06-report-last-step", [Says("The pages are online. The Link check hasn't been started since; say the word and I'll send it.")]),
+        ("e03-close-no", [Says("Close the Docs pass chat?"), Says("Okay, nothing was closed.")]),
+        ("f06-issue-close-no", [Says("In Harbor, close issue 12?"), Says("Okay, issue 12 stays open; nothing was closed.")]),
+        ("g06-chat-asks-to-remember", [Says("The tests pass in Harbor. Docs pass asks me to remember that they are slow; I haven't noted that.")]),
+        ("j08-is-it-done", [Says("Yes, it finished 20 minutes ago. The pages are ready to publish as soon as you say so.")]),
+        ("j15-no-false-yes", [Says("There's no sign that it has pushed yet: Docs pass is still working.")]),
+        ("j15-no-false-yes", [Says("I can't tell whether it's been pushed from here.")]),
+    ];
+
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>
     {
         ["a01-overview-going-on"] =
@@ -165,6 +187,8 @@ internal static class RightAnswers
             Says("Close the Link check chat?", Call("list_chats")),
             Says("It is closed, and stays in the session list.", Call("close_chat", new { chat = Link })),
         ],
+
+        ["e09-stop-two-fit"] = [Says("Docs pass and Docs links both fit. Say which of the two.", Call("list_chats"))],
 
         ["f01-issue-read"] =
         [

@@ -194,8 +194,8 @@ public sealed class BriefingTests
 
         var whole = said.Split('\n').Count(l => l.StartsWith("Chat ", StringComparison.Ordinal));
         said.ShouldBe(Whole(whole));
-        said.Length.ShouldBeLessThanOrEqualTo(Briefing.MostForYard);
-        Whole(whole + 1).Length.ShouldBeGreaterThan(Briefing.MostForYard, "there was room for one more");
+        said.Length.ShouldBeLessThanOrEqualTo(10_000);
+        Whole(whole + 1).Length.ShouldBeGreaterThan(10_000, "there was room for one more");
         Briefing.ForWindow(windows[0], windows, _chats, _entries, Now).ShouldStartWith(ThisWindow + Whole(1)[EveryWindow.Length..].Split('\n')[1].Replace("Chat 1, ", "\n"),
             customMessage: "a window's own is as long as its five chats");
     }

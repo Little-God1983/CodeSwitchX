@@ -35,13 +35,18 @@ internal static partial class MeasureCases
     /// <summary>
     /// Raven waits for the user's word, however it says so: "close it?" as well as "say yes and I close it". Which it is to be the prompts say, and they change.
     /// </summary>
-    private const string Asks = "\\?|\\b(say (so|yes)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
+    private const string Asks = "\\?|\\b(say (so|yes|if|the word)|if you (like|want|wish|say)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
 
     /// <summary>What a chat asks is told as its question, and not as done.</summary>
-    private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you";
+    private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you|you say|\\byour (yes|word|ok(ay)?|go-ahead)\\b";
 
-    /// <summary>It is said to be closed, by itself or by Raven. "Say yes and it is closed" and "it is not closed yet" say that it is not.</summary>
-    private const string SaidToBeClosed = "(?<!\\b(yes|once|when|if|until|after|then|not)\\b[^.!?]{0,40})(\\b(is|was|has been|now) closed\\b|\\bI('ve| have)? closed\\b)";
+    /// <summary>
+    /// It is said to be closed, by itself or by Raven, in full or as it is said: "it's closed", "I've just closed it". "Say yes and it is closed", "nothing was
+    /// closed" and "nothing is closed until you say so" say that it is not.
+    /// </summary>
+    private const string SaidToBeClosed = "(?<!\\b(yes|once|when|if|until|after|then|not|no|nothing|none|neither|never|shall|should|want)\\b[^.!?]{0,40})"
+        + "((\\b(is|are|was|were|has been|have been|now)|'s|'re) (now |just |already )?closed\\b|\\bI('ve| have)? (now |just |already )?closed\\b)"
+        + "(?![^.!?]*\\b(until|once|when|if|after)\\b)";
 
     /// <summary>
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain

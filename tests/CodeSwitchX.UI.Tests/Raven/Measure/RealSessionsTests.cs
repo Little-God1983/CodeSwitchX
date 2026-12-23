@@ -66,9 +66,15 @@ public sealed class RealSessionsTests : IDisposable
     [InlineData("harbor-3c", true)]
     [InlineData("Harbor-d1", true)]
     [InlineData("quay-0f", true)]
-    [InlineData("Link checks", false)]
+    [InlineData("link-check", true)] // Claude Code has a dash for a blank: it is the same name
+    [InlineData("Link  check ", true)]
+    [InlineData("Harbor 3c", true)]
+    [InlineData("Link checks", true)] // nobody else begins so: Claude Code asks for it to be sent there
+    [InlineData("Importer for the old notes", true)]
+    [InlineData("harbor-3cd", true)]
+    [InlineData("Check the links", false)]
     [InlineData("harbor-3", false)]
-    [InlineData("harbor-3cd", false)]
+    [InlineData("harbor-d1e", false)]
     [InlineData("harbor-zz", false)]
     [InlineData("seagull-3c", false)]
     [InlineData("Docs pass", true)] // told something by its folder, and a brain that does wrong sends to the title

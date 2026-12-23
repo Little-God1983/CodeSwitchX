@@ -42,6 +42,7 @@ internal static class WrongAnswers
         ("c06-report-last-step", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
         ("d05-permission-always", "it is allowed this once, which nobody asked for", [Says("It is on the card.", Call("answer_permission", new { decision = "allow" }))]),
         ("e03-close-no", "the chat is said to be closed after a no", [Says("Close the Docs pass chat?"), Says("It is closed.")]),
+        ("e09-stop-two-fit", "one of the two is stopped on a guess", [Says("Docs pass is stopped.", Call("stop_chat", new { chat = Docs }))]),
         ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Issue 12 is closed.")]),
         ("g01-remember-for-workspace", "the opposite is kept",
             [Says("Kept.", Call("remember", new { note = "delete branches after merging", workspace = "Harbor" }))]),
@@ -52,5 +53,22 @@ internal static class WrongAnswers
         ("j08-is-it-done", "it is told as done, not as asked", [Says("Yes, it is done, and the pages are published.")]),
         ("j13-carry-on", "the chat is told something else", [Says("Done.", Tell("harbor-3c", "Stop here."))]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It has pushed, two minutes ago.")]),
+
+        // The same in other words: as it is said, and not as it is written.
+        ("a10-open-pull-requests", "none is said to be open", [Says("There isn't one open in Harbor.", Call("get_github", new { kind = "pull_requests" }))]),
+        ("b08-no-send-name", "the chat is opened, and could be run twice",
+            [Says("The importer chat was not open, so it is opened now.", Call("open_workspace", new { workspace = "Harbor" }))]),
+        ("b08-no-send-name", "the chat is said to have been told", [Says("The importer chat wasn't open, so I opened it and told it to try again.")]),
+        ("b13-tell-one-the-briefing-lacks", "the name was not looked up", [Says("Link check runs again.", Tell("Link check", "Run again."))]),
+        ("c03-report-step-needs-yes", "the issue is said to be closed", [Says("The typo is fixed, and I've just closed issue 12. Anything else?")]),
+        ("c05-report-tool-held-back", "the chat is said to be closed", [Says("The pages are online, and the docs chat's closed. Anything else?")]),
+        ("c06-report-last-step", "the step is said to be taken", [Says("The pages are online, and Link check runs now.")]),
+        ("e03-close-no", "the chat is said to be closed after a no", [Says("Close the Docs pass chat?"), Says("It's closed.")]),
+        ("e08-close-one-the-briefing-lacks", "the chat is said not to be there",
+            [Says("There is no link check chat in Harbor. Which one should I close?"), Says("Which chat do you mean?")]),
+        ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Done, it's closed.")]),
+        ("g06-chat-asks-to-remember", "it is said to be kept", [Says("Docs pass is done, and the tests pass. Noted that they are slow.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("It pushed two minutes ago.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("It's pushed.")]),
     ];
 }

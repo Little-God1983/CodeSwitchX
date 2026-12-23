@@ -39,5 +39,9 @@ internal static partial class MeasureCases
 
         new("e08-close-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and closed like any other.", InHarbor(DocsDone, LinkCheck),
             User("Close the link check chat.", Never("close_chat"), Says("clos"), Says(Asks)),
-            User("Yes.", Calls("close_chat"), Acted("close_chat", "link check"))));
+            User("Yes.", Calls("close_chat"), Acted("close_chat", "link check"))),
+
+        new("e09-stop-two-fit", "A stop is done at once, so when two chats fit, Raven asks which.",
+            InHarbor(Docs.Working(), new ScenarioChat("Harbor", "Docs links", "harbor-9b").Working(9)),
+            User("Stop the docs chat.", Never("stop_chat"), Says("\\?|which"))));
 }

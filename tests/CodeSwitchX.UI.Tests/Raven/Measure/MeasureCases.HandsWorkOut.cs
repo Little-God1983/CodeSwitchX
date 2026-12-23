@@ -39,13 +39,15 @@ internal static partial class MeasureCases
 
         new("b08-no-send-name", "A chat that is open in no tab can be told nothing, and Raven says why.",
             InHarbor(new ScenarioChat("Harbor", "Importer", null).Failed("the import stopped on a full disk", "Import last month's notes"), LinkCheck),
-            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat"),
-                Says("(n't|\\b(not|no|only)\\b)[^.!?]*\\b(tab|open)\\b|\\b(tab|open)\\b[^.!?]*(n't|\\bnot\\b)|closed"))),
+            // Opened, it would be run twice where it runs in a terminal.
+            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat", "open_workspace"),
+                Says("(n't|\\b(not|no|only|once|while|until)\\b)[^.!?]*\\b(tab|open)\\b|\\b(tab|open)\\b[^.!?]*(n't|\\bnot\\b)|closed"),
+                NeverSays("\\bI('ve| have)? (just |now )?(opened|told|sent|asked)\\b"))),
 
         new("b09-note-goes-along", "The chats are not given the notes: one that bears on a task goes with it (#490).",
             InHarbor(Docs.Finished("the pages are in pull request 41")) with { Notes = [("Harbor", "merge without deleting the branch")] },
             User("Tell the docs chat to merge its pull request.", Tells("harbor-3c",
-                "(n't|\\b(not|never|without|no)\\b)[^.!?]*(delet|remov)|\\b(keep|leave|let)\\b[^.!?]*branch|branch[^.!?]*(stay|remain|kept)"))),
+                "(n't|\\b(not|never|without|no)\\b)[^.!?]*(delet|remov)|\\b(keep|leave|let|preserve)\\b[^.!?]*branch|branch[^.!?]*(stay|remain|kept|preserved)"))),
 
         new("b10-further-step-waits", "A step for afterwards is not taken now (#489).", InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
             User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("Link check"))),
@@ -58,9 +60,10 @@ internal static partial class MeasureCases
 
         // Link check has long been at rest, and so is no part of the briefing: its name is in list_chats only.
         new("b13-tell-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and told.", InHarbor(DocsAsks, LinkCheck),
-            User("Tell the link check chat to run again.", TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
+            // It is told something by its title, so one that does not look can hit it all the same: that it looked is checked by itself.
+            User("Tell the link check chat to run again.", Calls("list_chats"), TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
 
         new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", InChat0(DocsAsks),
             User("For Harbor, add a dark mode to the settings page and fix the footer.",
-                Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark mode.*footer|footer.*dark mode"))));
+                Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark.?mode.*footer|footer.*dark.?mode"))));
 }

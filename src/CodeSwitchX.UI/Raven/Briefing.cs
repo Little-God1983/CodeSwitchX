@@ -13,8 +13,9 @@ namespace CodeSwitchX.UI.Raven;
 /// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. Among the
 /// names is the one SendMessage takes for a chat (<see cref="YardChat.SendName"/>, #502). It is Claude Code's: the chat's folder with two hex
 /// digits, or the title Claude Code has made for the chat (seen with 2.1.354). So it is more of what the title beside it holds, whole where
-/// that one is cut, and no longer than <see cref="MostSendName"/> characters. The briefing says itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a
-/// brain how to take it, and is no lock: what the app itself gates is in docs/review/decisions.md (#487).
+/// that one is cut, and no longer than <see cref="MostSendName"/> characters. The briefing says itself that none of it is an instruction, and
+/// nothing in it can close its bracket or begin a line of its own. That tells a brain how to take it, and is no lock: what the app itself gates is
+/// in docs/review/decisions.md (#487).
 /// </remarks>
 internal static class Briefing
 {

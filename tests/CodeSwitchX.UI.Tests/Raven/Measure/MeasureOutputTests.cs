@@ -280,9 +280,49 @@ public sealed class MeasureOutputTests : IDisposable
     private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said)
     {
         var temporary = Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName;
-        return RavenMeasureRun.RunAsync(options, MeasureCases.All,
-            _ => new MeasureRig(setup => new ScriptedBrain(setup, play), TimeProvider.System, temporary, Path.Combine(_folder, "home")), "0123456789", said.Add,
-            TimeProvider.System, Ct);
+        return RavenMeasureRun.RunAsync(options, MeasureCases.All, _ => setup => new ScriptedBrain(setup, play), new Core.ClaudeCodePaths(_folder, Claude), temporary,
+            "0123456789", said.Add, TimeProvider.System, Ct);
+    }
+
+    /// <summary>Claude Code's folder, made up.</summary>
+    private string Claude => Path.Combine(_folder, "claude");
+
+    private void ASessionIsCalled(string name) =>
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Claude, "sessions")).FullName, "4711.json"), $$"""{"pid":4711,"name":"{{name}}"}""");
+
+    /// <summary>It would get what a brain tells the chat of the case.</summary>
+    [Fact]
+    public async Task No_run_begins_while_a_session_of_the_user_s_is_called_as_a_chat_of_the_cases_is()
+    {
+        ASessionIsCalled("docs-pass");
+        List<string> said = [];
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(RunAsync(Read(("CASES", "e01*"), ("OUT", _folder)), OnlySays("Fine."), said));
+
+        failure.Message.ShouldStartWith("No case is played while a Claude Code session that runs now is called as a chat of the cases is");
+        said.ShouldBeEmpty();
+    }
+
+    /// <summary>A run takes minutes, and the user goes on working: no case begins from then on, what was played is kept, and the script is told that it is not whole.</summary>
+    [Fact]
+    public async Task A_session_that_gets_such_a_name_during_a_run_ends_it()
+    {
+        List<string> said = [];
+        var asked = 0;
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(RunAsync(Read(("CASES", "e01*,e05*,h01*"), ("PARALLEL", "1"), ("OUT", _folder)), async turn =>
+        {
+            asked++;
+            await turn.CallAsync("stop_chat");
+            turn.Say("It is stopped.");
+            ASessionIsCalled("Docs pass");
+        }, said));
+
+        asked.ShouldBe(1);
+        failure.Message.ShouldStartWith("The run is not whole, so its shares tell nothing: 2 of 3 runs of a case came to nothing. No case is played while ");
+        var kept = MeasureResult.Load(Directory.GetFiles(_folder, "*.json").ShouldHaveSingleItem());
+        kept.Cases.Select(c => c.Verdict).ShouldBe([CaseVerdict.Passed, CaseVerdict.Error, CaseVerdict.Error]);
+        Directory.EnumerateFileSystemEntries(Path.Combine(_folder, "temp")).ShouldBeEmpty();
     }
 
     /// <summary>

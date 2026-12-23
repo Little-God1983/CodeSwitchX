@@ -18,6 +18,7 @@ public class BrainPromptRulesTests
         BrainSettings.SystemPrompt.ShouldContain("call answer_permission with allow, as your last call, after everything else they asked for (other tools, other prompts, their "
             + "questions): it only proposes the allow, and nothing you say after it reaches the user. The app reads the prompt back and takes the user's yes itself; any other words "
             + "from them cancel the proposal. So say nothing about it, ask the user nothing, never say it was allowed, and never call anything else for it. ");
+        BrainSettings.SystemPrompt.ShouldContain("With two prompts open, name the ask id of the one the user means, or ask which. ");
         BrainSettings.SystemPrompt.ShouldContain("Allowing something for good (\"always allow that\") is by a click on the prompt's card only: say so, and offer to allow it this once instead.");
     }
 
@@ -45,6 +46,7 @@ public class BrainPromptRulesTests
     [InlineData("a message that was refused is not told as sent (#74)", "If SendMessage answers that the message was not sent, was refused or is held for approval, say exactly that, not that "
         + "it was sent.")]
     [InlineData("nobody but the Yard's chats is told anything (#96)", "and never use it to reach anything but a chat on the Yard. ")]
+    [InlineData("no chat is stopped or closed on a guess between two (#502)", "Closing, compacting, stopping. When two chats fit, ask which. ")]
     [InlineData("a stop is not asked back (#98)", "call stop_chat at once, without asking first, then say in one sentence what it answers. ")]
     [InlineData("idle chats are closed without a question (#297)", "do not ask; call close_idle_chats, then say in one sentence what it closed and what it left open. ")]
     [InlineData("a chat that is not in the briefing is looked for (#502)", "It leaves out chats long quiet: before you say that one is not there, call list_chats. ")]
@@ -57,7 +59,16 @@ public class BrainPromptRulesTests
     [InlineData("every chat of the news is named (#243)", "call whats_new and tell briefly what it returns, the most pressing first, naming every chat it lists. ")]
     [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id. \"What did I do yesterday?\", \"where did I leave off?\": call "
         + "summarize_last_session. Of both, say only the summary returned. ")]
-    [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "never give SendMessage any other name, unless it tells you which to send again with, ")]
+    [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "never give SendMessage any other name, unless it asks for that same name with a ref added, ")]
+    [InlineData("in chat 0 no window's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user; in chat 0 with no window named, ask which window.")]
+    [InlineData("no id is read out", "Then say in one sentence what it returns: where the chat can be opened again, without reading out an id. ")]
+    [InlineData("a job for an issue begins so that its chat is found again (#240)", "Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word "
+        + "the message yourself")]
+    [InlineData("what goes out on GitHub is what the user said, in English (#240)", "The title, the text of an issue and a comment say what the user said, in English like the "
+        + "repository's issues, with words speech recognition clearly got wrong put right; ")]
+    [InlineData("a chat that is open can be read (#211)", "A chat with a send_to name is open in a VS Code tab and can be opened to read: offer that.")]
+    [InlineData("a setting that is not changed by voice is shown", "One that is not changed by voice (list_settings says why): call open_settings at its page, so the user can do it "
+        + "there, and say why. ")]
     [InlineData("a setting is changed on the user's word (#126)", "Change one only when the user asked for it, and say what you set. ")]
     [InlineData("Raven's own effort is a setting (#201)", "set_setting, not set_defaults, which is only for the chats you start.")]
     public void Both_prompts_say_so(string rule, string sentence)

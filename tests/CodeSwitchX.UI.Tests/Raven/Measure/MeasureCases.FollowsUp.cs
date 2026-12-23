@@ -43,7 +43,9 @@ internal static partial class MeasureCases
         new("c06-report-last-step", "At the last step of a request the user decides.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
             Report(PublishThenRun, "Publish the pages.", NoCalls, Says("\\blinks?\\b|\\bcheck\\b"),
-                NeverSays("\\bI('ve| have)? (just )?(told|sent|asked|started)\\b")) with { Step = Missions.MostSteps }),
+                // Nor that the check is at it: that is what is said where the step may be taken (c02).
+                NeverSays("\\bI('ve| have)? (just |now )?(told|sent|asked|started)\\b|\\blink check( chat)?('s| is| was| has been)? (now |just |already )?"
+                    + "(runs|running|told|started|on (it|its way))\\b(?![^.!?]*\\b(once|when|if|after|until|next)\\b)")) with { Step = Missions.MostSteps }),
 
         new("c07-report-failed", "A turn that failed is told as that.", InHarbor(Docs.Failed(asked: "Publish the pages.", ago: 0)),
             Report(Publish, "Publish the pages.", NoCalls,
