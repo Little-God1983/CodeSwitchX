@@ -1972,6 +1972,31 @@ public sealed partial class RavenPanelViewModelTests
         Said().ShouldBe("Chat Harbor finished: the pages are gone.");
     }
 
+    /// <summary>
+    /// The further step is a chat in another window, which the brain starts in the report's turn. The user stays where they are, and the description of start_chat
+    /// has the brain not say otherwise.
+    /// </summary>
+    [WpfFact]
+    public async Task A_chat_started_in_a_report_s_turn_does_not_take_the_user_along()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        IEnumerable<BrainEvent> Starts()
+        {
+            yield return new BrainToolCall("start", "start_chat", "{}");
+            vm.FollowWork(YardMcp.ChatKey(Harbor, overview: false)!, Quay, "start_chat");
+            yield return new BrainToolResult("start", false);
+            yield return new BrainText("The docs are published, and a chat in Quay is on its way.");
+        }
+
+        ((FakeBrain)brains.For(Harbor)).Answer = text => text.Contains("[Report from CodeSwitchX") ? Starts() : Gives("docs", "publish the pages");
+        await AsksInAsync(vm, 2, "have the pages published, and then start a chat in Quay for the readers");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        LastSaid(vm).Text.ShouldBe("The docs are published, and a chat in Quay is on its way.");
+        (LastSaid(vm).Chat, vm.SelectedChat).ShouldBe((ChatNumbered(vm, 2), ChatNumbered(vm, 2)));
+    }
+
     /// <summary>What a request sets off stays as it was asked: aloud, what comes of each step is said while Raven is muted.</summary>
     [WpfFact]
     public async Task What_comes_of_a_next_step_is_said_as_the_request_was()

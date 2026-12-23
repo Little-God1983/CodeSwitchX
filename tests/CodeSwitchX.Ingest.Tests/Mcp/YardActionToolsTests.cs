@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -42,6 +43,17 @@ public sealed class YardActionToolsTests
         started.Chat.SendTo.ShouldBe("diffusionnexus-4f");
         started.Next.ShouldContain("SendMessage to \"diffusionnexus-4f\"");
     }
+
+    /// <summary>
+    /// The user goes along to the window of a chat started for their question, and hears so. In the turn of a report (#489) nobody is moved, and they were told that
+    /// they were all the same.
+    /// </summary>
+    [Fact]
+    public void Start_chat_has_the_brain_say_that_the_user_is_moved_but_not_in_a_report_s_turn() =>
+        typeof(YardActionTools).GetMethod(nameof(YardActionTools.StartChat))!.GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>()
+            .ShouldHaveSingleItem().Description.ShouldEndWith("A chat started in another window than the chat the user is in moves the user to that window's Raven chat, "
+                + "where the new chat's news comes, unless your answer is about other windows too: say so in a few words. In a turn a report from CodeSwitchX started, the "
+                + "user is not moved: do not say so.");
 
     [Fact]
     public async Task A_folder_named_apart_is_passed_on()
