@@ -9,6 +9,9 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// </summary>
 internal static class YardLookup
 {
+    /// <summary>What stands between a folder and its workspace, in the tools' answers too: "docs in Harbor".</summary>
+    private const string PlainIn = " in ";
+
     /// <summary>The window of the Raven chat the call comes from; null in chat 0, the Yard. One gone from the Yard is an error that says so.</summary>
     public static async Task<YardWorkspace?> WindowAsync(IYardDirectory yard, ChatScope? scope, CancellationToken ct) => scope?.WorkspaceId is { } id
         ? (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id)
@@ -49,18 +52,14 @@ internal static class YardLookup
 
         // It is that before anything else when what follows the "in" is one workspace's full name, also after an article: a long name makes up most of such a
         // place, which as a whole looked like that name alone. "docs in LighthouseKeeper" was the workspace, without a word about docs, and a folder that two
-        // have was asked back each time (review of #490); "docs in the LighthouseKeeper" still was (#498). Not when something is called like the whole in
-        // full, "in" and all, as it is said or without that article: "boats in the marina" and "boats im marina" are the workspace Boats in Marina.
-        if (!IsCalled(name))
+        // have was asked back each time (review of #490); "docs in the LighthouseKeeper" still was (#498). Not when the "in" is a part of another name.
+        foreach (var said in places)
         {
-            foreach (var (folder, its) in places)
+            // An article that workspaces have in their own name belongs to it.
+            var its = CalledInFull(said.Its).Count == 0 ? WithoutArticle(said.Its) ?? said.Its : said.Its;
+            if (CalledInFull(its) is [var called] && !IsInAName(said, its))
             {
-                // An article that workspaces have in their own name belongs to it.
-                var plain = CalledInFull(its).Count == 0 ? WithoutArticle(its) ?? its : its;
-                if (!IsCalled($"{folder} in {plain}") && CalledInFull(plain) is [var called])
-                {
-                    return (workspaces.First(w => w.Id == called.Workspace.Id), folderApart ? null : folder);
-                }
+                return (workspaces.First(w => w.Id == called.Workspace.Id), folderApart ? null : said.Folder);
             }
         }
 
@@ -71,37 +70,58 @@ internal static class YardLookup
         }
 
         // Else it is the folder and then the workspace all the same, said in any way that finds one: by a part of its name, or its number.
-        foreach (var (folder, its) in places)
+        foreach (var said in places)
         {
-            if (Place(workspaces, its, folderApart: true) is { } found)
+            if (Place(workspaces, said.Its, folderApart: true) is { } found)
             {
-                return (found.Workspace, folderApart ? null : folder);
+                return (found.Workspace, folderApart ? null : said.Folder);
             }
         }
 
-        throw NoneFits(places is [var (_, first), ..] ? first : name);
+        throw NoneFits(places is [var first, ..] ? first.Its : name);
+
+        // The "in" belongs to something's full name, and does not stand between a folder and a workspace: "boats in the marina" and "boats im marina" are the
+        // workspace Boats in Marina. Behind other words too, as in "the Boats in the Harbor" and "docs im Haus im Wald": these were found before an article
+        // and an "im" counted, and nothing found then is lost for them (#498). A plain "docs in Harbor" counted then as well, and is taken as it was: for a
+        // name only when all of it is one.
+        bool IsInAName(SaidPlace said, string its)
+        {
+            if (said.In == PlainIn && its == said.Its)
+            {
+                return IsCalled(name);
+            }
+
+            var words = said.Folder.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return Enumerable.Range(0, words.Length).Select(first => string.Join(' ', words[first..]))
+                .Any(start => IsCalled(start + said.In + said.Its) || IsCalled(start + PlainIn + its));
+        }
 
         // A workspace or a folder has this for its full name.
         bool IsCalled(string whole) => Best(workspaces, whole).Any(InFull);
 
         // The workspaces with this for their own full name. Not for their number: "all in one" is no folder of the first.
-        List<WorkspaceMatch> CalledInFull(string said) => [.. Best(workspaces.Select(w => w with { Number = 0 }), said).Where(IsOwnInFull)];
+        List<WorkspaceMatch> CalledInFull(string workspace) => [.. Best(workspaces.Select(w => w with { Number = 0 }), workspace).Where(IsOwnInFull)];
     }
 
+    /// <summary>A name said as a place, "docs in the Harbor".</summary>
+    /// <param name="Folder">What stands before the "in".</param>
+    /// <param name="In">The "in", with a space on either side; in German it can have the article in it, "im" (in dem).</param>
+    /// <param name="Its">What follows it: the workspace, as it is said.</param>
+    private sealed record SaidPlace(string Folder, string In, string Its);
+
     /// <summary>
-    /// The folder and the workspace a name says as a place, "docs in Harbor": what stands before its last "in", and what follows it. In German the "in" can
-    /// have the article in it, "docs im Harbor" (in dem). A name with both words can be meant either way, first the one with the "in": the "im" may be
-    /// a part of the workspace's own name, as in "docs in Haus im Wald". Empty for a name that is no place.
+    /// The ways to take a name for a place, at its last "in" and at its last "im"; none for a name with neither. The "in" comes first, as the "im" may be
+    /// a part of the workspace's own name: "docs in Haus im Wald".
     /// </summary>
-    private static List<(string Folder, string Its)> SaidAsPlace(string name)
+    private static List<SaidPlace> SaidAsPlace(string name)
     {
-        List<(string, string)> places = [];
-        foreach (var word in (string[])[" in ", " im "])
+        List<SaidPlace> places = [];
+        foreach (var word in (string[])[PlainIn, " im "])
         {
             var at = name.LastIndexOf(word, StringComparison.OrdinalIgnoreCase);
             if (at > 0)
             {
-                places.Add((name[..at].Trim(), name[(at + word.Length)..].Trim()));
+                places.Add(new SaidPlace(name[..at].Trim(), word, name[(at + word.Length)..].Trim()));
             }
         }
 

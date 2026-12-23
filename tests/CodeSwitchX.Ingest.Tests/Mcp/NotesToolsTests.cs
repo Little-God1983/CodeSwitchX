@@ -302,6 +302,49 @@ public sealed class NotesToolsTests : IDisposable
         _notes.All.Select(n => (n.WorkspaceId, n.Text)).ShouldBe([(haus, "Push at noon"), (haus, "docs: Write in English")]);
     }
 
+    /// <summary>
+    /// #498 reads one thing anew: a folder, an "in" with an article after it or an "im", and then a workspace's full name. Whatever else was found before is
+    /// found as it was, and refused as it was: also where the "in" is a part of a workspace's own name, with an article or a folder said in front of that.
+    /// Every answer here is the one of the version before, where it was wrong too: it dropped the folder of "docs im Haus im Wald".
+    /// </summary>
+    [Theory]
+    [InlineData("Harbor, Marina", "the harbor", "Kept for Harbor: Push at noon")]
+    [InlineData("Harbor, Marina", "docs in Harbor", "Kept for docs in Harbor: Push at noon")]
+    [InlineData("Harbor, Marina", "docs in the harbor", "Kept for docs in Harbor: Push at noon")]
+    [InlineData("Boats in Marina, Marina", "boats in marina", "Kept for Boats in Marina: Push at noon")]
+    [InlineData("Boats in Marina, Marina", "the Boats in Marina", "Marina has no folder like 'the Boats'. Its folders: Marina, docs.")]
+    [InlineData("Boats in Marina, Marina", "die boats im marina", "Kept for Boats in Marina: Push at noon")]
+    [InlineData("Boats in Marina, Marina", "docs in Boats in Marina", "Marina has no folder like 'docs in Boats'. Its folders: Marina, docs.")]
+    [InlineData("Boats in the Harbor, Harbor", "the Boats in the Harbor", "Kept for Boats in the Harbor: Push at noon")]
+    [InlineData("Boats in the Harbor, Harbor", "docs in Boats in the Harbor", "Kept for Boats in the Harbor: Push at noon")]
+    [InlineData("Haus im Wald, Wald", "das Haus im Wald", "Kept for Haus im Wald: Push at noon")]
+    [InlineData("Haus im Wald, Wald", "docs im Haus im Wald", "Kept for Haus im Wald: Push at noon")]
+    [InlineData("Haus im Wald, Wald", "docs in Haus im Wald", "Kept for docs in Haus im Wald: Push at noon")]
+    [InlineData("Haus im Wald, Wald", "docs in Haus im Walde", "Kept for docs in Haus im Wald: Push at noon")]
+    [InlineData("Tide in Port, Ports", "tied in port", "Kept for Tide in Port: Push at noon")]
+    [InlineData("Harbor, All in One Tools", "all in one", "Kept for All in One Tools: Push at noon")] // one is Harbor's number
+    public async Task What_was_found_before_an_article_and_an_im_counted_is_found_as_it_was(string workspaces, string said, string answer)
+    {
+        _yard.Workspaces.Clear();
+        foreach (var name in workspaces.Split(", "))
+        {
+            OnTheYard(Guid.NewGuid(), name);
+            Has(name, "docs");
+        }
+
+        string got;
+        try
+        {
+            got = await Tools().Remember("Push at noon", said, Ct);
+        }
+        catch (McpException refused)
+        {
+            got = refused.Message;
+        }
+
+        got.ShouldBe(answer);
+    }
+
     /// <summary>Review of #490: the folder's name fitted both workspaces that have it, so the answer was asked back each time.</summary>
     [Fact]
     public async Task A_folder_with_a_long_name_is_not_asked_back_again_once_its_workspace_is_said()
