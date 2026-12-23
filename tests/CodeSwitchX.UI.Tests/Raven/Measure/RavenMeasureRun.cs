@@ -1,0 +1,96 @@
+using System.Collections;
+using System.Runtime.CompilerServices;
+using CodeSwitchX.Conductor;
+using CodeSwitchX.Core;
+using CodeSwitchX.Core.Workspaces;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// Measures what real brains do with Raven's prompts, as the code has them (#502): <c>scripts/measure-raven.ps1</c> runs it. It is a test only to be where the brain,
+/// the tools and the panel's words all are; it asks Claude Code some hundred things on the user's plan, so it runs only when it is asked for.
+/// </summary>
+public sealed class RavenMeasureRun(ITestOutputHelper output)
+{
+    [Fact(Explicit = true, DisplayName = "measure")] // the runner puts the name before all that is said
+    public async Task Measure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var repository = RepositoryRoot();
+        var options = MeasureOptions.Read(Environment.GetEnvironmentVariable, Path.Combine(repository, "artifacts", "raven-measure"));
+        foreach (var (name, value) in OutsideClaudeCode(Environment.GetEnvironmentVariables(), Lasting))
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        // Without a tag's name; and that there are changes is said, as two states of the prompts are told apart by it.
+        var commit = await GitInspector.RunGitAsync(repository, "describe --always --dirty --abbrev=10 --exclude *", ct);
+        await RunAsync(options, MeasureCases.All, RealBrains, commit?.Trim() ?? "not known", Path.GetTempPath(), ClaudeCodePaths.Default().ProjectsDirectory, output.WriteLine, TimeProvider.System, ct);
+    }
+
+    /// <summary>The brain of a Raven chat, on the real Claude Code, as the app makes it (<c>App.ConfigureServices</c>).</summary>
+    internal static Func<BrainSetup, IConductorBrain> RealBrains(BrainSettings settings) => setup =>
+        new ClaudeCliBrain(setup.Paths, settings, NullLogger<ClaudeCliBrain>.Instance, setup.Role, setup.Chat, setup.Unasked, setup.Asked) { RestartSettle = TimeSpan.FromSeconds(1) };
+
+    /// <summary>The whole of a run, but for whose brains they are: its tests have scripted ones.</summary>
+    /// <returns>The result, and the file it is in.</returns>
+    /// <exception cref="InvalidOperationException">Not one case could be judged: there is nothing the run tells.</exception>
+    internal static async Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, IReadOnlyList<MeasureCase> all, Func<BrainSettings, Func<BrainSetup, IConductorBrain>> brains,
+        string commit, string temporary, string saved, Action<string> say, TimeProvider time, CancellationToken ct)
+    {
+        var cases = options.Of(all);
+        var earlier = options.Compare is { } file ? MeasureResult.Load(file) : null;
+        var settings = options.ToSettings();
+        var at = time.GetLocalNow();
+        say(MeasureReport.Before(options, settings, commit, cases));
+
+        var rig = new MeasureRig(brains(settings), time, temporary, saved);
+        var runs = await rig.PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
+
+        var result = MeasureResult.Of(options, settings, commit, at, cases, runs);
+        var written = result.Save(options.Out); // first of all: whatever goes wrong with the telling, what was asked is kept
+        // Each on lines of its own, below the name the runner begins with.
+        say("\n" + MeasureReport.Table(result));
+        say("\n" + MeasureReport.NotPassed(result));
+        if (earlier is not null)
+        {
+            say("\n" + MeasureReport.Against(earlier, result));
+        }
+
+        say(MeasureReport.Uncovered(all));
+        say($"Written to {written}");
+        return runs.Any(r => r.Verdict != CaseVerdict.Error) ? (result, written)
+            : throw new InvalidOperationException($"Nothing was measured: not one case could be judged. {runs[0].Case}: {runs[0].Error}");
+    }
+
+    /// <summary>
+    /// What to change in the environment, which the brains inherit, for a run that was started by a Claude Code: its sessions leave variables that make a brain take
+    /// itself for a part of the session. The app has none of them. One the user has set for good stays as it is there.
+    /// </summary>
+    /// <param name="environment">This process's.</param>
+    /// <param name="lasting">What a variable is for a program the user starts; null for none.</param>
+    /// <returns>The variables that are to be another, with null for one that is to go.</returns>
+    internal static IReadOnlyList<(string Name, string? Value)> OutsideClaudeCode(IDictionary environment, Func<string, string?> lasting) =>
+        [.. environment.Keys.Cast<string>().Where(n => n.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase) && (string?)environment[n] != lasting(n)).Select(n => (n, lasting(n)))];
+
+    private static string? Lasting(string name) =>
+        Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine);
+
+    /// <summary>Above the test's output, or above this file when the output is elsewhere.</summary>
+    private static string RepositoryRoot([CallerFilePath] string thisFile = "")
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(thisFile)! })
+        {
+            for (var folder = new DirectoryInfo(start); folder is not null; folder = folder.Parent)
+            {
+                if (File.Exists(Path.Combine(folder.FullName, "CodeSwitchX.slnx")))
+                {
+                    return folder.FullName;
+                }
+            }
+        }
+
+        throw new InvalidOperationException("CodeSwitchX.slnx is neither above the test output nor above this source file.");
+    }
+}

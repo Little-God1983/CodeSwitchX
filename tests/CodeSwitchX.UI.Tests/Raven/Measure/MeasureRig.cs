@@ -64,7 +64,7 @@ internal sealed class MeasureRig
     {
         var played = new CaseRun[cases.Count * runs];
         var telling = new Lock();
-        // All of the cases once, then all of them again: a run that is broken off has had each of them.
+        // All of the cases once, then all of them again: whoever watches has soon seen each of them.
         var places = from run in Enumerable.Range(0, runs) from at in Enumerable.Range(0, cases.Count) select (at, run);
         await Parallel.ForEachAsync(places, new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (place, stop) =>
         {
