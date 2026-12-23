@@ -4,7 +4,6 @@ using CodeSwitchX.Core.Workspaces;
 
 namespace CodeSwitchX.Core.Tests.GitHub;
 
-[Collection("ProcessEnvironment")]
 public class OriginLookupTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-origin-" + Guid.NewGuid().ToString("N"));
