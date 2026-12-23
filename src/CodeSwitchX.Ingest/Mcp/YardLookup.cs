@@ -82,8 +82,8 @@ internal static class YardLookup
 
         // The "in" belongs to something's full name, and does not stand between a folder and a workspace: "boats in the marina" and "boats im marina" are the
         // workspace Boats in Marina. Behind other words too, as in "the Boats in the Harbor" and "docs im Haus im Wald": these were found before an article
-        // and an "im" counted, and nothing found then is lost for them (#498). A plain "docs in Harbor" counted then as well, and is taken as it was: for a
-        // name only when all of it is one.
+        // and an "im" counted, and are found still (#498). A plain "docs in Harbor" counted then as well, and is taken as it was: for a name only when all of
+        // it is one.
         bool IsInAName(SaidPlace said, string its, YardWorkspace workspace)
         {
             if (said.In == PlainIn && its == said.Its)
@@ -94,9 +94,12 @@ internal static class YardLookup
             var words = said.Folder.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return Enumerable.Range(0, words.Length).Select(first => string.Join(' ', words[first..]))
                 .Any(start => IsCalled(start + said.In + said.Its) || IsCalled(start + PlainIn + its))
-                // Nor when the whole found another one, by a part of its name or with a little word said otherwise ("Haus in dem Wald" is Haus im Wald), and the
-                // workspace has no folder like the one said.
-                || (Fitting(workspace, said.Folder).Count == 0 && Best(workspaces, name).Any(m => m.Workspace.Id != workspace.Id));
+                // Nor when the whole found only others, by a part of their name or with a little word said otherwise ("Haus in dem Wald" is Haus im Wald), and the
+                // workspace has no folder like the one said. Where it found this one as well, which is said by its full name, it is this one: a repository can be on
+                // another one's tile too, and asked back which is meant, the user could only say the name again. What follows an "in" that stands before this one is
+                // looked at like the whole: "docs in Hans im Wald" is a folder of Haus im Wald.
+                || (Fitting(workspace, said.Folder).Count == 0 && places.Where(p => p.Folder.Length < said.Folder.Length).Select(p => p.Its).Prepend(name)
+                    .Any(whole => Best(workspaces, whole) is { Count: > 0 } found && found.All(m => m.Workspace.Id != workspace.Id)));
         }
 
         // A workspace or a folder has this for its full name.

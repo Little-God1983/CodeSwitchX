@@ -4897,9 +4897,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         @"(?:^\W*|\b(?:it|the chat|the reply)\s+(?:also\s+|still\s+|only\s+)?|[,;.]\s*(?:and\s+|but\s+|then\s+)?)(asks|needs)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /// <summary>"asks nothing", "needs no question answered", "asks the user nothing": no question, unless it goes on ("needs nothing but your yes").</summary>
+    /// <summary>"asks nothing", "needs no action", "asks the user nothing": no question, unless it goes on ("needs nothing but your yes").</summary>
     private static readonly System.Text.RegularExpressions.Regex NoAsk = new(
-        @"^(?:asks|needs)(?: the user| you| for)? (?:nothing|none|no questions?|no one|not)\b(?!.*\b(?:but|except|until)\b)",
+        @"^(?:asks|needs)(?: the user| you| for)? (?:nothing|none|no|not)\b(?!.*\b(?:but|except|until)\b)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -4945,7 +4945,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The line without the marks the teller put around its summary: a list number ("2. ", not the "0." of "0.1.0.24"), a
-    /// bullet, quotes, and a "finished:" or "failed:" it repeated, which Raven says itself (#303).
+    /// bullet, quotes, and a "finished:" or "failed:" it repeated, which Raven says itself (#303). A number with nothing behind it is a line left
+    /// empty, as a wish to leave things out may have it (#498): Raven said "finished: 1."
     /// </summary>
     private static (int? Number, string Text) Unmarked(string line)
     {
@@ -4957,7 +4958,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             mark++;
         }
 
-        if (mark is > 0 and < 6 && mark + 1 < text.Length && text[mark] is '.' or ')' or ':' && text[mark + 1] == ' ')
+        if (mark is > 0 and < 6 && mark < text.Length && text[mark] is '.' or ')' or ':' && (mark + 1 == text.Length || text[mark + 1] == ' '))
         {
             number = int.Parse(text[..mark], System.Globalization.CultureInfo.InvariantCulture);
             text = text[(mark + 1)..];

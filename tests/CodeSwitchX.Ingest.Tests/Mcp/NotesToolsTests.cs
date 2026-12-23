@@ -221,6 +221,39 @@ public sealed class NotesToolsTests : IDisposable
         (await Tools().ListNotes($"docs {where}", Ct)).ShouldHaveSingleItem("the workspace's, whose folder does not matter there").About.ShouldBe(name);
     }
 
+    /// <summary>The folder a workspace has is meant before another workspace that the whole sounds like: "docs im harbor" was kept for Harbor-Docs.</summary>
+    [Theory]
+    [InlineData("docs im harbor")]
+    [InlineData("docs in a harbor")]
+    public async Task A_folder_said_with_an_article_is_meant_before_a_workspace_that_sounds_like_it(string said)
+    {
+        HarborHas("docs");
+        OnTheYard(Guid.NewGuid(), "Harbor-Docs");
+
+        (await Tools().Remember("Write in English", said, Ct)).ShouldBe("Kept for docs in Harbor: Write in English");
+    }
+
+    /// <summary>
+    /// #498: a folder the workspace does not have was dropped as well, and the note kept for all of it. It is refused, as it is without an article; also
+    /// where the repository is on another workspace's tile too: asked back which of the two, the user could only say the name again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_folder_the_workspace_does_not_have_is_said_back_with_an_article_too(bool onTheYardTwice)
+    {
+        OnTheYard(Guid.NewGuid(), "LighthouseKeeper");
+        Has("Marina", onTheYardTwice ? ["LighthouseKeeper", "Kelp"] : ["Kelp"]);
+
+        foreach (var said in (string[])["docs in LighthouseKeeper", "docs in the LighthouseKeeper", "docs im LighthouseKeeper"])
+        {
+            (await RefusedAsync(t => t.Remember("Write in English", said, Ct))).ShouldBe("LighthouseKeeper has no folder like 'docs'. Its folders: LighthouseKeeper.");
+            (await Tools().ListNotes(said, Ct)).ShouldBeEmpty("the workspace's, whose folder does not matter there: it has none");
+        }
+
+        _notes.All.ShouldBeEmpty();
+    }
+
     /// <summary>The article can be a part of the workspace's own name. Said so, it is that one, and not the one called so without it.</summary>
     [Theory]
     [InlineData(false)]
@@ -325,8 +358,11 @@ public sealed class NotesToolsTests : IDisposable
     [InlineData("Boats in the Harbor, Harbor", "boats im harbor", "Kept for Boats in the Harbor: Push at noon")]
     [InlineData("Boats in the Harbor Tools, Harbor", "boats in the harbor", "Kept for Boats in the Harbor Tools: Push at noon")] // by its beginning
     [InlineData("Haus im Wald, Wald", "Hans im Wald", "Kept for Haus im Wald: Push at noon")] // misheard
+    [InlineData("Haus im Wald, Wald", "docs in Hans im Wald", "Kept for docs in Haus im Wald: Push at noon")]
+    [InlineData("Boats in the Harbor, Harbor", "docs in boats im harbor", "Kept for docs in Boats in the Harbor: Push at noon")]
     [InlineData("Harbor, Harbor-Web", "web im harbor", "Kept for Harbor-Web: Push at noon")] // Harbor has no web
-    [InlineData("Harbor, Harbor-Docs", "docs in the harbor", "Kept for docs in Harbor: Push at noon")] // Harbor has docs
+    [InlineData("Harbor, Harbor-Docs", "docs in the harbor", "Kept for docs in Harbor: Push at noon")] // nothing else sounds like the whole
+    [InlineData("Docs in the Harbor, Harbor", "my docs in the harbor", "Kept for Docs in the Harbor: Push at noon")] // though Harbor has docs
     [InlineData("Tide in Port, Ports", "tied in port", "Kept for Tide in Port: Push at noon")]
     [InlineData("Harbor, All in One Tools", "all in one", "Kept for All in One Tools: Push at noon")] // one is Harbor's number
     public async Task What_was_found_before_an_article_and_an_im_counted_is_found_as_it_was(string workspaces, string said, string answer)

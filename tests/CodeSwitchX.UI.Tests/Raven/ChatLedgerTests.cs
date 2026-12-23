@@ -512,6 +512,19 @@ public sealed class ChatLedgerTests : IDisposable
         _ledger!.Entries.Select(e => e.SessionId).ShouldBe(["b", "a"], "the newest first");
     }
 
+    /// <summary>A wish to leave out what got done can leave nothing of a turn that asks nothing: its line is a number alone, which was said as what came of it.</summary>
+    [Fact]
+    public async Task A_line_the_teller_left_empty_says_nothing_of_its_turn()
+    {
+        _teller.Answer = _ => [new BrainText("1.")];
+        Ledger();
+
+        (await AskedOfAsync("a")).ShouldBe(QuestionOf("a"));
+
+        var entry = _ledger!.Of("a").ShouldNotBeNull();
+        (entry.Outcome, entry.Ask).ShouldBe((null, null));
+    }
+
     /// <summary>
     /// #498: Raven kept "keep the news shorter" and said so, and the news stayed as long as before: the teller that words it was given no note. It gets
     /// every one for everything, as nothing says what a note is about, and is told which of them change its lines. None of a workspace's: the turns of

@@ -70,10 +70,10 @@ here or reported.
 
    `[The user has told Raven how they want things: (1) {note}; (2) {note}. Take them one by one. Each that is about how
    things are told (how long, in which words, what to leave out) holds for your lines: news wanted shorter has at most
-   half the words allowed, longer than allowed it never is, and the number of lines, their form and their language
-   stay: English, with "it asks" or "it needs". One that is about anything else is not for you.]` and a line break,
-   then the question as it is today. (These are not the words this plan first had: see "What the real teller did with
-   it" at the end.)
+   half the words allowed, longer than allowed it never is, what a chat asks or needs is never left out, and the number
+   of lines, their form and their language stay: English, with "it asks" or "it needs". One that is about anything else
+   is not for you.]` and a line break, then the question as it is today. (These are not the words this plan first had:
+   see "What the real teller did with it" and "Review round 1" at the end.)
 
    `{notes}` are the notes' texts, each without a full stop at its end, joined with "; ", on one line, square brackets
    made round: as `NotesFor` words them, without the "(everything)" in front of each. With no note for everything,
@@ -116,6 +116,9 @@ here or reported.
    guard it has on `main`, so "the Boats in Marina" beside "Marina" is refused as it is there. One test holds the rule,
    a table of phrases with what `main` answers to each, refusals included:
    `NotesToolsTests.What_was_found_before_an_article_and_an_im_counted_is_found_as_it_was`.
+
+   Nor is it read anew where the whole phrase found another workspace and the one said last has no folder like the one
+   said ("Haus in dem Wald" beside "Wald", "web im harbor" beside "Harbor-Web"): review round 1.
 
    Nothing else in the matching changes; `WorkspaceMatcher` is not touched.
 8. **Out of scope:** the panel's teller; notes of a workspace for the teller; what a note is about being stored; any
@@ -229,12 +232,14 @@ without notes, some thirty times in all.
   the form, and "tell me the news in German" left the news in English (two of two) once the line said that the language
   stays; before that the teller wrote "es fragt, ob …", which the app does not read as what a chat asks.
 
-So the line in decision 3 is the last of these. The builder's tests pin its words; nothing else of the build changed.
+So the line in decision 3 is the last of these, with the clause review round 1 added. The builder's tests pin its words;
+nothing else of the build changed.
 
 **Left as it is, decided by the planner:** misheard words in front of a workspace that has an "in" or "im" in its own
 name, beside one called exactly like its end ("Hans im Wald" for "Haus im Wald" beside "Wald"), are refused or go to the
 other workspace where `main` found the first. It takes two such names on one Yard and a mishearing at once, `main`
-already refuses the like of it ("Boots in Marina" beside "Marina"), and a fix would need a new kind of matching.
+already refuses the like of it ("Boots in Marina" beside "Marina"), and a fix would need a new kind of matching. (Since
+review round 1 the name alone is found again; with a folder in front of it, "docs in Hans im Wald", it is not.)
 
 **Good to know:** a wish shapes the ledger's entry, so also what the briefing, the tile's tooltip and a report to a brain
 say of that turn, not only the spoken news.
@@ -255,12 +260,39 @@ Verdict: not yet, but close; nothing High.
   Wald" beside "Wald", "boats im harbor" beside "Harbor", the beginning of a longer name, "web im harbor" beside
   "Harbor-Web"). One more condition: the phrase is not split where that workspace has no folder like the one said and
   the whole phrase found another workspace. In the reviewer's count over 515,000 made-up phrases, `remember` now goes
-  elsewhere than `main` kept it for 60 of them where it was 237, and every one of the phrases the change is for is
-  still read as a folder. "Hans im Wald", left on purpose before, is found again with it.
+  elsewhere than `main` kept it, or refuses it, for 60 of them where it was 237, and as many of the phrases the change
+  is for are read as that folder as before the condition (15,379 of 16,408). "Hans im Wald", left on purpose before, is
+  found again with it.
 - **Said here (3, Low): a workspace's own note about the news does not reach the teller.** It is given the notes for
   everything only (decision 2). So with "keep the news shorter" for everything and "here, tell me the news in full"
   kept for one workspace, that workspace's news is shortened too, where the brains go by the workspace's note. One
   question holds turns of several workspaces and does not say which is whose; giving each turn its workspace's notes
   is a change of its own.
 - **Fixed (4, Low):** three comments that were not true.
+
+## Review round 2 of the pull request: what it found, and what became of it
+
+Verdict: ready to merge once finding 1 is in with the tests of finding 2; nothing High or Medium.
+
+- **Fixed (1, Low): Raven asked "which one?" though the workspace was said by its full name.** The condition of round 1
+  also held where the whole phrase found this workspace and another one equally (a repository that is on another
+  workspace's tile too). It holds only where the whole found others alone. Over 1.86 million made-up phrases this
+  changes 4,936, each one a phrase `main` asked back; nothing `main` kept is lost.
+- **Fixed (2, Low): three parts of the guard had no test.** Each has one now, and each goes red when its part is broken.
+- **Measured, and left as worded (3, Low): does "what a chat asks or needs is never left out" make the teller add a
+  question where a chat asked none?** Put to the real teller 54 times, with and without the clause, with three wishes
+  and with none. A turn that asks nothing got no question in any of 27 tries. A turn that ends on an offer ("Want me
+  to?") got one in one try of three with no note at all, in one of three with the line before the clause, and in one of
+  five with it: the clause does not add to what the teller does by itself. Two shapes the app misread, older than this
+  pull request and likelier with such wishes, are mended: "| it needs no action" is no question, and a line with a
+  number and nothing behind it is an empty one, where Raven had said "finished: 1.".
+- **Fixed (4, Low): with a folder said in front, a name with an "in" or "im" of its own went to the other workspace**
+  ("docs in boats im harbor" beside Boats in the Harbor and Harbor), with no word misheard. Such phrases go where
+  `main` sent them again.
+- **Said here, not built (5): a wish about the news also shapes what Raven can report of a task it handed out.** A
+  report has only the ledger's words for what came of the turn. With "in the news, leave out all numbers" kept, "ask the
+  Harbor chat how many tests fail" comes back as "some tests fail". The ledger knows which turns a brain of Raven's
+  asked for; leaving the wishes out for those is a change of its own, with one question holding turns of both kinds.
+- **Fixed (6, Low):** the record: decisions 3 and 7 have the clause and the condition, and a count in round 1's section
+  is what was measured.
 
