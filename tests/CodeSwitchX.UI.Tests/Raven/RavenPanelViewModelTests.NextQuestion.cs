@@ -261,7 +261,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = await AsksFruitAsync(vm, asks, "c");
         var before = _speech.Spoken.Count;
 
-        vm.NextQuestionForBrain(null).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
         await GraceAsync(vm);
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
     }
@@ -293,7 +293,7 @@ public sealed partial class RavenPanelViewModelTests
         IEnumerable<BrainEvent> Next()
         {
             yield return new BrainToolCall("t1", "next_question", "{}");
-            vm.NextQuestionForBrain(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
+            _ = vm.NextQuestionForBrainAsync(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
             yield return new BrainToolResult("t1", false);
             yield return new BrainText("Chat 2, DiffusionNexus.");
         }
@@ -315,7 +315,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         var before = _speech.Spoken.Count;
 
-        vm.NextQuestionForBrain(null).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
 
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         await GraceAsync(vm);
@@ -340,11 +340,11 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task The_brain_s_next_question_with_none_open_is_null()
+    public async Task The_brain_s_next_question_with_none_open_says_so()
     {
         var (vm, _) = await NextQuestionVmAsync();
 
-        vm.NextQuestionForBrain(null).ShouldBeNull();
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("No questions are waiting.");
     }
 
     /// <summary>
@@ -826,11 +826,11 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await Until(() => one.Sent.Count == 1);
 
-        vm.NextQuestionForBrain(FakeYardDirectory.WorkspaceOf("RawCutX").ToString())
+        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString()))
             .ShouldBe("Chat 3, RawCutX. Its card is shown there.", "chat 3's brain began its turn itself");
-        vm.NextQuestionForBrain(null).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a caller that is no Raven chat");
-        vm.NextQuestionForBrain(Guid.NewGuid().ToString()).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a window gone, its brain with it");
-        vm.NextQuestionForBrain(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString())
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a caller that is no Raven chat");
+        (await vm.NextQuestionForBrainAsync(Guid.NewGuid().ToString())).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a window gone, its brain with it");
+        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString()))
             .ShouldBe("Chat 3, RawCutX. Its question is read out next.", "chat 1's brain answers what the user said");
         one.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
@@ -858,7 +858,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SetWorkspaces([.. new[] { "ContentAutomatorX", "DiffusionNexus" }.Select((w, i) => (FakeYardDirectory.WorkspaceOf(w), i + 1, w))]);
 
-        vm.NextQuestionForBrain(YardMcp.OverviewChat).ShouldBe("Chat 2, DiffusionNexus. Its card is shown there.", "chat 0 began its turn itself");
+        (await vm.NextQuestionForBrainAsync(YardMcp.OverviewChat)).ShouldBe("Chat 2, DiffusionNexus. Its card is shown there.", "chat 0 began its turn itself");
         three.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }
@@ -887,8 +887,8 @@ public sealed partial class RavenPanelViewModelTests
         _ = await AsksFruitAsync(vm, asks, "d"); // in window 3
         await AskAloudInChatOneHeldAsync(vm, _brain);
 
-        vm.NextQuestionForBrain(FakeYardDirectory.WorkspaceOf("RawCutX").ToString()).ShouldBe("Chat 3, RawCutX. Its card is shown there.");
-        vm.NextQuestionForBrain(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString()).ShouldBe("Chat 3, RawCutX. Its question is read out next.");
+        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString())).ShouldBe("Chat 3, RawCutX. Its card is shown there.");
+        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString())).ShouldBe("Chat 3, RawCutX. Its question is read out next.");
         _brain.Gate!.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }

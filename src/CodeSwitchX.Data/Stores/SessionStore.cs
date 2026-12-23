@@ -36,7 +36,8 @@ public sealed class SessionStore : ISessionStore
     /// <summary>
     /// Inserts new chats and updates known ones. A chat that was not restored at startup comes back as a fresh snapshot
     /// with a new start, no title and no use, so an update keeps the earlier start, a stored rename the record does not
-    /// carry, the stored title when the record has none, and the later of the two last uses.
+    /// carry, the stored title when the record has none, and the later of the two last uses, as of the two last requests and of
+    /// the two last that were a use.
     /// </summary>
     public async Task UpsertAsync(IReadOnlyCollection<SessionRecord> records, CancellationToken ct = default)
     {
@@ -52,7 +53,7 @@ public sealed class SessionStore : ISessionStore
         {
             if (existing.TryGetValue(record.Id, out var row))
             {
-                var stored = (row.Title, row.TitleLocked, row.StartedAt, row.LastUseAt, row.LastRequestAt);
+                var stored = (row.Title, row.TitleLocked, row.StartedAt, row.LastUseAt, row.LastRequestAt, row.LastUseRequestAt);
                 db.Entry(row).CurrentValues.SetValues(record);
                 // Nothing unlocks a title (SessionEngine.Rename only locks), so an unlocked record here is a fresh snapshot.
                 // A feature that resets a title to automatic has to change this merge as well.
@@ -79,6 +80,11 @@ public sealed class SessionStore : ISessionStore
                 if (stored.LastRequestAt is { } storedRequest && (record.LastRequestAt is not { } request || storedRequest > request))
                 {
                     row.LastRequestAt = storedRequest;
+                }
+
+                if (stored.LastUseRequestAt is { } storedUseRequest && (record.LastUseRequestAt is not { } useRequest || storedUseRequest > useRequest))
+                {
+                    row.LastUseRequestAt = storedUseRequest;
                 }
             }
             else

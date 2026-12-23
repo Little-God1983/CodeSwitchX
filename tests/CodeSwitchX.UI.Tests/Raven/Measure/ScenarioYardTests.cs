@@ -270,6 +270,36 @@ public sealed class ScenarioYardTests : IDisposable
         Acts.ShouldBe(["whats_new", "whats_new: 1", "next_question"]);
     }
 
+    /// <summary>#499: such a chat has no card, and once its news is read no news either.</summary>
+    [Fact]
+    public async Task What_a_chat_asked_at_the_end_of_its_turn_is_told_by_both_with_no_card_and_no_news()
+    {
+        var (yard, actions) = Bring(new Scenario
+        {
+            In = 1, Chats = [Docs.Finished("the pages are rewritten", "it asks whether to publish them"), Lamp.Finished("the timer counts down").AsNews()],
+        });
+        var tools = ToolsOver(yard, actions);
+        var asked = $"\nAsked at the end of a turn and not answered since (the user's answer is told to the chat):\n- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): "
+            + "it asks whether to publish them";
+
+        (await tools.NextQuestion(Ct)).ShouldBe("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.");
+        (await tools.WhatsNew(cancellationToken: Ct)).ShouldBe("New in chat 1, Lighthouse (the chat the user is in):\n"
+            + $"- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down{asked}");
+        (await tools.WhatsNew("2", Ct)).ShouldBe($"Nothing new in chat 2: no news there the user has not read, and no card waits there.{asked}");
+        (await tools.WhatsNew("3", Ct)).ShouldBe("Nothing new in chat 3: no news there the user has not read, and no card waits there.");
+    }
+
+    /// <summary>#499: the user's answer could not be told to it.</summary>
+    [Fact]
+    public async Task What_a_chat_without_a_tab_asked_is_left_out_by_next_question_alone()
+    {
+        var (yard, actions) = Bring(new Scenario { Chats = [(Docs with { SendName = null }).Finished("the pages are rewritten", "it asks whether to publish them")] });
+        var tools = ToolsOver(yard, actions);
+
+        (await tools.NextQuestion(Ct)).ShouldBe("No questions are waiting.");
+        (await tools.WhatsNew(cancellationToken: Ct)).ShouldEndWith($"\n- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): it asks whether to publish them");
+    }
+
     [Fact]
     public async Task With_nothing_new_that_is_said()
     {

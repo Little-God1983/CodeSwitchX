@@ -826,4 +826,110 @@ public sealed class BriefingTests
         said.ShouldNotContain("Bash");
         said.ShouldNotContain("Repos");
     }
+
+    /// <summary>
+    /// #499: who asked something at the end of its turn, for "next question" and whats_new. It stands as long as the Yard shows the chat, stale or closed as that
+    /// may be by now, and the app's own keep-alive ping (#386), failed or not, is no answer to it.
+    /// </summary>
+    [Theory]
+    [InlineData(SessionState.Idle, 20)]
+    [InlineData(SessionState.Idle, 4000)]
+    [InlineData(SessionState.Stale, 700)]
+    [InlineData(SessionState.Ended, 20)]
+    [InlineData(SessionState.Working, 20, true)]
+    [InlineData(SessionState.Idle, 20, true, true)]
+    [InlineData(SessionState.Idle, 20, false, false, LedgerKind.Failed)] // it failed, and says what it needs
+    public void A_chat_at_rest_is_listed_with_what_its_last_turn_asked(SessionState state, int ago, bool ping = false, bool failed = false, LedgerKind kind = LedgerKind.Finished)
+    {
+        Chat(Harbor, "00000001", "Docs pass", state, since: 5, keepAlive: ping, used: ago + 1, failed: failed);
+        Entry(Harbor, "00000001", ago, "the pages are rewritten", "it asks whether to publish them", "Rewrite the pages", kind);
+
+        Briefing.AskedAtTurnsEnd(_chats, _entries).ShouldBe([(_chats[0], _entries[0])]);
+    }
+
+    /// <summary>The user has answered since, as far as the Yard can tell, or something else comes first now: each by that alone.</summary>
+    [Theory]
+    [InlineData(SessionState.Waiting, 5, 21)] // on a card, or its prompt in VS Code
+    [InlineData(SessionState.Working, 5, 21)]
+    [InlineData(SessionState.Starting, 5, 21)]
+    [InlineData(SessionState.Errored, 5, 21)] // its claude went after the turn
+    [InlineData(SessionState.Idle, 5, 21, true)] // a turn failed that there is no entry of
+    [InlineData(SessionState.Idle, 5, 6)] // a turn since, whose end nobody was told of
+    public void A_chat_that_waits_works_or_failed_or_was_used_since_is_not_listed(SessionState state, int since, int? used, bool failed = false)
+    {
+        Chat(Harbor, "00000001", "Docs pass", state, since, used: used, failed: failed);
+        Entry(Harbor, "00000001", 20, "the pages are rewritten", "it asks whether to publish them");
+
+        Briefing.AskedAtTurnsEnd(_chats, _entries).ShouldBeEmpty();
+    }
+
+    /// <summary>A turn that failed needs the user too, but asked nothing: there is nothing to answer.</summary>
+    [Theory]
+    [InlineData(null, LedgerKind.Finished)]
+    [InlineData("", LedgerKind.Finished)]
+    [InlineData(null, LedgerKind.Failed)]
+    [InlineData(null, LedgerKind.Stopped)]
+    public void A_chat_whose_last_turn_asked_nothing_is_not_listed(string? ask, LedgerKind kind)
+    {
+        Chat(Harbor, "00000001", "Import", since: 20, used: 21);
+        Entry(Harbor, "00000001", 20, "the import stopped on a full disk", ask, "Import the old notes", kind);
+
+        Briefing.AskedAtTurnsEnd(_chats, _entries).ShouldBeEmpty();
+    }
+
+    /// <summary>The ledger keeps an entry for a month, long after its chat has left the Yard.</summary>
+    [Fact]
+    public void A_chat_with_no_entry_and_an_entry_with_no_chat_are_not_listed()
+    {
+        Chat(Harbor, "00000001", "Used", since: 3, used: 4);
+        Chat(Harbor, "00000002", "Never used");
+        Entry(Harbor, "00000003", 20, "the links work", "it asks whether to publish");
+
+        Briefing.AskedAtTurnsEnd(_chats, _entries).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_chat_that_has_waited_longest_for_an_answer_is_listed_first()
+    {
+        Chat(Harbor, "00000001", "Header fix");
+        Entry(Harbor, "00000001", 30, "the header no longer jumps", "it asks whether to merge it");
+        Chat(Harbor, "00000002", "Links");
+        Entry(Harbor, "00000002", 5, "the links work", "it asks whether to publish");
+        Chat(Lighthouse, "00000003", "Docs pass");
+        Entry(Lighthouse, "00000003", 90, "the pages are rewritten", "it needs the new addresses");
+
+        Briefing.AskedAtTurnsEnd(_chats, _entries).Select(a => a.Chat.Title).ShouldBe(["Docs pass", "Header fix", "Links"]);
+    }
+
+    /// <summary>
+    /// The list and the briefing are not to drift apart: that one named a question the other knew nothing of is what #499 is about. A chat for every state the
+    /// Yard can show one in, and for every way its last turn can have ended before, with or after that; each is briefed on alone, as a window tells of five.
+    /// </summary>
+    [Fact]
+    public void The_chats_listed_are_those_the_briefing_says_ask_or_need_something()
+    {
+        var states =
+            from state in Enum.GetValues<SessionState>()
+            from since in (int[])[10, 20, 30]
+            from used in (double?[])[null, 21, 19.95, 10]
+            from failed in (bool[])[false, true]
+            from ping in (bool[])[false, true]
+            select (state, since, used, failed, ping);
+        var turns =
+            from kind in Enum.GetValues<LedgerKind>()
+            from ask in (string?[])[null, "it asks whether to merge", "it needs the new addresses"]
+            select (kind, ask);
+        foreach (var ((state, since, used, failed, ping), (kind, ask)) in states.SelectMany(s => turns, (s, t) => (s, t)))
+        {
+            var id = $"{_chats.Count:00000000}";
+            Chat(Harbor, id, $"Task {id}", state, since, ping, used, failed);
+            Entry(Harbor, id, 20, "the tests pass", ask, kind: kind);
+        }
+
+        var asking = _chats.Where((c, i) => Briefing.ForYard([Harbor], [c], [_entries[i]], Now) is var said && (said.Contains("it asks ") || said.Contains("it needs ")))
+            .Select(c => c.Title).ToList();
+
+        asking.Count.ShouldBeInRange(1, _chats.Count - 1);
+        Briefing.AskedAtTurnsEnd(_chats, _entries).Select(a => a.Chat.Title).ShouldBe(asking);
+    }
 }

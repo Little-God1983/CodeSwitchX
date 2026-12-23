@@ -180,7 +180,7 @@ public sealed class YardDirectoryTests
 
     /// <summary>
     /// #487: its hooks tell a use; a turn taken while the app was closed only its transcript does, by its last request that was a use. Its very
-    /// last is none when it was a keep-alive ping's (#386), and may be one when all that is known of it comes from the store.
+    /// last is none when it was a keep-alive ping's (#386), and may be one in a chat stored before the last that was a use was (#499).
     /// </summary>
     /// <param name="hooks">How many minutes ago its hooks told the last use; null for none.</param>
     /// <param name="request">And when it sent the last request that was a use of it.</param>
@@ -193,7 +193,7 @@ public sealed class YardDirectoryTests
     [InlineData(10, null, null, false, 10)]
     [InlineData(20, null, 10, true, 20)]
     [InlineData(30, 20, 10, true, 20)]
-    [InlineData(20, null, 10, false, 20)] // from the store
+    [InlineData(20, null, 10, false, 20)] // stored before #499
     [InlineData(null, null, 10, false, null)]
     [InlineData(null, null, null, false, null)]
     public async Task A_chat_was_last_used_when_its_hooks_or_its_last_request_that_was_a_use_say(int? hooks, int? request, int? last, bool ping, int? used)

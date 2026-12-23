@@ -762,7 +762,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.SelectedChat = Raven.YardChat; // "back to the Yard" said in a window's chat goes on in chat 0 (#289)
     }
 
-    string? IRavenShell.NextQuestion(string? askedIn) => Raven.NextQuestionForBrain(askedIn);
+    Task<string> IRavenShell.NextQuestionAsync(string? askedIn) => Raven.NextQuestionForBrainAsync(askedIn);
 
     string IRavenShell.Watch(string? askedIn, YardChat chat) => Raven.Watch(askedIn, chat);
 

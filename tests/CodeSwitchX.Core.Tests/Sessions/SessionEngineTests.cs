@@ -258,29 +258,31 @@ public class SessionEngineTests
     }
 
     /// <summary>
-    /// #487: whose the last request before a restart was is not stored, and it may have been a keep-alive ping's. So it is no use of the chat, neither
-    /// as it comes back from the store nor when the transcript is read from its beginning again; one the app has not known is.
+    /// #499: the last request that was a use comes back from the store as it was, and with it a turn no hook told of. The very last request can have been a
+    /// keep-alive ping's (#386), and of a chat stored before #499 nothing says whether it was. So that one is no use of the chat, neither as it comes
+    /// back nor when the transcript is read from its beginning again; one the app has not known is.
     /// </summary>
-    [Fact]
-    public void Only_a_request_first_read_in_this_run_is_a_use_of_the_chat()
+    [Theory]
+    [InlineData(40)]
+    [InlineData(null)] // stored before #499
+    public void Of_the_requests_stored_only_the_last_that_was_a_use_is_one_and_a_later_one_is_too(int? used)
     {
-        var before = _time.GetUtcNow();
+        var last = _time.GetUtcNow();
+        var use = used is { } minutes ? last.AddMinutes(-minutes) : (DateTimeOffset?)null;
         _engine.Apply(Hook("UserPromptSubmit", SessionSignal.PromptSubmit, prompt: "Fix the header"));
-        _engine.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = before, LastRequestAt = before });
-        _engine.Get("s1")!.LastUseRequestAt.ShouldBe(before);
-        var stored = SessionRecord.FromSnapshot(_engine.Get("s1")!);
+        var stored = SessionRecord.FromSnapshot(_engine.Get("s1")! with { LastRequestAt = last, LastUseRequestAt = use });
         _time.Advance(TimeSpan.FromHours(1));
         using var next = new SessionEngine(_bus, _resolver, _time, NullLogger<SessionEngine>.Instance);
 
         next.Restore([stored.ToSnapshot()]);
-        next.Get("s1")!.LastRequestAt.ShouldBe(before);
-        next.Get("s1")!.LastUseRequestAt.ShouldBeNull();
+        next.Get("s1")!.LastRequestAt.ShouldBe(last);
+        next.Get("s1")!.LastUseRequestAt.ShouldBe(use);
 
-        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = before });
-        next.Get("s1")!.LastUseRequestAt.ShouldBeNull("the transcript was read again from its beginning");
+        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = last });
+        next.Get("s1")!.LastUseRequestAt.ShouldBe(use, "the transcript was read again from its beginning");
 
-        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = before.AddMinutes(30) });
-        next.Get("s1")!.LastUseRequestAt.ShouldBe(before.AddMinutes(30), "a turn taken while the app was closed");
+        next.Apply(new TranscriptUpdate { SessionId = "s1", TranscriptPath = "p", ObservedAt = _time.GetUtcNow(), LastRequestAt = last.AddMinutes(30) });
+        next.Get("s1")!.LastUseRequestAt.ShouldBe(last.AddMinutes(30), "a turn taken while the app was closed");
     }
 
     [Fact]

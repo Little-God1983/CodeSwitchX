@@ -135,13 +135,17 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) => Done("next_question", [],
         asks.Open() is [var oldest, ..] && ChatOf(oldest) is { } chat
             ? $"{RavenPanelViewModel.SwitchLine(ChatNumbered(chat.WorkspaceNumber))} Its question is read out next."
-            : RavenPanelViewModel.NoQuestionsLine);
+            : RavenPanelViewModel.AskedLine([.. Briefing.AskedAtTurnsEnd(yard.Chats, yard.Entries).Where(a => a.Chat.SendName is { Length: > 0 })]));
 
-    /// <summary>In the lines of the panel (<see cref="RavenPanelViewModel.WhatsNewForBrain"/>): the news by window, then the cards that wait.</summary>
+    /// <summary>
+    /// In the lines of the panel (<see cref="RavenPanelViewModel.WhatsNewForBrain"/>): the news by window, then the cards that wait, then what chats asked at the end of
+    /// their turns, of those whose turn is not among the news (#499).
+    /// </summary>
     public Task<string> WhatsNewAsync(string? askedIn, int? number, CancellationToken ct)
     {
         bool IsAsked(int window) => number is null || window == number;
         List<string> lines = [];
+        HashSet<string> told = [];
         var entries = yard.Entries.ToDictionary(e => e.SessionId);
         foreach (var window in yard.Windows.Where(w => IsAsked(w.Number)).OrderBy(w => w.Number == scenario.In ? 0 : 1).ThenBy(w => w.Number))
         {
@@ -153,6 +157,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                 {
                     var (what, said) = (entries[chat.Id].Kind == LedgerKind.Failed ? "failed" : "finished", entries[chat.Id].Said);
                     lines.Add($"- {chat.Window}, chat \"{chat.Title}\" (chat id {chat.Id}): {what}{(said is null ? "" : $": {said}")}");
+                    told.Add(chat.Id);
                 }
             }
         }
@@ -167,7 +172,20 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
             lines.AddRange(["Waiting for the user (\"next question\" goes through them, oldest first):", .. cards]);
         }
 
-        return Done("whats_new", [number is null ? "" : $"{number}"], lines.Count == 0 ? RavenPanelViewModel.NothingNewLine : string.Join('\n', lines));
+        if (lines.Count == 0)
+        {
+            lines.Add(number is null ? RavenPanelViewModel.NothingNewLine
+                : $"Nothing new in chat {number}: no news there the user has not read, and no card waits there.");
+        }
+
+        var asking = Briefing.AskedAtTurnsEnd(yard.Chats, yard.Entries).Where(a => IsAsked(a.Chat.WorkspaceNumber) && !told.Contains(a.Chat.Id)).ToList();
+        if (asking.Count > 0)
+        {
+            lines.AddRange([RavenPanelViewModel.AskedSinceLine,
+                .. asking.Select(a => $"- {a.Chat.Workspace}, chat \"{a.Chat.Title}\" (chat id {a.Chat.Id}): {a.Entry.Ask}")]);
+        }
+
+        return Done("whats_new", [number is null ? "" : $"{number}"], string.Join('\n', lines));
     }
 
     public Task<string> SummarizeChatAsync(YardChat chat, string? askedIn, CancellationToken ct)

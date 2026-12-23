@@ -141,6 +141,28 @@ public class SessionRecordTests
         SessionRecord.FromSnapshot(snapshot with { LastRequestAt = null }).ToSnapshot().LastRequestAt.ShouldBeNull();
     }
 
+    /// <summary>#499: apart from the very last one, which can be a keep-alive ping's.</summary>
+    [Fact]
+    public void The_last_request_that_was_a_use_survives_the_record()
+    {
+        var snapshot = new SessionSnapshot
+        {
+            SessionId = "s1",
+            State = SessionState.Idle,
+            StartedAt = DateTimeOffset.UnixEpoch,
+            LastEventAt = DateTimeOffset.UnixEpoch.AddHours(2),
+            StateSince = DateTimeOffset.UnixEpoch,
+            LastRequestAt = DateTimeOffset.UnixEpoch.AddHours(2),
+            LastUseRequestAt = DateTimeOffset.UnixEpoch.AddHours(1),
+        };
+
+        var back = SessionRecord.FromSnapshot(snapshot).ToSnapshot();
+
+        back.LastUseRequestAt.ShouldBe(snapshot.LastUseRequestAt);
+        back.LastRequestAt.ShouldBe(snapshot.LastRequestAt);
+        SessionRecord.FromSnapshot(snapshot with { LastUseRequestAt = null }).ToSnapshot().LastUseRequestAt.ShouldBeNull();
+    }
+
     [Fact]
     public void Each_fact_that_shows_a_chat_held_a_conversation_survives_the_record()
     {

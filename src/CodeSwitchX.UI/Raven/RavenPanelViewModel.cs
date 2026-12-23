@@ -1004,6 +1004,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             StopCatchUp();
             _soundQueue?.Clear(); // muted, no chat's sound plays (#306)
             _requestedAloud = false; // a card asked for aloud and not read yet: muted now, it is only shown
+            _nextPutOff = _nextPutOff is { } next ? next with { Aloud = false } : null; // and what comes in place of a card is only written (#499)
             _mutes++;
             _missions.Quiet(); // and what comes of something handed out before is only written (#489)
         }
@@ -1520,11 +1521,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         // Typed: answered in writing while muted (#242).
-        if (SwitchBySaying(text, openMic: false, aloud: false))
+        if (!SwitchBySaying(text, openMic: false, aloud: false, _ => AskTyped(text), out _))
         {
-            return;
+            AskTyped(text);
         }
+    }
 
+    /// <summary>The words go to the brain of the chat the user is in, as typed there.</summary>
+    private void AskTyped(string text)
+    {
         var chat = CurrentChat;
         var asked = AddEntry(RavenLogKind.You, text, chat);
         _voice.Expect(); // muted, it does nothing: the answer is only written (#242)
@@ -1631,7 +1636,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // (#219) and heard into it through speakers.
             _openSpeech = true;
             UserStartsTalking();
-            if (_requested is not null || _noQuestionsAloud is not null)
+            if (_requested is not null || _nextPutOff is not null)
             {
                 _requestGrace = true; // what they asked for waits, and they may go on after a breath once this ends
             }
@@ -2037,31 +2042,41 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            if (named)
+            {
+                _namedQuestion = null; // until these words ask something: the rest of a stop or a switch goes on from no question
+            }
+
             // The rest of a request split by a pause (#219) is that request's, "stop" too.
             if (text.Length > 0 && !continues && StopBySaying(text, overRaven: open?.OverRaven ?? pressedOverRaven))
             {
-                if (named)
-                {
-                    _namedQuestion = null; // asked nothing: its rest goes on from no question
-                }
+                return;
             }
+
             // Said: answered aloud, muted too (#242).
-            else if (text.Length > 0 && SwitchBySaying(text, openMic: open is not null, aloud: true))
+            RavenChat? went = null;
+            if (text.Length > 0 && SwitchBySaying(text, openMic: open is not null, aloud: true, AskSaid, out went))
             {
-                _spokenSwitch = (number, _clipsQueued, saidIn, chat, CurrentChat);
-                if (named)
+                // Also to the chat the user is in already, by a click before the words were heard: what they said behind it is for there. Not by "chat nine" or a
+                // "next question" that found no card: what was said behind that goes where it was said, as behind any question (#499).
+                if (went is not null)
                 {
-                    _namedQuestion = null; // asked nothing: its rest goes on from no question
+                    _spokenSwitch = (number, _clipsQueued, saidIn, chat, went);
                 }
             }
             else if (text.Length > 0)
+            {
+                AskSaid(aloud: true);
+            }
+
+            void AskSaid(bool aloud)
             {
                 var asked = AddEntry(RavenLogKind.You, text, chat);
                 // The rest of a request split by a pause (#219): the first half has gone to the brain already, and its answer
                 // gives way to this one, so the brain is told what this goes on from. One not sent yet goes along anyway.
                 var goesOnFrom = continues && _namedQuestion is { Sent: true, Merged: false } first && first.Chat == chat ? first : null;
                 var before = CurrentChat;
-                var question = Ask(text, ended, chat, aloud: true, out var tookOffer, asked, openMic: open is not null, goesOnFrom: goesOnFrom);
+                var question = Ask(text, ended, chat, aloud, out var tookOffer, asked, openMic: open is not null, goesOnFrom: goesOnFrom);
                 if (tookOffer && CurrentChat != before)
                 {
                     // A yes to "Next?" went to the next card's chat (#233): what was said behind it goes there, as after "chat three".
@@ -2211,7 +2226,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
         DropOffer();
-        DropNoQuestions(); // the user moved on: said after this answer, it would answer nothing
+        DropNext(); // the user moved on: said after this answer, it would answer nothing
         // An allow the brain proposed waits on these words, checked here and not by the brain (#108): a yes allows, and
         // goes no further; anything else drops the proposal and is the next question. Words are judged by when they were
         // said, not when they were transcribed: said before the read-back was heard to its end, they answer something
@@ -2237,7 +2252,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // as a yes to an allow is.
         if (offered is { At: var at } && ended >= at && ended - at <= NextOfferLifetime && SpokenYes.IsYes(text))
         {
-            GoToNextQuestion(aloud, openMic);
+            // No brain has heard "Next?": when one is asked after all, as the card is gone by now, it is given what the yes stands for.
+            GoToNextQuestion(aloud, said => Ask(NextQuestionWords, ended, chat, said, out _, asked, openMic), openMic);
             tookOffer = true;
             return null;
         }
@@ -3567,7 +3583,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// something it handed out.
     /// </summary>
     private bool HasSomethingToTell =>
-        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _noQuestionsAloud is not null || HasReport || Unsaid.Any();
+        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || HasReport || Unsaid.Any();
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
@@ -3636,7 +3652,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// asked for, what came of something it handed out, or the news of the chat the user is in. Other chats' news is only written.
     /// </summary>
     private bool HasSomethingToSay =>
-        _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _noQuestionsAloud is not null || HasReport || (SpeakNews && !IsMuted && HasNewsHere);
+        _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || HasReport || (SpeakNews && !IsMuted && HasNewsHere);
 
     /// <summary>
     /// Whether a sound waits for the line Raven speaks for it, to play straight before it: the chat the user is in, whose news
@@ -3742,11 +3758,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // What the user asked for goes first, then what came of what they had handed out (#489); then the catch-up of the chat just
         // switched to, then its cards; a chat's question goes before the news: the chat is stopped on it. The news follows once
         // the floor is free again.
-        if (_noQuestionsAloud is { } aloud)
+        if (_nextPutOff is { } next)
         {
-            _noQuestionsAloud = null;
+            _nextPutOff = null;
             _requestGrace = false; // told now
-            _conversation = SayNoQuestionsAsync(_conversation, aloud, _digest.Token);
+            _ = TellPutOffNextAsync(next, _digest.Token); // not in the conversation itself: what it asks a brain is
         }
         else if (!RequestedFirst && _missions.NextDue() is { } mission)
         {
@@ -4673,7 +4689,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// whats_new (<see cref="WhatsNewForBrain"/>), news still held back included (#256): the news waiting for the pause or a
     /// busy floor is written as its cards first, unsaid, as the answer of the chat that asks tells it and is how the user
     /// hears it. Only when that chat's question is on its way: with no answer to tell it, it stays for Raven's own digest;
-    /// and only chat <paramref name="number"/>'s, when given. Started on the UI thread.
+    /// and only chat <paramref name="number"/>'s, when given. Then the Yard is read, for what chats asked at the end of their
+    /// turns (#499), where there is a ledger that tells it. Started on the UI thread.
     /// </summary>
     /// <remarks>
     /// The brains are told the lines as a telling tells them, the asking one too: should its answer never come (the call
@@ -4699,7 +4716,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             UpdateState();
         }
 
-        return WhatsNewForBrain(askedIn, number);
+        return WhatsNewForBrain(askedIn, number, BriefedFrom is null ? null : await ChatsNowAsync());
     }
 
     /// <summary>The question on its way asked in the chat <paramref name="key"/> names (<see cref="YardMcp.ChatKey"/>): its brain's turn; null for none.</summary>
@@ -4984,7 +5001,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// One line of news as the brain that acts is told it: the facts only, never what the chat said or asked; with the
     /// chat's id, so "which one?" and "open it" name that chat (#275).
     /// </summary>
-    private static string Fact(ChatNewsLine line) => $"{line.Workspace}, chat \"{line.Title}\" (chat id {line.SessionId}): {line.What}";
+    private static string Fact(ChatNewsLine line) => $"{WithId(line.Workspace, line.Title, line.SessionId)}: {line.What}";
+
+    /// <summary>The chat as a line for a brain names it, with the id its tools take: "Harbor, chat "Docs pass" (chat id …)".</summary>
+    private static string WithId(string workspace, string title, string id) => $"{workspace}, chat \"{title}\" (chat id {id})";
 
     /// <summary>
     /// The line's fact as whats_new gives it (#487): with what came of that turn and what it asks, when the ledger has it. Of a
@@ -5953,7 +5973,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _requested = null; // the card "next question" asked for is not read out here
         }
 
-        DropNoQuestions(); // the user went elsewhere: "no questions" answers nothing there
+        DropNext(); // the user went elsewhere: what comes in place of a card answers nothing there
 
         ShowSelected();
         CatchUpOn(value, away);
@@ -6441,18 +6461,21 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// a brain turn (<see cref="SpokenChatSwitch"/>), and says where the user is now. "Next question" goes to the oldest open
     /// card (<see cref="GoToNextQuestion"/>, #230), and takes the floor when it finds one (#261). Navigation, not a
     /// question: nothing is written to a chat, and after a switch the brain's answer still on its way goes on in the chat
-    /// it was asked in. A switch to
+    /// it was asked in. "Next question" with no card open may be a question all the same (#499). A switch to
     /// another window's chat ends an allow waiting for a yes, as one by hotkey or click does (see
     /// <see cref="OnSelectedChatChanged"/>): a yes said there must not allow another chat's prompt.
     /// Returns whether the words were a switch.
     /// </summary>
     /// <param name="openMic">Said in Open mic: a card asked for waits the grace first, as the user may go on after a breath.</param>
     /// <param name="aloud">Said, not typed: muted, what Raven answers is said all the same (#242).</param>
-    private bool SwitchBySaying(string text, bool openMic, bool aloud)
+    /// <param name="ask">Asks the brain with the words, as with any that are no switch; given whether they count as said aloud.</param>
+    /// <param name="went">The chat the user is in by them, where they may have been already; null when they named none, or found no card.</param>
+    private bool SwitchBySaying(string text, bool openMic, bool aloud, Action<bool> ask, out RavenChat? went)
     {
+        went = null;
         if (!_brainAsked && SpokenNextQuestion.Is(text))
         {
-            GoToNextQuestion(aloud, openMic);
+            went = GoToNextQuestion(aloud, ask, openMic) ? CurrentChat : null;
             return true;
         }
 
@@ -6468,6 +6491,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             AddEntry(RavenLogKind.Note, line);
         }
 
+        went = chat is null ? null : CurrentChat;
         _voice.Hush(); // the user moved on, as a press of the mic stops Raven
         SayNow(line, aloud);
         return true;
@@ -6502,7 +6526,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         (_followUpFrom, _calledAt, _namedEndedAt) = (null, null, null);
 
         DropOffer();
-        DropNoQuestions();
+        DropNext();
         if (_requested is not null)
         {
             // A card asked for and not read yet waits as any other now: after the pause, not at once (#250).
@@ -6594,8 +6618,55 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         return next;
     }
 
-    /// <summary>What Raven says when "next question" finds none open.</summary>
+    /// <summary>What Raven says when "next question" finds no card open, and no chat that asked something at the end of its turn.</summary>
     internal const string NoQuestionsLine = "No questions are waiting.";
+
+    /// <summary>What a brain is asked when the user asked for the next question in no such words: by its hotkey, or with a yes to "Next?".</summary>
+    private const string NextQuestionWords = "Next question.";
+
+    /// <summary>
+    /// What "next question" is about with no card open, whichever way it was asked for (#499): the chats that asked something at the end of their turn, as
+    /// such a chat has no card, the one that has waited longest first. Only those that can be told the answer, which Raven offers to pass on: a chat that is
+    /// closed, or runs in a terminal, has no send name. Null where there is no ledger to go by, or the Yard was not read in time. Never faults.
+    /// </summary>
+    private async Task<IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)>?> AskedAtTurnsEndAsync() =>
+        BriefedFrom is { } ledger && await ChatsNowAsync() is { } chats
+            ? [.. Briefing.AskedAtTurnsEnd(chats, EntriesNow(ledger)).Where(a => a.Chat.SendName is { Length: > 0 })]
+            : null;
+
+    /// <summary>
+    /// "No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.": the chat that has waited longest, and
+    /// how many there are. Three sentences whatever the chat is called, or the last would not be said (<see cref="SpeechSettings.MaximumSentences"/>).
+    /// </summary>
+    /// <param name="asked">Those that asked, the one that has waited longest first (<see cref="Briefing.AskedAtTurnsEnd"/>).</param>
+    internal static string AskedLine(IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)> asked)
+    {
+        if (asked is not [var (chat, entry), ..])
+        {
+            return NoQuestionsLine;
+        }
+
+        var ask = entry.Ask!.StartsWith("it ", StringComparison.Ordinal) ? entry.Ask[3..] : $"asks: {entry.Ask}";
+        return (asked.Count == 1 ? "No card is waiting. In " : $"No card is waiting, but {asked.Count} chats asked something at the end of their turn. The oldest: in ")
+            + Sentence($"{InSentence(chat.Workspace)}, {InSentence(Briefing.TitleOf(chat))} {ask}") + " Say your answer, and I pass it on.";
+    }
+
+    /// <summary>
+    /// A name as a part of a sentence that is said: where the voice would take a sentence in it to end ("Why does it jump? Please fix it.") there is a comma,
+    /// and at the name's own end nothing.
+    /// </summary>
+    private static string InSentence(string name)
+    {
+        for (var before = ""; name != before;)
+        {
+            (before, name) = (name, SentenceEnd.Replace(name, "$1,").TrimEnd(',')); // again: of "(now!)?" and "Stop!," the first round leaves an end
+        }
+
+        return name;
+    }
+
+    /// <summary>The marks that end a sentence where a blank or nothing follows, and the quotes and brackets that close after them.</summary>
+    private static readonly System.Text.RegularExpressions.Regex SentenceEnd = new(@"[.!?]+([""'’”)\]]*)(?=\s|$)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The open cards of the window chats the list shows, oldest first (#230).</summary>
     private List<ChatAskCard> OpenCards() => [.. _askCards.Values.Where(IsOpenInList).OrderBy(c => c.Ask.At)];
@@ -6608,14 +6679,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// switches to that window's chat, taking the floor as a new question does: an answer on its way stops (#261). It reads
     /// the card out as soon as the floor is free: at once, or once the user stops talking in Open mic; a long command in
     /// the teller's words (#233). With
-    /// none open it says so. The window is not shown in the Cab: there its VS Code would ask the questions itself (UI thread).
+    /// none open it is a question for the brain, or none waits (<see cref="NextWithNoCardAsync"/>). The window
+    /// is not shown in the Cab: there its VS Code would ask the questions itself (UI thread).
     /// </summary>
     /// <param name="aloud">Asked for aloud: muted, the card is read out too (#242); by a key or typed, only shown.</param>
+    /// <param name="ask">Asks the brain with the user's words, as with any other; given whether they count as said aloud.</param>
     /// <param name="openMic">Said in Open mic: what it reads waits the grace, as the user may go on after a breath (#252).</param>
-    public void GoToNextQuestion(bool aloud, bool openMic = false)
+    /// <returns>Whether a card was open, and gone to.</returns>
+    private bool GoToNextQuestion(bool aloud, Action<bool> ask, bool openMic = false)
     {
         _voice.Hush(); // the user moved on, as a press of the mic stops Raven
-        DropNoQuestions();
+        DropNext();
         // The grace is for a user who may go on talking: one who asked in Open mic, or talks now (#252).
         _requestGrace = MicMode == MicMode.OpenMic && (openMic || _openSpeech);
         if (_asks?.Proposed is { } standing)
@@ -6627,42 +6701,97 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         if (ShowNextQuestion() is not { } card)
         {
-            AddEntry(RavenLogKind.Note, NoQuestionsLine);
-            if (_openSpeech || _requestGrace)
-            {
-                // What the user asked for is said (#242), once they stop talking and after the grace, as a card asked for is (#252).
-                _noQuestionsAloud = aloud;
-                ScheduleNews();
-            }
-            else
-            {
-                SayNow(NoQuestionsLine, aloud);
-            }
-
-            return;
+            _ = NextWithNoCardAsync(aloud, ask);
+            return false;
         }
 
         // It takes the floor as a new question does (#261): an answer on its way stops with "(interrupted)", and so does a
         // telling, news or a card being worded (#252); the card is read at once, in Open mic after the grace.
         TakeFloor();
         Request(card, aloud); // read once the floor is free, with no pause first: the user waits for it
+        return true;
     }
 
     /// <summary>
-    /// Counts what replaces a "No questions are waiting." not said yet: another "next question", the user's next words, a
-    /// chat switch. One taken to be said is said only if none came since (UI thread).
+    /// "Next question" found no card open. When a chat asked something at the end of its turn, the words go to the brain of the chat the user is in, as any
+    /// question of theirs (#499): it says which chat that is (<see cref="NextQuestionForBrainAsync"/>), and so knows what they answer next. Else Raven
+    /// writes and says that none waits. The Yard is read for that first, which takes a moment: a user who has moved on by then is told nothing, and a card
+    /// that came is gone to. While they talk it is put off, and looked at again once they are done (<see cref="TellPutOffNextAsync"/>); not a question they said, which
+    /// they are going on from. Never faults.
     /// </summary>
-    private int _noQuestionsDropped;
-
-    /// <summary>A "No questions are waiting." not said yet is not said any more, also one a telling has taken.</summary>
-    private void DropNoQuestions()
+    /// <param name="noneBefore">Looked at again, whether none waited the last time, which is written then; null at the first look.</param>
+    /// <param name="floor">Looked at again, cancelled when the user takes the floor meanwhile.</param>
+    private async Task NextWithNoCardAsync(bool aloud, Action<bool> ask, bool? noneBefore = null, CancellationToken floor = default)
     {
-        _noQuestionsAloud = null;
-        _noQuestionsDropped++;
+        var (dropped, mutes, said) = (_nextDropped, _mutes, aloud);
+        try
+        {
+            var asked = await AskedAtTurnsEndAsync();
+            if (dropped != _nextDropped)
+            {
+                return; // the user moved on meanwhile
+            }
+
+            aloud &= mutes == _mutes; // muted as the Yard was read: only written, and a card only shown
+            if (_askCards.Values.Any(IsOpenInList))
+            {
+                if (noneBefore == true)
+                {
+                    AddEntry(RavenLogKind.Note, "A question came meanwhile.");
+                }
+
+                GoToNextQuestion(aloud, ask, _requestGrace);
+                return;
+            }
+
+            var none = asked is null ? noneBefore ?? true : asked.Count == 0; // not known now, it is as it was
+            if (none && noneBefore != true)
+            {
+                AddEntry(RavenLogKind.Note, NoQuestionsLine);
+            }
+
+            // It comes once they stop talking (#242), and what the app says waits the grace too, as a card asked for does (#252). A question goes at once, as any; said, while they
+            // talk too: put off, it was gone with their next words, neither written nor asked.
+            var talking = _openSpeech || _capturing;
+            if (floor.IsCancellationRequested || (none ? talking || _requestGrace : talking && !said))
+            {
+                _nextPutOff = (aloud, ask, none);
+                _requestGrace |= _openSpeech; // begun as the Yard was read: they may go on after a breath too
+                ScheduleNews();
+            }
+            else if (none)
+            {
+                SayNow(NoQuestionsLine, aloud);
+            }
+            else
+            {
+                ask(aloud);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Finding what waits in place of a card failed");
+        }
     }
 
-    /// <summary>"No questions are waiting." is due once the user stops talking in Open mic, and the grace; whether it was asked aloud. Null when none is (UI thread).</summary>
-    private bool? _noQuestionsAloud;
+    /// <summary>
+    /// Counts what replaces a "next question" with no card open that nothing came of yet: another one, the user's next words, a chat switch. Of one that is
+    /// looked at something comes only if none came since (UI thread).
+    /// </summary>
+    private int _nextDropped;
+
+    /// <summary>Nothing comes any more of a "next question" with no card open that was put off, nor of one that is looked at.</summary>
+    private void DropNext()
+    {
+        _nextPutOff = null;
+        _nextDropped++;
+    }
+
+    /// <summary>
+    /// The "next question" with no card open that waits until the user stops talking, and in Open mic for the grace: whether it was asked for aloud, how the
+    /// brain is asked with its words, and whether none waited as it was put off, which is written then. Null for none (UI thread).
+    /// </summary>
+    private (bool Aloud, Action<bool> Ask, bool None)? _nextPutOff;
 
     /// <summary>
     /// What the user asked for waits the Open mic grace before it is read: they may go on after a breath. Set when it is
@@ -6677,48 +6806,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private bool AskedForFirst => WaitedForNow || HasReport;
 
     /// <summary>What the user has just asked for is the next to be told: they wait for it.</summary>
-    private bool WaitedForNow => RequestedFirst || _noQuestionsAloud is not null;
+    private bool WaitedForNow => RequestedFirst || _nextPutOff is not null;
 
     /// <summary>
-    /// Says "No questions are waiting." once the floor is free; a card that came meanwhile is gone to instead, as "next
-    /// question" would now. Dropped since (<see cref="DropNoQuestions"/>), nothing is said; the floor taken before it is
-    /// said, it is due again. Never faults.
+    /// The user is done, and the "next question" that was put off is looked at again, as it is by now: a card may have come, or a chat have asked something or
+    /// had its answer. The floor taken before anything came of it, it is put off once more. Never faults.
     /// </summary>
-    private async Task SayNoQuestionsAsync(Task previous, bool aloud, CancellationToken floor)
+    private async Task TellPutOffNextAsync((bool Aloud, Action<bool> Ask, bool None) next, CancellationToken floor)
     {
-        var dropped = _noQuestionsDropped;
-        try
-        {
-            await previous;
-            if (dropped != _noQuestionsDropped)
-            {
-                return; // the user moved on meanwhile
-            }
-
-            if (floor.IsCancellationRequested)
-            {
-                _noQuestionsAloud = aloud; // told once the floor is free again
-                _requestGrace = _openSpeech; // cut off by the user talking: they may go on after a breath
-            }
-            else if (_askCards.Values.Any(IsOpenInList))
-            {
-                AddEntry(RavenLogKind.Note, "A question came meanwhile.");
-                GoToNextQuestion(aloud);
-            }
-            else
-            {
-                SayNow(NoQuestionsLine, aloud);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Saying no questions are waiting failed");
-        }
-        finally
-        {
-            _telling = false;
-            UpdateState();
-        }
+        await NextWithNoCardAsync(next.Aloud, next.Ask, next.None, floor);
+        _telling = false;
+        UpdateState();
     }
 
     /// <summary>How often a brain is asked with a report it does not take, before that is given up.</summary>
@@ -6882,22 +6980,29 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private bool RequestedFirst => _requested is { } card && _untold.Count > 0 && _untold[0] == card;
 
     /// <summary>"Next question" by its hotkey: a key, not words said aloud, so while muted the card is only shown (#242).</summary>
-    public void GoToNextQuestionByKey() => GoToNextQuestion(aloud: false);
+    public void GoToNextQuestionByKey() => GoToNextQuestion(aloud: false, _ => AskTyped(NextQuestionWords));
 
     /// <summary>
     /// "Next question" asked of the brain (next_question, #230): as <see cref="GoToNextQuestion"/>, but the card is read out
-    /// once the brain's answer is over, as a card that comes is. What the brain says of it; null when no card is open.
+    /// once the brain's answer is over, as a card that comes is. What the brain says of it, or of what there is with no card
+    /// open (<see cref="AskedAtTurnsEndAsync"/>), for which the Yard is read first. Started on the UI thread.
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks (<see cref="YardMcp.ChatKey"/>); null for a caller that
     /// is no Raven chat. Muted, the card is read out only when that brain answers words said aloud: another brain's turn
     /// is not the user's (#254).</param>
-    public string? NextQuestionForBrain(string? askedIn)
+    public async Task<string> NextQuestionForBrainAsync(string? askedIn)
     {
         _requestGrace = false; // read after the brain's answer: the user is not talking
-        DropNoQuestions();
+        DropNext();
         if (ShowNextQuestion() is not { } card)
         {
-            return null;
+            var asked = await AskedAtTurnsEndAsync();
+            if (ShowNextQuestion() is not { } came)
+            {
+                return AskedLine(asked ?? []);
+            }
+
+            card = came; // it opened as the Yard was read
         }
 
         if (askedIn is not null)
@@ -6929,23 +7034,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
 
-    /// <summary>What whats_new says when nothing is new and no card waits (#243).</summary>
-    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits." + AsksAreInTheBriefing;
+    /// <summary>What whats_new says before what chats asked at the end of their turns (#499).</summary>
+    internal const string AskedSinceLine = "Asked at the end of a turn and not answered since (the user's answer is told to the chat):";
 
-    /// <summary>
-    /// Goes with every "nothing new" (#487): whats_new knows of news and cards. A chat that ended its turn on a question has no card, and once its
-    /// news is read no news either, but it waits for the user all the same; that nothing does was said beside a briefing which held the question.
-    /// </summary>
-    private const string AsksAreInTheBriefing = " What chats asked at the end of their turns is in the briefing.";
+    /// <summary>What whats_new says when nothing is new and no card waits (#243); what chats asked at the end of their turns comes after it (#499).</summary>
+    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits.";
 
     /// <summary>
     /// "What's new?" asked of the brain (whats_new, #243): the news lines not read yet in every window's chat, muted ones too,
     /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then the cards that wait
-    /// for the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
+    /// for the user, and the chats that asked something at the end of their turns (<see cref="AskedSince"/>). The facts, and of a
+    /// turn that ended what came of it, as the briefing says it (#487); never what a chat said:
     /// the brain acts. The lines count as read once the answer that tells them is heard to its end, or at once when it is only
     /// written. A line whose turn a report has told of (#489) is not new, though it stays unread on the card of a chat the user is not in. UI thread.
     /// </summary>
-    public string WhatsNewForBrain(string? askedIn, int? number)
+    /// <param name="yard">The chats the Yard shows; null when it was not read, or not in time: what chats asked is not listed then.</param>
+    public string WhatsNewForBrain(string? askedIn, int? number, IReadOnlyList<YardChat>? yard = null)
     {
         var from = ChatOfBrain(askedIn) ?? YardChat;
         var chats = Chats.Where(c => !c.IsActivity && (number is null || c.Number == number))
@@ -6991,9 +7095,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         if (text.Length == 0)
         {
-            return number is { } only
-                ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there.{AsksAreInTheBriefing}"
-                : NothingNewLine;
+            text.Append(number is { } only ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there." : NothingNewLine).Append('\n');
+        }
+
+        var asking = AskedSince(yard, number, told.SelectMany(t => t.Lines ?? []));
+        if (asking.Count > 0)
+        {
+            text.Append(AskedSinceLine).Append('\n');
+            foreach (var (chat, entry) in asking)
+            {
+                text.Append($"- {WithId(chat.Workspace, chat.Title, chat.Id)}: {entry.Ask}\n");
+            }
         }
 
         // Counted read with the answer of the brain that asked: told in another brain's turn, it would be read unheard.
@@ -7004,6 +7116,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         return text.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// The chats that asked something at the end of their turn, for whats_new (#499), the one that has waited longest first; only those of chat
+    /// <paramref name="number"/>'s window when given. Such a chat has no card, and once its news is read no news either, but it waits for the user all the
+    /// same. It is no news itself: nothing of it is read by being told, and it is there until the chat is told something or works again.
+    /// </summary>
+    /// <param name="yard">As for <see cref="WhatsNewForBrain"/>.</param>
+    /// <param name="news">The lines the same answer has: a chat whose turn is among them is left out, as its line says what it asks (<see cref="FactWithOutcome"/>).</param>
+    private List<(YardChat Chat, ChatLedgerEntry Entry)> AskedSince(IReadOnlyList<YardChat>? yard, int? number, IEnumerable<ChatNewsLine> news)
+    {
+        if (yard is null || BriefedFrom is not { } ledger)
+        {
+            return [];
+        }
+
+        var told = news.Select(l => (l.SessionId, l.At)).ToHashSet();
+        return [.. Briefing.AskedAtTurnsEnd(yard, EntriesNow(ledger))
+            .Where(a => (number is null || ChatOf(a.Chat.WorkspaceId).Number == number) && !told.Contains((a.Entry.SessionId, a.Entry.At)))];
     }
 
     /// <summary>

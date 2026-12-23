@@ -119,6 +119,20 @@ internal static class Briefing
     }
 
     /// <summary>
+    /// The chats whose last turn asked something of the user that still stands (#499), each with what the ledger has of that turn, the one that has
+    /// waited longest first: those a briefing says "it asks" or "it needs" of, and no others (<see cref="ToldByLastTurn"/>). Such a chat has no card.
+    /// </summary>
+    /// <param name="chats">The chats the Yard shows.</param>
+    /// <param name="entries">As for <see cref="ForYard"/>.</param>
+    internal static IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)> AskedAtTurnsEnd(IReadOnlyList<YardChat> chats, IReadOnlyList<ChatLedgerEntry> entries) =>
+        [.. chats.Join(entries, c => c.Id, e => e.SessionId, (chat, entry) => (Chat: chat, Entry: entry), StringComparer.Ordinal)
+            .Where(a => a.Entry.Ask is { Length: > 0 } && ToldByLastTurn(a.Chat, a.Entry))
+            .OrderBy(a => a.Entry.At)];
+
+    /// <summary>The chat's title as a briefing tells it, without the quotes: on one line, and as much of it as says what is meant.</summary>
+    internal static string TitleOf(YardChat chat) => Cut(chat.Title, MostTitle);
+
+    /// <summary>
     /// The briefing around its lines. Each is put on one line with no square bracket in it, whatever a title, a name or an entry holds, so none
     /// of them can end the briefing or pass for a line of it.
     /// </summary>
@@ -227,20 +241,35 @@ internal static class Briefing
             return InItsTurn(who, chat, entry, now);
         }
 
-        if (Failed(chat) && (entry is null || entry.At < chat.StateSince)) // the failed turn's own has that very time
+        if (entry is not null && ToldByLastTurn(chat, entry))
+        {
+            return ByLastTurn(who, entry, now);
+        }
+
+        if (FailedSince(chat, entry))
         {
             return new Told(Place.NeedsUser, chat.StateSince, $"{who} failed {Ago(now - chat.StateSince)}");
         }
 
-        if (chat.LastUsedAt is { } used && (entry is null || used - entry.At > OfThatTurn))
+        if (chat.LastUsedAt is { } used) // after the entry, or with none
         {
             var closed = chat.State == SessionState.Ended;
             return now - used > Recent ? null
                 : new Told(Place.Done, used, $"{who} is {(closed ? "closed" : "idle")}, last used {Ago(now - used)}; what its last turn came to is not known");
         }
 
-        return entry is null ? null : ByLastTurn(who, entry, now);
+        return null;
     }
+
+    /// <summary>
+    /// Whether the entry is what the chat did last, so the chat is told by it, and what it asks still stands (<see cref="AskedAtTurnsEnd"/>): the chat is
+    /// at rest, and it has neither failed nor been used since.
+    /// </summary>
+    private static bool ToldByLastTurn(YardChat chat, ChatLedgerEntry entry) =>
+        !chat.NeedsYou && !Works(chat) && !FailedSince(chat, entry) && (chat.LastUsedAt is not { } used || used - entry.At <= OfThatTurn);
+
+    /// <summary>The chat has failed, and the entry, if there is one, is of a turn before that: the failed turn's own has that very time.</summary>
+    private static bool FailedSince(YardChat chat, ChatLedgerEntry? entry) => Failed(chat) && (entry is null || entry.At < chat.StateSince);
 
     /// <summary>
     /// A chat that waits for the user, or works. The entry is the turn before's, unless the turn has only just ended: what came of that one is

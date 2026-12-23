@@ -92,7 +92,8 @@ public interface IYardActions
 
     /// <summary>
     /// Takes the user to the oldest question or permission prompt waiting in any window (#230): its window's Raven chat is
-    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it.
+    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
+    /// chats asked something at the end of their turn, or that no questions are waiting (#499).
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that is
     /// no Raven chat. Muted, the card is read out only when that brain answers words said aloud (#254).</param>
@@ -100,9 +101,10 @@ public interface IYardActions
 
     /// <summary>
     /// What is new for the user (#243): the news not read yet in every window's Raven chat, muted ones too, the chat
-    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; and the cards that
-    /// wait for the user. The facts, and what came of a turn that ended, as the chat ledger's teller worded it (#487); never what
-    /// a chat said. What it gives counts as read once the answer of the brain that asked is heard, or at once when that is only
+    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; the cards that
+    /// wait for the user; and what chats asked at the end of their turns and nobody has answered since (#499). The facts, and
+    /// what came of a turn that ended, as the chat ledger's teller worded it (#487); never what
+    /// a chat said. The news it gives counts as read once the answer of the brain that asked is heard, or at once when that is only
     /// written.
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that

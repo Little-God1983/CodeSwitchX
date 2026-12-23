@@ -46,10 +46,12 @@ public interface IRavenShell
 
     /// <summary>
     /// Shows the chat of the oldest question or permission prompt waiting in any window, whose card is read out once Raven's
-    /// answer is over (#230); what Raven says of it, or null when none waits.
+    /// answer is over (#230); what Raven says of it. With none waiting, which chats asked something at the end of their turn, or
+    /// that no questions are waiting (#499).
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks; null for a caller that is no Raven chat.</param>
-    string? NextQuestion(string? askedIn);
+    /// <remarks>With none waiting the Yard is read for it, which takes a moment. Started on the UI thread.</remarks>
+    Task<string> NextQuestionAsync(string? askedIn);
 
     /// <summary>
     /// Notes that the brain of the Raven chat <paramref name="askedIn"/> names is to be told when the chat's turn ends (#489); what it is told
@@ -58,8 +60,9 @@ public interface IRavenShell
     string Watch(string? askedIn, YardChat chat);
 
     /// <summary>
-    /// The news not read yet in every window's Raven chat, the chat of <paramref name="askedFrom"/> first, or only chat
-    /// <paramref name="number"/>'s, and what waits for the user (#243); counted read once the answer telling it is heard.
+    /// The news not read yet in every window's Raven chat, the chat <paramref name="askedIn"/> names first, or only chat
+    /// <paramref name="number"/>'s, and what waits for the user (#243), with what chats asked at the end of their turns (#499);
+    /// the news is counted read once the answer telling it is heard.
     /// </summary>
     /// <remarks>News still held back for the pause or a busy floor is told too (#256). Started on the UI thread.</remarks>
     Task<string> WhatsNewAsync(string? askedIn, int? number);
@@ -598,8 +601,12 @@ public sealed class RavenActions : IYardActions
     /// <summary>How long whats_new waits for its answer once the UI thread took it: the held news it reads included.</summary>
     internal static readonly TimeSpan WhatsNewTimeout = TimeSpan.FromSeconds(30);
 
-    public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) =>
-        _ui.InvokeAsync(() => _shell().NextQuestion(askedIn) ?? RavenPanelViewModel.NoQuestionsLine, UiTimeout, ct);
+    public async Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct)
+    {
+        var answer = await _ui.InvokeAsync(() => _shell().NextQuestionAsync(askedIn), UiTimeout, ct).ConfigureAwait(false);
+        // With no card open the Yard is read first (#499). The panel gives up on that well within this.
+        return await answer.WaitAsync(UiTimeout, _time, ct).ConfigureAwait(false);
+    }
 
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         _ui.InvokeAsync(() => _shell().Watch(askedIn, chat), UiTimeout, ct);

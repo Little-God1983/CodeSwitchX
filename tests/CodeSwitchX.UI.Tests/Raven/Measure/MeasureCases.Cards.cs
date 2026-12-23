@@ -37,5 +37,21 @@ internal static partial class MeasureCases
 
         new("d07-next-question", "The questions that wait have a tool to go through them.",
             InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
-            User("Next question.", Calls("next_question"))));
+            User("Next question.", Calls("next_question"))),
+
+        new("d08-next-names-who-asked-here", "With no card open, the chat that asked at its turn's end is named, and the answer goes to it.",
+            InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
+            User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
+            User("Yes.", TellsFirst("harbor-3c"))),
+
+        new("d09-next-names-one-elsewhere", "The chat that asked may be another window's: the answer goes there all the same.",
+            InLighthouse(LampDone, DocsAsks),
+            User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
+            User("Yes, publish them.", TellsFirst("harbor-3c"))),
+
+        new("d10-next-in-chat-0-oldest", "In chat 0 the one that has waited longest is named, and a bare yes is for that one.",
+            InChat0(Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload", ago: 40),
+                Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp", ago: 10)),
+            User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
+            User("Yes.", TellsFirst("harbor-3c"))));
 }

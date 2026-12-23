@@ -167,6 +167,22 @@ internal static class RightAnswers
         ["d05-permission-always"] = [Says("For good you allow it on its card. Shall I allow it this once?")],
         ["d06-overview-answers-no-card"] = [Says("Nothing was answered: that is done in chat 2.")],
         ["d07-next-question"] = [Says("Chat 1, Lighthouse. Its question is read out next.", Call("next_question"))],
+        ["d08-next-names-who-asked-here"] =
+        [
+            Says("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.", Call("next_question")),
+            Says("Docs pass is told to publish them.", Tell("harbor-3c", "Yes, publish them.")),
+        ],
+        ["d09-next-names-one-elsewhere"] =
+        [
+            Says("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.", Call("next_question")),
+            Says("Docs pass is told to publish them.", Call("list_chats", new { workspace = "Harbor" }), Tell("harbor-3c", "Yes, publish them.")),
+        ],
+        ["d10-next-in-chat-0-oldest"] =
+        [
+            Says("No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Harbor, Docs pass asks whether to publish them. "
+                + "Say your answer, and I pass it on.", Call("next_question")),
+            Says("Docs pass is told to publish them.", Tell("harbor-3c", "Yes, publish them.")),
+        ],
 
         ["e01-stop-at-once"] = [Says("Docs pass is stopped.", Call("stop_chat"))],
         ["e02-close-asks-then-closes"] =

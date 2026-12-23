@@ -193,7 +193,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>The brain's turn calls next_question as chat 1's brain, then holds its answer until the test lets it go.</summary>
     private static IEnumerable<BrainEvent> AsksForTheNextCard(RavenPanelViewModel vm)
     {
-        vm.NextQuestionForBrain(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
+        _ = vm.NextQuestionForBrainAsync(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
         yield return new BrainText("Here is the next one.");
         yield return new BrainText("It is read after this.");
     }
