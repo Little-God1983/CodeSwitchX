@@ -72,7 +72,7 @@ public sealed class MeasureRigTests : IDisposable
         (run.Case, run.Group, run.Run, run.Verdict, run.Error).ShouldBe(("e01-stop", "E Closing", 2, CaseVerdict.Passed, null));
         var (turn, checks) = run.Turns.ShouldHaveSingleItem();
         turn.Given.ShouldBe(_brains.ShouldHaveSingleItem().Asked.ShouldHaveSingleItem().Text);
-        turn.Given.ShouldStartWith(BriefingTests.ThisWindow + $"\nHarbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to harbor-3c) is working, for 6m.]\n");
+        turn.Given.ShouldStartWith(BriefingTests.ThisWindow + $"\nHarbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") is working, for 6m.]\n");
         turn.Given.ShouldEndWith("[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\nStop it.");
         turn.Calls.ShouldBe([
             new RecordedCall("list_chats", """{"filter":"working"}""", Failed: false), new RecordedCall("stop_chat", "{}", Failed: false),

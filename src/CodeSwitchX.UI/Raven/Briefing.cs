@@ -209,12 +209,11 @@ internal static class Briefing
     /// </summary>
     /// <remarks>
     /// While the chat is open in a VS Code tab, its send name stands beside its id (#502), so a brain can tell it something at once: one called
-    /// list_chats for the name before every message, and in a report's turn gave SendMessage the chat's title. Why the name may be in here is said
-    /// at the class. It is not cut, as the title is: a name cut short reaches nobody.
+    /// list_chats for the name before every message. Why the name may be in here is said at the class (<see cref="SendTo"/>).
     /// </remarks>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
-        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{(chat.SendName is { Length: > 0 } to ? $", send_to {to}" : "")})";
+        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{SendTo(chat)})";
         if (chat.NeedsYou || Works(chat))
         {
             return InItsTurn(who, chat, entry, now);
@@ -295,6 +294,15 @@ internal static class Briefing
         static string? InShort(string? text) => text is null ? null : Cut(text, MostSaid);
         return (entry with { Outcome = InShort(entry.Outcome), Ask = InShort(entry.Ask) }).Said is { Length: > 0 } said ? $": {said}" : "";
     }
+
+    /// <summary>
+    /// ", send_to "Docs pass"" for a chat that can be told something; nothing for one that cannot. The name has to be given back letter for letter,
+    /// and it is the chat's title more often than not, with whatever a title holds. So it is told whole and in quotes, never cut as the title beside
+    /// it is; and one the briefing would change on its way (a square bracket, a quote, a line break, blanks in a row or at an end) is not told at
+    /// all: changed, it would reach nobody, and the brain has list_chats for it.
+    /// </summary>
+    private static string SendTo(YardChat chat) =>
+        chat.SendName is { Length: > 0 } name && name.IndexOfAny(['[', ']', '"']) < 0 && TextCut.OneLine(name) == name ? $", send_to \"{name}\"" : "";
 
     /// <summary>The text on one line, as much of it as is told.</summary>
     private static string Cut(string text, int most) => TextCut.CutAtWord(TextCut.OneLine(text), most);

@@ -88,12 +88,12 @@ public sealed class ScenarioYardTests : IDisposable
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForYard(windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.EveryWindow
-            + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}, send_to lighthouse-4e) failed 1 hour ago, it was asked: \"Light the lamp\": "
+            + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}, send_to \"lighthouse-4e\") failed 1 hour ago, it was asked: \"Light the lamp\": "
             + "the lamp stayed dark."
-            + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to harbor-3c) finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
+            + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
             + "the pages are rewritten; it asks whether to publish them."
-            + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}, send_to quay-1f) is working, for 8m. "
-            + $"\"Tide table\" (id {yard.Chats[3].Id[..8]}, send_to quay-2a) was stopped 20 minutes ago.]\n");
+            + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}, send_to \"quay-1f\") is working, for 8m. "
+            + $"\"Tide table\" (id {yard.Chats[3].Id[..8]}, send_to \"quay-2a\") was stopped 20 minutes ago.]\n");
     }
 
     [Fact]
