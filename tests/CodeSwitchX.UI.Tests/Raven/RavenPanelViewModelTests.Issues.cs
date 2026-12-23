@@ -168,6 +168,66 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// Claude Code has titled two chats alike, so both have one send name, and which of them the job reached the app does not know. Kept for issues, the wrong one would
+    /// get the next in the middle of its work. A mark that is there says that a chat has none, and stays.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_job_told_by_a_name_two_chats_have_keeps_neither_for_issues(bool oneIsAlready)
+    {
+        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        TwoChatsCalledDocs();
+        if (oneIsAlready)
+        {
+            _issueChats.Told("pier", issueJob: true, startedByRaven: true);
+        }
+
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", IssueJob));
+
+        await AsksInAsync(vm, 2, "What is issue 12 about?");
+
+        KeptForIssues().ShouldBe(oneIsAlready ? ["pier"] : []);
+    }
+
+    /// <summary>And work told by such a name may have reached either.</summary>
+    /// <param name="asked">The user's question led to it, and not a chat's message.</param>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Work_told_by_a_name_two_chats_have_takes_the_mark_from_both(bool asked)
+    {
+        const string work = "Fix that, and run the tests.";
+        _issueChats.Told("docs", issueJob: true, startedByRaven: true);
+        _issueChats.Told("pier", issueJob: true, startedByRaven: true);
+        if (asked)
+        {
+            var (vm, brains, _) = await MissionsVmAsync(muted: true);
+            TwoChatsCalledDocs();
+            ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", work));
+            await AsksInAsync(vm, 2, "Have it fix that.");
+        }
+        else
+        {
+            _yard.Show("docs", "Harbor", "Docs pass", "docs-1a");
+            TwoChatsCalledDocs();
+            var unasked = new UnaskedTurns();
+            await FollowsNothingVmAsync(unasked);
+            await TellsUnaskedAsync(unasked, work);
+        }
+
+        KeptForIssues().ShouldBeEmpty();
+    }
+
+    /// <summary>Raven has started the docs chat, and another that is called as it is.</summary>
+    private void TwoChatsCalledDocs()
+    {
+        _yard.Show("pier", "Harbor", "Docs pass", "docs-1a");
+        _yard.StartedByRaven("pier");
+        _yard.StartedByRaven("docs");
+    }
+
+    /// <summary>
     /// The usual way: the chat is started for the issue, and the Yard shows it only once the job, its first prompt, has reached it, which is after the call has come
     /// back more often than not.
     /// </summary>

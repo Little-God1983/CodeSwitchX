@@ -2443,8 +2443,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>What the chat is told is a job for a GitHub issue (#507), whether that is followed up on or not.</summary>
         public bool IsIssueJob { get; init; }
 
-        /// <summary>The chat that is told, as the Yard last showed it (<see cref="ChatToldAsync"/>); null while it shows none of that name.</summary>
-        public YardChat? Receiver { get; set; }
+        /// <summary>The chats of the name the message goes to, as the Yard last showed them (<see cref="ChatToldAsync"/>): one as a rule, none while it shows none.</summary>
+        public IReadOnlyList<YardChat> Called { get; set; } = [];
     }
 
     /// <summary>
@@ -2496,16 +2496,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         try
         {
             await handout.Look;
-            if (handout is { To: not null, Told: not null, Mission: null } || (_issueChats is not null && handout is { To: not null, Receiver: null }))
+            if (handout is { To: not null, Told: not null, Mission: null } || (_issueChats is not null && handout is { To: not null, Called.Count: 0 }))
             {
                 await FollowStartedAsync(handout, back);
             }
 
-            if (handout.Receiver is { } receiver)
-            {
-                _issueChats?.Told(receiver.Id, handout.IsIssueJob, receiver.Voice);
-            }
-
+            TellIssueChats(handout.Called, handout.IsIssueJob, asked: true);
             if (handout.Mission is { } mission)
             {
                 SayFollowed(mission, handout.Question);
@@ -2530,7 +2526,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Follows a chat Raven has just started. The Yard shows it once the app has heard of its first prompt, which the message is: a moment after the
     /// call has come back, more often than not, so it is looked for until then. It was at rest, whatever it is by now, and its turn may be over already
-    /// as it is found: what the ledger has of it is offered. One whose task is not followed up on is only found (<see cref="Handout.Receiver"/>, #507).
+    /// as it is found: what the ledger has of it is offered. One whose task is not followed up on is only found (<see cref="Handout.Called"/>, #507).
     /// </summary>
     /// <param name="back">When the call came back: from then on the chat has the task.</param>
     private async Task FollowStartedAsync(Handout handout, DateTimeOffset back)
@@ -2564,12 +2560,28 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The chat the message goes to, as the Yard shows it now, which is kept with the handout; null for none.</summary>
-    private async Task<YardChat?> ChatToldAsync(Handout handout) => handout.Receiver = await ChatCalledAsync(handout.To);
+    /// <summary>The chat the message goes to, as the Yard shows it now: the first of that name, and null for none. All of the name are kept with the handout.</summary>
+    private async Task<YardChat?> ChatToldAsync(Handout handout) => (handout.Called = await ChatsCalledAsync(handout.To)).FirstOrDefault();
 
-    /// <summary>The chat with this send name, as the Yard shows it now; null for none.</summary>
-    private async Task<YardChat?> ChatCalledAsync(string? sendName) =>
-        _yard is null || sendName is null ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == sendName);
+    /// <summary>
+    /// The chats with this send name, as the Yard shows them now. Two can have the same, as when Claude Code titles two chats alike: it then has the message sent
+    /// again with a ref added, by which it knows them apart, and the app does not.
+    /// </summary>
+    private async Task<IReadOnlyList<YardChat>> ChatsCalledAsync(string? sendName) =>
+        _yard is null || sendName is null ? [] : [.. (await _yard.ChatsAsync(CancellationToken.None)).Where(c => c.SendName == sendName)];
+
+    /// <summary>
+    /// Raven has told a chat of this name something: a job for a GitHub issue, by which it is kept for them, or anything else, by which it is not (#507). Of several
+    /// it is not known which one: a job keeps none of them, as the next could land in work of another's, and anything else takes the mark from each.
+    /// </summary>
+    /// <param name="asked">The user's words led to it; without them no chat is marked (<see cref="ToldUnaskedAsync"/>).</param>
+    private void TellIssueChats(IReadOnlyList<YardChat> called, bool issueJob, bool asked)
+    {
+        foreach (var chat in called)
+        {
+            _issueChats?.Told(chat.Id, issueJob, startedByRaven: asked && chat.Voice && called.Count == 1);
+        }
+    }
 
     /// <summary>What the chat was told is followed up on, for the user's question or as the next step of the mission whose report the turn answers.</summary>
     /// <param name="at">When the chat was told; now for null.</param>
@@ -6487,9 +6499,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         try
         {
-            if (_issueChats is not null && await ChatCalledAsync(SentTo(call.Input)) is { } chat)
+            if (_issueChats is not null)
             {
-                _issueChats.Told(chat.Id, IssueChats.IsJob(SentText(call.Input, "message")), startedByRaven: false);
+                TellIssueChats(await ChatsCalledAsync(SentTo(call.Input)), IssueChats.IsJob(SentText(call.Input, "message")), asked: false);
             }
         }
         catch (Exception ex)
