@@ -101,7 +101,7 @@ token has expired. How to get one: "Token" in the
 - `LittleGod.Llm.ClaudeCli` and the `LittleGod.Speech.*` packages come from GitHub Packages (`nuget.config`), pinned to an exact version.
 - `<Version>` in `Directory.Build.props` is bumped by `scripts/build.ps1` only; don't edit it by hand.
 - `docs/review/decisions.md` lists settled "by design" rulings; read it before calling something a bug.
-- Building a test project rebuilds `CodeSwitchX.exe` from the checked-out branch. Three `HotkeyServiceTests` fail
-  while another CodeSwitchX (e.g. the stable build) runs and holds the global hotkeys; that is not a regression.
+- Building a test project rebuilds `CodeSwitchX.exe` from the checked-out branch. Three `HotkeyServiceTests` are skipped
+  while another CodeSwitchX (e.g. the stable build) runs and holds the global hotkeys.
 - Git stores LF; working copies may be CRLF. Never mix line endings inside one file.
 - The repo is public: no private repo names, issue titles or tokens in code, tests or commits.
