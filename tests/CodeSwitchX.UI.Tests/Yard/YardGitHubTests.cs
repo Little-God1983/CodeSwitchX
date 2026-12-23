@@ -311,22 +311,17 @@ public partial class YardGitHubTests : IDisposable
     /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads
     /// themselves and not by a while without one, which a busy machine can make as long as it likes (#500).
     /// </summary>
-    private Task Quiet(YardViewModel yard) => Eventually(() => IsAtRest(yard));
+    private Task Quiet(YardViewModel yard) => Patience.Shared.UntilAsync(() => IsAtRestAsync(yard));
 
     /// <summary>
     /// Whether the Yard reads neither git nor GitHub for its tiles, nor is about to. Looked at in a post, so no other post runs meanwhile. The reads go on
     /// beside the look, on threads of their own, and one can end just then; but what follows from it, a next read too, it has posted by then, and that
     /// post waits behind the look. So first whether a read runs, and only then whether a post waits.
     /// </summary>
-    private bool IsAtRest(YardViewModel yard)
-    {
-        var rests = false;
-        _ui.Post(() => rests = yard.CurrentGitRefresh.IsCompleted
-            && yard.Tiles.All(t => t.MenuGitRead is not { IsCompleted: false } && !t.GitReadAgain)
-            && !yard.IsReadingGitHub && _gh.Running == 0
-            && !_ui.HasWaiting);
-        return rests;
-    }
+    private Task<bool> IsAtRestAsync(YardViewModel yard) => _ui.InvokeAsync(() => yard.CurrentGitRefresh.IsCompleted
+        && yard.Tiles.All(t => t.MenuGitRead is not { IsCompleted: false } && !t.GitReadAgain)
+        && !yard.IsReadingGitHub && _gh.Running == 0
+        && !_ui.HasWaiting, Patience.Long);
 
     [Fact]
     public async Task A_line_gets_pills_only_for_counts_above_zero()
