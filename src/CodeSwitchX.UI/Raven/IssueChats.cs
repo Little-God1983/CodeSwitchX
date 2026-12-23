@@ -13,7 +13,8 @@ namespace CodeSwitchX.UI.Raven;
 /// </summary>
 /// <remarks>
 /// One message that is no such job takes the mark away, and for good: by "have it fix that" the chat that read an issue is one with work in it, and the next job
-/// would land in the middle of that. What it costs: the issue after it starts a new chat, also when it was only a word on the one before.
+/// would land in the middle of that. What it costs: the issue after it starts a new chat, also when it was only a word on the one before. What it does not see:
+/// only Raven's own messages are told here, and not what the user types into the chat in VS Code.
 /// </remarks>
 public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logger)
 {
