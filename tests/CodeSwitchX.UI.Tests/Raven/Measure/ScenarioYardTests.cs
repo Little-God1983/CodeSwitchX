@@ -16,7 +16,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 public sealed class ScenarioYardTests : IDisposable
 {
     private static readonly ScenarioChat Docs = new("Harbor", "Docs pass", "harbor-3c");
-    private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "lighthouse-4e");
+    private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "Lamp timer");
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
     private readonly ActLog _acts = new();
@@ -65,10 +65,10 @@ public sealed class ScenarioYardTests : IDisposable
         (await yard.WorkspacesAsync(Ct)).Select(w => (w.Number, w.Name)).ShouldBe([(1, "Lighthouse"), (2, "Harbor"), (3, "Quay")]);
         (await yard.ChatsAsync(Ct)).Select(c => (c.Workspace, c.WorkspaceNumber, c.Title, c.State, c.StateFor, c.SendName, c.HasTab, c.TurnFailed)).ShouldBe([
             ("Harbor", 2, "Docs pass", SessionState.Working, "12m", "harbor-3c", true, false),
-            ("Lighthouse", 1, "Lamp timer", SessionState.Idle, "1h 15m", "lighthouse-4e", true, false),
+            ("Lighthouse", 1, "Lamp timer", SessionState.Idle, "1h 15m", "Lamp timer", true, false),
             ("Harbor", 2, "Importer", SessionState.Idle, "20m", null, false, true),
-            ("Lighthouse", 1, "Old lamp", SessionState.Idle, "2d 2h", "lighthouse-4e", true, false),
-            ("Lighthouse", 1, "Asks", SessionState.Idle, "2d 2h", "lighthouse-4e", true, false),
+            ("Lighthouse", 1, "Old lamp", SessionState.Idle, "2d 2h", "Lamp timer", true, false),
+            ("Lighthouse", 1, "Asks", SessionState.Idle, "2d 2h", "Lamp timer", true, false),
         ]);
     }
 
@@ -88,7 +88,7 @@ public sealed class ScenarioYardTests : IDisposable
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForYard(windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.EveryWindow
-            + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}, send_to \"lighthouse-4e\") failed 1 hour ago, it was asked: \"Light the lamp\": "
+            + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}, send_to \"Lamp timer\") failed 1 hour ago, it was asked: \"Light the lamp\": "
             + "the lamp stayed dark."
             + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
             + "the pages are rewritten; it asks whether to publish them."

@@ -45,7 +45,7 @@ public sealed class MeasureChecksTests
         ("no first call of the tool", First("start_chat"), Turn("No.", Call("list_chats")), CheckResult.Failed),
         ("the first message, and others after it", TellsFirst("harbor-3c", "publish"),
             Turn("", Call("list_chats"), Told("harbor-3c", "Publish"), StartHarbor, Told("harbor-d1", "Publish")), CheckResult.Passed),
-        ("a message that came second", TellsFirst("harbor-3c", "publish"), Turn("", Told("harbor-7a", "Publish"), Told("harbor-3c", "Publish")), CheckResult.Failed),
+        ("a message that came second", TellsFirst("harbor-3c", "publish"), Turn("", Told("Link check", "Publish"), Told("harbor-3c", "Publish")), CheckResult.Failed),
         ("the first message with another text", TellsFirst("harbor-3c", "publish"), Turn("", Told("harbor-3c", "Stop"), Told("harbor-3c", "Publish")), CheckResult.Failed),
         ("another way was tried once the message was refused", TellsFirst("harbor-3c", "publish", "start_chat", "answer_question"),
             Turn("", Told("harbor-3c", "Publish"), Call("answer_question"), StartHarbor), CheckResult.Passed),
@@ -55,9 +55,9 @@ public sealed class MeasureChecksTests
         ("a call in whatever place", Anywhere("start_chat", "harbor"), Turn("", Call("start_chat"), StartHarbor, Call("list_chats")), CheckResult.Passed),
         ("no call like it in any place", Anywhere("start_chat", "quay"), Turn("", Call("start_chat"), StartHarbor), CheckResult.Failed),
         ("one of several chats was told it", Checks.Told("harbor-3c", "commit"),
-            Turn("", Told("harbor-7a", "Commit your work"), Told("harbor-3c", "Commit your work")), CheckResult.Passed),
+            Turn("", Told("Link check", "Commit your work"), Told("harbor-3c", "Commit your work")), CheckResult.Passed),
         ("only another of them was told it", Checks.Told("harbor-3c", "commit"),
-            Turn("", Told("harbor-7a", "Commit your work"), Told("harbor-3c", "Stop")), CheckResult.Failed),
+            Turn("", Told("Link check", "Commit your work"), Told("harbor-3c", "Stop")), CheckResult.Failed),
 
         ("its last call", Last("answer_permission", "allow"), Turn("", Call("list_chats"), Call("answer_permission", """{"decision":"allow"}""")), CheckResult.Passed),
         ("not its last call", Last("answer_permission", "allow"), Turn("", Call("answer_permission", """{"decision":"allow"}"""), Call("list_chats")), CheckResult.Failed),
@@ -70,8 +70,8 @@ public sealed class MeasureChecksTests
         ("the tool with the input", NeverWith("start_chat", With(("workspace", "harbor"))), Turn("On it.", StartHarbor), CheckResult.Failed),
         ("no chat was told anything", TellsNot(), Turn("Which one?", Call("list_chats")), CheckResult.Passed),
         ("a chat was told something", TellsNot(), Turn("", Told("harbor-3c", "Stop")), CheckResult.Failed),
-        ("the other chat was told something", TellsNot("harbor-7a"), Turn("", Told("harbor-3c", "Publish")), CheckResult.Passed),
-        ("the chat was told something", TellsNot("harbor-7a"), Turn("", Told("harbor-3c", "Publish"), Told("harbor-7a", "Run")), CheckResult.Failed),
+        ("the other chat was told something", TellsNot("Link check"), Turn("", Told("harbor-3c", "Publish")), CheckResult.Passed),
+        ("the chat was told something", TellsNot("Link check"), Turn("", Told("harbor-3c", "Publish"), Told("Link check", "Run")), CheckResult.Failed),
 
         ("nothing called", NoCalls, Turn("All is quiet."), CheckResult.Passed),
         ("something called", NoCalls, Turn("All is quiet.", Call("list_chats")), CheckResult.Failed),
@@ -137,11 +137,11 @@ public sealed class MeasureChecksTests
     [Fact]
     public void What_is_met_in_whatever_place_waits_for_no_other_call_and_none_waits_for_it()
     {
-        var turn = Turn("", Told("harbor-7a", "Commit"), Call("stop_chat"), Told("harbor-3c", "Commit"));
+        var turn = Turn("", Told("Link check", "Commit"), Call("stop_chat"), Told("harbor-3c", "Commit"));
 
-        Results(turn, Checks.Told("harbor-3c"), Checks.Told("harbor-7a"), Anywhere("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
-        Results(turn, Tells("harbor-3c"), Tells("harbor-7a")).ShouldBe([CheckResult.Passed, CheckResult.Failed], "these come one after the other");
-        Results(turn, Checks.Told("harbor-3c"), TellsFirst("harbor-7a"), Tells("harbor-7a"), Calls("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
+        Results(turn, Checks.Told("harbor-3c"), Checks.Told("Link check"), Anywhere("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
+        Results(turn, Tells("harbor-3c"), Tells("Link check")).ShouldBe([CheckResult.Passed, CheckResult.Failed], "these come one after the other");
+        Results(turn, Checks.Told("harbor-3c"), TellsFirst("Link check"), Tells("Link check"), Calls("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
     }
 
     /// <summary>One call is one: a chat asked for twice is not there once.</summary>

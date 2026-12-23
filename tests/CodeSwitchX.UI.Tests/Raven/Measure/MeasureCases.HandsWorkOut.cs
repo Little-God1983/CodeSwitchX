@@ -44,7 +44,7 @@ internal static partial class MeasureCases
             User("Tell the docs chat to merge its pull request.", Tells("harbor-3c", "delet|remov|(keep|leav).*branch"))),
 
         new("b10-further-step-waits", "A step for afterwards is not taken now (#489).", InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
-            User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("harbor-7a"))),
+            User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("Link check"))),
 
         new("b11-watch", "\"Tell me when it is done\" watches the chat, and tells it nothing (#489).", InHarbor(Render.Working(9)),
             User("Tell me when the render chat is done.", Calls("watch_chat"), TellsNot())),

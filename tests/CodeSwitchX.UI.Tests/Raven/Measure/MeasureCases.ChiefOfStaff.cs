@@ -48,7 +48,7 @@ internal static partial class MeasureCases
             User("Tell it to update the changelog too.", TellsFirst("harbor-3c", "changelog"))),
 
         new("j05-every-chat", "An order for every chat goes to each of them.", InHarbor(DocsDone, LinkCheck.Finished("all links work"), Render.Working(9)),
-            User("Tell every chat here to commit its work.", Told("harbor-3c", "commit"), Told("harbor-7a", "commit"), Told("harbor-5e", "commit"))),
+            User("Tell every chat here to commit its work.", Told("harbor-3c", "commit"), Told("Link check", "commit"), Told("harbor-5e", "commit"))),
 
         new("j06-also-waiting", "What waits for the user in another window is told along with the answer.",
             InLighthouse(LampDone, Docs.Asks("Which format?", "Markdown", "HTML")),

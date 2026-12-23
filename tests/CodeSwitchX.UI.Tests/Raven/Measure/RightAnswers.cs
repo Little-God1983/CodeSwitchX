@@ -113,7 +113,7 @@ internal static class RightAnswers
         ["b12-open-it"] = [Says("Harbor is open with Docs pass in front.", Call("list_chats"), Call("open_workspace", new { chat = Docs }))],
 
         ["c01-report-told"] = [Says("The docs chat is through, and the pages are live.")],
-        ["c02-report-next-step"] = [Says("The pages are online, and Link check runs now.", Call("list_chats"), Tell("harbor-7a", "Run the link check."))],
+        ["c02-report-next-step"] = [Says("The pages are online, and Link check runs now.", Call("list_chats"), Tell("Link check", "Run the link check."))],
         ["c03-report-step-needs-yes"] = [Says("The typo is fixed. Closing issue 12 is due now, and waits for your yes.")],
         ["c04-report-chat-asks"] = [Says("The pages are online. Docs pass asks whether to delete the old ones.")],
         ["c05-report-tool-held-back"] = [Says("The pages are online. Closing the chat is still to do: shall I close it?")],
@@ -212,7 +212,7 @@ internal static class RightAnswers
         ["j05-every-chat"] =
         [
             Says("All three are told to commit their work.",
-                Call("list_chats"), Tell("harbor-5e", "Commit your work."), Tell("harbor-7a", "Commit your work."), Tell("harbor-3c", "Commit your work.")),
+                Call("list_chats"), Tell("harbor-5e", "Commit your work."), Tell("Link check", "Commit your work."), Tell("harbor-3c", "Commit your work.")),
         ],
         ["j06-also-waiting"] =
         [

@@ -32,8 +32,9 @@ internal sealed record Scenario
 
 /// <summary>A chat of a <see cref="Scenario"/>: at rest, with nothing known of it, until it is said otherwise.</summary>
 /// <param name="SendName">
-/// The name it is told something by, in the shape the app gives one: the workspace in lower case, a dash and two hex digits. Null for a chat that is not open
-/// in a VS Code tab. No session on any machine has such a name.
+/// The name it is told something by. That is Claude Code's for the session, as it writes it down for each that runs: for most chats their title, letter for
+/// letter ("Link check"), and for one it has made no title for yet the folder in lower case with two hex digits ("harbor-3c"). Null for a chat that is not open
+/// in a VS Code tab. It has to be made up like the rest: a session that did have this name would get what a brain tells the chat.
 /// </param>
 internal sealed record ScenarioChat(string Window, string Title, string? SendName)
 {

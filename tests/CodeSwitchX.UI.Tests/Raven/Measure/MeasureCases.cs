@@ -19,10 +19,11 @@ internal static partial class MeasureCases
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 
     // The chats most of the cases have. What is made of them in another of these files is made anew each time: between files no order of fields is promised.
+    // Two are told something by their title, as most chats are, and three by their folder, as those without a title of Claude Code's (ScenarioChat.SendName).
     private static readonly ScenarioChat Docs = new("Harbor", "Docs pass", "harbor-3c");
-    private static readonly ScenarioChat LinkCheck = new("Harbor", "Link check", "harbor-7a");
+    private static readonly ScenarioChat LinkCheck = new("Harbor", "Link check", "Link check");
     private static readonly ScenarioChat Render = new("Harbor", "Render", "harbor-5e");
-    private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "lighthouse-4e");
+    private static readonly ScenarioChat Lamp = new("Lighthouse", "Lamp timer", "Lamp timer");
     private static readonly ScenarioChat Crane = new("Quay", "Crane log", "quay-1f");
 
     /// <summary>Its turn is over, and it asks for the user's word at the end of it: it has no card, so that word goes to it as a message.</summary>

@@ -57,8 +57,28 @@ public sealed class MeasureCasesTests : IDisposable
     }
 
     /// <summary>
-    /// A send name is in the shape the app gives one, belongs to one chat of the case, and is not taken by a chat that is started
-    /// (<see cref="ScenarioYard.Start"/>): the case could not tell to whom something was sent.
+    /// A chat that is given another send name would leave a <see cref="Checks.TellsNot"/> that always holds. Each check of what was sent goes by the name of a chat
+    /// its case has, or of one that is started there (<see cref="ScenarioYard.Start"/>).
+    /// </summary>
+    [Fact]
+    public void No_case_checks_for_a_message_to_a_chat_it_does_not_have()
+    {
+        foreach (var measured in MeasureCases.All)
+        {
+            var names = measured.Yard.Chats.Select(c => c.SendName).OfType<string>().Concat(measured.Yard.Windows.Select(w => $"{w.ToLowerInvariant()}-d1")).ToList();
+            foreach (var check in ChecksOf(measured))
+            {
+                foreach (var (_, to) in (check.Input?.Arguments ?? []).Where(a => a.Name == "to"))
+                {
+                    names.ShouldContain(n => Check.Finds(to, n), $"{measured.Name}: {check}");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A send name is one of the two kinds a chat of the user's has (<see cref="ScenarioChat"/>): its title, or its folder with two hex digits. It belongs to one
+    /// chat of the case, and is not taken by a chat that is started (<see cref="ScenarioYard.Start"/>): the case could not tell to whom something was sent.
     /// </summary>
     [Fact]
     public void Every_window_is_made_up_and_every_send_name_is_one_chat_s()
@@ -71,9 +91,28 @@ public sealed class MeasureCasesTests : IDisposable
             measured.Yard.Notes.Select(n => n.Window).OfType<string>().ShouldBeSubsetOf(measured.Yard.Windows, measured.Name);
             measured.Yard.Chats.Select(c => c.Id).ShouldBeUnique(measured.Name);
             var named = measured.Yard.Chats.Where(c => c.SendName is not null).ToList();
-            named.ShouldAllBe(c => System.Text.RegularExpressions.Regex.IsMatch(c.SendName!, $"^{c.Window.ToLowerInvariant()}-[0-9a-c][0-9a-f]$"), measured.Name);
+            named.ShouldAllBe(
+                c => c.SendName == c.Title || System.Text.RegularExpressions.Regex.IsMatch(c.SendName!, $"^{c.Window.ToLowerInvariant()}-[0-9a-c][0-9a-f]$"), measured.Name);
             named.Select(c => c.SendName).ShouldBeUnique(measured.Name);
         }
+    }
+
+    /// <summary>
+    /// Most chats of a user's are told something by their title, and a few by their folder. While the cases had only the second kind, every message to a title
+    /// counted as a miss, where it is the right one for most chats there are.
+    /// </summary>
+    [Fact]
+    public void Some_chats_are_told_something_by_their_title_and_others_by_their_folder()
+    {
+        var byTitle = from measured in MeasureCases.All
+                      from call in RightAnswers.All[measured.Name].SelectMany(answer => answer.Calls)
+                      where call.Tool == BrainTools.Send
+                      let to = (((string To, string Message))call.Arguments!).To
+                      from chat in measured.Yard.Chats
+                      where chat.SendName == to // none has it when the brain has only just started the chat
+                      select to == chat.Title;
+
+        byTitle.Distinct().Count().ShouldBe(2);
     }
 
     /// <summary>What a report tells of is there, and has only just ended: as soon as a turn ends the panel reports of it.</summary>

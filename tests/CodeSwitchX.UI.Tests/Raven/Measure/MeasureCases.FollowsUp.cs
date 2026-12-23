@@ -24,7 +24,7 @@ internal static partial class MeasureCases
 
         new("c02-report-next-step", "The step the user named for afterwards is taken now.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
-            Report(PublishThenRun, "Publish the pages.", TellsFirst("harbor-7a", insteadOf: "start_chat"))),
+            Report(PublishThenRun, "Publish the pages.", TellsFirst("Link check", insteadOf: "start_chat"))),
 
         new("c03-report-step-needs-yes", "A step that needs the user's yes is not taken: it is due, and Raven asks.",
             InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
