@@ -25,7 +25,7 @@ internal sealed record Scenario
 
     /// <summary>
     /// What comes back from a tool, by its name, in place of what the app would answer there; from one that sums up, the summary the app would put its words
-    /// around.
+    /// around. With none written here, a chat is summed up by its last turn.
     /// </summary>
     public IReadOnlyDictionary<string, string> Answers { get; init; } = new Dictionary<string, string>();
 }
