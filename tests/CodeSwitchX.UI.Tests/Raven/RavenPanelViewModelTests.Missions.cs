@@ -347,6 +347,36 @@ public sealed partial class RavenPanelViewModelTests
             + $"\"{firstHalf}\"; \"Use the new names.\".");
     }
 
+    /// <summary>The user goes to chat 3 in the pause, and what they say there is no rest of what they said in chat 2: its brain is told of no first half, nor is the report.</summary>
+    [WpfFact]
+    public async Task What_is_said_after_a_pause_in_another_chat_is_a_request_of_its_own()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true, openMic: true);
+        var (harbor, quay) = ((FakeBrain)brains.For(Harbor), (FakeBrain)brains.For(Quay));
+        quay.Answer = AnswersEach(Gives("crane", "log the cranes"));
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await ToOpenMicAsync(vm);
+        var said = "Raven, have the pages published, and then have the readers told.";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
+        harbor.Gate = new TaskCompletionSource(); // it has the first half, and thinks
+        await TurnAsync(vm, answered: false);
+        await Until(() => harbor.Sent.Count == 1);
+
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        said = "Have the cranes logged.";
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+        await TurnAsync(vm, answered: false);
+        harbor.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        quay.Asked.ShouldHaveSingleItem().ShouldNotContain("After a pause");
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(quay).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"Have the cranes logged.\".");
+    }
+
     /// <summary>A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request.</summary>
     [WpfFact]
     public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with()
@@ -2783,6 +2813,25 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"yes\".");
+    }
+
+    /// <summary>Its first words were a question, and it looked something up and answered it itself: the last it said asks nothing, and "chat three" is for the app.</summary>
+    [WpfFact]
+    public async Task Words_after_a_report_of_another_chat_s_brain_that_ended_on_no_question_are_no_answer()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _brain.Answer = Answers(Gives("docs", "publish the pages"),
+            [new BrainText("Are the docs online?"), new BrainToolCall("t", "list_chats", "{}"), new BrainToolResult("t", false), new BrainText("Yes, they are published.")]);
+        await AsksInAsync(vm, 0, "have the docs published");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        Type(vm, "chat three");
+        await WithinAsync(vm.PendingAnswers);
+
+        await SettleAsync();
+        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
+        brains.Windows.Values.ShouldAllBe(b => b.Asked.Count == 0);
     }
 
     /// <summary>

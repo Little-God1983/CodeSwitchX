@@ -100,6 +100,21 @@ public sealed class ClaudeCliBrainTests : IDisposable
         events.OfType<BrainToolResult>().ShouldHaveSingleItem().ShouldBe(new BrainToolResult("t1", failed));
     }
 
+    /// <summary>A tool of the app's that comes back while a message is on its way is not read as one, whatever it answers.</summary>
+    [Fact]
+    public async Task What_an_app_s_tool_answers_beside_a_message_is_not_read_as_a_refusal()
+    {
+        var brain = Brain();
+        Answer(new FunctionCallContent("t1", "SendMessage", new Dictionary<string, object?> { ["to"] = "harbor-3c" }) { InformationalOnly = true },
+            new FunctionCallContent("t2", "mcp__codeswitchx__list_chats", new Dictionary<string, object?>()) { InformationalOnly = true },
+            new FunctionResultContent("t2", """{"success":false}"""), new FunctionResultContent("t1", """{"success":true,"message":"Message queued."}"""),
+            new ClaudeCliAnswerEndedContent());
+
+        var events = await AskAsync(brain);
+
+        events.OfType<BrainToolResult>().ShouldBe([new BrainToolResult("t2", Failed: false), new BrainToolResult("t1", Failed: false)]);
+    }
+
     /// <summary>Each call's result is read for itself: of two messages, the one that went out is not failed by the one that did not.</summary>
     [Fact]
     public async Task Of_two_messages_only_the_one_that_did_not_go_out_is_told_as_failed()
