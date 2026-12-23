@@ -908,7 +908,9 @@ public sealed class BriefingTests
     /// time. But nothing goes on in it. It is named in a line of its own, for what it is there for and not for what it did, and its window is a quiet one: told among
     /// the others, one that had finished three days ago read as news.
     /// </summary>
-    /// <param name="used">How many minutes ago it was last used; null when no use is known, as of one whose tab is all the app knows after a restart.</param>
+    /// <param name="used">
+    /// How many minutes ago it was last used, so the Yard has it as stale; null when no use is known, as of one whose tab is all the app knows after a restart.
+    /// </param>
     /// <param name="ended">How many minutes ago the turn ended that the ledger has; null for none.</param>
     [Theory]
     [InlineData(4321, 4320)]
@@ -920,7 +922,7 @@ public sealed class BriefingTests
     {
         void Old(Briefing.Window window, string id, string title, string sendTo, bool forIssues)
         {
-            Chat(window, id, title, since: 5000, used: used, sendTo: sendTo, forIssues: forIssues);
+            Chat(window, id, title, used is null ? SessionState.Idle : SessionState.Stale, since: 5000, used: used, sendTo: sendTo, forIssues: forIssues);
             if (ended is { } ago)
             {
                 Entry(window, id, ago, "it is done", asked: "Run it");

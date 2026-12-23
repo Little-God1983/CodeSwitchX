@@ -174,9 +174,10 @@ All nine tasks, in their order. What differs from the decisions, and what they h
   cases: `b03` failed a brain that calls `remember` already, and `e09` has two chats that fit a stop. The sentence on the defaults stands behind "then say in a
   few words what you keep": right behind the list, the "it" of "Call remember at once with it" would have meant the defaults.
 - **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 163 and 157 characters to 16,898 and 15,189, with the reason beside it.
-- **D3, and two cases more.** `f12-issue-goes-to-the-one-at-rest` came with the review. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no chat, so the marked
-  chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another in all ten runs. In `f10`, that the other chat "is
-  not told" is checked by the first message going to the chat that was started: what a brain tries once that is refused is judged nowhere.
+- **D3, and two cases more.** `f12-issue-goes-to-the-one-at-rest` came with the review. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has
+  looked at yet runs no chat, so the marked chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another each time.
+  In `f10`, that the other chat "is not told" is checked by the first message going to the chat that was started: what a brain tries once that is refused is judged
+  nowhere.
 - **One example is back in the prompt**, as D3 foresaw: `a search ("is there an issue about the sidebar?")`. Without it a brain looked at the titles of the open
   issues and asked back whether a chat should search, in one run of five. With it, it went for the search in all five, with no look at the open ones first. The
   example is on another subject than the case, which would otherwise ask the prompt's own words, and so is the example of the job itself since the review: the case
@@ -185,8 +186,8 @@ All nine tasks, in their order. What differs from the decisions, and what they h
   oldest open card, and `d07` had one open; "go to chat 2" switches the chat, in `h06`; no brain is asked. There is one path on which a brain hears both: Raven's
   last answer in the chat the user is in, or what it said to a report there, ended in a question (`_brainAsked`), which the words may answer. "Next question" has a
   second one, with no card open where a chat asked something at the end of its turn (#499): that is `d08` to `d10`. So both cases have a turn in front in which
-  Raven asks whether to close a chat, which has to end on that question, and check too that the words are taken for no yes. `MeasureCasesTests` holds for every case that words the app takes itself
-  are said only where a brain hears them, and a test of the panel holds both sides of it for these two.
+  Raven asks whether to close a chat, which has to end on that question, and check too that the words are taken for no yes. `MeasureCasesTests` holds for every case
+  that words the app takes itself are said only where a brain hears them, and a test of the panel holds both sides of it for these two.
 - **D5, as written.** `CaseFolder.RemoveLeft` tries each folder once: something that still holds one after six hours will not let go of it in a moment. What it
   could not delete is named in the line behind the first, which says how many turns are about to run.
 - **D6, as written.** Each limit was moved by one and the briefing's by a hundred, and the Unicode step taken out: each change fails a test. A no-break space is
@@ -205,10 +206,39 @@ On `claude-sonnet-5-6` at its own effort, as the app starts its brains.
 | Every case twice (`20261223-190651-507-after`) | `1bbfea3` | 16,855 / 15,146 | 95 of 96 | 191 of 192 |
 | With the example, B, E and F three times (`20261223-191341-507-bef2`) | `d370db0` | 16,896 / 15,187 | 34 of 34 | 102 of 102 |
 | With the example, every case twice (`20261223-191741-507-after2`) | `d370db0` | 16,896 / 15,187 | 96 of 96 | 192 of 192 |
+| After the review, A, E, F, `d07`, `h06` and `j15` three times (`20261223-211457-507-r1`) | `24e10f0` | 16,898 / 15,189 | 37 of 37 | 111 of 111 |
+| After the review, every case twice (`20261223-211810-507-r1-after`) | `4024dfa` | 16,898 / 15,189 | 98 of 98 | 196 of 196 |
 
 The one miss is `f07`, above. No case that passed on main failed in any of these runs. Over the 91 cases both have, a turn took 1.27 tool calls and 3.6 seconds on
-main and takes the same now.
+main, and takes 1.29 and 3.7 now. The rows before the review are of cases some of which asked less (F5, below).
 
-What the mark does, over the four runs of this branch: the job went to the marked chat in all 20 plays of `f02` and `f09`, and in 19 of them that was the first call,
-with no look at `list_chats` before it. Its title names an issue too ("Check GitHub issue 7"), so these two do not say by which of the two a brain went. `f10` does:
-there a chat is titled "Run gh issue view 7 here and …" and has no mark, and in all ten plays it was left alone and another started.
+What the mark does, over the two runs after the review, in which nothing but the mark says that a chat is there for issues: the job went to the marked chat at rest in
+all 15 plays of `f02`, `f09` and `f12`, and that was the first call each time, with no look at `list_chats` before it. In all five plays of `f10` the chat that only
+looks like one for issues was left alone and another started. Where no chat is marked that can be told anything, a brain looks at `list_chats` before it starts one, in
+19 of the 20 plays of `f01`, `f07`, `f10` and `f11`: the prompt has it look when the briefing shows none. In a window's chat that is of use for another workspace, as the
+briefing names the window's own.
+
+## Review round 1 (2026-12-23)
+
+One important finding and six small ones, each decided by the session that wrote the plan. All seven are built.
+
+- **F1. The mark means that a chat is there for issues and nothing else.** One job had marked a chat for good. After "what is issue 12 about?" and "have it fix that", the
+  next issue's job would have landed in the middle of that work, and so it would in a chat started for work that was once told to comment on an issue. `IssueChats.Told`
+  is now told of every message of Raven's that went out, also of one that is not followed up on and of one in a turn nobody asked for (`ShowUnasked`). Anything but a job
+  for an issue takes the mark away, which is saved, and has the chat known for the rest of the run as one with work in it, which no job marks. What it costs: the issue
+  after such a message starts a new chat, also when the message was only a word on the one before. What it does not see: what the user types into the chat in VS Code.
+- **F2. A window can have several such chats**, as a brain starts one more while the first reads. The prompt takes "a chat", if one is "at rest": `list_chats` does not call
+  a chat "idle" that has been left alone for hours. New case `f12`; `list_chats` speaks of "a chat" too.
+- **F3. An old chat for issues is no news.** The exemption from `Recent` is gone, and `Briefing.cs` leaves an old chat out as on main. The marked chats that are at rest, have
+  a send name the briefing can tell and are named nowhere above are in one line at the end: `Kept for GitHub issues, at rest: "Title" (id 1a2b3c4d, send_to "name") in
+  Harbor.` It counts for `MostForYard`, and is never what is cut. "Named above" is meant to the letter: a chat that is only counted, behind five others or in a window
+  there is no room for, is in the line. New case `a13`.
+- **F4. The tool `stop_chat`** says what the prompt says: "without asking whether to; only when two chats fit, ask which first".
+- **F5. The cases ask what they are for.** With one message to send, a case goes by the first of the turn: `Checks.Tells`, which took one in any place, is gone, and every case
+  that had it or `Told` for a single message has `TellsFirst`. `j05` and `j14`, with an order for several chats, go by the message to each. A job for an issue is checked by
+  how it begins in every case, the comment in `f08` by its words too, and `f07` asks for the tray icon, as the prompt's own example searches for the hotkey. The titles
+  of the marked chats say nothing of issues ("Search box for the pages"). Before "next question" (`d07`) and "go to chat 2" (`h06`) Raven's answer has to end on a
+  question mark, which is what the panel goes by.
+- **F6. The rulings on the measuring are true as they stand.** The script's help names the session without a name. The row on what a case goes by is worded as it is after F5.
+  "The push is done." fails `j15`; none of the 28 answers earlier runs have to that case does.
+- **F7. The marks are loaded in `ShellViewModel.InitializeAsync`**, and a test of the shell fails without it.
