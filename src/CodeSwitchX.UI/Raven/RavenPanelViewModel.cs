@@ -6474,16 +6474,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// A chat was told something in a turn nobody asked for. Nothing is followed up on there, but the message says what the chat is for, as any other does
-    /// (<see cref="HandedOutAsync"/>, #507). It is on the Yard already: in such a turn Raven can start none. Never faults. UI thread.
+    /// A chat was told something in a turn nobody asked for. Nothing is followed up on there, but one that was kept for GitHub issues has work in it by it, as by any
+    /// other message (<see cref="HandedOutAsync"/>, #507). It is on the Yard already: in such a turn Raven can start none. Never faults. UI thread.
     /// </summary>
+    /// <remarks>
+    /// It takes a mark away and never gives one: no word of the user's led to the message, which the prompt forbids, and the one chat a job could mark here is one that
+    /// Raven started and has told nothing, so the user has most likely typed work of their own into it. That Claude Code refused to send the message is not known: to
+    /// it that is no error, and all such a turn says of a call is whether it was one. So a message that never went out takes the mark away too, and the next issue
+    /// starts a chat.
+    /// </remarks>
     private async Task ToldUnaskedAsync(BrainToolCall call)
     {
         try
         {
             if (_issueChats is not null && await ChatCalledAsync(SentTo(call.Input)) is { } chat)
             {
-                _issueChats.Told(chat.Id, IssueChats.IsJob(SentText(call.Input, "message")), chat.Voice);
+                _issueChats.Told(chat.Id, IssueChats.IsJob(SentText(call.Input, "message")), startedByRaven: false);
             }
         }
         catch (Exception ex)

@@ -253,11 +253,15 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>
     /// A chat has written to Raven, whose brain answers it in a turn nobody asked for (#181): "yes, fix it" puts work into the chat that read the issue there too.
     /// </summary>
+    /// <param name="failed">
+    /// The call was an error, and nothing went out. That Claude Code refused a message is none to it, and in such a turn the brain does not say so either: as of one that
+    /// went out it has false here, and the mark goes.
+    /// </param>
     [WpfTheory]
     [InlineData("Yes, fix it.", false, false)]
     [InlineData("Yes, fix it.", true, true)]
     [InlineData("Run gh issue comment 12 here.", false, true)]
-    public async Task What_a_chat_is_told_in_a_turn_nobody_asked_for_counts_too(string message, bool refused, bool kept)
+    public async Task What_a_chat_is_told_in_a_turn_nobody_asked_for_takes_its_mark_away_too(string message, bool failed, bool kept)
     {
         _yard.Show("docs", "Harbor", "Docs pass", "docs-1a");
         _yard.StartedByRaven("docs");
@@ -265,11 +269,34 @@ public sealed partial class RavenPanelViewModelTests
         await FollowsNothingVmAsync(unasked);
         _issueChats.Told("docs", issueJob: true, startedByRaven: true);
 
-        var call = new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message }));
-        unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, refused)], null));
-        await SettleAsync();
+        await TellsUnaskedAsync(unasked, message, failed);
 
         KeptForIssues().ShouldBe(kept ? ["docs"] : []);
+    }
+
+    /// <summary>
+    /// No word of the user's led to such a job. The chat is one Raven started and has told nothing, so whatever goes on in it the user has typed: marked, it would get
+    /// the next issue in the middle of that.
+    /// </summary>
+    [WpfFact]
+    public async Task A_job_told_in_a_turn_nobody_asked_for_keeps_no_chat_for_issues()
+    {
+        _yard.Show("docs", "Harbor", "Docs pass", "docs-1a");
+        _yard.StartedByRaven("docs");
+        var unasked = new UnaskedTurns();
+        await FollowsNothingVmAsync(unasked);
+
+        await TellsUnaskedAsync(unasked, IssueJob);
+
+        KeptForIssues().ShouldBeEmpty();
+    }
+
+    /// <summary>Chat 0's brain tells the docs chat this in a turn of its own.</summary>
+    private static async Task TellsUnaskedAsync(UnaskedTurns unasked, string message, bool failed = false)
+    {
+        var call = new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message }));
+        unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, failed)], null));
+        await SettleAsync();
     }
 
     /// <summary>A panel with no ledger and one brain for every chat: it follows nothing up.</summary>
