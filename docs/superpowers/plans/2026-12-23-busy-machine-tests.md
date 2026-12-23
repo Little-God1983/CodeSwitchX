@@ -119,8 +119,8 @@ Built on 2026-12-23. What differs from the plan, or was found on the way:
   GitHub put newer ones on it, and then the older ones went on top, for good, as the time of a test stands still. The class
   has a dispatcher now that runs one post after the other (`OneAtATimeDispatcher`, with tests of its own).
   `The_first_github_round_…`: the fake that holds the posts back went on holding those made after its `Release`; it lets
-  them through now. `Quiet` goes by what the Yard shows and what the fake `gh` has on its way, as decided, and a few tests
-  that went on from the first pill they saw wait for it too.
+  them through now. `Quiet` goes by the reads themselves, as decided (exact since review round 1), and a few tests that
+  went on from the first pill they saw wait for it too.
 - **Two faults the ticket does not name showed in full runs, and are mended:**
   - The first test of a run that reads where the keyboard is (`A_strip_button_that_closes_…`; alone, `The_down_arrow_past_…`).
     A new process's first window becomes the foreground, the other run's window takes that from it, and WPF forgets the
@@ -146,8 +146,8 @@ Built on 2026-12-23. What differs from the plan, or was found on the way:
 - `HostAreaWatcherTests` waits as decided. The pump is in `StaThread`, where `HotkeyServiceTests` uses it too.
 - `BuildScriptTests`: none of its cases failed in 24 loops of the class, four at once beside full runs (five to six minutes
   a loop), nor in any full run here, before or after. Nothing is changed.
-- `CLAUDE.md` still says that the three hotkey tests fail while another CodeSwitchX runs. The line of D4 was written and
-  taken back: that file is not for a subagent to change. The session that merges this puts it in.
+- `CLAUDE.md` has the line of D4 from the session that planned this. The builder had written it and taken it back: that
+  file is not for a subagent to change.
 
 How often they failed before, and after:
 
@@ -172,10 +172,10 @@ change either: `A_run_that_times_out_…` (24 loops of the class), `A_chat_that_
 ### The ten rounds
 
 Ten rounds of two full runs started at the same moment (`dotnet test --solution CodeSwitchX.slnx --no-build`), after the last
-change of code; no test failed in any of the twenty. In every round builds or tests of another builder were seen running
-too, and in the first two loops of single classes ran as well, up to eight programs at once. The user's CodeSwitchX ran,
-so three of the five skipped tests are the hotkey tests; the other two are the measuring of the prompts, which only runs
-when asked, and one that needs the right to make symbolic links.
+change of code before the review; no test failed in any of the twenty. In every round builds or tests of another builder
+were seen running too. In the first two rounds loops of single classes ran as well, up to eight programs at once. The
+user's CodeSwitchX ran, so three of the five skipped tests are the hotkey tests; the other two are the measuring of the
+prompts, which only runs when asked, and one that needs the right to make symbolic links.
 
 | Round | Run in | Took | Total | Passed | Failed | Skipped | Processor, mean |
 |---|---|---|---|---|---|---|---|
