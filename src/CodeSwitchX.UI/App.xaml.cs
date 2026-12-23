@@ -110,7 +110,6 @@ public partial class App : Application
             var shell = _host.Services.GetRequiredService<ShellViewModel>();
             await shell.InitializeAsync(CancellationToken.None);
             await _host.Services.GetRequiredService<GitHubBrowsers>().LoadAsync(CancellationToken.None);
-            await _host.Services.GetRequiredService<IssueChats>().LoadAsync(CancellationToken.None); // before the window shows, and so before a brain is asked anything
             // The installed browsers are read now, off the UI thread, so the first pill click finds the list. List never throws and logs a failure;
             // a failed read keeps nothing, so the first click then reads again.
             var browserCatalog = _host.Services.GetRequiredService<CodeSwitchX.Hosting.Browsers.BrowserCatalog>();
