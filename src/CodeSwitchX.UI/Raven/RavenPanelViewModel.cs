@@ -2470,7 +2470,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         foreach (var waiting in Unsent())
         {
             waiting.Merged = true;
-            takenOfReport.AddRange(waiting.OfReport);
             if (BrainOf(waiting.Chat) != BrainOf(chat))
             {
                 // Its own chat's brain answers it, in its chat, before these words: another chat's brain would act on its
@@ -2487,6 +2486,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 takenEarlier += waiting.Earlier;
                 takenText += waiting.Text + "\n";
                 takenBefore.AddRange(waiting.Before);
+                takenOfReport.AddRange(waiting.OfReport);
                 takenEntries.AddRange(waiting.Entries);
                 openMic |= waiting.OpenMic; // said in Open mic, its answer opens the follow-up as this one's (#219)
                 aloud &= waiting.Aloud; // a half typed: answered in writing while muted, quiet wins
@@ -2496,6 +2496,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 // Asked in another chat: it keeps saying where, or "stop it" there would mean the window the user is in now.
                 takenEarlier += waiting.Earlier + $"[Said in chat {waiting.Chat.Number}, {NameOf(waiting.Chat)}:] " + waiting.Text + "\n";
                 takenBefore.AddRange(waiting.Lines);
+                takenOfReport.AddRange(waiting.OfReport);
                 aloud &= waiting.Aloud;
                 // Its lines stay in the chat they were said in: moved, they would leave that chat with no word why.
             }
