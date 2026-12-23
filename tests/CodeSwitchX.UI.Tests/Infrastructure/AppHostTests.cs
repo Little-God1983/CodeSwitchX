@@ -219,7 +219,7 @@ public class AppHostTests
             time.Advance(ChatLedger.Settle); // and no further: the clock also limits how long the notes may take to be read
 
             (await made.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldNotBeNull().Outcome.ShouldBe("the tests pass");
-            teller.Asked.ShouldHaveSingleItem().ShouldStartWith("[The user's standing wishes: keep the news shorter. Only a wish about how news is told ");
+            teller.Asked.ShouldHaveSingleItem().ShouldStartWith("[The user has told Raven how they want things: (1) keep the news shorter. Take them one by one. ");
         }
         finally
         {

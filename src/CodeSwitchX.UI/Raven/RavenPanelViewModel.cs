@@ -4750,14 +4750,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The user's notes for everything, in front of a question to the chat ledger's teller (#498): "keep the news shorter" is one of them, and the news is
-    /// worded there. Nothing says what a note is about, so all of them go along, and the teller is told which count: those about how news is told, and no
-    /// further than the question allows, by whose form its lines are read (<see cref="SummedParts"/>). "" for no note.
+    /// worded there. Nothing says what a note is about, so all of them go along, and the teller is told which count: those about how things are told, and
+    /// no further than the question allows, by whose form its lines are read (<see cref="SummedParts"/>). "" for no note.
     /// </summary>
+    /// <remarks>
+    /// The words are measured on the real teller, not guessed (2026-12-23, the same two turns each time). Put as "only a wish about how news is told
+    /// changes your lines", a wish to leave something out was followed, and "keep the news shorter" was not: shorter than what? So "shorter" is said to be
+    /// half of what is allowed. A wish among others was passed over, three times of three, until the notes were numbered and to be taken one by one. And
+    /// "tell me the news in German" was followed, with "es fragt", which the app does not read as what a chat asks: the language is said to stay.
+    /// </remarks>
     internal static string StandingWishes(IReadOnlyList<RavenNote> notes) => notes.Count == 0 ? ""
-        // On one line and with no bracket of their own, as in NotesFor: the file can be edited by hand.
-        : $"[The user's standing wishes: {TextCut.OneLine(string.Join("; ", notes.Select(n => n.Text.TrimEnd('.')))).Replace('[', '(').Replace(']', ')')}. "
-            + "Only a wish about how news is told (how long, in which words, what to leave out) changes your lines, and only within what is asked for below: "
-            + "the same number of lines, in the same form, never longer than it allows. Any other wish is not for you.]\n";
+        // On one line and with no square bracket of their own, as in NotesFor: the file can be edited by hand.
+        : "[The user has told Raven how they want things: "
+            + TextCut.OneLine(string.Join("; ", notes.Select((n, i) => $"({i + 1}) {n.Text.TrimEnd('.')}"))).Replace('[', '(').Replace(']', ')')
+            + ". Take them one by one. Each that is about how things are told (how long, in which words, what to leave out) holds for your lines: news "
+            + "wanted shorter has at most half the words allowed, longer than allowed it never is, and the number of lines, their form and their language "
+            + "stay: English, with \"it asks\" or \"it needs\". One that is about anything else is not for you.]\n";
 
     /// <summary>What the teller is given of the lines; one it sums up has a turn (<see cref="NeedsSummary"/>).</summary>
     private static List<(string What, LastTurn Turn)> Turns(IReadOnlyList<ChatNewsLine> lines) => [.. lines.Select(l => (l.What, l.Turn!))];

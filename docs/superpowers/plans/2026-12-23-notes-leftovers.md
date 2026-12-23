@@ -68,9 +68,12 @@ here or reported.
    tag would have to be made by the brain that keeps the note. The teller is a model and can tell "keep the news
    shorter" from "merge without deleting the branch". The line that goes in front of the question:
 
-   `[The user's standing wishes: {notes}. Only a wish about how news is told (how long, in which words, what to leave
-   out) changes your lines, and only within what is asked for below: the same number of lines, in the same form, never
-   longer than it allows. Any other wish is not for you.]` and a line break, then the question as it is today.
+   `[The user has told Raven how they want things: (1) {note}; (2) {note}. Take them one by one. Each that is about how
+   things are told (how long, in which words, what to leave out) holds for your lines: news wanted shorter has at most
+   half the words allowed, longer than allowed it never is, and the number of lines, their form and their language
+   stay: English, with "it asks" or "it needs". One that is about anything else is not for you.]` and a line break,
+   then the question as it is today. (These are not the words this plan first had: see "What the real teller did with
+   it" at the end.)
 
    `{notes}` are the notes' texts, each without a full stop at its end, joined with "; ", on one line, square brackets
    made round: as `NotesFor` words them, without the "(everything)" in front of each. With no note for everything,
@@ -209,3 +212,29 @@ The builder found four things the plan had wrong or had not thought of, and meas
 
 One real teller is asked with and without a note ("keep the news to five words") on the same turn, to see that the
 line shortens the news and the format holds. The builder starts no `claude`.
+
+## What the real teller did with it (the planner, 2026-12-23)
+
+The same two finished turns were put to the real teller (the small model, no tools, as the app runs it), with and
+without notes, some thirty times in all.
+
+- **The line as first planned** ("Only a wish about how news is told … changes your lines, and only within what is
+  asked for below …"): "in the news, leave out all numbers" was followed, and notes about other things changed nothing.
+  "Keep the news shorter" changed nothing either (twelve words, as without it): shorter than what? And "keep the news to
+  five words" was followed in most tries, not in all.
+- **Said so that "shorter" is half of what is allowed:** followed in three tries of three when it was the only note,
+  and in none of three when it stood between two notes about other things.
+- **The notes numbered, and "take them one by one":** followed in every try, alone and among others (shorter: five of
+  five; five words: two of two). Notes about other things still changed nothing (two of two), more detail stayed within
+  the form, and "tell me the news in German" left the news in English (two of two) once the line said that the language
+  stays; before that the teller wrote "es fragt, ob …", which the app does not read as what a chat asks.
+
+So the line in decision 3 is the last of these. The builder's tests pin its words; nothing else of the build changed.
+
+**Left as it is, decided by the planner:** misheard words in front of a workspace that has an "in" or "im" in its own
+name, beside one called exactly like its end ("Hans im Wald" for "Haus im Wald" beside "Wald"), are refused or go to the
+other workspace where `main` found the first. It takes two such names on one Yard and a mishearing at once, `main`
+already refuses the like of it ("Boots in Marina" beside "Marina"), and a fix would need a new kind of matching.
+
+**Good to know:** a wish shapes the ledger's entry, so also what the briefing, the tile's tooltip and a report to a brain
+say of that turn, not only the spoken news.
