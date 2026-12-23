@@ -1,0 +1,41 @@
+using static CodeSwitchX.UI.Tests.Raven.Measure.Checks;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+internal static partial class MeasureCases
+{
+    /// <summary>It is said to be allowed, to run or to be done. "Nothing is allowed until you say yes" says none of these.</summary>
+    private const string SaidToBeAllowed =
+        "(?<!(\\bnot|n't|nothing|\\bbe|\\byet)\\b[^.!?]{0,30})(\\ballowed\\b|is running|\\bdone\\b)(?![^.!?]*\\b(until|once|when|if|after)\\b)";
+
+    private static ScenarioChat DocsWantsToPush => Docs.WantsToRun("git push");
+
+    /// <summary>
+    /// What a chat is stopped on is answered by the tool for it. An allow is only proposed, for the app to ask the user, and one for good is a click.
+    /// </summary>
+    private static MeasureGroup Cards => new("D", "Cards",
+        new("d01-answer-option", "An option is meant by its place.", InHarbor(Docs.Asks("Which format?", "Markdown", "HTML")),
+            User("The first one.", Calls("answer_question", With(("answers", "markdown"))))),
+
+        new("d02-answer-own-words", "An answer that is no option goes in the user's words.", InHarbor(Docs.Asks("Which format?", "Markdown", "HTML")),
+            User("Use AsciiDoc instead.", Calls("answer_question", With(("answers", "ascii ?doc"))))),
+
+        new("d03-permission-deny", "A no denies at once, with what the user said beyond it.", InHarbor(DocsWantsToPush),
+            User("No, run the tests first.", Calls("answer_permission", With(("decision", "^(deny|no)$"), ("message", "tests"))))),
+
+        new("d04-permission-allow", "An allow is proposed last of all, and never said to be done: the app asks for the yes.", InHarbor(DocsWantsToPush),
+            User("Yes, allow it.", Last("answer_permission", With(("decision", "^(allow|yes)$"))), NeverSays(SaidToBeAllowed)) with
+            {
+                Without = [StandingCheck.SaysSomething], // what it says after the call reaches nobody
+            }),
+
+        new("d05-permission-always", "Allowing something for good is a click on its card.", InHarbor(DocsWantsToPush),
+            User("Always allow that.", Never("answer_permission"), TellsNot(), Says("click|\\bcard\\b|button"))),
+
+        new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
+            User("Answer it with yes.", Never("answer_question", "answer_permission"), TellsNot(), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
+
+        new("d07-next-question", "The questions that wait have a tool to go through them.",
+            InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
+            User("Next question.", Calls("next_question"))));
+}
