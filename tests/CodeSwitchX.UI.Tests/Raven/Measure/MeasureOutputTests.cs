@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Yard;
@@ -313,6 +314,17 @@ public sealed class MeasureOutputTests : IDisposable
         var (name, fact) = tests.ShouldHaveSingleItem();
         name.ShouldBe(nameof(RavenMeasureRun.Measure));
         fact!.Explicit.ShouldBeTrue();
+    }
+
+    /// <summary>One it does not set would be what the run before had, or nothing; and one the run does not read would be a parameter that does nothing.</summary>
+    [Fact]
+    public void The_script_hands_every_parameter_on_and_starts_the_run()
+    {
+        var script = File.ReadAllText(Path.Combine(RavenMeasureRun.RepositoryRoot(), "scripts", "measure-raven.ps1"));
+
+        Regex.Matches(script, @"^\$env:(\w+) = ", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ShouldBe(MeasureOptions.Variables);
+        script.ShouldContain($"--explicit only --filter-class '*{nameof(RavenMeasureRun)}' --show-live-output on");
+        script.ShouldAllBe(c => char.IsAscii(c), "Windows PowerShell reads it as the PC's code page");
     }
 
     /// <summary>Made, and not asked anything: that alone starts no process.</summary>

@@ -78,7 +78,7 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine);
 
     /// <summary>Above the test's output, or above this file when the output is elsewhere.</summary>
-    private static string RepositoryRoot([CallerFilePath] string thisFile = "")
+    internal static string RepositoryRoot([CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(thisFile)! })
         {
