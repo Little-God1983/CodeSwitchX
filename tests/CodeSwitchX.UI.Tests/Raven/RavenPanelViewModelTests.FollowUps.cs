@@ -108,10 +108,9 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "what are you waiting for?");
         _yard.Now("docs", SessionState.Waiting, needsYou: true);
         await AsksInAsync(vm, 2, "and now?");
-        _yard.Gate = new TaskCompletionSource();
+        _yard.Gate = new TaskCompletionSource(); // never answers
         Type(vm, "and now?");
-        await SettleAsync();
-        _time.Advance(TimeSpan.FromSeconds(3)); // it is waited for no longer
+        await PassUntil(() => harbor.Asked.Count == 4);
         await WithinAsync(vm.PendingAnswers);
 
         FollowUpsIn(harbor.Asked[1]).ShouldStartWith(MissionsTests.FollowUps + "\n\"Pages online\" in Harbor (id docs): ");

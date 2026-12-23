@@ -269,23 +269,29 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// The time comes that the panel looks at what it followed before the restart, and it is done with that: the ledger has caught up with these chats, and was asked for nothing else.
+    /// The time comes that the panel looks at what it followed before the restart, and it is done with that: the ledger has caught up with the one chat, and was asked for nothing else.
     /// </summary>
     /// <param name="again">It has looked before: a minute goes by, and not the first twenty seconds.</param>
-    private async Task LooksAsync(RavenPanelViewModel vm, ChatLedger ledger, bool again = false, params string[] with)
+    /// <param name="with">The chat it catches up with; null for none.</param>
+    private async Task LooksAsync(RavenPanelViewModel vm, ChatLedger ledger, bool again = false, string? with = null)
     {
+        var (asked, rests) = (_ledgerTeller.Asked.Count, _ledgerTeller.Rests);
         _time.Advance(again ? RavenPanelViewModel.RestoreLook : RavenPanelViewModel.RestoreSettle);
         await SettleAsync();
-        if (with.Length > 0)
+        if (with is not null)
         {
-            await Until(() => ledger.InTheMaking.Count == with.Length);
-            _time.Advance(ChatLedger.Settle);
+            await Until(() => ledger.InTheMaking.Any(e => e.SessionId == with));
+            await PassUntil(() => _ledgerTeller.Asked.Count > asked); // the ledger says that it makes the entry a moment before its wait for others begins
+            await Until(() => _ledgerTeller.Rests > rests); // as for EndsNowAsync
         }
 
         await WithinAsync(vm.PendingLook);
         await SettleAsync();
         ledger.InTheMaking.ShouldBeEmpty();
-        with.ShouldAllBe(id => ledger.Of(id) != null);
+        if (with is not null)
+        {
+            ledger.Of(with).ShouldNotBeNull();
+        }
     }
 
     /// <summary>What the brain of Harbor's chat is asked with now.</summary>

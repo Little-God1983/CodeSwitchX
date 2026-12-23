@@ -119,6 +119,21 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
     }
 
+    /// <summary>
+    /// Time goes by in small steps until it is so. For a wait that begins on a pool thread, or once something has been read on one, as the notes are before the Yard: moved on once,
+    /// the clock had gone past it before it had begun, on a busy machine, and what waited then waited for good (#503).
+    /// </summary>
+    private Task PassUntil(Func<bool> condition) => Until(() =>
+    {
+        if (condition())
+        {
+            return true;
+        }
+
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        return false;
+    });
+
     /// <summary>A device notification, and the settle time after which the panel lists the devices again.</summary>
     private void DevicesChange()
     {
