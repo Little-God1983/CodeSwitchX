@@ -39,6 +39,7 @@ Load it before writing C#/XAML here.
   tools, and prints a score. It uses the plan's limit, 92 turns for every case once, so run it only when asked:
   `.\scripts\measure-raven.ps1 -Runs 2 -Label baseline`; the result is a file in `artifacts/raven-measure`, which a run
   after a change takes as `-Compare`. No other test run starts it.
+  A change to the prompts (`BrainSettings.cs` in Conductor) is measured with it before and after: ask for both runs.
 
 ### Building on a new machine
 
