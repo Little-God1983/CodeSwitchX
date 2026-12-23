@@ -405,6 +405,18 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _subscriptions.Add(_bus.Subscribe<WorkspaceRegistered>(m => _ui.Post(() => AddTile(m.Workspace))));
         _subscriptions.Add(_bus.Subscribe<WorkspaceUnregistered>(m => _ui.Post(() => RemoveTile(m.WorkspaceId))));
         _subscriptions.Add(_bus.Subscribe<HostStateChanged>(m => _ui.Post(() => Apply(m))));
+        // So for the reads of GitHub and of the Comfy registry a round of git leads to: one that ended before this thread listened
+        // for it left the tiles without pills until the next round (#500).
+        if (_gitHub is not null)
+        {
+            _gitHub.Changed += OnGitHubChanged;
+        }
+
+        if (_comfy is not null)
+        {
+            _comfy.Changed += OnComfyChanged;
+        }
+
         if (_ledger is not null)
         {
             _ledger.Changed += OnLedgerChanged; // before a row is made: it takes the entry there is then, and is told of a later one
@@ -433,13 +445,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _gitTimer = _time.CreateTimer(_ => _ = RequestGitRefresh(CancellationToken.None, again: false), null, GitRefreshInterval, GitRefreshInterval);
         if (_gitHub is not null)
         {
-            _gitHub.Changed += OnGitHubChanged;
             _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
 
         if (_comfy is not null)
         {
-            _comfy.Changed += OnComfyChanged;
             _comfyTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshComfyAsync(PacksOf(Tiles.SelectMany(t => t.GitLines)))), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
     }
