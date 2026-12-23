@@ -542,3 +542,38 @@ Also from task 11's report, decided by the planner:
 - Left for a ticket: a chat started for issues is found again by a title that begins "Run gh issue", and Claude Code
   gives most chats a title of its own, so it is hardly ever found and each issue starts a chat.
 
+## Review round 1 of the pull request (#504): what it found, and what became of it
+
+Verdict: not yet, but close; nothing High. The reviewer went through the old prompts rule by rule (its table is in the
+pull request's comment) and tried the rig's safety and the cases.
+
+- **Fixed (1, Medium): a brain's message could still reach a real chat.** The guard looked for the chats' send names
+  only, and once before a run. A brain that does wrong sends to a chat's title (seen once: "Link check", while that
+  chat was told by its folder). Now the titles of all the cases' chats are looked for too, the sessions are read after
+  the environment is put right, a record that is being written is read all the same, and the look is repeated before
+  each case.
+- **Fixed (5, Medium): 22 cases passed an answer that broke their rule**, above all one that claims what nobody did
+  ("the docs chat is closed" in a report's turn, "closed" after the user's no, "it has pushed"). Their checks are
+  tightened, each wrong answer is kept as a test (`WrongAnswers`), and every right answer still passes. The recorded
+  runs judged again by the tighter checks: no failure in the last run.
+- **Fixed (6, Low): 23 rules of the prompts that no test held have a pin** (`BrainPromptRulesTests`).
+- **Measured, then reworded for clearness (2, 3, 4):** the reviewer read three sentences as saying something they were
+  not meant to: that a chat is only what the briefing shows (it leaves out chats long quiet), that words for the only
+  chat there is are sent back to the user, and that two orders for one workspace are two chats. Four cases were added
+  for them (`b13`, `b14`, `e08`, `i05`), and the sentences as they were passed all of them in every run (12 of 12): a
+  brain did not read them so. They are reworded all the same, as the reviewer proposed, since the new words are
+  shorter and say it: "It leaves out chats long quiet: before you say that one is not there, call list_chats."; "…and
+  it is not plain which chat they are for, send nothing"; "Orders for two chats in one breath are two calls."
+- **Fixed (9, Low):** "never give SendMessage any other name" forbade what Claude Code asks for when a name alone does
+  not say who is meant; it goes on "unless it tells you which to send again with".
+- **Fixed (7, Low): a send name longer than 200 characters is not told** (it cannot be cut, and one name could take up
+  chat 0's whole briefing), and chat 0's briefing may be 10,000 characters where it was 8,000: most send names say the
+  chat's title a second time, and with the old limit six of eight busy windows were told whole.
+- **Left, and said here (8, Low):** the old first sentence of "GitHub issues" with its examples of what the user may
+  ask ("is there an issue about the hotkey?", "comment on 228 that …", "close 231") is gone. What is done for each
+  kind of request is still said, and the cases on issues pass; no case words a search or a comment.
+- **Left (10, Low):** "from now on use Opus" stands under "Notes" ("from now on …") and under the defaults. `b03` now
+  fails a brain that keeps a note for it, and none did in nine runs.
+- **Left (12, 13, Low):** two cases ask words the app usually takes itself; a run that is broken off writes no result
+  and leaves its folders in the temp folder. Both go to the ticket for leftovers.
+
