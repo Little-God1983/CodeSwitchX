@@ -317,7 +317,7 @@ public class HotkeyServiceTests
         Action<Action> body)
     {
         var binding = HotkeyService.PushToTalk;
-        return StaThread.RunAsync(() =>
+        return OnHotkeyThreadAsync(() =>
         {
             var window = HiddenWindow();
             var hwnd = new WindowInteropHelper(window).Handle;
@@ -346,7 +346,7 @@ public class HotkeyServiceTests
     {
         var harness = new ShellTestHarness();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
             var first = HiddenWindow();
             var second = HiddenWindow();
@@ -376,6 +376,96 @@ public class HotkeyServiceTests
         window.Show();
         return window;
     }
+
+    /// <summary>
+    /// Runs a body that registers global hotkeys on a thread of its own. The machine has one set of them, so two runs of
+    /// these tests beside each other take turns (#500): one would find its chords taken by the other.
+    /// </summary>
+    private static Task OnHotkeyThreadAsync(Action body) => StaThread.RunAsync(() =>
+    {
+        using var turn = new Mutex(initiallyOwned: false, @"Local\CodeSwitchX.Tests.GlobalHotkeys");
+        try
+        {
+            turn.WaitOne(TimeSpan.FromMinutes(1)).ShouldBeTrue("another run of these tests kept the hotkeys");
+        }
+        catch (AbandonedMutexException)
+        {
+            // That run was ended in the middle of its turn: this one has it now.
+        }
+
+        try
+        {
+            body();
+        }
+        finally
+        {
+            turn.ReleaseMutex();
+        }
+    });
+
+    /// <summary>
+    /// Ends a test that needs these chords itself as skipped while another program has one of them (#500): Windows gives a
+    /// chord to one program at a time, and a CodeSwitchX that runs has them all. To be asked before anything is registered.
+    /// </summary>
+    private static void SkipIfHeld(params string[] chords)
+    {
+        var window = HiddenWindow();
+        try
+        {
+            if (chords.Any(chord => IsHeld(window, chord)))
+            {
+                Assert.Skip("Another program holds the global hotkeys (a running CodeSwitchX does): this test needs them.");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>Whether Windows refuses the chord to this window. There is no other way to ask: one it gives is let go of at once.</summary>
+    private static bool IsHeld(Window window, string chord)
+    {
+        if (!Registers(window, chord))
+        {
+            return true;
+        }
+
+        HotkeyInterop.Unregister(new WindowInteropHelper(window).Handle, ProbeId);
+        return false;
+    }
+
+    private const int ProbeId = 998;
+
+    private static bool Registers(Window window, string chord)
+    {
+        HotkeyChord.TryParse(chord, out var keys).ShouldBeTrue(chord);
+        return HotkeyInterop.Register(new WindowInteropHelper(window).Handle, ProbeId, keys.Modifiers | HotkeyModifiers.NoRepeat, keys.VirtualKey);
+    }
+
+    [Fact]
+    public Task A_chord_another_window_has_is_held_and_one_nobody_has_is_free_and_stays_so() => OnHotkeyThreadAsync(() =>
+    {
+        // Keys no keyboard has, so no program is set to one of them.
+        var chords = Enumerable.Range(13, 12).Select(n => $"Ctrl+Shift+Alt+F{n}").ToList();
+        var first = HiddenWindow();
+        var second = HiddenWindow();
+        try
+        {
+            var taken = chords.First(chord => Registers(first, chord));
+
+            IsHeld(second, taken).ShouldBeTrue("the first window has it");
+
+            var free = chords.First(chord => !IsHeld(second, chord));
+            HotkeyInterop.Unregister(new WindowInteropHelper(first).Handle, ProbeId);
+            Registers(first, free).ShouldBeTrue("asking for it did not take it");
+        }
+        finally
+        {
+            first.Close();
+            second.Close();
+        }
+    });
 
     [Theory]
     [InlineData("Ctrl+Alt+Y")] // no workspace was opened yet, so there is nothing to toggle to
@@ -415,7 +505,7 @@ public class HotkeyServiceTests
     private static Task OnMinimisedShellAsync(ShellTestHarness harness, string label, Action<Window> check)
     {
         var binding = HotkeyService.Bindings.Single(b => b.Label == label);
-        return StaThread.RunAsync(() =>
+        return OnHotkeyThreadAsync(() =>
         {
             var window = new Window
             {
@@ -453,8 +543,9 @@ public class HotkeyServiceTests
         await harness.Shell.Raven.PendingRefresh;
         var keys = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld(keys.Rows[2].Chord, keys.Rows[12].Chord, keys.Rows[5].Chord);
             var window = new Window
             {
                 WindowState = WindowState.Minimized, ShowInTaskbar = false, ShowActivated = false,
@@ -494,8 +585,9 @@ public class HotkeyServiceTests
         var keys = new ChatHotkeys();
         var theirs = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld([.. keys.Rows.Select(r => r.Chord), "Ctrl+Shift+F5", "Ctrl+Shift+Alt+F3"]);
             var first = HiddenWindow();
             var second = HiddenWindow();
             var holder = new HotkeyService(NullLogger<HotkeyService>.Instance, chatHotkeys: theirs);
@@ -534,8 +626,9 @@ public class HotkeyServiceTests
         var harness = new ShellTestHarness();
         var keys = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld("Ctrl+Alt+Y");
             var window = HiddenWindow();
             var other = HiddenWindow();
             var hwnd = new WindowInteropHelper(window).Handle;

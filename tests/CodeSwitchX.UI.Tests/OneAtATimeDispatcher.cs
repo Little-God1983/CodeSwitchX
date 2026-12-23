@@ -3,10 +3,12 @@ using CodeSwitchX.UI.Infrastructure;
 namespace CodeSwitchX.UI.Tests;
 
 /// <summary>
-/// Runs a post on the thread that makes it, as <see cref="ImmediateDispatcher"/> does, but one post at a time and in their order, as the app's UI thread does (#500).
-/// A post made while another thread's runs waits its turn, and its poster goes on without it, as with the app's own dispatcher.
-/// <para>With two posts running at once, the Yard's round of git could work out a tile's lines, be overtaken by GitHub's newer ones, and then put its own on the tile. In
-/// the app the next round is 30 seconds away; in a test, whose time stands still, the old ones stayed for good.</para>
+/// Runs a post on the thread that makes it, as <see cref="ImmediateDispatcher"/> does, but one post at a time and in their order, as the
+/// app's UI thread does (#500). A post made while another thread's runs waits its turn, and its poster goes on without it, as with the app's
+/// own dispatcher.
+/// <para>With two posts running at once, a post of the Yard's round of git could work out a tile's lines, be overtaken by the one with GitHub's
+/// newer pills, and then put its own on the tile. That cannot happen on the UI thread; in a test, whose time stands still and brings no
+/// next round, the old lines stayed for good.</para>
 /// </summary>
 public sealed class OneAtATimeDispatcher : IUiDispatcher
 {

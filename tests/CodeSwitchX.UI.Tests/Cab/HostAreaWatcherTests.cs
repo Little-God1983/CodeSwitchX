@@ -56,8 +56,8 @@ public class HostAreaWatcherTests
     });
 
     /// <summary>
-    /// Minimizes as the title bar's button does: Windows moves the window to its minimized place and says so before WPF's WindowState follows. Back once it has, and what the
-    /// dispatcher held then has run.
+    /// Minimizes as the title bar's button does: Windows moves the window to its minimized place and says so before WPF's
+    /// WindowState follows. Back once it has, and what the dispatcher held then has run.
     /// </summary>
     private static void Minimize(Window window, nint hwnd)
     {

@@ -8,8 +8,8 @@ namespace CodeSwitchX.UI.Tests.Infrastructure;
 public static class StaThread
 {
     /// <summary>
-    /// A body that blocks (a window that cannot be created on a locked desktop, say) fails its test instead of hanging the run. Longer than <see cref="PumpUntil"/> waits
-    /// within it, which then says what never came.
+    /// A body that blocks (a window that cannot be created on a locked desktop, say) fails its test instead of hanging the
+    /// run. Longer than <see cref="PumpUntil"/> waits within it, which then says what never came.
     /// </summary>
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
 
@@ -38,8 +38,8 @@ public static class StaThread
     }
 
     /// <summary>
-    /// Runs the thread's dispatcher (window messages, timers, awaited continuations, layout) until the condition holds, however long a busy machine takes for it (#500).
-    /// One that never holds fails the test after a minute.
+    /// Runs the thread's dispatcher (window messages, timers, awaited continuations, layout) until the condition holds,
+    /// however long a busy machine takes for it (#500). One that never holds fails the test after a minute.
     /// </summary>
     public static void PumpUntil(Func<bool> condition, string otherwise = "the condition never held")
     {

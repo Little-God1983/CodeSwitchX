@@ -156,8 +156,8 @@ public partial class YardGitHubTests : IDisposable
     }
 
     /// <summary>
-    /// The thread that starts the Yard gets no turn, once the first round of git has begun, until <paramref name="read"/> is set: a busy machine can hold it up for longer than the
-    /// reads take that the round leads to (#500).
+    /// The thread that starts the Yard gets no turn, once the first round of git has begun, until <paramref name="read"/> is set: a busy machine can
+    /// hold it up for longer than the reads take that the round leads to (#500).
     /// </summary>
     private void TheYardStartsNoSoonerThan(ManualResetEventSlim read) => _time.Setting = period =>
     {
@@ -168,8 +168,8 @@ public partial class YardGitHubTests : IDisposable
     };
 
     /// <summary>
-    /// Runs the first post and holds the later ones until <see cref="Release"/>, which lets every one after it through as well (#500): the first is the round's read of
-    /// the tiles, the later ones are the tiles' new lines, which the real UI thread runs some time after the background round posts them.
+    /// Runs the first post and holds the later ones until <see cref="Release"/>, which lets every one after it through as well (#500): the first is the
+    /// round's read of the tiles, the later ones are the tiles' new lines, which the real UI thread runs some time after the background round posts them.
     /// </summary>
     private sealed class HoldingDispatcher(IUiDispatcher ui) : IUiDispatcher
     {
@@ -315,9 +315,9 @@ public partial class YardGitHubTests : IDisposable
     }
 
     /// <summary>
-    /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads themselves and not by
-    /// a while without one, which a busy machine can make as long as it likes (#500): a round of git shows the read of GitHub it leads to before it ends, and a read of
-    /// GitHub has asked for the round of git it leads to before its line says that it is over.
+    /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads
+    /// themselves and not by a while without one, which a busy machine can make as long as it likes (#500): a round of git shows the read of GitHub it
+    /// leads to before it ends, and a read of GitHub has asked for the round of git it leads to before its line says that it is over.
     /// </summary>
     private async Task Quiet(YardViewModel yard)
     {

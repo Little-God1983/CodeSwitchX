@@ -12,9 +12,10 @@ public sealed class KeyboardFocusCollection
     private const int WmKillFocus = 0x0008;
 
     /// <summary>
-    /// The window such a test puts <paramref name="root"/> in. No collection keeps other programs from activating a window of theirs, a second test run say, or the
-    /// user at work: Windows then takes the keyboard from this window, and WPF forgets which element had it (#500). So WPF does not hear of a loss to another
-    /// program. A move of the keyboard within the test is WPF's own, and goes on as in the app.
+    /// The window such a test puts <paramref name="root"/> in. No collection keeps another program from activating a window of
+    /// its own, a second test run say, or whatever the user works in: Windows then takes the keyboard from this window, and WPF
+    /// forgets which element had it (#500). So WPF does not hear of a loss to another program. A move of the keyboard within
+    /// the test is WPF's own, and goes on as in the app.
     /// </summary>
     internal static HwndSource NewWindow(Visual root)
     {
