@@ -20,7 +20,8 @@ internal sealed class Missions(TimeProvider time)
 
     /// <summary>
     /// The most of the user's lines a question hands on: its own, and those before it in the same exchange. "Have the docs published and then tell the
-    /// others", and "the docs one" as Raven asked which: repeated alone, the last of them said neither what was wanted nor what comes next.
+    /// others", and "the docs one" as Raven asked which: repeated alone, the last of them said neither what was wanted nor what comes next. Of more the
+    /// first, which is the request, stays with the last ones: with a yes to each of its steps, the fourth yes had pushed the request out.
     /// </summary>
     internal const int MostLines = 4;
 

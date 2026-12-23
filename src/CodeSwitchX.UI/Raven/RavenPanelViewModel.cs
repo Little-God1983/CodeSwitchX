@@ -2795,8 +2795,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// </summary>
         public IReadOnlyList<string> Before { get; init; } = [];
 
-        /// <summary>The user's lines of the exchange up to and with it, the latest of them: what a mission of its turn's is for (<see cref="Missions.Mission.UserLines"/>).</summary>
-        public IReadOnlyList<string> Lines => [.. Before.TakeLast(Missions.MostLines - 1), Text];
+        /// <summary>
+        /// The user's lines of the exchange up to and with it: what a mission of its turn's is for (<see cref="Missions.Mission.UserLines"/>). Of a long one
+        /// the first, which is the request, and the last (<see cref="Missions.MostLines"/>).
+        /// </summary>
+        public IReadOnlyList<string> Lines => [.. Before.Take(1), .. Before.Skip(1).TakeLast(Missions.MostLines - 2), Text];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;

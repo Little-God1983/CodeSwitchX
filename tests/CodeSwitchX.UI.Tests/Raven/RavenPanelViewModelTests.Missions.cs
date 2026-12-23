@@ -218,8 +218,9 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published\".");
     }
 
+    /// <summary>What was wanted is the first of them, and what Raven asked last is answered by the last: one in between is the one to leave out.</summary>
     [WpfFact]
-    public async Task Of_a_long_exchange_the_last_four_lines_are_repeated()
+    public async Task Of_a_long_exchange_the_first_line_and_the_last_three_are_repeated()
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
@@ -233,7 +234,31 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"all the pages\"; \"no\"; \"the docs one\"; \"now\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"publish them\"; \"no\"; \"the docs one\"; \"now\".");
+    }
+
+    /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request, and the report knew of no step still to come.</summary>
+    [WpfFact]
+    public async Task A_request_of_many_steps_is_repeated_however_many_yeses_it_took()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        const string request = "fix the typo, push it, open a pull request, merge it, close issue 231 and then tell the readers";
+        string[] tasks = ["fix the typo", "push it", "open a pull request", "merge it", "close issue 231"];
+        var (questions, reports) = (0, 0);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says($"Done: {tasks[reports++]}. Shall I go on?") : Gives("docs", tasks[questions++]);
+
+        foreach (var task in tasks)
+        {
+            await AsksInAsync(vm, 2, task == tasks[0] ? request : "yes");
+            await EndsAskedAsync(ledger, "docs", task, "it is done");
+            await TellsAllAsync(vm);
+        }
+
+        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([
+            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
+            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
+        ]);
     }
 
     /// <summary>
