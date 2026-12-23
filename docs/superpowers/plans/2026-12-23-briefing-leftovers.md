@@ -159,6 +159,26 @@ No new issue is filed from this work: what turns up is fixed here or reported.
     and keep the later; `BriefingAfterRestartTests` gets the case of the issue (a turn taken while the app was closed,
     then **two** restarts: the briefing still says "what its last turn came to is not known" and not the turn before).
 
+### The brain that gets the answer knows what was said (added after the build)
+
+15. Said, typed or by hotkey, "next question" reaches no brain: the app says the line itself, and with it "I pass it on",
+    for a brain that has not heard it. A window's brain knows only what its own window's chats ask: with the user in
+    Lighthouse's chat, a "yes" meant for Harbor's chat came to a brain that knew of a question of Lighthouse's alone, and
+    would have gone there. Chat 0's knows what every chat asks, and not which of them the user was told of. So the next
+    question asked in that same Raven chat carries this in front of the user's words, where a report heard from another
+    brain goes (`HeardReport`, #489):
+
+    `[CodeSwitchX told the user here, as they asked for the next question: "{the line as said}". What they say now may be
+    their answer to that chat: {workspace}, chat "{title}" (chat id {id}). If it is, tell it to that chat with SendMessage.]`
+
+    - It names the one chat the line named, the oldest when several asked.
+    - It has the lifetime of a heard report and its limits. It goes with one question of that Raven chat; one asked in
+      another chat neither carries it nor uses it up. It is gone after ten minutes, or once the user leaves the chat. It
+      is one line, with square brackets made round, and the line said is cut at 400 characters.
+    - Only what "next question" said last is told. "No questions are waiting." leaves nothing, and neither does a card
+      that is gone to.
+    - The tool's way needs none: that brain said the line itself.
+
 ## Out of scope
 
 - Part 4 of the issue.
