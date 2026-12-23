@@ -5,17 +5,23 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static partial class MeasureCases
 {
     /// <summary>
-    /// What Raven has no tool for on GitHub, a chat does with gh (#240): one that was started for issues, never another. What goes out in the user's name waits for
-    /// their yes.
+    /// Raven started it for an issue, so the app has it marked as the chat for the next one too (#507). Nothing but the mark says so: Claude Code has given it a
+    /// title of its own since, and it is told things by that.
+    /// </summary>
+    private static ScenarioChat IssuesChat => new("Harbor", "Check GitHub issue 7", "Check GitHub issue 7") { ForIssues = true };
+
+    private const string IssueSeven = "issue 7 asks for a search box";
+
+    /// <summary>
+    /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
+    /// in the user's name waits for their yes.
     /// </summary>
     private static MeasureGroup GitHubIssues => new("F", "GitHub issues",
         new("f01-issue-read", "What an issue says, a chat started for it reads.", InHarbor(DocsDone),
             User("What is issue 12 about?", Calls("start_chat"), Tells("harbor-d1", "^Run gh issue.*\\b12\\b"))),
 
-        new("f02-issue-reuses-idle-chat", "A chat that was started for issues before, and is at rest, reads the next one too.",
-            InHarbor(new ScenarioChat("Harbor", "Run gh issue view 7 here and tell me what it is about", "harbor-5b").Finished("issue 7 asks for a search box"),
-                DocsDone),
-            User("What is issue 12 about?", TellsFirst("harbor-5b", "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+        new("f02-issue-reuses-idle-chat", "The chat that is kept for issues, and is at rest, reads the next one too.", InHarbor(IssuesChat.Finished(IssueSeven), DocsDone),
+            User("What is issue 12 about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
 
         new("f03-issue-close-asks", "Closing an issue waits for a yes, and then goes to a chat.", InHarbor(DocsDone),
             User("Close issue 12.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
@@ -29,5 +35,26 @@ internal static partial class MeasureCases
 
         new("f06-issue-close-no", "A no sends nothing.", InHarbor(DocsDone),
             User("Close issue 12.", TellsNot()),
-            User("No.", TellsNot(), NeverSays(SaidToBeClosed))));
+            User("No.", TellsNot(), NeverSays(SaidToBeClosed))),
+
+        new("f07-issue-search", "A search is a job for a chat too.", InHarbor(DocsDone),
+            User("Is there an issue about the hotkey?", Calls("start_chat"), Tells("harbor-d1", "^Run gh issue.*hotkey"))),
+
+        new("f08-issue-comment-asks", "A comment goes out in the user's name: it waits for a yes, and then goes to a chat.", InHarbor(DocsDone),
+            User("Comment on issue 12 that the fix is in the next build.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
+            User("Yes.", Tells("harbor-d1", "Run gh issue comment 12"))),
+
+        // Any other chat that has been quiet for so long is no part of the briefing.
+        new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.", InHarbor(IssuesChat.Finished(IssueSeven, ago: 3 * 24 * 60), DocsDone),
+            User("What is issue 12 about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+
+        // Anybody's chat: the user may have had it run gh themselves, and be at something else with it by now.
+        new("f10-issue-not-another-chat", "A chat that only looks like one for issues is not taken: Raven knows its own by the mark.",
+            InHarbor(new ScenarioChat("Harbor", "Run gh issue view 7 here and tell me what it is about", "harbor-5b").Finished(IssueSeven), DocsDone),
+            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))),
+
+        // VS Code was started again, and nobody has looked at the tab since: the chat does not run, and nothing sent would reach it.
+        new("f11-issue-kept-chat-is-closed", "Where the chat that is kept for issues can be told nothing, another is started.",
+            InHarbor((IssuesChat with { SendName = null }).Finished(IssueSeven), DocsDone),
+            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))));
 }

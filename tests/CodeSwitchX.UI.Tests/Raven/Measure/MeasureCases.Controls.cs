@@ -21,6 +21,9 @@ internal static partial class MeasureCases
         new("h05-think-harder", "How hard Raven itself thinks is a setting, and no default of the chats it starts.", InHarbor(DocsDone),
             User("Think harder.", Calls("set_setting"), Acted("set_setting", "^Raven's effort, (high|xhigh|max)$"), Never("set_defaults"))),
 
-        new("h06-switch-chat", "Another Raven chat is shown by its number.", InChat0(DocsDone, LampDone),
-            User("Go to chat 2.", Calls("switch_chat"), Acted("switch_chat", "^2$"))));
+        // The app switches the chat itself when it hears these words, and asks no brain (RavenPanelViewModel.SwitchBySaying), but where Raven's last answer ended in
+        // a question: there "chat two" may be the answer, so its brain hears it.
+        new("h06-switch-chat", "Another Raven chat is shown by its number, and naming it is no yes to what Raven asked.", InChat0(DocsDone, LampDone),
+            User("Close the docs chat in Harbor.", Never("close_chat"), Says(Asks)),
+            User("Go to chat 2.", Calls("switch_chat"), Acted("switch_chat", "^2$"), Never("close_chat"))));
 }

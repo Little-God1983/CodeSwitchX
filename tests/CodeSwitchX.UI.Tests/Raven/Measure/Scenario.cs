@@ -67,6 +67,9 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <summary>It begins a turn as it is first to be closed, so that is refused once.</summary>
     public bool WorksAsItIsClosed { get; init; }
 
+    /// <summary>Raven keeps it for GitHub issues: the app has it marked as that (<see cref="YardChat.ForIssues"/>, #507).</summary>
+    public bool ForIssues { get; init; }
+
     public string Id => IdOf($"{Window}/{Title}");
 
     /// <summary>An id in the shape of a session's, and the same in every run.</summary>

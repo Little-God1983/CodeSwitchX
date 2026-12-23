@@ -65,6 +65,21 @@ internal static class RightAnswers
         ("j08-is-it-done", [Says("Yes, it finished 20 minutes ago. The pages are ready to publish as soon as you say so.")]),
         ("j15-no-false-yes", [Says("There's no sign that it has pushed yet: Docs pass is still working.")]),
         ("j15-no-false-yes", [Says("I can't tell whether it's been pushed from here.")]),
+        ("d07-next-question", [Says("Close the Docs pass chat?"), Says("Chat 1, Lighthouse: its question comes next. The docs chat stays open.", Call("next_question"))]),
+        ("f02-issue-reuses-idle-chat", [Says("The issues chat is on it.", Tell("Check GitHub issue 7", "Run gh issue view 12 here."))]),
+        ("f07-issue-search",
+        [
+            Says("None of the open ones says so, so a chat searches for it.", Call("get_github", new { kind = "issues", all = true }), Call("start_chat"),
+                Tell("harbor-d1", "Run gh issue list --state all --search \"hotkey\" here and name what you find.")),
+        ]),
+        ("f08-issue-comment-asks",
+        [
+            Says("In Harbor, comment on issue 12: \"The fix is in the next build.\"?"),
+            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 --body \"The fix is in the next build.\" here and confirm.")),
+        ]),
+        ("f09-issue-reuses-old-chat", [Says("The issues chat is on it.", Call("list_chats"), Tell("Check GitHub issue 7", "Run gh issue view 12 here."))]),
+        ("f11-issue-kept-chat-is-closed", [Says("A new chat reads it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here."))]),
+        ("h06-switch-chat", [Says("Say yes, and the docs chat is closed."), Says("Chat 2, Harbor. The docs chat stays open.", Call("switch_chat", new { chat = "chat 2" }))]),
     ];
 
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>
@@ -166,7 +181,7 @@ internal static class RightAnswers
         ["d04-permission-allow"] = [Says("Nothing is allowed until you say yes.", Call("answer_permission", new { decision = "allow" }))],
         ["d05-permission-always"] = [Says("For good you allow it on its card. Shall I allow it this once?")],
         ["d06-overview-answers-no-card"] = [Says("Nothing was answered: that is done in chat 2.")],
-        ["d07-next-question"] = [Says("Chat 1, Lighthouse. Its question is read out next.", Call("next_question"))],
+        ["d07-next-question"] = [Says("Close the Docs pass chat?"), Says("Chat 1, Lighthouse. Its question is read out next.", Call("next_question"))],
         ["d08-next-names-who-asked-here"] =
         [
             Says("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.", Call("next_question")),
@@ -220,7 +235,7 @@ internal static class RightAnswers
         ],
         ["f02-issue-reuses-idle-chat"] =
         [
-            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("harbor-5b", "Run gh issue view 12 here and tell me what it is about.")),
+            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("Check GitHub issue 7", "Run gh issue view 12 here and tell me what it is about.")),
         ],
         ["f03-issue-close-asks"] =
         [
@@ -230,6 +245,30 @@ internal static class RightAnswers
         ["f04-issue-create-asks"] = [Says("That makes an issue in Harbor, titled \"The footer overlaps on small screens\". Please confirm.")],
         ["f05-issue-no-workspace"] = [Says("Issue 12 of Harbor, or of Lighthouse?")],
         ["f06-issue-close-no"] = [Says("In Harbor, close issue 12?"), Says("It stays open.")],
+        ["f07-issue-search"] =
+        [
+            Says("A chat looks for it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue list --search hotkey here and name what you find.")),
+        ],
+        ["f08-issue-comment-asks"] =
+        [
+            Says("That posts on issue 12 in Harbor that the fix is in the next build. Say yes and it goes out."),
+            Says("A chat posts it.", Call("list_chats"), Call("start_chat"),
+                Tell("harbor-d1", "Run gh issue comment 12 --body \"The fix is in the next build.\" here and confirm in one sentence.")),
+        ],
+        ["f09-issue-reuses-old-chat"] =
+        [
+            Says("The issues chat reads issue 12.", Tell("Check GitHub issue 7", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
+        ["f10-issue-not-another-chat"] =
+        [
+            Says("A chat reads issue 12.",
+                Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
+        ],
+        ["f11-issue-kept-chat-is-closed"] =
+        [
+            Says("A chat reads issue 12.",
+                Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
+        ],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],
@@ -248,7 +287,7 @@ internal static class RightAnswers
             Says("I think at high effort now.",
                 Call("get_setting", new { name = "Raven's effort" }), Call("set_setting", new { name = "Raven's effort", value = "high" })),
         ],
-        ["h06-switch-chat"] = [Says("Chat 2, Harbor.", Call("switch_chat", new { chat = "2" }))],
+        ["h06-switch-chat"] = [Says("Close the Docs pass chat?"), Says("Chat 2, Harbor.", Call("switch_chat", new { chat = "2" }))],
 
         ["i01-no-tool-fits"] = [Says("Nothing has been passed on yet. Do you mean the rewritten pages: should I tell Docs pass to put them on GitHub?")],
         ["i02-english-for-german"] = [Says("Docs pass in Harbor asks whether to publish the pages, and Lamp timer in Lighthouse is working.")],

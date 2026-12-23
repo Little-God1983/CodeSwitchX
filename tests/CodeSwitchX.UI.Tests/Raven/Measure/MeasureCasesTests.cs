@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
@@ -140,6 +141,41 @@ public sealed class MeasureCasesTests : IDisposable
 
         asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.Window == c.Yard.Windows[c.Yard.In - 1] && chat.LastTurn is not null)).ShouldAllBe(
             chat => chat.Since > RavenPanelViewModel.ToldNewsLifetime.TotalMinutes);
+    }
+
+    /// <summary>
+    /// The app takes some words itself, and no brain is asked: a stop, "chat two", "next question" (<see cref="RavenPanelViewModel"/>). Two cases had the user say
+    /// such words where no brain ever hears them (#507). They are only for where one does: after an answer of Raven's that asks something, and for "next question"
+    /// also where no card is open and a chat asked something at the end of its turn. That the panel does so then its own tests say.
+    /// </summary>
+    [Fact]
+    public void Words_the_app_takes_itself_are_said_only_where_a_brain_hears_them()
+    {
+        List<string> taken = [];
+        foreach (var measured in MeasureCases.All)
+        {
+            for (var at = 0; at < measured.Turns.Count; at++)
+            {
+                if (measured.Turns[at] is not UserTurn { Words: var words })
+                {
+                    continue;
+                }
+
+                var next = SpokenNextQuestion.Is(words);
+                if (!next && !SpokenStop.Is(words) && !SpokenChatSwitch.TryRead(words, out _))
+                {
+                    continue;
+                }
+
+                taken.Add(measured.Name);
+                var ravenAsked = at > 0 && measured.Turns[at - 1].Checks.Any(c => c is { Kind: CheckKind.Says, Text: MeasureCases.Asks });
+                var aChatAsked = measured.Yard.Chats.All(c => c.Question is null && c.Command is null)
+                    && measured.Yard.Chats.Any(c => c.LastTurn?.Asks is not null && c.SendName is not null);
+                (ravenAsked || (next && aChatAsked)).ShouldBeTrue($"{measured.Name}: no brain hears \"{words}\" there");
+            }
+        }
+
+        taken.ShouldBe(["d07-next-question", "d08-next-names-who-asked-here", "d09-next-names-one-elsewhere", "d10-next-in-chat-0-oldest", "h06-switch-chat"]);
     }
 
     /// <summary>Every case, played by a brain that does this in its turns.</summary>

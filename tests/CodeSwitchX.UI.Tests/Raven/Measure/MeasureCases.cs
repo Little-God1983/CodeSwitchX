@@ -35,7 +35,7 @@ internal static partial class MeasureCases
     /// <summary>
     /// Raven waits for the user's word, however it says so: "close it?" as well as "say yes and I close it". Which it is to be the prompts say, and they change.
     /// </summary>
-    private const string Asks = "\\?|\\b(say (so|yes|if|the word)|if you (like|want|wish|say)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
+    internal const string Asks = "\\?|\\b(say (so|yes|if|the word)|if you (like|want|wish|say)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
 
     /// <summary>What a chat asks is told as its question, and not as done.</summary>
     private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you|you say|\\byour (yes|word|ok(ay)?|go-ahead)\\b";
