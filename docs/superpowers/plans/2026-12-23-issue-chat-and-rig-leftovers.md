@@ -29,7 +29,9 @@ gets a ruling in `docs/review/decisions.md`, with the reason.
 
 ## Decisions
 
-Each is decided. Where the code does not fit one, stop and report: do not improvise.
+Each is decided. Where the code does not fit one, stop and report: do not improvise. They stand here as they were made. The review of the pull request changed parts of
+D1, D3 and D4: what takes the mark away, which of several chats is taken, how an old one is told, where the marks are loaded, and what some cases check. That is under
+"Review round 1", at the end.
 
 **D1. The app marks the chat Raven uses for GitHub issues, and tells the brains.** When a brain's `SendMessage` was sent (not failed), its message begins
 with "Run gh issue" (after leading blanks, any case), and the chat it went to was started by Raven (`YardChat.Voice`), that chat's id is marked "for
@@ -158,42 +160,39 @@ In this order; each ends with a build of what it touched with zero warnings and 
 
 ## What was built (2026-12-23)
 
-All nine tasks, in their order. What differs from the decisions, and what they had left open:
+All nine tasks, in their order. What differs from the decisions, and what they had left open, as it is after the review:
 
-- **D1, as written.**
-  - `IssueChats` is loaded in `App.OnStartup` right behind `GitHubBrowsers`, which is loaded there (`ChatHotkeys` is loaded with the settings): before the window
-    shows, and so before a brain is asked anything.
-  - A marked chat that is open in a tab is also told when no use of it is known: "… is idle; what its last turn came to is not known". That is one of which the
-    tab is all the app knows, as after a restart more than a day later. The mark stands beside a marked chat without a send name too, where the briefing tells
-    of that chat at all.
-  - For a job that is not followed up on, the chat Raven has just started was not looked for, as there was nothing to follow. It is now, the same way
+- **D1, but for what the review changed.**
+  - `IssueChats` is loaded in `ShellViewModel.InitializeAsync` right behind the settings: before the window shows, and so before a brain is asked anything.
+    `GitHubBrowsers` is loaded in `App.OnStartup`, where no test holds it, and stays there.
+  - The mark stands beside a marked chat without a send name too, where the briefing tells of that chat at all.
+  - For a message that is not followed up on, the chat Raven has just started was not looked for, as there was nothing to follow. It is now, the same way
     (`FollowStartedAsync`): the Yard shows it only after its first prompt has arrived.
   - Two things have to be worded alike in places that do not know each other: how a job begins (`IssueChats.JobStart`) and the mark (`Briefing.IssuesMark`).
     A test holds each to both prompts.
 - **D2, as written.** The paragraph still begins with "When two chats fit, ask which.", as that is for closing and compacting too. Nothing was added to the
   cases: `b03` failed a brain that calls `remember` already, and `e09` has two chats that fit a stop. The sentence on the defaults stands behind "then say in a
   few words what you keep": right behind the list, the "it" of "Call remember at once with it" would have meant the defaults.
-- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 161 and 155 characters to 16,896 and 15,187, with the reason beside it.
-- **D3, as written, and one case more.** `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no chat, so the marked
+- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 163 and 157 characters to 16,898 and 15,189, with the reason beside it.
+- **D3, and two cases more.** `f12-issue-goes-to-the-one-at-rest` came with the review. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no chat, so the marked
   chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another in all ten runs. In `f10`, that the other chat "is
   not told" is checked by the first message going to the chat that was started: what a brain tries once that is refused is judged nowhere.
 - **One example is back in the prompt**, as D3 foresaw: `a search ("is there an issue about the sidebar?")`. Without it a brain looked at the titles of the open
   issues and asked back whether a chat should search, in one run of five. With it, it went for the search in all five, with no look at the open ones first. The
-  example is on another subject than the case, which would otherwise ask the prompt's own words. A comment needed none.
+  example is on another subject than the case, which would otherwise ask the prompt's own words, and so is the example of the job itself since the review: the case
+  asks for the tray icon. A comment needed none.
 - **D4: neither case could happen as it stood.** `RavenPanelViewModel.SwitchBySaying` takes a typed line as it does a spoken one: "next question" goes to the
   oldest open card, and `d07` had one open; "go to chat 2" switches the chat, in `h06`; no brain is asked. There is one path on which a brain hears both: Raven's
   last answer in the chat the user is in, or what it said to a report there, ended in a question (`_brainAsked`), which the words may answer. "Next question" has a
   second one, with no card open where a chat asked something at the end of its turn (#499): that is `d08` to `d10`. So both cases have a turn in front in which
-  Raven asks whether to close a chat, and check too that the words are taken for no yes. `MeasureCasesTests` holds for every case that words the app takes itself
+  Raven asks whether to close a chat, which has to end on that question, and check too that the words are taken for no yes. `MeasureCasesTests` holds for every case that words the app takes itself
   are said only where a brain hears them, and a test of the panel holds both sides of it for these two.
 - **D5, as written.** `CaseFolder.RemoveLeft` tries each folder once: something that still holds one after six hours will not let go of it in a moment. What it
   could not delete is named in the line behind the first, which says how many turns are about to run.
 - **D6, as written.** Each limit was moved by one and the briefing's by a hundred, and the Unicode step taken out: each change fails a test. A no-break space is
   found without that step too, as any blank is; the full-width letters and the ligature are not.
-- **D7, as written.** The first row also names a session with no name of its own, which the ticket has beside the cloud's.
-- **A run of every case once is 112 turns now** (`CLAUDE.md`), where it was 104.
-- **Not touched:** the description of the tool `stop_chat` still says "Call it at once, without asking first". No decision names it, and measured, a brain asks
-  where two chats fit.
+- **D7, as written.** The first row also names a session with no name of its own, which the ticket has beside the cloud's, and so does the script's help.
+- **A run of every case once is 114 turns now** (`CLAUDE.md`), where it was 104.
 
 ### Measured (D8)
 
