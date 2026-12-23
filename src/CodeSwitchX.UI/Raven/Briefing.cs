@@ -10,9 +10,11 @@ namespace CodeSwitchX.UI.Raven;
 /// </summary>
 /// <remarks>
 /// It goes to the brains that act, so neither what a chat said nor what another chat wrote to it is in it: what came of a turn is a line by a
-/// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. It says
-/// itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a brain how to take
-/// it, and is no lock: what the app itself gates is in docs/review/decisions.md (#487).
+/// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. Among the
+/// names is the one SendMessage takes for a chat (<see cref="YardChat.SendName"/>, #502). It is Claude Code's: the chat's folder with two hex
+/// digits, or the title Claude Code has made for the chat (seen with 2.1.354), so nothing comes in with it that a title does not bring already.
+/// The briefing says itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a
+/// brain how to take it, and is no lock: what the app itself gates is in docs/review/decisions.md (#487).
 /// </remarks>
 internal static class Briefing
 {
@@ -205,9 +207,14 @@ internal static class Briefing
     /// Yard says since: a chat that failed after it, and one used after it, are told by their state, as what came of that is not known. So is one
     /// used with no entry at all: the ledger began after that turn, or nobody was told of its end.
     /// </summary>
+    /// <remarks>
+    /// While the chat is open in a VS Code tab, its send name stands beside its id (#502), so a brain can tell it something at once: one called
+    /// list_chats for the name before every message, and in a report's turn gave SendMessage the chat's title. Why the name may be in here is said
+    /// at the class. It is not cut, as the title is: a name cut short reaches nobody.
+    /// </remarks>
     private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
-        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)})";
+        var who = $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{(chat.SendName is { Length: > 0 } to ? $", send_to {to}" : "")})";
         if (chat.NeedsYou || Works(chat))
         {
             return InItsTurn(who, chat, entry, now);
