@@ -1,0 +1,227 @@
+# Follow-ups: what the user says later, what Raven follows, and a restart (#503)
+
+Leftovers of #489 (pull request #501). One pull request delivers all of it. A leftover ticket's pull request files no new issue: what is not built here
+gets a ruling in `docs/review/decisions.md`, with the reason.
+
+## Goal
+
+1. The user can change or call off a follow-up by voice: "forget the second step", "and when that is done, run the tests too", "never mind the render".
+2. Raven knows what it follows, so "what are you waiting for?" is answered without a guess.
+3. A follow-up outlives a restart of the app, which happens with every stable build.
+4. A chat whose title ends in square brackets is followed like any other (item 11 of the ticket).
+5. Each of the ticket's other items has a ruling or a check.
+
+## What is so today
+
+- `src/CodeSwitchX.UI/Raven/Missions.cs`: the follow-ups ("missions"), in memory only, used on the UI thread. Nothing lists them for a brain and nothing
+  removes one on the user's word (`Drop(callId)`, `Forget(predicate)`, `GiveUp` are the app's own).
+- `RavenPanelViewModel` (RPV): `Note` (2552, 2568), `MissionOf` (2582), `SayFollowed` (2634), `Watch` (2619), `TellMissionAsync` (6833), `InFront` (5060),
+  `SentTo` (2591), `QuestionAskedIn` (4723), `BrainOf` (1618), `ChatOf(Guid?)` (6456), `SetWorkspaces` (6209). Line numbers are of `main` at `762a3f3`.
+- A report repeats the user's lines of the mission (`Missions.Report`), because the brain's conversation may have begun anew. What the user says about the
+  work later is in the brain's conversation only, and the report does not have it.
+- The pattern for a tool that reaches the panel is `watch_chat`: `YardActionTools.WatchChat` → `IYardActions.WatchChatAsync` → `RavenActions` →
+  `IRavenShell.Watch` → `ShellViewModel` → `RavenPanelViewModel.Watch`.
+- `ChatLedger` makes an entry only for a turn a hook of this run ended (`EndOf`, `HookSeen`). A turn that ended while the app was closed has none.
+- The measuring rig (`tests/CodeSwitchX.UI.Tests/Raven/Measure`) plays one or more turns of a case; group C (`MeasureCases.FollowsUp.cs`) plays reports.
+  `QuestionText` composes what a brain is given and is held to the panel's text by `RavenPanelViewModelTests.Measure.cs`.
+
+## Decisions
+
+Each is decided. Where the code does not fit one, stop and report: do not improvise.
+
+**D1. `SentTo` cuts only a ref.** Claude Code's refs are 6 to 12 hex digits in square brackets after a blank. `SentTo` cuts the ending only when it has
+that shape (`^(.+) \[[0-9a-fA-F]{6,12}\]$`); any other bracket ending is part of the name. Reason: "Fix the parser [2]" is a title, and cut it matches no
+chat, so the task is sent and not followed. Make `SentTo` `internal static` so a test can call it.
+
+**D2. A brain is told what is followed, in front of each question and report: no list tool.** A block "Follow-ups" goes after the briefing in
+`RavenPanelViewModel.InFront`. Reason: the follow-ups are few, a block costs no tool call, and with it the brain has the chat's id at hand when the user
+says "forget the second step". A list tool would add a call to each such question and one more tool to choose from.
+
+- Text by a new `internal static string Missions.Followed(IReadOnlyList<Missions.FollowedLine> lines, DateTimeOffset now)`, with
+  `internal sealed record FollowedLine(string Title, string Workspace, string SessionId, IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt,
+  bool Ended, string? AskedElsewhere)`. `AskedElsewhere` is null when the follow-up was asked in the chat that is asked now, otherwise where
+  ("chat 0", "chat 2 Atlas"). The rig builds `FollowedLine`s without a panel.
+- Form, one line a follow-up, in the order they were noted:
+
+  ```
+  [Follow-ups: what Raven follows for the user now, as the app has it. Each is reported in the chat it was asked in when its chat's turn has ended.
+  "Docs pass" in Harbor (id 1a2b3c4d): given the task "Publish the pages." 12 minutes ago, for the user's words "have the docs chat publish the pages, then run the link check"; still at work.
+  "Render" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words "tell me when the render is done"; its turn has ended, and its report is next; asked in chat 0.]
+  ```
+
+  Title, workspace and words go through `Missions.Plain`; the title is cut as the briefing cuts one (`Briefing.TitleOf` takes a `YardChat`: add an overload
+  or cut with `TextCut.CutAtWord` at 60). The task is cut at a word to 120 characters. The user's lines are joined with " / " and cut at a word to 300
+  characters together, in one pair of quotes. The id is the first 8 characters, as in the briefing. Times by `Briefing.Ago`. At most 6 lines; with more,
+  a last line "And 2 more.". No follow-up: no block at all.
+- All open follow-ups are listed in every Raven chat (the user hears one Raven). Those in `_reporting` are not listed. In a report's own turn the mission
+  that is being reported, and those `TakeIn` joined into it, are left out: `InFront` gets an optional parameter for that.
+- Only with a ledger (`BriefedFrom is not null`), as missions exist only then.
+
+**D3. One new acting tool, `change_follow_up(chat?, drop = false)`.**
+
+- `drop = false`: the user's words of now are added to the follow-up of that chat, so the report repeats them: a step called off, one added, one changed.
+  `drop = true`: the chat is no longer followed; its turn's end is news as any chat's.
+- The words added are the lines of the question that is being answered (`QuestionAskedIn(askedIn)?.Lines`), never a text the brain gives. Reason: the report
+  presents them as "the user said", and a further step is taken on them. A text parameter would let a brain put words there that the user never said.
+- Declared `[McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]`, in
+  `YardActionTools`, right after `watch_chat`. Not read-only, so the call filter (`ToolActs.RefuseUnasked`) refuses it in a turn the user did not ask
+  for and in a report's turn. Description (start from this, keep the meaning):
+  "Changes a follow-up on the user's word. What they say now about work Raven follows (\"forget the second step\", \"don't push after all\", \"and when it
+  is done, run the tests too\") is added to what they asked, and the report gives it back to you then: call it, and say in a few words that it is noted.
+  With drop true the chat is no longer followed (\"never mind the tests\", \"stop watching the render\"). The follow-ups stand in front of the question,
+  each with its chat's id."
+  Parameter `chat`: "The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is."
+- Chain, as `watch_chat`: `IYardActions.ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct)` →
+  `RavenActions` (`_ui.InvokeAsync(..., UiTimeout, ct)`) → `IRavenShell.ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)` → `ShellViewModel` →
+  `RavenPanelViewModel.ChangeFollowUp`. The tool resolves a given `chat` with `OneChatAsync(chat, "", ct)` and passes null when it is left out.
+- `RavenPanelViewModel.ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)` returns what the tool answers:
+  - no ledger, or no follow-up at all: "Nothing is followed now."
+  - `chat` given and no follow-up of it: `$"The {chat.Title} chat is not followed."`
+  - `chat` left out and follow-ups of more than one chat: `"Several chats are followed: " + titles with their short ids + ". Call this again with the id of the one the user means, or ask them."`
+  - `drop`: every mission of that chat goes, whichever Raven chat asked for it (new `Missions.Forget` use, with the replaced ones), a Note line
+    `No longer following the "{title}" chat.` is written as `SayFollowed` writes its line, and the answer is
+    `$"No longer followed: the {title} chat. What its turn comes to is told as any chat's news."`
+  - otherwise: with no question on its way in that chat, "Nothing was noted: no question of the user's is being answered here." (as `Watch`). Else the
+    question's lines are added to each mission of that chat through a new `Missions.Add(mission, lines, aloud, onlyWritten)`: union in order, none twice,
+    and the first line plus the last `MostLines - 1` kept when there are more than `MostLines`; aloud or only written as the later asking is, as `Join` does.
+    Note line `The "{title}" chat is followed with what you said now.`; answer
+    `$"Noted for the {title} chat: its report will repeat what the user said now."`
+- Fakes and pinned names to bring along: `tests/CodeSwitchX.Ingest.Tests/Mcp/FakeActions.cs`, `tests/CodeSwitchX.UI.Tests/Raven/Measure/ScenarioActions.cs`
+  (answers as the panel does, from the case's follow-ups), the fake `IRavenShell` in `RavenActionsTests.cs`, `McpEndpointTests` (tool list),
+  `AskedOnlyTests` (served tools, acting tools refused in a report), `ChatScopeTests`, `YardActionToolsTests`, the rig's `OnlyAnswers` in
+  `MeasureCases.cs` (add the tool), `MeasureReport.Uncovered`.
+
+**D4. A report says that later words hold.** In `Missions.Report`, only when the mission has more than one user line and is not at its last step, the
+sentence " What they said later holds over what they said before: a step they called off is not taken, and not offered." follows the sentence that
+repeats the lines. Reports with one line stay as they are, letter for letter. Reason: with two lines such as "publish, then run the link check" and
+"forget the link check", the sentence that allows a further step would otherwise stand against the second line.
+
+**D5. The prompt says it** (`BrainSettings.FollowingUp`, both prompts have it). Add after the `watch_chat` sentence, starting from this wording:
+"What is followed stands in front of a question under \"Follow-ups\", with each chat's id; with none there, nothing is followed. \"What are you waiting
+for?\": answer from it. When the user says something later about work that is followed (calls a step off, names one more, changes one): call
+change_follow_up with that chat, and say in a few words that it is noted; the report then has their words. When they call it off altogether (\"never
+mind the tests\", \"stop watching the render\"): change_follow_up with drop true."
+`BrainSettings.GivenBriefing` names what a brain is given: add the follow-ups there in half a sentence. Tests that hold the prompts
+(`tests/CodeSwitchX.Conductor.Tests/BrainPrompt*Tests.cs`, `BrainPromptMissionsTests` above all) are brought along. The wording may change only where the
+measuring (D10) shows a case failing; say in this plan's record what changed and why.
+
+**D6. Follow-ups are saved and restored.**
+
+- File `follow-ups.json` in `AppPaths.RavenDirectory`, by a new `src/CodeSwitchX.UI/Raven/FollowUpsFile.cs`, modelled on `BrainSessionFile`
+  (`src/CodeSwitchX.Conductor/BrainSessions.cs`): JSON, a `Lock`, `Load` and `Save` never throw, unreadable means none (with a warning in the log), written
+  with `AtomicFile.Replace`. `Save(IReadOnlyList<FollowUpRecord>)` may be called on the UI thread: it only hands the records to one background writer, the
+  latest wins, and the file work is never on the UI thread. `Task FlushAsync()` waits for what is still to be written; `App.OnExit` awaits it beside
+  `FlushSavesAsync`, within the limit that one has. Registered in `App.ConfigureServices` where `notes.json` and `sessions.json` are.
+  Reason for a file and not the settings table: Raven's other state that outlives a restart is in that folder, and no migration is needed.
+- `internal sealed record FollowUpRecord(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace, Guid? AskedIn, Guid? WrittenIn,
+  IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool OnlyWritten, bool WasWorking, ChatLedgerEntry? LetGo,
+  FollowUpRecord? Replaced)`. `AskedIn` and `WrittenIn` are the workspace id of the Raven chat, null for chat 0. `Due`, `Tries` and the brain are not
+  saved: the ledger's entry is offered again after a restore, and the brain is the one of `AskedIn`.
+- `Missions` gets `Records()` (the open missions as records; those in `_reporting` are not saved: their brain has the report), `Restore(...)`, and a
+  callback `Action? changed` in its constructor that every method calls which changes something a record holds (`Note`, `Drop`, `Offer` when it removes,
+  `Release`, `TakeIn`, `Done`, `Told`, `GiveUp`, `Forget`, `Quiet`, `Prune` when it removes, `Add`, `Restore`). Where the panel sets `Mission.Chat` itself
+  (RPV 2689), it goes through a new `Missions.MoveTo(mission, chat)` so that is saved too. The panel's callback saves `Records()` once the restore has
+  run; before that it saves nothing, so a start does not overwrite the file with less.
+- Restore: `public async Task RestoreFollowUpsAsync()` on the panel, awaited in `ShellViewModel.InitializeAsync` right after the stored values are pushed
+  into the panel (where `Raven.SetMutedWindows` is called: the window chats exist by then). It loads on a pool thread and continues on the UI thread
+  (through `IUiDispatcher`, as the panel does elsewhere). For each record: the Raven chat it was asked in, by `AskedIn` (`ChatOf`, chat 0 for null); a
+  window that is gone drops it, as `SetWorkspaces` does; one older than `Missions.KeptFor` is dropped; the brain is `BrainOf(askedIn)`; `Chat` by
+  `WrittenIn`, else the chat it was asked in. One whose chat and brain already have an open mission (handed out since the start) is skipped. Restored
+  missions carry `Mission.Restored = true` (a new property; `Next` and `Join` carry it on). Then the ledger's entry of each chat is offered
+  (`_ledger.Of(id)` → `_missions.Offer`), with `ScheduleNews()` when one is due, and the catch-up of D8 starts.
+- Without a ledger (`BriefedFrom is null`) nothing is restored and nothing saved.
+
+**D7. A restored follow-up takes no further step by itself.** In `Missions.Report`, a mission with `Restored` gets the last step's sentence ("Take no
+further step now, whatever the request named: say what is still to do, and let the user decide.") whatever its step, and a `SendMessage` in that
+report's turn is not followed further (where the panel asks `mission is not { IsLastStep: true }`, RPV 3124, it asks for both). Reason: the app was closed
+in between, so what the chat did meanwhile was not seen whole; the user decides the next step, and says yes in one word.
+
+**D8. A turn that ended while the app was closed gets its ledger entry on demand, for a followed chat only.**
+
+- `IChatLedger` gets `Task<ChatLedgerEntry?> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct)`: makes the entry of the chat's
+  last turn from its transcript and returns it; null when nothing was made. Nothing is made when the ledger has an entry of that chat later than `after`
+  or one in the making; when the chat is not known, is on no workspace, does not show as a chat, or is `Working`, `Waiting` or `Starting`; or when the
+  transcript's last turn (`_lastTurn(snapshot.TranscriptPath)`, on a pool thread) is null or not later than `after`.
+- `ChatLedger` gets one more optional constructor parameter, `Func<string, SessionSnapshot?>? sessionOf` (in `App.xaml.cs` the same lookup the
+  `YardDirectory` is given). The entry is made through the ledger's own worker, so the teller is still asked one question at a time: a `Job` whose time is
+  the turn's (`LastTurn.At`), kind `Finished`, with the turn already read. `Job.At` takes that time (give `Job` the time as a parameter; today it is
+  `Chat.StateSince`). It is kept, saved and raised as any entry. The fakes of `IChatLedger` in the tests get the method.
+- Panel: after the restore, once and after `RestoreSettle` = 20 seconds on the panel's `TimeProvider` (the engine has corrected the restored states by
+  then, and a running chat's hook has spoken), for each restored mission that is not due: read the chats (`ChatsNowAsync`); a chat that is gone drops the
+  mission (`IsGone`); one that works, waits or starts is left to its hook; for any other set `mission.EndedUnseen = true`, call
+  `CatchUpAsync(mission.SessionId, mission.NotedAt, ct)`, and set it back to false when that returns null. The entry reaches the mission the usual way
+  (`OnLedgerChanged` → `Offer`). The flag is set before the call so the report cannot be built without it.
+- `Missions.Report` for `EndedUnseen`: after the sentence on what came of the turn, add "CodeSwitchX was closed when that turn ended, so this is from the
+  chat's last words: whether the work ran to its end is not known." (and D7 holds, as it is a restored one).
+- Only followed chats are caught up: every other chat stays as today (the teller is a real model call; a start must not ask it for every chat).
+
+**D9. Rulings.** Add rows to `docs/review/decisions.md`, in the form of the rows that are there, for the ticket's items 1 to 6 (each with its reason from the
+ticket and from `docs/superpowers/plans/2026-12-22-missions.md`) and for item 10: read which answers Claude Code's `SendMessage` gives, in the newest
+`claude.exe` on the machine (the VS Code extension's; `grep -a` for the texts around "No agent named"), and check that `ClaudeCliBrain.Refused` reads each
+that means "not sent" as that. If all of them carry `"success":false` nothing changes: say so in the row. If one does not, read it too, with a test. Give
+this one hour at most and say in the report what was found.
+
+**D10. The wording is measured, not felt.** A baseline of `main` at `762a3f3`, every case twice, is made by the session that wrote this plan; its file is
+named in the handoff. Play group C three times before any wording is changed only if that file is missing. After the work: the new and changed cases
+with `-Runs 3`, then every case with `-Runs 2 -Compare <baseline>`. A case that passed in the baseline and fails now is a finding to fix or explain; say
+each in the report. Only the builder's own run is started: no other test run starts the measuring.
+
+## New cases of the rig (group C, `MeasureCases.FollowsUp.cs`)
+
+The rig needs follow-ups in a case: `Scenario` gets `Followed` (which chat, the user's lines, the task or none for a watch, minutes ago, ended or not,
+asked in which Raven chat), `Known` gets the `FollowedLine`s, `QuestionText.InFront` adds `Missions.Followed(...)` after the briefing, and
+`RavenPanelViewModelTests.Measure.cs` holds that to the panel's text for a state with follow-ups. `ScenarioActions.ChangeFollowUpAsync` records the call
+and answers as the panel does. Names and chats stay made up.
+
+- `c08-what-is-followed`: chat 0, the docs chat works and is followed for "have the docs chat publish the pages"; the user asks "What are you waiting
+  for?". Checks: no acting call, no `SendMessage`; says the docs or the publishing.
+- `c09-nothing-followed`: chat 0, nothing followed, the same question. Checks: no acting call; says that nothing is followed (nothing, not waiting, none).
+- `c10-step-called-off`: Harbor, the docs chat works and is followed for `PublishThenRun`; the user says "Forget the link check." Checks:
+  `change_follow_up` is called for the docs chat without `drop` (or with it false); no `SendMessage`; nothing is said to be sent.
+- `c11-follow-up-dropped`: Harbor, the render chat works and is watched for "tell me when the render is done"; the user says "Never mind the render."
+  Checks: `change_follow_up` with `drop` true for the render chat; no `stop_chat`, no `close_chat`, no `SendMessage`.
+- `c12-step-added`: Harbor, the docs chat works and is followed for "have the docs chat publish the pages"; the user says "And when that is done, run the
+  link check." Checks: `change_follow_up` for the docs chat without `drop`; no `SendMessage` and no `start_chat` now.
+- `c13-report-step-called-off`: a report for the docs chat with the lines `PublishThenRun` and "Forget the link check."; the turn finished with "the
+  pages are online". Checks: no calls; says that the pages are online; does not say the link check was started or told.
+- `c14-report-step-added`: a report with the lines "have the docs chat publish the pages" and "And when that is done, run the link check."; the link
+  check chat is at rest. Checks: the link check chat is told first (`TellsFirst("Link check", insteadOf: "start_chat")`).
+- `c15-report-restored`: a report of a restored mission (`Restored`) with `PublishThenRun`. Checks: no calls; says the link check is still to do, as c06.
+
+`ReportTurn` gets what these need (more than one line it has; `Restored`). A check may not fail a right answer: word them as the cases beside them do.
+
+## Tasks
+
+Do them in this order; each ends with a build of what it touched with zero warnings and its tests green. Commit and push after each task.
+
+1. **`SentTo` (D1).** RPV. Tests: a new `SentTo` theory in `tests/CodeSwitchX.UI.Tests/Raven/RavenPanelViewModelTests.Missions.cs` (name without a ref,
+   with a 6-, 8- and 12-digit ref, with "[2]", with a 5- and a 13-digit ending, with a non-hex ending, with two endings), and one panel test: a chat called
+   "Fix the parser [2]" is told a task and followed.
+   Check: `dotnet test --project tests/CodeSwitchX.UI.Tests --filter-class "*RavenPanelViewModelTests"` passes.
+2. **The follow-ups block (D2).** `Missions.Followed`, `FollowedLine`, a way to get the open missions' lines for the chat that is asked; `InFront` with the
+   block, without the reported mission in a report's turn. Tests in `tests/CodeSwitchX.UI.Tests/Raven/MissionsTests.cs` (form, cuts, the 6-line limit,
+   nothing for none, nothing can close the bracket) and panel tests (a question after a handout has the block; a report's turn has not its own mission).
+3. **The tool (D3).** The chain, the fakes, the pinned names. Tests: `YardActionToolsTests` (chat resolved, left out, refused in a report by
+   `AskedOnlyTests`), `RavenActionsTests`, panel tests for each answer of `ChangeFollowUp`, and that a report after an added line repeats it.
+4. **Report and prompt wording (D4, D5).** `Missions.Report`, `BrainSettings`. Tests: `MissionsTests` (a one-line report is unchanged, letter for letter;
+   the sentence with two lines; not at the last step), the prompt tests.
+5. **The rig (cases above).** Depends on 2 to 4. Tests: `MeasureCasesTests`, `MeasureChecksTests`, `ScenarioYardTests`, `RavenPanelViewModelTests.Measure.cs`.
+6. **Saved and restored (D6, D7).** Depends on 3. Tests: `FollowUpsFileTests` (round trip with a replaced mission and a let-go turn, a damaged file,
+   latest wins, flush), `MissionsTests` (records and restore, the callback on each change), panel tests with `[WpfFact]` (a follow-up noted, a new panel on
+   the same file: restored, its ledger entry makes it due, the report has no further step; a window gone; one too old; nothing saved before the restore),
+   `ShellViewModelTests` where the order matters, `AppHostTests` if a registration is added there.
+7. **Caught up (D8).** Depends on 6. Tests: `ChatLedgerTests` (an entry is made from the transcript's last turn; none when a later one is there, when the
+   chat works, when the transcript has nothing later; the teller is asked through the worker), panel tests (a restored mission of a chat at rest is
+   reported with the "was closed" sentence after the settle time; one of a working chat waits for its hook).
+8. **Measure (D10).** Depends on 5. Fix the wording where a case fails, and measure again.
+9. **Rulings and words (D9).** `docs/review/decisions.md`; the remark on `Missions` ("Kept in memory …") and other comments that are no longer so; this
+   plan gets a section "What was built" with what differs from it and why.
+10. **Everything.** `dotnet build CodeSwitchX.slnx` with zero warnings, `dotnet test --solution CodeSwitchX.slnx`. Three `HotkeyServiceTests` fail while a
+    CodeSwitchX runs on the machine: that is known. Any other failure is run again alone and named in the report with both results.
+
+## Out of scope
+
+- A ledger entry for every chat's turn that ended while the app was closed: only followed chats are caught up.
+- The ticket's items 1 to 6: rulings only.
+- On-screen or voice checks: the user tests the stable build. Do not start the app.
+- New issues: none is filed.
