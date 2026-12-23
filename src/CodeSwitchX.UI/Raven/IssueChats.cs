@@ -1,5 +1,8 @@
 using CodeSwitchX.Core.GitHub;
+using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -13,11 +16,12 @@ namespace CodeSwitchX.UI.Raven;
 /// </summary>
 /// <remarks>
 /// Anything else it is given takes the mark away, and for good: by "have it fix that" the chat that read an issue is one with work in it, and the next job would land
-/// in the middle of that. So does "fix it" that the user types into the chat in VS Code, once that turn is over. What it costs: the issue after it starts a new chat,
-/// also when it was only a word on the one before. What is not seen: an answer the user gives on the chat's card, what another chat writes to it, and what is typed
-/// into it while the app is closed.
+/// in the middle of that. So does "fix it" that the user types into the chat in VS Code, as they send it. What it costs: the issue after it starts a new chat, also
+/// when it was only a word on the one before. What is not seen: an answer the user gives on the chat's card, what another chat writes to it, and what is typed into
+/// it while the app is closed. Of words typed while the chat is in the turn that reads the issue it is not known whether they are: Claude Code has to call the
+/// prompt's hook for them, which 2.1.316 does by its code, and no run has shown it.
 /// </remarks>
-public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logger)
+public sealed class IssueChats : IDisposable
 {
     /// <summary>How a job for an issue begins. The brains' prompts have them begin each one so (<c>BrainSettings</c>): nothing else says what a message is.</summary>
     internal const string JobStart = "Run gh issue";
@@ -25,7 +29,11 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     /// <summary>The most chats that are kept: nobody says that one is gone for good.</summary>
     private const int Most = 100;
 
-    // Told of on the UI thread, asked for on the threads of the Yard's tools, and loaded on another: every access holds the lock.
+    private readonly ISettingsStore _settings;
+    private readonly ILogger<IssueChats> _logger;
+    private readonly IDisposable _subscription;
+
+    // Told of on the UI thread and the hooks', asked for on the threads of the Yard's tools, and loaded on another: every access holds the lock.
     private readonly List<string> _marked = []; // the one marked first is first
 
     /// <summary>
@@ -35,6 +43,14 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     private readonly HashSet<string> _atWork = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
     private Task _saving = Task.CompletedTask;
+
+    /// <param name="bus">Brings every chat's prompts as they are sent, by their hook.</param>
+    public IssueChats(IEventBus bus, ISettingsStore settings, ILogger<IssueChats> logger)
+    {
+        _settings = settings;
+        _logger = logger;
+        _subscription = bus.Subscribe<HookEventReceived>(received => Hear(received.Event));
+    }
 
     /// <summary>The saves asked for so far. Never faults.</summary>
     internal Task PendingSave
@@ -62,7 +78,7 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     {
         try
         {
-            if (await settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, ct).ConfigureAwait(false) is { } stored)
+            if (await _settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, ct).ConfigureAwait(false) is { } stored)
             {
                 lock (_gate)
                 {
@@ -76,7 +92,7 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning("The chats kept for GitHub issues could not be read; the next issue starts a chat: {Failure}", FailureText.Of(ex));
+            _logger.LogWarning("The chats kept for GitHub issues could not be read; the next issue starts a chat: {Failure}", FailureText.Of(ex));
         }
     }
 
@@ -109,7 +125,19 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
             Save();
         }
 
-        logger.LogInformation("Raven {Keeps} chat {Id} for GitHub issues", issueJob ? "keeps" : "no longer keeps", sessionId);
+        _logger.LogInformation("Raven {Keeps} chat {Id} for GitHub issues", issueJob ? "keeps" : "no longer keeps", sessionId);
+    }
+
+    /// <summary>
+    /// A chat's prompt. What the user types into the chat counts as they send it, whatever becomes of the turn: the ledger has the prompt of its last reply alone, and
+    /// that can be the end of a background job. A message from another session is not theirs, and Raven's own are told of as they go out. Any thread.
+    /// </summary>
+    private void Hear(HookEvent hook)
+    {
+        if (hook is { EventName: "UserPromptSubmit", AgentId: null, Prompt: { } prompt } && TranscriptDigest.TypedIn(prompt) is { } typed && !IsJob(typed))
+        {
+            Told(hook.SessionId, issueJob: false, startedByRaven: false);
+        }
     }
 
     /// <summary>Marks the chat, unless it has work in it; false for one that is marked already, too. Under <see cref="_gate"/>.</summary>
@@ -159,11 +187,13 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
                 marked = [.. _marked];
             }
 
-            await settings.SetAsync(SettingKeys.RavenIssueChats, marked, CancellationToken.None).ConfigureAwait(false);
+            await _settings.SetAsync(SettingKeys.RavenIssueChats, marked, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            logger.LogWarning("The chats kept for GitHub issues could not be saved; they are known until the app closes: {Failure}", FailureText.Of(ex));
+            _logger.LogWarning("The chats kept for GitHub issues could not be saved; they are known until the app closes: {Failure}", FailureText.Of(ex));
         }
     }
+
+    public void Dispose() => _subscription.Dispose();
 }

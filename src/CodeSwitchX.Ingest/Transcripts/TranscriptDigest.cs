@@ -558,16 +558,10 @@ public static class TranscriptDigest
                 return default;
             }
 
-            // Text the user pasted comes wrapped in a tag of its own, wherever in the prompt, and is their prompt all the same:
-            // the tags go, and a prompt that opened with a paste may begin with whatever was pasted (XML, say).
-            var pasted = words.Text.StartsWith("<pasted_content", StringComparison.Ordinal);
-            var said = PastedTags.Replace(words.Text, " ").Trim();
             return words.Kind switch
             {
                 WordsKind.HandedOver when ChatTitle.FromPrompt(words.Text, int.MaxValue) is { } task => (task, CrossSessionMessage.SenderOf(words.Text)),
-                // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
-                WordsKind.Prompt when said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal)
-                    && (pasted || !said.StartsWith('<')) => (TextCut.OneLine(said), null),
+                WordsKind.Prompt => (Typed(words.Text), null),
                 _ => default,
             };
         }
@@ -575,6 +569,27 @@ public static class TranscriptDigest
         {
             return default; // not JSON, or a string that is not text (a lone surrogate): as for a step
         }
+    }
+
+    /// <summary>
+    /// What the user typed of a prompt as its hook has it (#507): all its blocks in one text, VS Code's open file before the words too. On one line, and told by the
+    /// rules for a transcript's line (<see cref="RequestOf"/>), so that both have the same words. Null for a prompt with none of theirs: an open file alone, a
+    /// background task's end, a message from another session, whoever sent it.
+    /// </summary>
+    public static string? TypedIn(string? prompt) =>
+        KindOf(WithoutAsidesBefore(prompt ?? "").Trim()) is { } words && words.Kind == WordsKind.Prompt ? Typed(words.Text) : null;
+
+    /// <summary>The user's prompt on one line; null for one that is not theirs.</summary>
+    private static string? Typed(string text)
+    {
+        // Text the user pasted comes wrapped in a tag of its own, wherever in the prompt, and is their prompt all the same:
+        // the tags go, and a prompt that opened with a paste may begin with whatever was pasted (XML, say).
+        var pasted = text.StartsWith("<pasted_content", StringComparison.Ordinal);
+        var said = PastedTags.Replace(text, " ").Trim();
+        // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
+        return said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal) && (pasted || !said.StartsWith('<'))
+            ? TextCut.OneLine(said)
+            : null;
     }
 
     /// <summary>The tags VS Code puts around text the user pasted into a prompt.</summary>
@@ -635,6 +650,12 @@ public static class TranscriptDigest
             return (WordsKind.CompactSummary, text);
         }
 
+        return KindOf(text);
+    }
+
+    /// <summary>What the words of a prompt are, by how they begin; null for Claude Code's own.</summary>
+    private static (WordsKind Kind, string Text)? KindOf(string text)
+    {
         if (text.StartsWith("<command-", StringComparison.Ordinal) || text.StartsWith("<local-command", StringComparison.Ordinal)
             || text.StartsWith("Caveat:", StringComparison.Ordinal))
         {

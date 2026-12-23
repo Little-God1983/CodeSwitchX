@@ -1,9 +1,12 @@
 using CodeSwitchX.Conductor;
+using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -14,12 +17,13 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// </summary>
 public sealed class IssueChatsTests
 {
+    private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
     private readonly ISettingsStore _store = Substitute.For<ISettingsStore>();
     private readonly ListLogger<IssueChats> _log = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private IssueChats Create() => new(_store, _log);
+    private IssueChats Create() => new(_bus, _store, _log);
 
     private void Stored(params string[]? marked) => _store.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(marked);
 
@@ -162,6 +166,80 @@ public sealed class IssueChatsTests
         issues.Has("s1").ShouldBeFalse();
         await issues.PendingSave;
         saves.ShouldBeEmpty();
+    }
+
+    /// <summary>A message of another session's as the chat's prompt has it.</summary>
+    /// <param name="before">What Claude Code puts before it, by where the chat was.</param>
+    private static string FromAnotherSession(string message, string before = "Another Claude session sent a message:", string sender = " from=\"uds:x\"") =>
+        $"{before}\n<cross-session-message{sender} from-name=\"raven-72\" from-mode=\"prompting\">\n{message}\n</cross-session-message>";
+
+    /// <summary>The prompt is submitted in the chat, and its hook tells the app.</summary>
+    private void Submits(string chat, string? prompt, string? agent = null) => _bus.Publish(new HookEventReceived(new HookEvent
+    {
+        SessionId = chat, EventName = "UserPromptSubmit", Signal = SessionSignal.PromptSubmit, At = DateTimeOffset.UnixEpoch, Prompt = prompt, AgentId = agent,
+    }));
+
+    public static TheoryData<string, string?, string?, bool> Prompts() => new()
+    {
+        { "the user's work", "Fix it, and run the tests.", null, false },
+        { "with a file open in VS Code", "<ide_opened_file>The user opened the file a.cs in the IDE. This may or may not be related to the current task.</ide_opened_file>\nFix it.", null, false },
+        { "pasted", "<pasted_content id=\"a1\">\nthe export forgets the last page\n</pasted_content id=\"a1\">\nfix this", null, false },
+        { "a command of their own", "/fix-issue 12", null, false },
+        { "a job for an issue that they type", "run gh issue view 13 here", null, true },
+        { "one with a file open", "<ide_opened_file>The user opened the file a.cs in the IDE.</ide_opened_file>\nRun gh issue view 13 here.", null, true },
+        { "a file open, and no words", "<ide_opened_file>The user opened the file a.cs in the IDE.</ide_opened_file>", null, true },
+        { "Raven's job", FromAnotherSession("Run gh issue view 12 here and tell me in two sentences what it is about."), null, true },
+        { "Raven's work, which the panel tells of as it goes out", FromAnotherSession("Fix it."), null, true },
+        { "another chat's message, which has no sender", FromAnotherSession("Fix it.", sender: ""), null, true },
+        { "one that came while the chat worked", FromAnotherSession("Fix it.", before: "Another Claude session sent a message while you were working:"), null, true },
+        { "a keep-alive ping", FromAnotherSession(KeepAlive.Text), null, true },
+        { "a background job's end", "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>", null, true },
+        { "a sub-agent's prompt", "Fix it.", "agent-1", true },
+        { "a picture alone", null, null, true },
+    };
+
+    /// <summary>
+    /// The ledger has the prompt of a turn's last reply alone, so work that began a background job, or was compacted on the way, left the mark. Its hook tells of a
+    /// prompt as it is sent.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Prompts))]
+    public async Task What_the_user_types_into_a_chat_takes_its_mark_away_as_they_send_it(string what, string? prompt, string? agent, bool kept)
+    {
+        Stored("s1", "s2");
+        var saves = Saves();
+        using var issues = Create();
+        await issues.LoadAsync(Ct);
+
+        Submits("S1", prompt, agent);
+
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((kept, true), what);
+        await issues.PendingSave;
+        saves.Count.ShouldBe(kept ? 0 : 1);
+    }
+
+    /// <summary>And a job that Raven gives the chat after that marks it no more.</summary>
+    [Fact]
+    public void A_chat_the_user_has_typed_work_into_is_not_marked_by_a_job()
+    {
+        using var issues = Create();
+        Submits("s1", "Mend the footer.");
+
+        Job(issues, "s1");
+
+        issues.Has("s1").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void With_the_end_of_the_app_no_prompt_is_heard_any_more()
+    {
+        var issues = Create();
+        Job(issues, "s1");
+
+        issues.Dispose();
+        Submits("s1", "Fix it.");
+
+        issues.Has("s1").ShouldBeTrue();
     }
 
     /// <summary>Most messages go to chats that never were for issues: nothing is written for them.</summary>

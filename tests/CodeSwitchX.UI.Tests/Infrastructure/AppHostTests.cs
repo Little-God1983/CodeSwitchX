@@ -353,7 +353,7 @@ public class AppHostTests
         builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
         {
             given = true;
-            return new IssueChats(Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
+            return new IssueChats(Substitute.For<IEventBus>(), Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
         }));
         using var host = builder.Build();
 
@@ -401,6 +401,29 @@ public class AppHostTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>#507: they hear the prompts that come over the app's own bus, and the host that made them ends that with them.</summary>
+    [Fact]
+    public void The_chats_kept_for_GitHub_issues_hear_what_the_user_types_until_the_host_is_gone()
+    {
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<ISettingsStore>()));
+        using var host = builder.Build();
+        var bus = host.Services.GetRequiredService<IEventBus>();
+        var issues = host.Services.GetRequiredService<IssueChats>();
+        void Submits(string chat) => bus.Publish(new HookEventReceived(new HookEvent
+        {
+            SessionId = chat, EventName = "UserPromptSubmit", Signal = SessionSignal.PromptSubmit, At = DateTimeOffset.UnixEpoch, Prompt = "Fix it.",
+        }));
+        issues.Told("s1", issueJob: true, startedByRaven: true);
+        issues.Told("s2", issueJob: true, startedByRaven: true);
+
+        Submits("s1");
+        host.Dispose();
+        Submits("s2");
+
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((false, true));
     }
 
     [Fact]

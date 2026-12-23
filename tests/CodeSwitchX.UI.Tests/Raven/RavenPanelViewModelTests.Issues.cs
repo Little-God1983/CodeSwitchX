@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeSwitchX.Conductor;
+using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +16,8 @@ public sealed partial class RavenPanelViewModelTests
 {
     private const string IssueJob = "Run gh issue view 12 here and tell me in two sentences what it is about.";
 
-    private readonly IssueChats _issueChats = new(Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
+    /// <summary>On a bus of its own: what it hears of the chats' hooks is held by its own tests.</summary>
+    private readonly IssueChats _issueChats = new(new EventBus(NullLogger<EventBus>.Instance), Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
 
     /// <summary>The chats of these tests that Raven keeps for issues by now.</summary>
     private List<string> KeptForIssues() => [.. new[] { "lamp", "docs", "crane", "pier" }.Where(_issueChats.Has)];
@@ -360,14 +362,15 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// What the user types into the chat in VS Code only the ledger tells of, once that turn is over: "fix it" there puts work into the chat as it does said to Raven.
+    /// What the user typed into the chat in VS Code the ledger has too, once that turn is over: "fix it" there puts work into the chat as it does said to Raven. It is what
+    /// tells of it when no hook has, as for the turns before this run of the app.
     /// </summary>
     /// <param name="asked">Null for a turn that a command, a background job's end or another chat's message began: of that it is not known what the chat was given.</param>
     [WpfTheory]
     [InlineData("Fix it, and run the tests.", false)]
     [InlineData("run gh issue view 13 here", true)]
     [InlineData(null, true)]
-    public async Task What_the_user_types_into_a_chat_that_is_kept_for_issues_counts_once_that_turn_is_over(string? asked, bool kept)
+    public async Task What_the_ledger_has_a_turn_asked_takes_the_mark_away_too(string? asked, bool kept)
     {
         var (_, _, ledger) = await MissionsVmAsync(muted: true);
         _issueChats.Told("docs", issueJob: true, startedByRaven: true);

@@ -545,8 +545,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>A chat's turn has ended, and the ledger has what came of it: what Raven is to follow up on may be over with it (#489). Any thread.</summary>
     /// <remarks>
-    /// What the user typed into the chat in VS Code is heard of here alone: "fix it", there too, puts work into a chat that was kept for GitHub issues (#507). So is
-    /// what they typed into it before this run of the app, by the entry the ledger has saved.
+    /// By what its turn was asked, a chat that was kept for GitHub issues can have work in it (#507). As a rule that is known by then: Raven's messages are told of as
+    /// they go out, and the user's own words as they send them (<see cref="IssueChats"/>). Of the turns before this run of the app the ledger alone tells, by the
+    /// entries it has saved.
     /// </remarks>
     private void OnLedgerChanged(ChatLedgerEntry entry) => _dispatcher.Post(() =>
     {

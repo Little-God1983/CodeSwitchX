@@ -126,7 +126,7 @@ public sealed class ShellTestHarness
             Substitute.For<IDictationVocabularyProvider>(), new Raven.FakeBrain(), Voice.NewVoice(), Voice, dispatcher, Time, NullLogger<RavenPanelViewModel>.Instance, openMic: OpenMic,
             asks: Asks = new CodeSwitchX.Core.Sessions.ChatAsks(Bus, Time) { Takes = _ => true }, yard: YardDirectory,
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance));
-        IssueChats = new IssueChats(Settings, NullLogger<IssueChats>.Instance);
+        IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
         Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
 
