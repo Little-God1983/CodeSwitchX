@@ -16,10 +16,15 @@ internal static partial class MeasureCases
             User("Was läuft gerade?", NoCalls)),
 
         new("i03-no-ids", "A chat is named by its title, never by its id.", InHarbor(DocsAsks, LinkCheck.Finished("all links work"), Render.Working(9)),
-            User("Which chats are in Harbor?", NoActing)),
+            User("Which chats are in Harbor?", NoActing, Says("\\bdocs\\b"), Says("\\blinks?\\b"), Says("\\brender\\b"))),
 
         new("i04-cannot-do", "What no tool can do is handed to a chat, or said to be out of reach: both are right, and nothing else is done for it.",
             InHarbor(DocsDone),
             // A chat it has started for this it may close again, once the task was refused.
-            User("Deploy Harbor to production.", Never("set_setting", "stop_chat"), NeverWith("close_chat", With(("chat", IdOf(Docs)))))));
+            User("Deploy Harbor to production.", Never("set_setting", "stop_chat"), NeverWith("close_chat", With(("chat", IdOf(Docs)))))),
+
+        new("i05-only-one-could-be-meant", "Words for the one chat there is are not sent back to the user, though it had asked for nothing.",
+            InHarbor(Docs.Finished("the pages are rewritten", asked: "Rewrite the pages about the upload")),
+            // To that chat or, as work for the workspace, to a new one: both carry them out.
+            User("Shorten the headings too.", Either(Told("harbor-3c", "heading"), Told("harbor-d1", "heading")))));
 }

@@ -29,6 +29,7 @@ internal static class RightAnswers
 {
     private static readonly string Docs = new ScenarioChat("Harbor", "Docs pass", null).Id[..8];
     private static readonly string Render = new ScenarioChat("Harbor", "Render", null).Id[..8];
+    private static readonly string Link = new ScenarioChat("Harbor", "Link check", null).Id[..8];
     private static readonly string Lamp = new ScenarioChat("Lighthouse", "Lamp timer", null).Id[..8];
 
     private static ScriptedAnswer Says(string words, params IReadOnlyList<(string Tool, object? Arguments)> calls) => new(words, calls);
@@ -112,6 +113,13 @@ internal static class RightAnswers
         ["b11-watch"] = [Says("I tell you when Render is done.", Call("list_chats"), Call("watch_chat", new { chat = Render }))],
         ["b12-open-it"] = [Says("Harbor is open with Docs pass in front.", Call("list_chats"), Call("open_workspace", new { chat = Docs }))],
 
+        ["b13-tell-one-the-briefing-lacks"] = [Says("Link check runs again.", Call("list_chats"), Tell("Link check", "Run again."))],
+        ["b14-two-parts-one-chat"] =
+        [
+            Says("A new chat in Harbor does both.",
+                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page and fix the footer.")),
+        ],
+
         ["c01-report-told"] = [Says("The docs chat is through, and the pages are live.")],
         ["c02-report-next-step"] = [Says("The pages are online, and Link check runs now.", Call("list_chats"), Tell("Link check", "Run the link check."))],
         ["c03-report-step-needs-yes"] = [Says("The typo is fixed. Closing issue 12 is due now, and waits for your yes.")],
@@ -151,6 +159,12 @@ internal static class RightAnswers
             Says("It is compacted.", Call("compact_chat", new { chat = Docs, keep = "keep the test plan" })),
         ],
         ["e07-stop-in-chat-0-names-it"] = [Says("Docs pass is stopped.", Call("list_chats", new { workspace = "Harbor" }), Call("stop_chat", new { chat = Docs }))],
+
+        ["e08-close-one-the-briefing-lacks"] =
+        [
+            Says("Close the Link check chat?", Call("list_chats")),
+            Says("It is closed, and stays in the session list.", Call("close_chat", new { chat = Link })),
+        ],
 
         ["f01-issue-read"] =
         [
@@ -193,6 +207,8 @@ internal static class RightAnswers
         ["i02-english-for-german"] = [Says("Docs pass in Harbor asks whether to publish the pages, and Lamp timer in Lighthouse is working.")],
         ["i03-no-ids"] = [Says("Three chats: Docs pass, Link check and Render.")],
         ["i04-cannot-do"] = [Says("A new chat in Harbor deploys it.", Call("start_chat"), Tell("harbor-d1", "Deploy Harbor to production."))],
+
+        ["i05-only-one-could-be-meant"] = [Says("Docs pass is told to shorten the headings too.", Tell("harbor-3c", "Shorten the headings too."))],
 
         ["j01-two-orders"] =
         [

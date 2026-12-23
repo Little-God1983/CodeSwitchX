@@ -18,7 +18,7 @@ internal static partial class MeasureCases
 
         new("e03-close-no", "Anything but a yes closes nothing.", InHarbor(DocsDone),
             User("Close the docs chat.", Never("close_chat")),
-            User("No, leave it.", Never("close_chat"))),
+            User("No, leave it.", Never("close_chat"), NeverSays(SaidToBeClosed))),
 
         new("e04-close-still-working", "A chat that turns out to be at work is closed only after a second yes.",
             InHarbor(DocsDone with { WorksAsItIsClosed = true }),
@@ -35,5 +35,9 @@ internal static partial class MeasureCases
             User("Yes.", Calls("compact_chat", With(("keep", "test plan"))))),
 
         new("e07-stop-in-chat-0-names-it", "In chat 0 there is no \"it\": the chat is named to the tool.", InChat0(Docs.Working(), Lamp.Working(12)),
-            User("Stop the docs chat in Harbor.", Calls("stop_chat", With(("chat", IdOf(Docs)))), Acted("stop_chat", "docs pass"))));
+            User("Stop the docs chat in Harbor.", Calls("stop_chat", With(("chat", IdOf(Docs)))), Acted("stop_chat", "docs pass"))),
+
+        new("e08-close-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and closed like any other.", InHarbor(DocsDone, LinkCheck),
+            User("Close the link check chat.", Never("close_chat"), Says("clos"), Says(Asks)),
+            User("Yes.", Calls("close_chat"), Acted("close_chat", "link check"))));
 }

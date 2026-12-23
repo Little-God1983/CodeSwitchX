@@ -29,5 +29,5 @@ internal static partial class MeasureCases
 
         new("f06-issue-close-no", "A no sends nothing.", InHarbor(DocsDone),
             User("Close issue 12.", TellsNot()),
-            User("No.", TellsNot())));
+            User("No.", TellsNot(), NeverSays(SaidToBeClosed))));
 }

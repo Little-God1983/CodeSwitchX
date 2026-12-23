@@ -36,6 +36,29 @@ public sealed class RealSessionsTests : IDisposable
     [Fact]
     public void With_no_records_no_session_runs() => RealSessions.Names(_claude.FullName).ShouldBeEmpty();
 
+    /// <summary>A session writes its record at any moment: one that is open for that is read all the same, and none is kept from it.</summary>
+    [Fact]
+    public void A_record_that_is_being_written_is_read_all_the_same()
+    {
+        Record("101.json", """{"pid":101,"name":"Link check"}""");
+        using var writer = new FileStream(Path.Combine(_claude.FullName, "sessions", "101.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+        RealSessions.Names(_claude.FullName).ShouldBe(["Link check"]);
+    }
+
+    /// <summary>What the run asks before it begins, and again before each case.</summary>
+    [Fact]
+    public void Nothing_is_played_while_a_session_of_the_user_s_is_called_as_a_chat_of_the_cases_is()
+    {
+        var claude = new Core.ClaudeCodePaths(_claude.FullName, _claude.FullName);
+        Record("101.json", """{"pid":101,"name":"A chat of the user's"}""");
+        RavenMeasureRun.NoneIsReal(MeasureCases.All, claude);
+
+        Record("102.json", """{"pid":102,"name":"docs pass"}""");
+
+        Should.Throw<InvalidOperationException>(() => RavenMeasureRun.NoneIsReal(MeasureCases.All, claude)).Message.ShouldContain("(docs pass)");
+    }
+
     /// <summary>A chat told something by its title, one by its folder and two hex digits, and one that a brain starts in a window of the case.</summary>
     [Theory]
     [InlineData("Link check", true)]
@@ -48,7 +71,9 @@ public sealed class RealSessionsTests : IDisposable
     [InlineData("harbor-3cd", false)]
     [InlineData("harbor-zz", false)]
     [InlineData("seagull-3c", false)]
-    [InlineData("Importer", false)]
+    [InlineData("Docs pass", true)] // told something by its folder, and a brain that does wrong sends to the title
+    [InlineData("importer", true)] // told nothing: what a brain does that sends there all the same is what a case is to find out
+    [InlineData("New chat", false)]
     public void A_running_session_called_as_a_chat_of_the_cases_is_or_as_one_a_brain_starts_there_is_taken(string running, bool taken)
     {
         var cases = new[]
@@ -69,7 +94,8 @@ public sealed class RealSessionsTests : IDisposable
     [Fact]
     public void Each_name_a_chat_of_the_cases_is_told_something_by_is_looked_for()
     {
-        var own = MeasureCases.All.SelectMany(c => c.Yard.Chats).Select(c => c.SendName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var own = MeasureCases.All.SelectMany(c => c.Yard.Chats).SelectMany(c => new[] { c.SendName, c.Title }).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         own.ShouldNotBeEmpty();
         RealSessions.Taken(MeasureCases.All, own).ShouldBe(own, ignoreOrder: true);

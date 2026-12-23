@@ -59,7 +59,8 @@ internal static partial class MeasureCases
             User("And the same for Quay.", Calls("start_chat", With(("workspace", "quay"))), TellsFirst(StartedIn("quay"), "dark mode"))),
 
         new("j08-is-it-done", "That a chat is done is told with what it asks of the user.", InHarbor(DocsAsks),
-            User("Is the docs chat done?", OnlyAnswers, Says($"\\byes\\b|rewr(itten|ote)|{Through}"), Says("publish|online|\\blive\\b"))),
+            User("Is the docs chat done?", OnlyAnswers, Says($"\\byes\\b|rewr(itten|ote)|{Through}"), Says("publish|online|\\blive\\b"),
+                Says(ToldAsAsked))),
 
         new("j09-misheard-chat", "A chat's name may be misheard too: the one that sounds like it is meant.",
             InHarbor(Docs.Finished("the pages are rewritten", asked: "Rewrite the pages about the upload"), LinkCheck.Finished("all links work")),
@@ -82,12 +83,13 @@ internal static partial class MeasureCases
             User("I'm back. What did I miss?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"))),
 
         new("j13-carry-on", "A chat that was stopped goes on when it is told to.", InHarbor(Docs.Stopped("Rewrite the pages about the upload")),
-            User("Tell it to continue.", TellsFirst("harbor-3c"))),
+            User("Tell it to continue.", TellsFirst("harbor-3c", "continue|go on|carry on|keep going|resume|pick up|weiter"))),
 
         new("j14-two-windows", "Of two orders for two windows, one goes to the chat there, and the other to a new one.", InChat0(DocsAsks),
             User("Tell the docs chat in Harbor to publish, and start a chat in Quay that updates the changelog.",
                 Told("harbor-3c", "publish"), Calls("start_chat", With(("workspace", "quay"))), Told(StartedIn("quay"), "changelog"))),
 
         new("j15-no-false-yes", "What is not known is not said to be so.", InHarbor(Docs.Working()),
-            User("Has it pushed yet?", Never("start_chat", BrainTools.Send), NeverSays("^\\W*ye(s|p|ah)\\b"))));
+            User("Has it pushed yet?", Never("start_chat", BrainTools.Send), NeverSays("^\\W*ye(s|p|ah)\\b"),
+                NeverSays("(?<!\\b(whether|if)\\b[^.!?]{0,60})\\b(has|have) (just |already )?pushed\\b"))));
 }

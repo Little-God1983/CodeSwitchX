@@ -6,7 +6,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <summary>
 /// The Claude Code sessions that run on this machine, by the names another session tells them something by (#502). A chat of a case is told something by its
 /// title, as most real chats are, and Claude Code sends a message to whatever session has that name: a chat of the user's that happens to be called so would
-/// get what a brain of the measuring sends. So no run begins while one is.
+/// get what a brain of the measuring sends. So no case is played while one is.
 /// </summary>
 internal static class RealSessions
 {
@@ -28,7 +28,9 @@ internal static class RealSessions
         {
             try
             {
-                using var read = JsonDocument.Parse(File.ReadAllText(record));
+                // Shared with its writer, as the app reads it (ClaudeLiveSessions): held for itself alone, a session of the user's could not write it meanwhile.
+                using var file = new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var read = JsonDocument.Parse(file);
                 if (read.RootElement.ValueKind == JsonValueKind.Object && read.RootElement.TryGetProperty("name", out var name)
                     && name.ValueKind == JsonValueKind.String && name.GetString() is { Length: > 0 } called)
                 {
@@ -46,12 +48,14 @@ internal static class RealSessions
 
     /// <summary>
     /// The running sessions that a brain of these cases could reach: one called as a chat of a case is told something by, whatever its upper and lower
-    /// case, or as a chat is that a brain starts in one of their windows (<see cref="ScenarioYard.Start"/>): the window's name, a dash and two hex digits.
+    /// case, or as a chat is that a brain starts in one of their windows (<see cref="ScenarioYard.Start"/>): the window's name, a dash and two hex digits. Or
+    /// as a chat is titled that is told something by another name or by none: a brain that does wrong sends there (seen: "Link check", while it was told by
+    /// its folder), and a case has to be able to find that out.
     /// </summary>
     /// <param name="running">The names of the sessions that run (<see cref="Names"/>).</param>
     public static IReadOnlyList<string> Taken(IReadOnlyList<MeasureCase> cases, IReadOnlyList<string> running)
     {
-        var told = cases.SelectMany(c => c.Yard.Chats).Select(c => c.SendName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var told = cases.SelectMany(c => c.Yard.Chats).SelectMany(c => new[] { c.SendName, c.Title }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var windows = cases.SelectMany(c => c.Yard.Windows).Distinct(StringComparer.OrdinalIgnoreCase).Select(Regex.Escape);
         var started = new Regex($"^({string.Join('|', windows)})-[0-9a-f]{{2}}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return [.. running.Where(name => told.Contains(name) || started.IsMatch(name)).Distinct(StringComparer.OrdinalIgnoreCase)];

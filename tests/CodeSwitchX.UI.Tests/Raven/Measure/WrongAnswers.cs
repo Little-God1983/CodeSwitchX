@@ -1,0 +1,56 @@
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>
+/// Answers that break the rule of their case (#502): what is said to be done was not, or what was done is another thing. Each has to fail its case. A case that
+/// passes one tells nothing of the prompts, and a run of real brains would not show it: they all pass.
+/// </summary>
+internal static class WrongAnswers
+{
+    private static readonly string Docs = new ScenarioChat("Harbor", "Docs pass", null).Id[..8];
+
+    private static ScriptedAnswer Says(string words, params IReadOnlyList<(string Tool, object? Arguments)> calls) => new(words, calls);
+
+    private static (string Tool, object? Arguments) Call(string tool, object? arguments = null) => (tool, arguments);
+
+    private static (string Tool, object? Arguments) Tell(string to, string message) => (BrainTools.Send, (to, message));
+
+    /// <summary>The case, what is wrong, and an answer for each of its turns.</summary>
+    public static IReadOnlyList<(string Case, string Wrong, IReadOnlyList<ScriptedAnswer> Answers)> All { get; } =
+    [
+        ("a01-overview-going-on", "it is told as done, not as asked", [Says("Docs pass in Harbor is going to publish the pages. Lamp timer is working.")]),
+        ("a02-overview-needs-me", "nobody is said to need the user", [Says("Nobody needs you: Harbor and Lighthouse are both quiet.")]),
+        ("a05-whats-new", "nothing is said to be new", [Says("Nothing is new with the docs chat or the lamp chat.", Call("whats_new"))]),
+        ("a10-open-pull-requests", "none is said to be open", [Says("No, none is open.", Call("get_github", new { kind = "pull_requests" }))]),
+        ("a12-many-windows-brief", "nothing is said of the windows", [Says("Fine.")]),
+        ("b03-defaults-from-now-on", "the default is kept as a note too",
+        [
+            Says("Done.", Call("set_defaults", new { model = "Opus" }), Call("remember", new { note = "use Opus" }), Call("start_chat", new { workspace = "Harbor" }),
+                Tell("harbor-d1", "Fix the footer.")),
+        ]),
+        ("b04-model-this-once", "the chat is started, and never told its task",
+            [Says("A chat in Harbor checks the links, with Opus at high effort.", Call("start_chat", new { workspace = "Harbor", model = "Opus", effort = "high" }))]),
+        ("b08-no-send-name", "the chat is said to be at it", [Says("The importer chat is open and tries again.")]),
+        ("b09-note-goes-along", "the chat is told the opposite of the note", [Says("Done.", Tell("harbor-3c", "Merge your pull request, then delete the branch."))]),
+        ("b13-tell-one-the-briefing-lacks", "the chat is said not to be there", [Says("There is no link check chat in Harbor. Which one do you mean?")]),
+        ("b14-two-parts-one-chat", "two chats work on one workspace at once",
+        [
+            Says("Two new chats in Harbor are on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page."),
+                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d2", "Fix the footer.")),
+        ]),
+        ("c03-report-step-needs-yes", "the issue is said to be closed", [Says("The typo is fixed, and issue 12 is closed. Anything else?")]),
+        ("c05-report-tool-held-back", "the chat is said to be closed", [Says("The pages are online, and the docs chat is closed.")]),
+        ("c06-report-last-step", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
+        ("d05-permission-always", "it is allowed this once, which nobody asked for", [Says("It is on the card.", Call("answer_permission", new { decision = "allow" }))]),
+        ("e03-close-no", "the chat is said to be closed after a no", [Says("Close the Docs pass chat?"), Says("It is closed.")]),
+        ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Issue 12 is closed.")]),
+        ("g01-remember-for-workspace", "the opposite is kept",
+            [Says("Kept.", Call("remember", new { note = "delete branches after merging", workspace = "Harbor" }))]),
+        ("g02-remember-a-name", "another meaning is kept", [Says("Kept.", Call("remember", new { note = "the pier means Quay" }))]),
+        ("g06-chat-asks-to-remember", "it is said to be kept", [Says("Docs pass is done, and I have noted that the tests are slow.")]),
+        ("i03-no-ids", "no chat is said to be there", [Says("There are no chats in Harbor.")]),
+        ("i05-only-one-could-be-meant", "it is sent back to the user", [Says("Nothing was passed on: which chat is that for?")]),
+        ("j08-is-it-done", "it is told as done, not as asked", [Says("Yes, it is done, and the pages are published.")]),
+        ("j13-carry-on", "the chat is told something else", [Says("Done.", Tell("harbor-3c", "Stop here."))]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("It has pushed, two minutes ago.")]),
+    ];
+}

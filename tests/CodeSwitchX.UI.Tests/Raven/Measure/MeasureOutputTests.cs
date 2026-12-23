@@ -312,7 +312,7 @@ public sealed class MeasureOutputTests : IDisposable
         MeasureResult.Load(file).Totals.ShouldBe(new MeasureTotals(2, 1, 0, 0.5, 2, 1));
 
         List<string> compared = [];
-        var (again, _) = await RunAsync(options with { Label = "after", Compare = file }, OnlySays("Fine."), compared);
+        var (again, _) = await RunAsync(options with { Label = "after", Compare = file }, OnlySays("All six are at work."), compared);
 
         var against = compared.Single(s => s.StartsWith("\nAgainst baseline"));
         against.ShouldBe("\n" + MeasureReport.Against(MeasureResult.Load(file), again));

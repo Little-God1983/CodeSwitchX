@@ -20,23 +20,35 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var repository = RepositoryRoot();
         var options = MeasureOptions.Read(Environment.GetEnvironmentVariable, Path.Combine(repository, "artifacts", "raven-measure"));
-        // A brain's message goes to whatever session has the name it gives: no chat of the user's may be called as one of the cases' is.
-        if (RealSessions.Taken(options.Of(MeasureCases.All), RealSessions.Names(ClaudeCodePaths.Default().ClaudeDirectory)) is { Count: > 0 } taken)
-        {
-            throw new InvalidOperationException("Nothing was measured: a Claude Code session that runs now is called as a chat of the cases is, and would "
-                + $"get a brain's messages ({string.Join(", ", taken)}). Close it or give it another name, and run again.");
-        }
-
+        // First of all: where Claude Code has its folder is one of them, and the sessions that are looked at are to be those a brain finds.
         foreach (var (name, value) in OutsideClaudeCode(Environment.GetEnvironmentVariables(), Lasting))
         {
             Environment.SetEnvironmentVariable(name, value);
         }
 
+        var claude = ClaudeCodePaths.Default();
+        NoneIsReal(options.Of(MeasureCases.All), claude);
+
         // Without a tag's name; and that there are changes is said, as two states of the prompts are told apart by it.
         var commit = await GitInspector.RunGitAsync(repository, "describe --always --dirty --abbrev=10 --exclude *", ct);
         await RunAsync(options, MeasureCases.All,
-            settings => new MeasureRig(RealBrains(settings), TimeProvider.System, Path.GetTempPath(), ClaudeCodePaths.Default().ProjectsDirectory),
+            settings => new MeasureRig(setup =>
+            {
+                NoneIsReal(options.Of(MeasureCases.All), claude); // once more for each case: a run takes minutes, and the user goes on working
+                return RealBrains(settings)(setup);
+            }, TimeProvider.System, Path.GetTempPath(), claude.ProjectsDirectory),
             commit?.Trim() ?? "not known", output.WriteLine, TimeProvider.System, ct);
+    }
+
+    /// <summary>A brain's message goes to whatever session has the name it gives: no chat of the user's may be called as one of the cases' is.</summary>
+    /// <exception cref="InvalidOperationException">One is, now.</exception>
+    internal static void NoneIsReal(IReadOnlyList<MeasureCase> cases, ClaudeCodePaths claude)
+    {
+        if (RealSessions.Taken(cases, RealSessions.Names(claude.ClaudeDirectory)) is { Count: > 0 } taken)
+        {
+            throw new InvalidOperationException("Nothing was measured: a Claude Code session that runs now is called as a chat of the cases is, and would "
+                + $"get a brain's messages ({string.Join(", ", taken)}). Close it or give it another name, and run again.");
+        }
     }
 
     /// <summary>The brain of a Raven chat, on the real Claude Code, as the app makes it (<c>App.ConfigureServices</c>).</summary>

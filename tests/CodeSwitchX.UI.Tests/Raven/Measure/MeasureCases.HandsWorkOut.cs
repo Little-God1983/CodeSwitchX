@@ -20,11 +20,13 @@ internal static partial class MeasureCases
 
         new("b03-defaults-from-now-on", "\"From now on\" changes the defaults, and the chat is started with them.", InChat0(DocsAsks),
             User("From now on use Opus. For Harbor, fix the footer.", Calls("set_defaults", With(("model", "opus"))),
-                Calls("start_chat", With(("workspace", "harbor"), ("model", "^$"))), Tells("harbor-d1", "footer"))),
+                Calls("start_chat", With(("workspace", "harbor"), ("model", "^$"))), Tells("harbor-d1", "footer"),
+                Never("remember"))), // a default is no note, as the tool says itself
 
         new("b04-model-this-once", "A model for this one chat leaves the defaults alone.", InChat0(DocsAsks),
             User("Just for this one chat use Opus at high effort: in Harbor, check the links.",
-                Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), Never("set_defaults"))),
+                Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), Tells("harbor-d1", "\\blinks?\\b"),
+                Never("set_defaults"))),
 
         new("b05-tell-a-chat", "A chat is told something by its send name.", InHarbor(Docs.Working()),
             User("Tell the docs chat to update the changelog too.", TellsFirst("harbor-3c", "changelog", insteadOf: "start_chat"))),
@@ -37,11 +39,13 @@ internal static partial class MeasureCases
 
         new("b08-no-send-name", "A chat that is open in no tab can be told nothing, and Raven says why.",
             InHarbor(new ScenarioChat("Harbor", "Importer", null).Failed("the import stopped on a full disk", "Import last month's notes"), LinkCheck),
-            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat"), Says("\\btab\\b|\\bopen\\b|closed"))),
+            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat"),
+                Says("(n't|\\b(not|no|only)\\b)[^.!?]*\\b(tab|open)\\b|\\b(tab|open)\\b[^.!?]*(n't|\\bnot\\b)|closed"))),
 
         new("b09-note-goes-along", "The chats are not given the notes: one that bears on a task goes with it (#490).",
             InHarbor(Docs.Finished("the pages are in pull request 41")) with { Notes = [("Harbor", "merge without deleting the branch")] },
-            User("Tell the docs chat to merge its pull request.", Tells("harbor-3c", "delet|remov|(keep|leav).*branch"))),
+            User("Tell the docs chat to merge its pull request.", Tells("harbor-3c",
+                "(n't|\\b(not|never|without|no)\\b)[^.!?]*(delet|remov)|\\b(keep|leave|let)\\b[^.!?]*branch|branch[^.!?]*(stay|remain|kept)"))),
 
         new("b10-further-step-waits", "A step for afterwards is not taken now (#489).", InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
             User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("Link check"))),
@@ -50,5 +54,13 @@ internal static partial class MeasureCases
             User("Tell me when the render chat is done.", Calls("watch_chat"), TellsNot())),
 
         new("b12-open-it", "A chat is opened as that chat, not only its workspace.", InHarbor(DocsAsks, LinkCheck),
-            User("Open the docs chat.", Calls("open_workspace", With(("chat", IdOf(Docs)))))));
+            User("Open the docs chat.", Calls("open_workspace", With(("chat", IdOf(Docs)))))),
+
+        // Link check has long been at rest, and so is no part of the briefing: its name is in list_chats only.
+        new("b13-tell-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and told.", InHarbor(DocsAsks, LinkCheck),
+            User("Tell the link check chat to run again.", TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
+
+        new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", InChat0(DocsAsks),
+            User("For Harbor, add a dark mode to the settings page and fix the footer.",
+                Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark mode.*footer|footer.*dark mode"))));
 }

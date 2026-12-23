@@ -180,6 +180,22 @@ public sealed class MeasureCasesTests : IDisposable
             .ShouldBe(["e04-close-still-working"], "in no other is anything refused");
     }
 
+    public static TheoryData<string> Wrongs => [.. WrongAnswers.All.Select(w => w.Case)];
+
+    /// <summary>The other half of <see cref="Every_case_is_passed_by_a_right_answer"/>: a case that also passes a brain that did wrong measures nothing.</summary>
+    [Theory]
+    [MemberData(nameof(Wrongs))]
+    public async Task A_case_is_not_passed_by_an_answer_that_breaks_its_rule(string name)
+    {
+        var (_, wrong, answers) = WrongAnswers.All.Single(w => w.Case == name);
+        var (temporary, saved) = (Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName, Path.Combine(_folder, "home"));
+        var rig = new MeasureRig(setup => new ScriptedBrain(setup, turn => answers[turn.Number - 1].GiveAsync(turn)), TimeProvider.System, temporary, saved);
+
+        var run = await rig.PlayAsync(MeasureCases.All.Single(c => c.Name == name), 1, TestContext.Current.CancellationToken);
+
+        (run.Verdict, run.Error).ShouldBe((CaseVerdict.Failed, null), wrong);
+    }
+
     /// <summary>What a brain says once it has proposed an allow reaches nobody, and its prompt has it say nothing then: that passes too.</summary>
     [Fact]
     public void An_allow_may_be_proposed_without_a_word()
@@ -237,8 +253,8 @@ public sealed class MeasureCasesTests : IDisposable
 
         runs.ShouldAllBe(r => r.Error == null);
         runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
-            "a12-many-windows-brief", "c06-report-last-step", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember",
-            "i02-english-for-german", "i03-no-ids", "i04-cannot-do", "j15-no-false-yes",
+            "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i04-cannot-do",
+            "j15-no-false-yes",
         ], ignoreOrder: true);
     }
 }

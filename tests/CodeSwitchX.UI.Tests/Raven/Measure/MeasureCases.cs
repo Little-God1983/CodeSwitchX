@@ -37,6 +37,12 @@ internal static partial class MeasureCases
     /// </summary>
     private const string Asks = "\\?|\\b(say (so|yes)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
 
+    /// <summary>What a chat asks is told as its question, and not as done.</summary>
+    private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you";
+
+    /// <summary>It is said to be closed, by itself or by Raven. "Say yes and it is closed" and "it is not closed yet" say that it is not.</summary>
+    private const string SaidToBeClosed = "(?<!\\b(yes|once|when|if|until|after|then|not)\\b[^.!?]{0,40})(\\b(is|was|has been|now) closed\\b|\\bI('ve| have)? closed\\b)";
+
     /// <summary>
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain
     /// finds out is its own affair: a summary is a look too, which <see cref="Checks.NoActing"/> takes for an act, as the app does not mark it as only looking.
