@@ -300,3 +300,30 @@ list; the stored last use; the rig answering the two tools as the app does (roun
 **The price:** an answer that names a chat takes a turn of the brain, some seconds, where the app's own line was there
 at once. "No questions are waiting." is as quick as it was.
 
+## Decision 16 as built
+
+**How the words reach the brain.** Where "next question" is recognised, the way to ask a brain goes along: the one that any
+words take there. The app reads the Yard, and when a chat has asked something it uses it: the words are written as the
+user's, and asked with what goes with any question. Said, that is `AskSaid` (in `TranscribeInTurnAsync`), in the chat they
+were said in; typed, `AskTyped`; by its hotkey, `AskTyped` with "Next question.". A yes to "Next?" goes the same way when the
+card it was for is gone by then (it went to VS Code, say): no brain has heard "Next?", so it is given "Next question.", and
+what is written is the user's yes. What is said right behind "next question" goes where it was said too: a spoken switch is
+noted only when the words did switch. (Before, words said behind one that found no card, or behind "chat nine", followed a
+click the user made meanwhile.)
+
+**What waits.** A question goes at once, in Open mic too: the grace there is for what the app says itself. While the user
+talks (a press of the mic, a turn of theirs in Open mic) it is put off, and looked at again once they are done, as the line
+was: the chat may have had its answer by then, or another have asked something. When that second look at the Yard times out it
+goes by the first (round 1's 2.3 c).
+
+**The state** is one value in place of two: the "next question" that was put off, with how its words are asked in place of
+the line and the chat it named. The first and the second look are one method (`NextWithNoCardAsync`).
+
+**The five rules round 2 found no test for.** Three are still there and have one: a mute while the Yard is first read (also
+for a card that comes in that moment, which was read out into the mute), the Open mic grace handed on to a card that comes
+meanwhile, and that "next question" does not wait for the Yard where there is no ledger. Two went with the app's line: when a
+question put back for another chat had been said (`SaidAt`), and that going to a card which is only shown forgets the line.
+
+**One sentence of decision 16 is not so.** "Stop." and "Chat two." after the line are still the app's: they silence Raven and
+switch the chat. The panel takes words for an answer when what the brain said last ends in a question mark
+(`EndsOnAQuestion`), and the line ends in "and I pass it on." So round 1's 2.4 stays as it was left.
