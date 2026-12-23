@@ -1908,6 +1908,70 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// One report for two tasks is said as the one asked for last is to be: asked before a meeting, for which Raven was muted, and after it; or typed, and then
+    /// said aloud, with Raven muted all the while. Only written, the user heard nothing at all of what they had just asked for.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_report_for_two_tasks_is_said_when_the_one_asked_for_last_is_to_be(bool mutedAllTheWhile)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: mutedAllTheWhile);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("Both are done.")
+            : text.EndsWith("links checked", StringComparison.Ordinal) ? Gives("docs", "and check the links") : Gives("docs", "publish the pages");
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.IsMuted = true;
+        vm.IsMuted = mutedAllTheWhile;
+        vm.PressMic(TalkInput.MicButton); // the user talks on
+        await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
+        IsInAnotherTurn("docs"); // the first task's own
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await SaysAsync(vm, "and the links checked");
+        await WithinAsync(vm.PendingAnswers);
+        await TellsAllAsync(vm);
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online and the links work");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem();
+        Said().ShouldBe("Both are done.");
+    }
+
+    /// <summary>
+    /// The third step of one request and the first of another end with one turn: their report leaves no further step to take, or the first request had a fourth
+    /// and a fifth with no word of the user's on it.
+    /// </summary>
+    [WpfFact]
+    public async Task One_report_for_two_tasks_leaves_no_step_when_one_request_has_had_all_of_its_own()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        const string request = "light the lamp, then log the cranes, then check the links and then clean up";
+        harbor.Answer = text => text.Contains("\"Lamp timer\" in Lighthouse this task") ? Gives("crane", "log the cranes")
+            : text.Contains("\"Crane log\" in Quay this task") ? Gives("docs", "and check the links")
+            : text.Contains("[Report from CodeSwitchX") ? [] : text.EndsWith(request, StringComparison.Ordinal) ? Gives("lamp", "light the lamp") : Gives("docs", "publish the pages");
+        await AsksInAsync(vm, 2, request);
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.PressMic(TalkInput.MicButton); // the user talks on
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
+        IsInAnotherTurn("docs"); // the pages'
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await TellsAllAsync(vm); // the third step goes to the docs chat, too
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online and the links work");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor)[^1]).ShouldBe($"Earlier the user said to you, in this order: \"have the docs published\"; \"{request}\".");
+        Reports(harbor)[^1].ShouldContain("Take no further step now");
+    }
+
+    /// <summary>
     /// The user goes on to something else as the message is on its way: the turn is cut off before the call has come back, and the message with it, most
     /// likely. Followed, the chat's next end, of whatever it was at, was told as what came of the task. The Yard may be slow to say which chat it was.
     /// </summary>

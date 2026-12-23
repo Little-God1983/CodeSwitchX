@@ -60,7 +60,7 @@ internal sealed class Missions(TimeProvider time)
     /// What the user said, in order (<see cref="UserLines"/>). The report repeats it: the brain's conversation may have begun anew since.
     /// </param>
     /// <param name="Sent">The task as it was sent; null for a watch.</param>
-    /// <param name="Step">1 for what the user asked for; one more for each step taken from a report.</param>
+    /// <param name="Step">1 for what the user asked for; one more for each step taken from a report (<see cref="Step"/>).</param>
     /// <param name="Aloud">The user said it, not typed it (<see cref="Aloud"/>).</param>
     /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn, mostly (<see cref="IsInDoubt"/>).</param>
     internal sealed record Mission(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace,
@@ -89,6 +89,23 @@ internal sealed class Missions(TimeProvider time)
         /// good. Asked for before a meeting, it was said into it.
         /// </summary>
         public bool OnlyWritten { get; private set; }
+
+        /// <summary>How many steps the request it is for has had, with this one (<see cref="MostSteps"/>).</summary>
+        public int Step { get; internal set; } = Step;
+
+        /// <summary>
+        /// What came of the other is told in this one's report (<see cref="TakeIn"/>): for what the user said for both, aloud or only written as the one asked for
+        /// last is to be, as where one takes the place of another (<see cref="Note"/>), and with no step left when either has had all of its own.
+        /// </summary>
+        internal void Join(Mission other)
+        {
+            UserLines = [.. UserLines.Union(other.UserLines)]; // in this order, and none twice
+            Step = Math.Max(Step, other.Step);
+            if (other.NotedAt >= NotedAt)
+            {
+                (Aloud, OnlyWritten) = (other.Aloud, other.OnlyWritten);
+            }
+        }
 
         /// <summary>Raven is muted now: what is still to come of it is quiet, and so is the one it took the place of, which may get that back.</summary>
         internal void Quiet()
@@ -262,7 +279,7 @@ internal sealed class Missions(TimeProvider time)
         foreach (var other in _missions.Where(m => !ReferenceEquals(m, mission) && m.Brain == mission.Brain && m.Due is { } due && IsOf(mission.Due, due)
             && !(begunSince && m.IsInDoubt)).ToList())
         {
-            mission.UserLines = [.. mission.UserLines.Union(other.UserLines)]; // in this order, and none twice
+            mission.Join(other);
             Remove(other);
         }
     }

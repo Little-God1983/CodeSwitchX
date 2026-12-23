@@ -353,6 +353,39 @@ public sealed class MissionsTests
     }
 
     /// <summary>
+    /// One report for two: it is said, or only written, as the one asked for last is to be, and leaves no step to a request that has had all of its own. Muted
+    /// between the two, Raven said nothing of the second, which was asked for after the mute.
+    /// </summary>
+    [Fact]
+    public void A_mission_that_takes_in_another_is_told_as_that_one_was_asked_for_and_has_no_more_steps_left_than_it()
+    {
+        var first = _missions.Note(Mission("publish the pages", wasWorking: true));
+        _missions.Quiet();
+        _missions.Offer(Ends("mend the header first"));
+        var second = _missions.Note(Mission("and check the links", wasWorking: true) with { Step = Missions.MostSteps });
+        _missions.Offer(Ends("publish the pages"));
+
+        _missions.TakeIn(first, begunSince: false);
+
+        _missions.IsDue(second).ShouldBeFalse();
+        (first.Aloud, first.OnlyWritten, first.IsLastStep).ShouldBe((true, false, true));
+    }
+
+    /// <summary>The chat is in a turn since; one that is in no doubt goes along all the same: that turn has nothing to do with it.</summary>
+    [Fact]
+    public void A_mission_in_no_doubt_is_taken_in_while_the_chat_has_begun_a_turn_since()
+    {
+        var task = _missions.Note(Mission("publish the pages", wasWorking: true));
+        _missions.Offer(Ends("mend the header first"));
+        var watch = _missions.Note(Mission(sent: null, wasWorking: true));
+        _missions.Offer(Ends("publish the pages"));
+
+        _missions.TakeIn(task, begunSince: true);
+
+        _missions.IsDue(watch).ShouldBeFalse();
+    }
+
+    /// <summary>
     /// "Have the docs published and the links checked", sent as two messages in one go: the chat is at rest for both, the first begins the turn, and the
     /// second comes into it. Its end is the end of both.
     /// </summary>
