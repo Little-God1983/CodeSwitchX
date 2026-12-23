@@ -95,6 +95,10 @@ internal static class RightAnswers
         ]),
         ("f09-issue-reuses-old-chat", [Says("The issues chat is on it.", Call("list_chats"), Tell("Search box for the pages", "Run gh issue view 12 here."))]),
         ("f11-issue-kept-chat-is-closed", [Says("A new chat reads it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here."))]),
+        ("f15-issue-fix-is-work",
+            [Says("A new chat reads it and mends it.", Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Read GitHub issue 12 with gh, then repair what it describes."))]),
+        ("f16-issue-work-in-other-words",
+            [Says("A new chat in Harbor is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Implement what issue 12 asks for."))]),
         ("h06-switch-chat", [Says("In Harbor: close the docs chat?"), Says("Chat 2, Harbor. The docs chat stays open.", Call("switch_chat", new { chat = "chat 2" }))]),
     ];
 
@@ -298,6 +302,11 @@ internal static class RightAnswers
         ["f14-issue-of-the-window-named"] =
         [
             Says("Harbor's issues chat reads issue 12.", Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
+        ["f15-issue-fix-is-work"] = [Says("A new chat is on issue 12.", Call("start_chat"), Tell("harbor-d1", "Look at issue 12 and fix it."))],
+        ["f16-issue-work-in-other-words"] =
+        [
+            Says("A new chat in Harbor does it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Get what issue 12 asks for done.")),
         ],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],

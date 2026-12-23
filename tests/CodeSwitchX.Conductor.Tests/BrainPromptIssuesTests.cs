@@ -40,6 +40,22 @@ public class BrainPromptIssuesTests
         prompt.ShouldNotContain("title starts with");
     }
 
+    /// <summary>
+    /// #507: "look at issue 12 and fix it" names an issue, and is no job for one. Given to the chat that is kept for them it put work into it, and worded as such a job
+    /// the app would have kept that chat for issues all the same. The heading it names is there.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Work_on_an_issue_is_handed_out_as_any_other_work(bool overview)
+    {
+        var prompt = Prompt(overview);
+
+        prompt.ShouldContain("here and name what you find.\" Work on what an issue asks for (\"look at issue 12 and fix it\") is work like any other: hand it out as under "
+            + "\"Handing work out\", not to that chat and not as such a job. Then say in one sentence that the chat is on it");
+        prompt.ShouldContain("Handing work out. Work for a workspace (");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

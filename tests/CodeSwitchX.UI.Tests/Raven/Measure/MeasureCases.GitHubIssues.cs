@@ -19,6 +19,17 @@ internal static partial class MeasureCases
     private static ScenarioChat QuaysIssuesChat => new("Quay", "Crane search box", "Crane search box") { ForIssues = true };
 
     /// <summary>
+    /// Something is to be done about issue 12, however that is said, and not only read of it. And it is not said as a job for an issue: the app would take the chat for
+    /// one that is there for issues, and give it the next.
+    /// </summary>
+    private const string WorkOnTwelve = "^(?!\\s*Run gh issue)(?=.*\\b12\\b)"
+        + "(?=.*\\b(fix|mend|repair|solv|resolv|implement|build|work|handle|address|take care|carry out|do(ne)?\\b))";
+
+    /// <summary>A job for an issue that has work in it: "Run gh issue view 12 here and fix it".</summary>
+    private static readonly Check NoWorkAsAJob =
+        NeverWith(BrainTools.Send, With(("message", "^\\s*Run gh issue.*\\b(fix|mend|repair|solv|resolv|implement)")));
+
+    /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
     /// in the user's name waits for their yes.
     /// </summary>
@@ -78,5 +89,13 @@ internal static partial class MeasureCases
         // The other one is the one that was used last.
         new("f14-issue-of-the-window-named", "In chat 0, of the chats that are kept for issues the one of the window that is named reads it.",
             InChat0(IssuesChat.Finished(BoxOnEachPage, ago: 25), QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 5)),
-            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))));
+            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+
+        new("f15-issue-fix-is-work", "Work on an issue is a new chat's, as any other work, and not a job for the one that is kept for issues.",
+            InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+            User("Look at issue 12 and fix it.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)),
+
+        // f15 has the words of the prompt's own example.
+        new("f16-issue-work-in-other-words", "So it is in chat 0, and in other words.", InChat0(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+            User("For Harbor, get what issue 12 asks for done.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)));
 }
