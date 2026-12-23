@@ -28,6 +28,9 @@ namespace CodeSwitchX.UI.Tests.Yard;
 [Collection(KeyboardFocusCollection.Name)]
 public partial class GitHubListViewModelTests
 {
+    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeGh _gh = new();
     private readonly FakeClipboard _clipboard = new();
@@ -128,7 +131,7 @@ public partial class GitHubListViewModelTests
 
     private static async Task Eventually(Func<bool> condition)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + Patience;
         while (!condition())
         {
             DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
@@ -642,7 +645,7 @@ public partial class GitHubListViewModelTests
         var yard = NewYard(activity);
         yard.OpenGitHubListCommand.Execute(pill);
         var first = yard.GitHubPanel.ShouldNotBeNull();
-        _gh.ListAsked.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue();
+        _gh.ListAsked.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
         var token = _gh.ListToken;
 
         yard.OpenGitHubListCommand.Execute(new GitHubPill(pill.Activity, GitHubItemKind.PullRequest));
@@ -885,7 +888,7 @@ public partial class GitHubListViewModelTests
         {
             NewYard(activity).OpenGitHubListCommand.Execute(pill);
 
-            _gh.ListAsked.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue();
+            _gh.ListAsked.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
             _gh.ListThread.ShouldNotBe(Environment.CurrentManagedThreadId);
         });
     }
@@ -1222,7 +1225,7 @@ public partial class GitHubListViewModelTests
     private static (Grid Grid, Border Panel, HwndSource Source) FocusedPanel(GitHubPanelViewModel model)
     {
         var grid = PanelView(model);
-        var source = new HwndSource(new HwndSourceParameters("test") { WindowStyle = 0 }) { RootVisual = grid };
+        var source = KeyboardFocusCollection.NewWindow(grid);
         var panel = grid.Children.OfType<Border>().Single();
         _ = new GitHubPanelFocus(grid, panel, () => { });
         Keyboard.Focus(RowButtons(panel).First());
@@ -1238,7 +1241,7 @@ public partial class GitHubListViewModelTests
         await StaThread.RunAsync(() =>
         {
             var grid = PanelView(null);
-            using var source = new HwndSource(new HwndSourceParameters("test") { WindowStyle = 0 }) { RootVisual = grid };
+            using var source = KeyboardFocusCollection.NewWindow(grid);
             var panel = grid.Children.OfType<Border>().Single();
             _ = new GitHubPanelFocus(grid, panel, () => { });
             var outside = new Button();

@@ -40,7 +40,7 @@ public sealed partial class RavenPanelViewModelTests
     private void DocsAsks(bool asks) => _yard.Now("docs", asks ? SessionState.Idle : SessionState.Working);
 
     /// <summary>What next_question returns to the brain of chat 0.</summary>
-    private static Task<string> NextOfTheToolAsync(RavenPanelViewModel vm) => vm.NextQuestionForBrainAsync(YardMcp.OverviewChat).WaitAsync(TimeSpan.FromSeconds(5));
+    private static Task<string> NextOfTheToolAsync(RavenPanelViewModel vm) => vm.NextQuestionForBrainAsync(YardMcp.OverviewChat).WaitAsync(Patience);
 
     /// <summary>
     /// What Raven says to "next question" where none waits, by either of its ways: asked of the brain, whose tool returns it, or typed in chat 0; then it is written and said, and no
@@ -356,7 +356,7 @@ public sealed partial class RavenPanelViewModelTests
 
         if (byTool)
         {
-            (await vm.NextQuestionForBrainAsync(null).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("Chat 3, Quay. Its question is read out next.");
+            (await vm.NextQuestionForBrainAsync(null).WaitAsync(Patience)).ShouldBe("Chat 3, Quay. Its question is read out next.");
         }
         else
         {
@@ -399,7 +399,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.SelectedChat == ChatNumbered(vm, 3));
         if (answer is not null)
         {
-            (await answer.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("Chat 3, Quay. Its question is read out next.");
+            (await answer.WaitAsync(Patience)).ShouldBe("Chat 3, Quay. Its question is read out next.");
         }
 
         await Until(() => Said() == "Chat Quay wants to run npm test.");
@@ -1211,7 +1211,7 @@ public sealed partial class RavenPanelViewModelTests
         TurnEnds("docs", SessionState.Idle);
         await AsksInAsync(vm, 0, "And now?");
 
-        (await Task.WhenAll(given).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe([NothingNew + AskedSince + DocsAsked, NothingNew + AskedSince + DocsAsked, NothingNew, NothingNew]);
+        (await Task.WhenAll(given).WaitAsync(Patience)).ShouldBe([NothingNew + AskedSince + DocsAsked, NothingNew + AskedSince + DocsAsked, NothingNew, NothingNew]);
         ledger.Of("docs")!.Ask.ShouldBe("it asks whether to publish them");
     }
 
@@ -1239,7 +1239,7 @@ public sealed partial class RavenPanelViewModelTests
         var asking = vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null);
         _time.Advance(TimeSpan.FromSeconds(2));
 
-        (await asking.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(NothingNew);
+        (await asking.WaitAsync(Patience)).ShouldBe(NothingNew);
     }
 
     /// <summary>One brain for every chat is given what it was before there were briefings, and the Yard is not looked at for it.</summary>
@@ -1251,7 +1251,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         _yard.Gate = new TaskCompletionSource(); // never answers
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null).WaitAsync(Patience)).ShouldBe(
             "New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
     }
 }

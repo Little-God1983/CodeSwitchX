@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
@@ -14,12 +15,16 @@ namespace CodeSwitchX.UI.Tests.Yard;
 
 public partial class YardGitHubTests : IDisposable
 {
+    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "csx-yardgh-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero));
+    private readonly HoldingTime _time = new(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero));
     private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
     private readonly IWorkspaceStore _store = Substitute.For<IWorkspaceStore>();
     private readonly Track _general = new() { Name = "General", SortOrder = 0 };
     private readonly FakeGh _gh = new();
+    private readonly OneAtATimeDispatcher _ui = new();
     private readonly List<YardViewModel> _yards = [];
     private GitHubActivity? _activity;
     private string? _profile;
@@ -70,6 +75,11 @@ public partial class YardGitHubTests : IDisposable
             }
         }
 
+        private int _running;
+
+        /// <summary>How many reads have come in and not yet gone out again.</summary>
+        public int Running => Volatile.Read(ref _running);
+
         public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["me"]));
 
         public async Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) =>
@@ -79,6 +89,19 @@ public partial class YardGitHubTests : IDisposable
             new(await RunAsAsync(login, arguments, ct));
 
         public async Task<string?> RunAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _running); // before it is counted: a read seen in Reads is on its way
+            try
+            {
+                return await AnswerOf(arguments, ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _running);
+            }
+        }
+
+        private async Task<string?> AnswerOf(IReadOnlyList<string> arguments, CancellationToken ct)
         {
             lock (Names)
             {
@@ -119,27 +142,53 @@ public partial class YardGitHubTests : IDisposable
         }
     }
 
+    /// <summary>The fake time, which can hold up the thread that sets a timer.</summary>
+    private sealed class HoldingTime(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        /// <summary>Called with a timer's period before it is set.</summary>
+        public Action<TimeSpan>? Setting { get; set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Setting?.Invoke(period);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
     /// <summary>
-    /// Runs the first post and holds every later one until <see cref="Release"/>: the first is the round's read of the tiles,
-    /// the later ones are the tiles' new lines, which the real UI thread runs some time after the background round posts them.
+    /// The thread that starts the Yard gets no turn, once the first round of git has begun, until <paramref name="read"/> is set: a busy machine can hold it up for longer than the
+    /// reads take that the round leads to (#500).
     /// </summary>
-    private sealed class HoldingDispatcher : IUiDispatcher
+    private void TheYardStartsNoSoonerThan(ManualResetEventSlim read) => _time.Setting = period =>
+    {
+        if (period == YardViewModel.GitRefreshInterval)
+        {
+            read.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+        }
+    };
+
+    /// <summary>
+    /// Runs the first post and holds the later ones until <see cref="Release"/>, which lets every one after it through as well (#500): the first is the round's read of
+    /// the tiles, the later ones are the tiles' new lines, which the real UI thread runs some time after the background round posts them.
+    /// </summary>
+    private sealed class HoldingDispatcher(IUiDispatcher ui) : IUiDispatcher
     {
         private readonly List<Action> _held = [];
         private int _posts;
+        private bool _released;
 
         public void Post(Action action)
         {
             lock (_held)
             {
-                if (_posts++ > 0)
+                if (_posts++ > 0 && !_released)
                 {
                     _held.Add(action);
                     return;
                 }
             }
 
-            action();
+            ui.Post(action);
         }
 
         public void Post<T>(Action<T> action, T state) => Post(() => action(state));
@@ -148,9 +197,10 @@ public partial class YardGitHubTests : IDisposable
         {
             lock (_held)
             {
+                _released = true;
                 foreach (var action in _held)
                 {
-                    action();
+                    ui.Post(action);
                 }
 
                 _held.Clear();
@@ -158,8 +208,8 @@ public partial class YardGitHubTests : IDisposable
         }
     }
 
-    /// <summary>Runs every post at once but one: the Nth after <see cref="BlockNth"/> waits, on the posting thread, until <see cref="Release"/>, as a post that lands on the UI thread late.</summary>
-    private sealed class LateDispatcher : IUiDispatcher
+    /// <summary>Lets every post through at once but one: the Nth after <see cref="BlockNth"/> waits, on the posting thread, until <see cref="Release"/>, as a post that lands on the UI thread late.</summary>
+    private sealed class LateDispatcher(IUiDispatcher ui) : IUiDispatcher
     {
         private readonly ManualResetEventSlim _release = new();
         private int _blockAt = -1;
@@ -185,7 +235,7 @@ public partial class YardGitHubTests : IDisposable
                 _release.Wait(TimeSpan.FromSeconds(30));
             }
 
-            action();
+            ui.Post(action);
         }
 
         public void Post<T>(Action<T> action, T state) => Post(() => action(state));
@@ -203,14 +253,15 @@ public partial class YardGitHubTests : IDisposable
             yard.Dispose();
         }
 
-        // A git round a pull's end started (#407) can still be reading a .git\HEAD here: the delete waits for it, two seconds at most.
-        for (var attempt = 1; Directory.Exists(_tempRoot); attempt++)
+        // A git round a pull's end started (#407) can still be reading a .git\HEAD here: the delete waits for it.
+        var waited = Stopwatch.StartNew();
+        while (Directory.Exists(_tempRoot))
         {
             try
             {
                 Directory.Delete(_tempRoot, recursive: true);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && waited.Elapsed < Patience)
             {
                 Thread.Sleep(100);
             }
@@ -232,7 +283,7 @@ public partial class YardGitHubTests : IDisposable
         return workspace;
     }
 
-    private YardViewModel Yard(bool withGitHub, params Workspace[] workspaces) => Yard(withGitHub, new ImmediateDispatcher(), workspaces);
+    private YardViewModel Yard(bool withGitHub, params Workspace[] workspaces) => Yard(withGitHub, _ui, workspaces);
 
     private YardViewModel Yard(bool withGitHub, IUiDispatcher ui, params Workspace[] workspaces)
     {
@@ -255,7 +306,7 @@ public partial class YardGitHubTests : IDisposable
 
     private static async Task Eventually(Func<bool> condition)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + Patience;
         while (!condition())
         {
             DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
@@ -263,15 +314,31 @@ public partial class YardGitHubTests : IDisposable
         }
     }
 
-    /// <summary>Waits until the reads stop coming in, so a later count is not a race with the rounds still running.</summary>
-    private async Task Quiet()
+    /// <summary>
+    /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads themselves and not by
+    /// a while without one, which a busy machine can make as long as it likes (#500): a round of git shows the read of GitHub it leads to before it ends, and a read of
+    /// GitHub has asked for the round of git it leads to before its line says that it is over.
+    /// </summary>
+    private async Task Quiet(YardViewModel yard)
     {
-        var last = -1;
-        while (_gh.Reads != last)
+        Task round;
+        do
         {
-            last = _gh.Reads;
-            await Task.Delay(150, TestContext.Current.CancellationToken);
+            round = yard.CurrentGitRefresh;
+            await round.WaitAsync(Patience, TestContext.Current.CancellationToken);
+            await Eventually(() => IsAtRest(yard));
         }
+        while (!ReferenceEquals(round, yard.CurrentGitRefresh));
+    }
+
+    /// <summary>Whether no line shows a read of GitHub, no tile reads its git by itself and gh has nothing left to answer.</summary>
+    private bool IsAtRest(YardViewModel yard)
+    {
+        // Looked at in a post of its own: all that was posted before has run, and nothing runs beside it.
+        var rests = false;
+        _ui.Post(() => rests = _gh.Running == 0
+            && yard.Tiles.All(t => t.MenuGitRead is not { IsCompleted: false } && !t.GitReadAgain && t.GitLines.All(l => l.Busy is not { IsReadingGitHub: true })));
+        return rests;
     }
 
     [Fact]
@@ -410,13 +477,27 @@ public partial class YardGitHubTests : IDisposable
     public async Task The_first_github_round_does_not_wait_for_the_tiles_to_show_their_lines()
     {
         var app = Add("App", Repo("app"));
-        var ui = new HoldingDispatcher();
+        var ui = new HoldingDispatcher(_ui);
         var yard = Yard(true, ui, app);
 
         await yard.InitializeAsync(CancellationToken.None);
 
         await Eventually(() => _gh.Reads >= 1);
         ui.Release();
+        await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
+    }
+
+    [Fact]
+    public async Task The_pills_show_however_soon_the_first_read_of_GitHub_is_over()
+    {
+        var app = Add("App", Repo("app"));
+        var yard = Yard(true, app);
+        using var read = new ManualResetEventSlim();
+        _activity!.Changed += (_, _) => read.Set();
+        TheYardStartsNoSoonerThan(read);
+
+        await yard.InitializeAsync(CancellationToken.None);
+
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
     }
 
@@ -444,9 +525,9 @@ public partial class YardGitHubTests : IDisposable
         if (withGitHub)
         {
             await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-            await Quiet();
         }
 
+        await Quiet(yard);
         return (yard, app);
     }
 
@@ -495,7 +576,7 @@ public partial class YardGitHubTests : IDisposable
 
         _gh.Gate.SetResult();
         await running;
-        await Quiet();
+        await Quiet(yard);
 
         _gh.Reads.ShouldBe(before + 1, "the second press was ignored");
         yard.RefreshButtonText.ShouldBe("Refresh");
@@ -538,7 +619,7 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, app, lib);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null && yard.FindTile(lib.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
         return yard;
     }
 
@@ -567,7 +648,7 @@ public partial class YardGitHubTests : IDisposable
 
         _time.Advance(YardViewModel.GitHubRefreshInterval);
         await Eventually(() => _gh.Reads > before);
-        await Quiet();
+        await Quiet(yard);
 
         yard.RefreshMessage.ShouldBeNull();
     }
@@ -610,7 +691,7 @@ public partial class YardGitHubTests : IDisposable
 
         _time.Advance(YardViewModel.GitHubRefreshInterval);
         await Eventually(() => _gh.Reads > before);
-        await Quiet();
+        await Quiet(yard);
 
         yard.RefreshMessage.ShouldBeNull("nobody pressed anything");
     }
@@ -637,16 +718,16 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, app, lib);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null && yard.FindTile(lib.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
         var before = _gh.Reads;
 
         _time.Advance(YardViewModel.GitHubRefreshInterval - TimeSpan.FromSeconds(1));
-        await Quiet();
+        await Quiet(yard);
         _gh.Reads.ShouldBe(before, "not before the ten minutes are up");
         _time.Advance(TimeSpan.FromSeconds(1));
 
         await Eventually(() => _gh.Reads >= before + 2);
-        await Quiet();
+        await Quiet(yard);
         _gh.Names.Count(n => n == "name=app").ShouldBeGreaterThan(1, "the first folder is read again");
         _gh.Names.Count(n => n == "name=lib").ShouldBeGreaterThan(1, "the second folder is read again");
         _gh.Issues = 5;
@@ -661,6 +742,7 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
+        await Quiet(yard);
         _bus.Publish(new WorkspaceUnregistered(app.Id));
         yard.FindTile(app.Id).ShouldBeNull();
         _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -700,13 +782,7 @@ public partial class YardGitHubTests : IDisposable
 
         _bus.Publish(new WorkspaceRegistered(app));
 
-        var until = DateTime.UtcNow.AddSeconds(5);
-        while (yard.FindTile(app.Id)?.GitLines[0].Issues?.Count != 7 && DateTime.UtcNow < until)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
-
-        yard.FindTile(app.Id)!.GitLines[0].Issues!.Count.ShouldBe(7);
+        await Eventually(() => yard.FindTile(app.Id)?.GitLines[0].Issues?.Count == 7);
     }
 
     [Fact]
@@ -746,6 +822,7 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, full);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(full.Id)!.GitLines is [{ Issues: not null }, { Issues: not null }]);
+        await Quiet(yard);
         File.WriteAllText(file, """{ "folders": [ { "path": "sdk" } ] }""");
 
         await yard.RefreshGitAsync(CancellationToken.None);
@@ -766,14 +843,14 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, full);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(full.Id)!.GitLines is [{ Issues: not null }, { Issues: not null }]);
-        await Quiet();
+        await Quiet(yard);
         var reads = _gh.Reads;
         Directory.Delete(nexus, recursive: true); // an unplugged share, say
 
         await yard.RefreshGitAsync(CancellationToken.None);
         Repo("nexus");
         await yard.RefreshGitAsync(CancellationToken.None);
-        await Quiet();
+        await Quiet(yard);
 
         yard.FindTile(full.Id)!.GitLines.Count.ShouldBe(2);
         yard.FindTile(full.Id)!.GitLines[1].Issues.ShouldNotBeNull();
@@ -818,7 +895,9 @@ public partial class YardGitHubTests : IDisposable
 
         release.Set();
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        // A second read of a folder nothing was known of shows on no line: a round of no folders takes its turn behind every one asked for by now.
+        await _activity!.RefreshAsync([], TestContext.Current.CancellationToken);
+        await Quiet(yard);
         _gh.Reads.ShouldBe(1);
         Volatile.Read(ref lookups).ShouldBe(1);
     }
@@ -834,7 +913,7 @@ public partial class YardGitHubTests : IDisposable
 
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => Volatile.Read(ref lookups) >= 1);
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + Patience;
         while (yard.FindTile(app.Id)!.GitLines[0].Issues is null && DateTime.UtcNow < until)
         {
             await yard.RefreshGitAsync(CancellationToken.None);
@@ -848,11 +927,11 @@ public partial class YardGitHubTests : IDisposable
     public async Task A_change_that_lands_between_computing_the_lines_and_posting_them_still_shows_the_newer_pills()
     {
         var app = Add("App", Repo("app"));
-        var late = new LateDispatcher();
+        var late = new LateDispatcher(_ui);
         var yard = Yard(true, late, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
         late.BlockNth(2); // the pass reads the tiles, then posts its lines
         var pass = yard.RefreshGitAsync(CancellationToken.None);
         await Eventually(() => late.Blocked);
@@ -918,7 +997,7 @@ public partial class YardGitHubTests : IDisposable
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => _gh.Reads >= 1);
 
-        await yard.RefreshGitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await yard.RefreshGitAsync(CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         var line = yard.FindTile(app.Id)!.GitLines.ShouldHaveSingleItem();
         line.Branch.ShouldBe("main");
@@ -932,7 +1011,7 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
 
         // From here git blocks as it does on a folder on an offline share. The timer posts to the UI thread: here a thread
         // of its own, whose id no task can borrow, and the immediate dispatcher runs the post on it.
@@ -942,7 +1021,7 @@ public partial class YardGitHubTests : IDisposable
         _originOf = path =>
         {
             lookup.TrySetResult(Environment.CurrentManagedThreadId);
-            release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            release.Wait(2 * Patience, TestContext.Current.CancellationToken); // longer than the join below waits for the thread it would hold up
             return origin(path);
         };
         var ui = new Thread(() => _time.Advance(YardViewModel.GitHubRefreshInterval)) { IsBackground = true, Name = "test-ui" };
@@ -950,8 +1029,8 @@ public partial class YardGitHubTests : IDisposable
         try
         {
             ui.Start();
-            ui.Join(TimeSpan.FromSeconds(10)).ShouldBeTrue("a slow git held up the UI thread");
-            (await lookup.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldNotBe(ui.ManagedThreadId);
+            ui.Join(Patience).ShouldBeTrue("a slow git held up the UI thread");
+            (await lookup.Task.WaitAsync(Patience, TestContext.Current.CancellationToken)).ShouldNotBe(ui.ManagedThreadId);
         }
         finally
         {
@@ -980,13 +1059,13 @@ public partial class YardGitHubTests : IDisposable
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
         var lines = yard.FindTile(app.Id)!.GitLines;
         var before = _gh.Reads;
 
         _time.Advance(YardViewModel.GitHubRefreshInterval);
         await Eventually(() => _gh.Reads > before);
-        await Quiet();
+        await Quiet(yard);
         await yard.RefreshGitAsync(CancellationToken.None);
 
         yard.FindTile(app.Id)!.GitLines.ShouldBeSameAs(lines, "an open popup would close if the lines were swapped for equal ones");

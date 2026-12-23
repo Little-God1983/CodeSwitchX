@@ -32,17 +32,7 @@ public partial class GitHubListViewModelTests
             new PanelCheckout(Checkout, "main", () => false, jobs ?? NewJobs(), Files: Files(), Head: "c2", History: withHistory ? History : null), front);
     }
 
-    private Task Reads(int count) => WaitFor(() => Volatile.Read(ref _historyReads) == count);
-
-    private static async Task WaitFor(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
-    }
+    private Task Reads(int count) => Eventually(() => Volatile.Read(ref _historyReads) == count);
 
     [Fact]
     public void The_line_opens_the_graph_only_when_nothing_is_open()
@@ -133,7 +123,7 @@ public partial class GitHubListViewModelTests
 
         model.PullCommand.Execute(null);
 
-        await WaitFor(() => model.ActionMessage is not null && !model.IsBusy);
+        await Eventually(() => model.ActionMessage is not null && !model.IsBusy);
         await Reads(2);
     }
 

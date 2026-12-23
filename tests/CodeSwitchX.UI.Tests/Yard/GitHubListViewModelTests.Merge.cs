@@ -678,7 +678,7 @@ public partial class GitHubListViewModelTests
         _gh.PullRequestList.SetResult(PullRequestNine("new"));
         await Task.WhenAll(first, again);
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
-        await model.PullRequests.Loaded.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await model.PullRequests.Loaded.WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         model.ActionMessage.ShouldBeNull("the read the line spoke of has ended (#469)");
         Row(model).Item.HeadSha.ShouldBe("new");
@@ -695,7 +695,7 @@ public partial class GitHubListViewModelTests
         _gh.PullRequestList.SetResult(PullRequestsOf(1));
         await again;
 
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
     }
 
     [Theory]

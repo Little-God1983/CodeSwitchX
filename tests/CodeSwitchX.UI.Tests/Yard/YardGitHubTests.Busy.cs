@@ -60,7 +60,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, one, two);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(one.Id)!.GitLines[0].GitHub is not null && yard.FindTile(two.Id)!.GitLines[0].GitHub is not null);
-        await Quiet();
+        await Quiet(yard);
         await Eventually(() => !BusyOf(yard, one).IsReadingGitHub);
         var line = yard.FindTile(one.Id)!.GitLines[0];
         _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -94,7 +94,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => _gh.Reads > 0);
-        await Quiet();
+        await Quiet(yard);
         var busy = BusyOf(yard, app);
         await Eventually(() => !busy.IsReadingGitHub);
         _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -116,7 +116,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await yard.RefreshGitAsync(CancellationToken.None);
-        await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Busy is { IsReadingGitHub: false });
+        await Quiet(yard);
         var changes = 0;
         BusyOf(yard, app).PropertyChanged += (_, _) => Interlocked.Increment(ref changes);
 
@@ -161,7 +161,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app, lab);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].GitHub is not null);
-        await Quiet();
+        await Quiet(yard);
         await Eventually(() => !BusyOf(yard, app).IsReadingGitHub);
         _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 

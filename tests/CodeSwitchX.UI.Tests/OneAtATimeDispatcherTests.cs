@@ -1,0 +1,60 @@
+namespace CodeSwitchX.UI.Tests;
+
+public class OneAtATimeDispatcherTests
+{
+    /// <summary>Ends a test that hangs.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+
+    [Fact]
+    public void A_post_has_run_when_Post_returns_while_no_other_runs()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var ran = new List<string>();
+
+        ui.Post(() =>
+        {
+            ran.Add("outer begins");
+            ui.Post(s => ran.Add(s), "inner");
+            ran.Add("outer ends");
+        });
+
+        ran.ShouldBe(["outer begins", "inner", "outer ends"], "a post made by a post runs within it");
+    }
+
+    [Fact]
+    public async Task A_post_made_while_another_threads_runs_waits_its_turn_and_its_poster_does_not()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ui = new OneAtATimeDispatcher();
+        using var begun = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var ran = new List<string>();
+        var first = Task.Run(() => ui.Post(() =>
+        {
+            begun.Set();
+            goOn.Wait(Patience, ct);
+            ran.Add("first");
+            ui.Post(() => ran.Add("made by the first"));
+        }), ct);
+        begun.Wait(Patience, ct).ShouldBeTrue();
+
+        ui.Post(() => ran.Add("second")); // returns, though the first still runs
+
+        goOn.IsSet.ShouldBeFalse();
+        goOn.Set();
+        await first.WaitAsync(Patience, ct);
+        ran.ShouldBe(["first", "second", "made by the first"], "in the order they were made, by the thread that was at it");
+    }
+
+    [Fact]
+    public void A_post_that_throws_does_so_at_its_poster_and_the_next_one_runs()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var ran = false;
+
+        Should.Throw<InvalidOperationException>(() => ui.Post(() => throw new InvalidOperationException("boom")));
+        ui.Post(() => ran = true);
+
+        ran.ShouldBeTrue();
+    }
+}

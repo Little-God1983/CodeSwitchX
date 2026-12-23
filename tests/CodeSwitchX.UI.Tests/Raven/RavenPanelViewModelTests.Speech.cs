@@ -10,7 +10,7 @@ public sealed partial class RavenPanelViewModelTests
 {
     private static async Task Until(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow + Patience;
         while (!condition())
         {
             DateTime.UtcNow.ShouldBeLessThan(deadline, "the condition never came true");

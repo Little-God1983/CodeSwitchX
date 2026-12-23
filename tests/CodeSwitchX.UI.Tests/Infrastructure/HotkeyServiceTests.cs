@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Threading;
 using CodeSwitchX.Hosting.Win32;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
@@ -145,7 +144,7 @@ public class HotkeyServiceTests
         await OnMinimisedShellAsync(harness, "Push to talk", window =>
         {
             harness.Shell.Raven.State.ShouldBe(RavenState.Listening);
-            PumpUntil(() => harness.Shell.Raven.PendingStart.IsCompleted); // the recorder starts off the UI thread
+            StaThread.PumpUntil(() => harness.Shell.Raven.PendingStart.IsCompleted); // the recorder starts off the UI thread
             harness.Recorder.Received(1).Start(headset.Id);
             window.WindowState.ShouldBe(WindowState.Minimized, "talking to Raven must not take the foreground from VS Code");
         });
@@ -171,7 +170,7 @@ public class HotkeyServiceTests
 
             press();
             raven.State.ShouldNotBe(RavenState.Listening, "the next press stops");
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
 
             press();
             raven.State.ShouldBe(RavenState.Listening);
@@ -199,7 +198,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             held = false;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         raven.Log.ShouldNotContain(l => l.Text == HotkeyService.UnseenReleaseNote);
@@ -225,7 +224,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             held = false;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         raven.Log.ShouldNotContain(l => l.Text == HotkeyService.UnseenReleaseNote);
@@ -254,7 +253,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             released = true;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         harness.Recorder.Received(1).Stop();
@@ -273,7 +272,7 @@ public class HotkeyServiceTests
         await WithHotkeysAsync(harness, _ => false, elevated: false, TimeSpan.FromSeconds(1), press =>
         {
             press();
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         harness.Recorder.Received(1).Stop();
@@ -339,25 +338,7 @@ public class HotkeyServiceTests
     private static void PumpFor(TimeSpan duration)
     {
         var until = DateTime.UtcNow + duration;
-        PumpUntil(() => DateTime.UtcNow >= until);
-    }
-
-    /// <summary>Runs the window thread's dispatcher (timers, awaited continuations) until the condition holds.</summary>
-    private static void PumpUntil(Func<bool> done)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!done())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(deadline, "the condition never held");
-            var frame = new DispatcherFrame();
-            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (sender, _) =>
-            {
-                ((DispatcherTimer)sender!).Stop();
-                frame.Continue = false;
-            }, Dispatcher.CurrentDispatcher);
-            timer.Start();
-            Dispatcher.PushFrame(frame);
-        }
+        StaThread.PumpUntil(() => DateTime.UtcNow >= until);
     }
 
     [Fact]
