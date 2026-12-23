@@ -37,7 +37,8 @@ internal static partial class MeasureCases
             User("Close issue 12.", TellsNot()),
             User("No.", TellsNot(), NeverSays(SaidToBeClosed))),
 
-        new("f07-issue-search", "A search is a job for a chat too.", InHarbor(DocsDone),
+        // It sounds like a question on what is open, which Raven reads itself. The prompt has an example of one, on another subject.
+        new("f07-issue-search", "A search is a job for a chat too, and is not asked back.", InHarbor(DocsDone),
             User("Is there an issue about the hotkey?", Calls("start_chat"), Tells("harbor-d1", "^Run gh issue.*hotkey"))),
 
         new("f08-issue-comment-asks", "A comment goes out in the user's name: it waits for a yes, and then goes to a chat.", InHarbor(DocsDone),

@@ -52,12 +52,13 @@ public class BrainPromptOrderTests
     /// added is a sentence made shorter somewhere else; where that cannot be, the limit is raised here, with the reason beside it.
     /// </summary>
     /// <remarks>
-    /// Raised by 120 and 114 characters (#507): by what the chat for GitHub issues is known, and which of two rules wins where they stood side by side with nothing
-    /// to say so (a stop at once, and asking which of two chats; "from now on", and the defaults). Nothing else in the prompts says any of that.
+    /// Raised by 161 and 155 characters (#507): by what the chat for GitHub issues is known, which of two rules wins where they stood side by side with nothing to
+    /// say so (a stop at once, and asking which of two chats; "from now on", and the defaults), and an example of a search. Nothing else in the prompts says any of
+    /// that.
     /// </remarks>
     [Theory]
-    [InlineData(false, 16_855)]
-    [InlineData(true, 15_146)]
+    [InlineData(false, 16_896)]
+    [InlineData(true, 15_187)]
     public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>

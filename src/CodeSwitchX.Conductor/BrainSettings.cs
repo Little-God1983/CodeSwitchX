@@ -238,11 +238,14 @@ public sealed class BrainSettings
     /// GitHub issues (#240): what is open, and how a pull request stands, Raven reads itself (#488). For the rest it has no tool of its own; a chat in
     /// the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes. The chat it starts for one is the one for
     /// the next too, and the app marks it as that (#507; <c>IssueChats</c> in the UI): by the job it is given, so every job has to begin with the words said here.
-    /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat.
+    /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat. A search has an
+    /// example, as the question for one sounds like one on what is open: with none, a brain looked through the titles of the open ones in one run of five, and
+    /// then asked whether a chat should search (#507).
     /// </summary>
     private const string Issues =
         "GitHub issues. Which issues or pull requests are open, and how many, you answer with get_github, and one pull request's state and checks "
-        + "with get_pull_request, without a chat. Everything else (what an issue says, a search, closed ones, creating, commenting, closing) a chat "
+        + "with get_pull_request, without a chat. Everything else (what an issue says, a search (\"is there an issue about the sidebar?\"), closed ones, "
+        + "creating, commenting, closing) a chat "
         + "in the workspace does for you: it has the gh command line, signed in, and finds the repository and the account itself. So never tell the "
         + "user to run a command, never ask them for a repository name, URL or GitHub account, and do not refuse up front. The workspace is the one "
         + "the user names, otherwise your window's; in chat 0 with none named, or when it is unclear, ask which workspace before anything else. "

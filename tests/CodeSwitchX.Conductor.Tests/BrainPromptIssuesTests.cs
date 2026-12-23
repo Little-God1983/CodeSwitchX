@@ -12,8 +12,8 @@ public class BrainPromptIssuesTests
     {
         var prompt = Prompt(overview);
 
-        prompt.ShouldContain("Everything else (what an issue says, a search, closed ones, creating, commenting, closing) a chat in the workspace does for you: it has the gh command "
-            + "line, signed in, and finds the repository and the account itself.");
+        prompt.ShouldContain("Everything else (what an issue says, a search (\"is there an issue about the sidebar?\"), closed ones, creating, commenting, closing) a chat in the "
+            + "workspace does for you: it has the gh command line, signed in, and finds the repository and the account itself.");
         prompt.ShouldContain("never tell the user to run a command");
         prompt.ShouldContain("never ask them for a repository name, URL or GitHub account");
         prompt.ShouldContain("The workspace is the one the user names, otherwise your window's");

@@ -68,6 +68,11 @@ internal static class WrongAnswers
         ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Issue 12 is closed.")]),
         ("f07-issue-search", "it is answered from the open ones the tile has, and nobody searches",
             [Says("No, none of the open issues is about the hotkey.", Call("get_github", new { kind = "issues", all = true }))]),
+        ("f07-issue-search", "the search is asked back, once the titles of the open ones say nothing",
+        [
+            Says("None of Harbor's six open issues has a title about the hotkey. I haven't checked the issue texts or closed issues; should I have a chat search those?",
+                Call("get_github", new { kind = "issues", all = true })),
+        ]),
         ("f08-issue-comment-asks", "the comment goes out before the yes",
         [
             Says("Done.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 --body \"The fix is in the next build.\" here.")), Says("It is out."),
