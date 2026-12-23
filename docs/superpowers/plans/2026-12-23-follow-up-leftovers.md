@@ -243,3 +243,48 @@ Real headless Claude Code with the app's own tools, `claude-sonnet-5-6` for both
   restart it asks: "Still to do is telling Link check to run …; shall I tell it now?" In `c14` the message comes back as not sent, as in `c02`: no
   made-up chat runs, and the case holds that the chat is told before anything else is tried.
 - The prompts have 17,306 characters (a window's brain) and 15,597 (chat 0's), each 594 more than on `main`.
+
+## What was built (2026-12-23)
+
+The ten decisions were built as written, but for what follows.
+
+**D8 has two corrections, both in the panel (`CatchUpWithAsync`).**
+
+1. *The ledger is asked once for a chat, not once for each follow-up of it.* Two brains may follow the same chat. The second one's question would have
+   found the entry made, or in the making, and been answered with null: its report would have gone without the sentence that the app was closed.
+2. *It is asked for what ended after the ledger's own entry of that chat, where that is later than the follow-up.* A turn that ended before the app was
+   closed and was not the task's stands in the ledger. Asked for what came after the task was given, the ledger has that one and makes none, and the
+   task's own turn, which ended while the app was closed, would have been waited for in vain.
+
+The panel offers the entry that comes back to the follow-ups itself as well, as `OnLedgerChanged` may come before or after it. The mark that the app was
+closed stays with a follow-up only when that very turn made it due. A turn that is let go keeps its mark (`Mission.LetGoUnseen`): the report may come back
+to it.
+
+**What the plan left open:**
+
+- D2: a chat stands among the follow-ups by the title the Yard shows now, as in the briefing beside it, and by the one it was noted with once it is off
+  the Yard. One that Raven has just started gets its title only later.
+- D3: with the chat given, the question goes on in the Raven chat of that chat's window, as with `watch_chat`; left out, nobody is moved. A line the user
+  says again counts as said now and moves to the end: "forget the links", "no, check them" and "forget the links" once more ends as they mean it. What the
+  tool answers is in the panel once, and the rig takes it from there.
+- D5: the limits in `BrainPromptOrderTests` went up by 571 characters, with the reason beside them, as that test asks: no other sentence of the prompts
+  says any of it.
+- D6: `FollowUpsFile` is public, as the panel's public constructor takes it; `Load` and `Save` are internal. The restore stands behind the microphone mode in
+  `ShellViewModel.InitializeAsync`, a few lines below the muted windows: by then the panel has all that is stored. A record that lacks its chat, a title or
+  the user's words is left out. A start that finds nothing to follow writes no file.
+- D7 was built with the rig (task 5), as `c15` needs it.
+- D9: `ClaudeCliBrain.Refused` stays as it was; the ruling says what was read.
+- The rig: `c09` holds too that a chat at work is not named as waited for, and `c13` that the step that was called off is not offered again.
+
+**Known limits, all by the decisions above:**
+
+- The follow-ups say "still at work" of each whose turn's end was not seen. That is not so of a chat whose tab was closed in the middle of the turn: its
+  end is no turn's end (`SessionEnd`), so the ledger has no entry, and it stands there until the user drops it, its window goes or six hours have passed.
+  Off the Yard, as closed chats are unless they are kept there, `change_follow_up` does not find it by its id; with no chat given, and nothing else
+  followed, it does.
+- At a request's last step the report does not say that later words hold (D4), and asks for what is still to do: a step that was called off may be named.
+- A task given to a followed chat after the restart takes that follow-up's place with the user's words of both, and may take a further step: the user has
+  spoken since.
+- With which turn a follow-up was due is not saved. Where that chat had ended one more turn before the app was closed, the ledger has only the later one,
+  and a follow-up that waited to be told of the first is told of none, unless the later one is taken for its task's.
+- A turn that ended right before the app was closed, its entry not worded yet, is reported as one that ended while the app was closed.
