@@ -202,8 +202,8 @@ The builder found four things the plan had wrong or had not thought of, and meas
 4. With the guard of 2 and 3, a workspace's own name with other words in front was lost beside a workspace called like
    the end of it: "the Boats in the Harbor" beside "Harbor", "das Haus im Wald" beside "Wald". The planner had the guard
    look behind an article, and set the rule that nothing `main` resolves may change but what the change is for. Measured
-   over 36,000 phrases on made-up Yards, a folder in front lost those names too ("docs in Boats in the Harbor", "docs im
-   Haus im Wald"), so the guard looks behind any words; it is still one condition (decision 7).
+   over 18,000 phrases on nine made-up Yards, a folder in front lost those names too ("docs in Boats in the Harbor",
+   "docs im Haus im Wald"), so the guard looks behind any words; it is still one condition (decision 7).
 
 ## What the planner does afterwards
 
