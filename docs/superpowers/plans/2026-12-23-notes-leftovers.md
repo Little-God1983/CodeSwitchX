@@ -104,6 +104,16 @@ here or reported.
    Split only at whichever word comes last, "docs in Haus im Wald" would lose its folder, which it does not on `main`:
    the "im" is a part of the workspace's name there.
 
+   **The rule behind the guard:** nothing that `main` resolves may resolve otherwise now, except the phrases this change
+   is for: a folder, " in " with an article after it or " im ", and then a workspace's own name in full. So a phrase is
+   not read anew when its "in" or "im" is a part of something's full name, as that is said or with a plain "in" for it,
+   whatever stands in front of the name: "the Boats in the Harbor" and "docs in Boats in the Harbor" are found as on
+   `main` also beside a workspace called "Harbor", "das Haus im Wald" and "docs im Haus im Wald" also beside one called
+   "Wald" (where a folder stands in front, `main` drops it, and it is still dropped). A plain "docs in Harbor" keeps the
+   guard it has on `main`, so "the Boats in Marina" beside "Marina" is refused as it is there. One test holds the rule,
+   a table of phrases with what `main` answers to each, refusals included:
+   `NotesToolsTests.What_was_found_before_an_article_and_an_im_counted_is_found_as_it_was`.
+
    Nothing else in the matching changes; `WorkspaceMatcher` is not touched.
 8. **Out of scope:** the panel's teller; notes of a workspace for the teller; what a note is about being stored; any
    change to `SummaryPrompt`, the parsing or `TellerPrompt`; the matcher's scores.
@@ -160,6 +170,8 @@ Files: `src\CodeSwitchX.Ingest\Mcp\YardLookup.cs`, `tests\CodeSwitchX.Ingest.Tes
      before, also misheard; "boats im marina" beside "Boats in Marina" is that workspace, and "rope im harbor" the
      folder "Rope in Harbor"; a workspace called "Haus im Wald" is found by its name with no folder cut off it, and
      "docs in Haus im Wald" is its folder, both also beside a workspace called "Wald";
+   - what `main` finds is found as it was, and what it refuses is refused: one test with a table of phrases and the
+     workspaces they are said beside, each with the answer of `main` (the rule in decision 7);
    - one read tool of `YardInsightTools` that takes a place (as `A_place_as_the_tools_name_it_is_taken_back` does)
      takes "docs in the <name>" and "docs im <name>" as that folder.
    All names made up, in the manner of the tests there.
@@ -174,7 +186,7 @@ passes but for the three known `HotkeyServiceTests`.
 
 ## What changed while it was built
 
-The builder found three things the plan had wrong or had not thought of, and measured them. The planner decided them on
+The builder found four things the plan had wrong or had not thought of, and measured them. The planner decided them on
 2026-12-23, and the facts and decisions above say what is so now.
 
 1. "`All` is current within the process" did not hold after a start of the app: a note kept in an earlier run was in no
@@ -187,6 +199,11 @@ The builder found three things the plan had wrong or had not thought of, and mea
    articles alone, and "docs im Harbor" was refused. The "im" splits a phrase as the "in" does (decision 7). That the
    "in" goes first where a phrase has both words is the builder's detail: the decision said the last of either, which
    would have dropped the folder of "docs in Haus im Wald" (measured).
+4. With the guard of 2 and 3, a workspace's own name with other words in front was lost beside a workspace called like
+   the end of it: "the Boats in the Harbor" beside "Harbor", "das Haus im Wald" beside "Wald". The planner had the guard
+   look behind an article, and set the rule that nothing `main` resolves may change but what the change is for. Measured
+   over 36,000 phrases on made-up Yards, a folder in front lost those names too ("docs in Boats in the Harbor", "docs im
+   Haus im Wald"), so the guard looks behind any words; it is still one condition (decision 7).
 
 ## What the planner does afterwards
 
