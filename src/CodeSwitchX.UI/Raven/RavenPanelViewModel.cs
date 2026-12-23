@@ -6777,15 +6777,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 ReadReported();
             }
 
-            // Where it asked the user something, if it did: "shall I close it then?", and their yes is for what they asked at first.
-            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : null;
             if (toldIn is not null && toldIn == CurrentChat && BrainOf(toldIn) != mission.Brain)
             {
-                // They are in a chat of another brain, which hears that yes: it is told what they heard, and what it hands out then is for the same request.
                 _heardReports.Add(new HeardReport(toldIn, HeardLine(chat, answer), _time.GetUtcNow()));
-                asksIn = IsQuestion(answer.LastOrDefault()) ? toldIn : null;
             }
 
+            // Where it asked the user something, if it did: "shall I close it then?", and their yes is for what they asked at first. They may have heard it in
+            // another chat than it is written in: its brain hears that yes, and is told what they heard when it did not say it itself.
+            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : toldIn == CurrentChat && IsQuestion(answer.LastOrDefault()) ? toldIn : null;
             if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;

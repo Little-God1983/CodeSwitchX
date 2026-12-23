@@ -2697,6 +2697,31 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"yes\".");
     }
 
+    /// <summary>
+    /// Asked in chat 0, and the task took the user to chat 2; they went back, and hear in chat 0 what its own brain says of it, which is written in chat 2. There
+    /// their yes is an answer too, and so is "chat three".
+    /// </summary>
+    [WpfTheory]
+    [InlineData("yes")]
+    [InlineData("chat three")]
+    public async Task What_answers_a_report_heard_where_it_was_asked_for_and_written_elsewhere_is_of_the_same_request(string answer)
+    {
+        var (vm, _, ledger) = await MissionsVmAsync();
+        const string request = "have the typo fixed, and then have it logged";
+        _brain.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("The typo is fixed. Shall I have it logged in chat 1 or chat 3?")
+            : text.EndsWith(answer, StringComparison.Ordinal) ? Gives("crane", "log it") : Gives("docs", "fix the typo");
+        await AsksInAsync(vm, 0, request);
+        vm.SelectedChat = vm.YardChat;
+        await EndsAskedAsync(ledger, "docs", "fix the typo", "the typo is fixed");
+        await TellsAllAsync(vm);
+
+        await AsksInAsync(vm, 0, answer);
+        await EndsAskedAsync(ledger, "crane", "log it", "it is logged");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(_brain)[^1]).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"{answer}\".");
+    }
+
     /// <summary>Chat 0's brain tells the user in chat 2, and asks nothing: what chat 2's brain had asked them before is still what they answer.</summary>
     [WpfFact]
     public async Task A_report_of_another_chat_s_brain_that_asks_nothing_leaves_what_was_asked_before_it()
