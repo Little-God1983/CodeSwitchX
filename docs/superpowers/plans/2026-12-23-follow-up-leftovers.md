@@ -344,5 +344,10 @@ Two reviewers, one on the app's logic and one on wording and measuring; the plan
 - A test that could not fail and one that hung in place of failing were mended, and what the panel does before the ledger has announced an entry has one.
 - `What_was_followed_before_a_restart_is_reported_after_it_and_takes_no_step_by_itself` had failed once for a reviewer. That run was made with a trial fix of
   theirs, which gave a follow-up up at the first look; the test had the chat at rest while it said that it was at work. Without that fix it passed 300 times
-  of 300 beside a full test run. It has the chat at work now, as the rule goes by that.
+  of 300 beside a full test run. It has the chat at work now, as the rule goes by that, and passed 300 times of 300 so too.
+- The full run beside that showed one of this pull request's own tests failing, so all of them were run again and again under load. Two kinds failed there:
+  - The clock of a test was moved on once, before a wait had begun that begins on a pool thread: the panel reads the notes there before it looks at the Yard,
+    and the ledger's worker begins there. The time passes in small steps now, until it is so. With both places slowed on purpose all of the panel's tests pass.
+  - A test of the ledger mixed up two reads of a transcript. What it got then showed a gap: a followed chat whose first hook since the start came while its
+    transcript was read was given up in the middle of its task, or told by words from the middle of its turn. The ledger asks again after the read.
 - The rulings: the four that were no longer so are brought up to date, and three are new.
