@@ -211,6 +211,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>What the user told Raven to remember (#490): it goes along with every question (<see cref="NotesFor"/>). Null for none.</summary>
     private readonly IRavenNotes? _notes;
 
+    /// <summary>The chats Raven keeps for GitHub issues (#507): one is marked as a job for an issue has gone to it (<see cref="HandedOutAsync"/>). Null marks none.</summary>
+    private readonly IssueChats? _issueChats;
+
     /// <summary>
     /// How long a question waits for the notes to be read again (<see cref="RefreshNotesAsync"/>): a slow file, or one held by another program, does not
     /// hold the question up any longer, and it goes with the notes as last read.
@@ -406,16 +409,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="yard">Names the chat that asks, as the Yard shows it.</param>
     /// <param name="ledger">What came of each chat's last turn (#486); null has the teller sum the turns up as they are told.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null sends no notes with the questions.</param>
+    /// <param name="issueChats">Where a chat is marked that Raven keeps for GitHub issues (#507); null marks none.</param>
     public RavenPanelViewModel(IMicrophoneCatalog catalog, IMicrophoneRecorder recorder, IWhisperTranscriber dictation,
         IWhisperModelStore models, IDictationVocabularyProvider vocabulary, IConductorBrain brain, IReplyVoice voice, ITextToSpeech speech,
         IUiDispatcher dispatcher, TimeProvider time, ILogger<RavenPanelViewModel> logger, ChatNews? news = null,
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatBrains? brains = null, [FromKeyedServices(SummarizerKey)] IConductorBrain? summarizer = null, IChatSounds? sounds = null, SoundPicks? picks = null,
-        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null)
+        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
+        IssueChats? issueChats = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
+        _issueChats = issueChats;
         _catalog = catalog;
         _recorder = recorder;
         _dictation = dictation;
@@ -2433,6 +2439,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         /// <summary>The call failed: nothing was handed out.</summary>
         public bool Failed { get; set; }
+
+        /// <summary>What the chat is told is a job for a GitHub issue (#507), whether that is followed up on or not.</summary>
+        public bool IsIssueJob { get; init; }
+
+        /// <summary>The chat that is told, as the Yard last showed it (<see cref="ChatToldAsync"/>); null while it shows none of that name.</summary>
+        public YardChat? Receiver { get; set; }
     }
 
     /// <summary>
@@ -2468,6 +2480,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// that the chat is; one the Yard did not show as it was told, just started, is looked for until it does (<see cref="FollowStartedAsync"/>).
     /// Never faults. UI thread.
     /// </summary>
+    /// <remarks>
+    /// Told a job for a GitHub issue, a chat Raven started is the one it keeps for them from now on (#507), so one that is not followed is looked for as well then.
+    /// Not a chat of the user's: a job sent there by mistake would have every one after it sent there too.
+    /// </remarks>
     private async Task HandedOutAsync(Handout handout, bool failed)
     {
         if (failed)
@@ -2480,9 +2496,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         try
         {
             await handout.Look;
-            if (handout is { To: not null, Told: not null, Mission: null })
+            if (handout is { To: not null, Told: not null, Mission: null } or { To: not null, IsIssueJob: true, Receiver: null })
             {
                 await FollowStartedAsync(handout, back);
+            }
+
+            if (handout is { IsIssueJob: true, Receiver: { Voice: true } its })
+            {
+                _issueChats?.Mark(its.Id);
             }
 
             if (handout.Mission is { } mission)
@@ -2509,7 +2530,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Follows a chat Raven has just started. The Yard shows it once the app has heard of its first prompt, which the message is: a moment after the
     /// call has come back, more often than not, so it is looked for until then. It was at rest, whatever it is by now, and its turn may be over already
-    /// as it is found: what the ledger has of it is offered.
+    /// as it is found: what the ledger has of it is offered. One whose task is not followed up on is only found (<see cref="Handout.Receiver"/>, #507).
     /// </summary>
     /// <param name="back">When the call came back: from then on the chat has the task.</param>
     private async Task FollowStartedAsync(Handout handout, DateTimeOffset back)
@@ -2543,9 +2564,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The chat the message goes to, as the Yard shows it now; null for none.</summary>
+    /// <summary>The chat the message goes to, as the Yard shows it now, which is kept with the handout; null for none.</summary>
     private async Task<YardChat?> ChatToldAsync(Handout handout) =>
-        _yard is null || handout.To is not { } name ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == name);
+        handout.Receiver = _yard is null || handout.To is not { } name ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == name);
 
     /// <summary>What the chat was told is followed up on, for the user's question or as the next step of the mission whose report the turn answers.</summary>
     /// <param name="at">When the chat was told; now for null.</param>
@@ -3122,8 +3143,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                         {
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489).
                             var followed = BriefedFrom is not null && mission is not { IsLastStep: true };
-                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? SentText(call.Input, "message") : null,
-                                brain, question, mission, chat, question?.Mutes ?? _mutes);
+                            var task = SentText(call.Input, "message");
+                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? task : null,
+                                brain, question, mission, chat, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task) };
                             handout.Look = FollowMessageAsync(handout);
                         }
 

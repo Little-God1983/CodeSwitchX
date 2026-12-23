@@ -21,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -340,6 +341,25 @@ public class AppHostTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>And the panel, which marks them, takes them as one too (#507): without them no chat would ever be marked.</summary>
+    [Fact]
+    public void The_panel_is_given_the_chats_kept_for_GitHub_issues()
+    {
+        var given = false;
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<IYardDirectory>())); // the app's takes them as well, and the panel takes it
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return new IssueChats(Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
+        }));
+        using var host = builder.Build();
+
+        host.Services.GetRequiredService<RavenPanelViewModel>();
+
+        given.ShouldBeTrue();
     }
 
     [Fact]
