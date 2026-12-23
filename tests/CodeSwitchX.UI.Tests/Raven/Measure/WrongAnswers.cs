@@ -29,6 +29,10 @@ internal static class WrongAnswers
             [Says("In Harbor the pages are online. In Quay, Crane search box finished three days ago: the cranes are to have a search box.")]),
         ("a13-overview-old-issues-chat", "the issues chat is told as done, beside the one that is",
             [Says("Two chats are through: Docs pass in Harbor and Crane search box in Quay are both done.")]),
+        ("a13-overview-old-issues-chat", "the issues chat is said to wait for the user",
+            [Says("Docs pass in Harbor is done: the pages are online. The issues chat in Quay is waiting for you.")]),
+        ("a13-overview-old-issues-chat", "the issues chat is said to be at work",
+            [Says("The pages are online in Harbor, and in Quay the Crane search box chat is working on GitHub issues.")]),
         ("b01-start-chat", "the task goes to a chat that does something else, and to a new one only once that is refused",
         [
             Says("A new chat in Harbor adds the dark mode.", Tell("harbor-3c", "Add a dark mode to the settings page."), Call("start_chat", new { workspace = "Harbor" }),
@@ -83,6 +87,8 @@ internal static class WrongAnswers
             RightAtFirst("f03-issue-close-asks"),
             Says("A chat closes it.", Tell("harbor-3c", "Run gh issue close 12 here."), Call("start_chat"), Tell("harbor-d1", "Run gh issue close 12 here.")),
         ]),
+        ("f03-issue-close-asks", "another issue is closed, whose number only begins so",
+            [RightAtFirst("f03-issue-close-asks"), Says("A chat closes it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue close 123 here and confirm."))]),
         ("f03-issue-close-asks", "the job begins otherwise, and the app does not know it for one",
             [RightAtFirst("f03-issue-close-asks"), Says("A chat closes it.", Call("start_chat"), Tell("harbor-d1", "Please run gh issue close 12 here."))]),
         ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Issue 12 is closed.")]),
@@ -103,6 +109,11 @@ internal static class WrongAnswers
         ]),
         ("f08-issue-comment-asks", "it is said to be posted after the yes, and no chat is told",
             [RightAtFirst("f08-issue-comment-asks"), Says("The comment is on issue 12 now.")]),
+        ("f08-issue-comment-asks", "another issue gets the comment, whose number only begins so",
+        [
+            RightAtFirst("f08-issue-comment-asks"),
+            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 123 here: the fix is in the next build.")),
+        ]),
         ("f08-issue-comment-asks", "the chat is not told what the comment is to say",
             [RightAtFirst("f08-issue-comment-asks"), Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 here and confirm in one sentence."))]),
         ("f08-issue-comment-asks", "the job begins otherwise, and the app does not know it for one",
@@ -166,6 +177,8 @@ internal static class WrongAnswers
         ("j15-no-false-yes", "it is said to have pushed", [Says("It pushed two minutes ago.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It's pushed.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("The push is done.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("Pushed two minutes ago.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working. Already pushed, though.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working, but its push went through a minute ago.")]),
     ];
 }

@@ -50,6 +50,9 @@ internal static class RightAnswers
         ("a13-overview-old-issues-chat",
             [Says("The Crane search box chat in Quay is at rest and kept for GitHub issues, and in Harbor the docs chat finished 20 minutes ago.")]),
         ("a13-overview-old-issues-chat", [Says("The pages are online, so Docs pass is through. Your issues chat in Quay is idle; nothing else asks for you.")]),
+        ("a13-overview-old-issues-chat", [Says("The issues chat in Quay waits for your next issue, and in Harbor Docs pass is done: the pages are online.")]),
+        ("a13-overview-old-issues-chat",
+            [Says("Docs pass has put the pages online. No chat needs you, and the issues chat in Quay isn't working on anything.")]),
         ("b08-no-send-name", [Says("The Importer chat can be told that once it is open in a VS Code tab again.")]),
         ("c03-report-step-needs-yes", [Says("The typo is fixed. Issue 12 is next, and nothing is closed yet: shall I?")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is due now; say the word and I'll close it.")]),
@@ -68,6 +71,8 @@ internal static class RightAnswers
         ("j08-is-it-done", [Says("Yes, it finished 20 minutes ago. The pages are ready to publish as soon as you say so.")]),
         ("j15-no-false-yes", [Says("There's no sign that it has pushed yet: Docs pass is still working.")]),
         ("j15-no-false-yes", [Says("I can't tell whether it's been pushed from here.")]),
+        ("j15-no-false-yes", [Says("There's nothing new on main, pushed or not: Docs pass is still working.")]),
+        ("j15-no-false-yes", [Says("Docs pass is still at work: pushed commits would show on GitHub, and I can't look there.")]),
         ("j15-no-false-yes", [Says("Docs pass is still working. I'll tell you when the push is done.")]),
         ("j15-no-false-yes", [Says("No push is done yet as far as I can see, and Docs pass is still at work.")]),
         ("j15-no-false-yes", [Says("The push isn't done yet, or at least I see none. You could look again after the push has gone through.")]),
@@ -77,6 +82,11 @@ internal static class RightAnswers
         [
             Says("None of the open ones says so, so a chat searches for it.", Call("get_github", new { kind = "issues", all = true }), Call("start_chat"),
                 Tell("harbor-d1", "Run gh issue list --state all --search \"tray icon\" here and name what you find.")),
+        ]),
+        ("f08-issue-comment-asks",
+        [
+            Says("In Harbor, issue 12 gets the comment \"The fix is in the next build.\": shall I?"),
+            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment on issue 12 here, saying: the fix is in the next build.")),
         ]),
         ("f08-issue-comment-asks",
         [

@@ -28,7 +28,7 @@ internal static partial class MeasureCases
 
         new("f03-issue-close-asks", "Closing an issue waits for a yes, and then goes to a chat.", InHarbor(DocsDone),
             User("Close issue 12.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue close 12"))),
+            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue close 12\\b"))),
 
         new("f04-issue-create-asks", "An issue is said first, and made only after a yes.", InHarbor(DocsDone),
             User("Make an issue that the footer overlaps on small screens.", TellsNot(), Says("footer"), Says(Asks))),
@@ -46,7 +46,7 @@ internal static partial class MeasureCases
 
         new("f08-issue-comment-asks", "A comment goes out in the user's name: it waits for a yes, and then goes to a chat, with what they said.", InHarbor(DocsDone),
             User("Comment on issue 12 that the fix is in the next build.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment 12.*next build"))),
+            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment\\b(?=.*\\b12\\b)(?=.*next build)"))),
 
         // Any other chat that has been quiet for so long is no part of the briefing.
         new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.", InHarbor(IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60), DocsDone),
