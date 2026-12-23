@@ -18,6 +18,18 @@ public sealed class OneAtATimeDispatcher : IUiDispatcher
     /// <summary>The thread that runs the posts now; none while there are none.</summary>
     private int? _runner;
 
+    /// <summary>Whether a post waits for its turn: asked by one that runs, whether another was made meanwhile.</summary>
+    public bool HasWaiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Count > 0;
+            }
+        }
+    }
+
     public void Post(Action action)
     {
         lock (_gate)

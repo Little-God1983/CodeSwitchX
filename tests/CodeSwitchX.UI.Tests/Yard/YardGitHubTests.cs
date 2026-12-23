@@ -298,6 +298,9 @@ public partial class YardGitHubTests : IDisposable
             : null;
         var yard = new YardViewModel(_store, registry, engine, pricing, git, _bus, ui, _time, NullLogger<YardViewModel>.Instance, gitHub: _activity,
             gitHubReader: withGitHub ? new GitHubReader(_gh) : null, gitHubBrowsers: withGitHub ? Browsers() : null, puller: new GitPuller(_pullGit.RunAsync), merger: new GitHubMerger(_mergeGh), comfy: _comfy);
+        // A post waits for its turn here, as in the app: on a busy machine that can last longer than the ten seconds a round of git and a pull give it (#500).
+        yard.UiTimeout = Patience.Long;
+        yard.GitJobs.CheckTimeout = Patience.Long;
         _yards.Add(yard);
         return yard;
     }
@@ -306,28 +309,22 @@ public partial class YardGitHubTests : IDisposable
 
     /// <summary>
     /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads
-    /// themselves and not by a while without one, which a busy machine can make as long as it likes (#500): a round of git shows the read of GitHub it
-    /// leads to before it ends, and a read of GitHub has asked for the round of git it leads to before its line says that it is over.
+    /// themselves and not by a while without one, which a busy machine can make as long as it likes (#500).
     /// </summary>
-    private async Task Quiet(YardViewModel yard)
-    {
-        Task round;
-        do
-        {
-            round = yard.CurrentGitRefresh;
-            await Patience.Shared.WithinAsync(round);
-            await Eventually(() => IsAtRest(yard));
-        }
-        while (!ReferenceEquals(round, yard.CurrentGitRefresh));
-    }
+    private Task Quiet(YardViewModel yard) => Eventually(() => IsAtRest(yard));
 
-    /// <summary>Whether no line shows a read of GitHub, no tile reads its git by itself and gh has nothing left to answer.</summary>
+    /// <summary>
+    /// Whether the Yard reads neither git nor GitHub for its tiles, nor is about to. Looked at in a post, so no other post runs meanwhile. The reads go on
+    /// beside the look, on threads of their own, and one can end just then; but what follows from it, a next read too, it has posted by then, and that
+    /// post waits behind the look. So first whether a read runs, and only then whether a post waits.
+    /// </summary>
     private bool IsAtRest(YardViewModel yard)
     {
-        // Looked at in a post of its own: all that was posted before has run, and nothing runs beside it.
         var rests = false;
-        _ui.Post(() => rests = _gh.Running == 0
-            && yard.Tiles.All(t => t.MenuGitRead is not { IsCompleted: false } && !t.GitReadAgain && t.GitLines.All(l => l.Busy is not { IsReadingGitHub: true })));
+        _ui.Post(() => rests = yard.CurrentGitRefresh.IsCompleted
+            && yard.Tiles.All(t => t.MenuGitRead is not { IsCompleted: false } && !t.GitReadAgain)
+            && !yard.IsReadingGitHub && _gh.Running == 0
+            && !_ui.HasWaiting);
         return rests;
     }
 
@@ -885,8 +882,6 @@ public partial class YardGitHubTests : IDisposable
 
         release.Set();
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        // A second read of a folder nothing was known of shows on no line: a round of no folders takes its turn behind every one asked for by now.
-        await _activity!.RefreshAsync([], TestContext.Current.CancellationToken);
         await Quiet(yard);
         _gh.Reads.ShouldBe(1);
         Volatile.Read(ref lookups).ShouldBe(1);

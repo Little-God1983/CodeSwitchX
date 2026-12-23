@@ -189,6 +189,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>The git round that runs, or the last one; tests await it.</summary>
     internal Task CurrentGitRefresh => _gitRefresh;
 
+    /// <summary>Whether a read of GitHub for the tiles is on its way, one that no line shows too; tests wait until none is (#500).</summary>
+    internal bool IsReadingGitHub => _busyLines.AnyRead;
+
     [ObservableProperty] private bool _needsMeFirst;
 
     /// <summary>How long the tiles keep their places after the pointer last moved over the board (#276 review).</summary>

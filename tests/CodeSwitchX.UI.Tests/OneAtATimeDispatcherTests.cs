@@ -47,6 +47,24 @@ public class OneAtATimeDispatcherTests
     }
 
     [Fact]
+    public void A_post_can_tell_whether_another_waits_behind_it()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var waiting = new List<bool>();
+
+        ui.Post(() =>
+        {
+            waiting.Add(ui.HasWaiting);
+            var other = new Thread(() => ui.Post(() => waiting.Add(ui.HasWaiting))) { IsBackground = true };
+            other.Start();
+            Patience.Shared.Within(other.Join).ShouldBeTrue("its poster does not wait");
+            waiting.Add(ui.HasWaiting);
+        });
+
+        waiting.ShouldBe([false, true, false], "none was made yet; the other thread's; and none behind that one");
+    }
+
+    [Fact]
     public void A_post_that_throws_does_so_at_its_poster_and_the_next_one_runs()
     {
         var ui = new OneAtATimeDispatcher();

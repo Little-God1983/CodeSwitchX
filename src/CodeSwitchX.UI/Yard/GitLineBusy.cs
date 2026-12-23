@@ -61,6 +61,18 @@ internal sealed class YardBusyLines
         public bool Covers(string folder, GitHubRepo? repo) => folders.Contains(folder) || (repo is not null && repos.Contains(repo));
     }
 
+    /// <summary>Whether a read of GitHub has not ended, also one no line shows.</summary>
+    public bool AnyRead
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _reads.Count > 0;
+            }
+        }
+    }
+
     /// <summary>What runs for the line in the folder <paramref name="path"/>: the same object each time, so a line read again stays equal to the one shown.</summary>
     /// <param name="gitDir">The checkout's git directory; null when git could not tell.</param>
     public GitLineBusy Of(string path, string? gitDir)
