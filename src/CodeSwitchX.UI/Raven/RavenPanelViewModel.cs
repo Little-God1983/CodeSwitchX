@@ -2590,10 +2590,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The send name a SendMessage call goes to; null for a call that names none. Where the name alone did not say who is meant, Claude Code sends nothing and
-    /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out.
+    /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out. Only such a ref is no part of the name
+    /// (<see cref="WithRef"/>).
     /// </summary>
-    private static string? SentTo(string input) =>
-        SentText(input, "to") is { } to ? to.EndsWith(']') && to.LastIndexOf(" [", StringComparison.Ordinal) is > 0 and var at ? to[..at] : to : null;
+    internal static string? SentTo(string input) => SentText(input, "to") is { } to ? WithRef.Match(to) is { Success: true } named ? named.Groups[1].Value : to : null;
+
+    /// <summary>
+    /// A send name with a ref of Claude Code's: 6 to 12 hex digits in square brackets, after a blank. Any other ending in brackets is part of the name, which is the
+    /// chat's title more often than not: "Fix the parser [2]" cut off there was no chat's, and it was given its task and not followed (#503).
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex WithRef = new(@"^(.+) \[[0-9a-fA-F]{6,12}\]$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>A text a SendMessage call is given: the name it goes to ("to"), what the chat is told ("message"); null for input without it.</summary>
     private static string? SentText(string input, string field)

@@ -1480,6 +1480,58 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// Claude Code's refs are 6 to 12 hex digits in square brackets after a blank, and only such an ending is cut off a send name (#503). A chat is told things by its
+    /// title more often than not, and a title may end in brackets of its own.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("docs-1a", "docs-1a")]
+    [InlineData("docs-1a [3fa9c1]", "docs-1a")]
+    [InlineData("docs-1a [3FA9c1d2]", "docs-1a")]
+    [InlineData("docs-1a [3fa9c1d2e4f5]", "docs-1a")]
+    [InlineData("Fix the parser [2]", "Fix the parser [2]")]
+    [InlineData("Fix the parser [2] [3fa9c1]", "Fix the parser [2]")]
+    [InlineData("Fix the parser [3fa9c]", "Fix the parser [3fa9c]")]
+    [InlineData("Fix the parser [3fa9c1d2e4f50]", "Fix the parser [3fa9c1d2e4f50]")]
+    [InlineData("Fix the parser [draft1]", "Fix the parser [draft1]")]
+    [InlineData("Fix the parser[3fa9c1]", "Fix the parser[3fa9c1]")]
+    [InlineData("[3fa9c1]", "[3fa9c1]")]
+    public void Only_a_ref_of_Claude_Code_s_is_cut_off_the_name_a_message_goes_to(string to, string name) =>
+        RavenPanelViewModel.SentTo(JsonSerializer.Serialize(new { to, message = "publish the pages" })).ShouldBe(name);
+
+    [WpfFact]
+    public void A_message_that_names_nobody_goes_to_no_one()
+    {
+        RavenPanelViewModel.SentTo("""{"message":"publish the pages"}""").ShouldBeNull();
+        RavenPanelViewModel.SentTo("""{"to":""}""").ShouldBeNull();
+        RavenPanelViewModel.SentTo("not JSON").ShouldBeNull();
+    }
+
+    /// <summary>
+    /// #503: with every ending in brackets taken for a ref, such a chat was looked for by half its name and not found: it got its task, and the user never heard what came
+    /// of it. Nor is a chat followed that is called by that half.
+    /// </summary>
+    [WpfFact]
+    public async Task A_chat_whose_title_ends_in_square_brackets_is_followed_like_any_other()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.Show("half", "Harbor", "Fix the parser", "Fix the parser");
+        _yard.Show("parser", "Harbor", "Fix the parser [2]", "Fix the parser [2]");
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([
+            new BrainToolCall("s", "SendMessage", JsonSerializer.Serialize(new { to = "Fix the parser [2]", message = "add the tests" })),
+            new BrainToolResult("s", Failed: false),
+        ], Says("The tests are in."));
+
+        await AsksInAsync(vm, 2, "have the parser chat add the tests");
+        Following(vm).ShouldHaveSingleItem().Text.ShouldBe("Following the \"Fix the parser [2]\" chat: you are told what comes of it.");
+        await EndsAskedAsync(ledger, "parser", "add the tests", "the tests are in");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("You gave the chat \"Fix the parser (2)\" in Harbor this task: \"add the tests\".");
+        LastSaid(vm).Text.ShouldBe("The tests are in.");
+    }
+
+    /// <summary>
     /// The Yard is slow to say which chat it was, and Raven's turn is over by then. A message that went out is followed all the same, and the user reads
     /// so; one that did not is not. The chat was at work: the end of whatever it was at counts, as when the Yard is quick. It is not looked for again, which
     /// would take it for one just started.
