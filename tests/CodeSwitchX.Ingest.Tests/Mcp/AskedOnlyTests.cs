@@ -83,6 +83,19 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         served.ShouldBe(all, ignoreOrder: true);
     }
 
+    /// <summary>
+    /// The filter goes by the mark, and so do the checks below: a tool that acts, marked read-only by mistake, would be open in every turn, also in one a chat's
+    /// message or a report started, with nothing here to say so. Those that only look are therefore named.
+    /// </summary>
+    [Fact]
+    public async Task Only_these_tools_are_marked_read_only()
+    {
+        await using var client = await ConnectAsync(InCodeSwitchX);
+
+        (await ToolsAsync(client, acting: false)).ShouldBe(["list_workspaces", "find_workspace", "list_chats", "get_chat", "get_repository", "get_commits", "get_github",
+            "get_pull_request", "get_usage", "list_notes", "list_settings", "get_setting"], ignoreOrder: true);
+    }
+
     [Fact]
     public async Task Stop_it_is_refused_in_a_turn_of_the_brain_s_own_and_done_in_the_user_s_question()
     {

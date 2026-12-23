@@ -2059,10 +2059,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 var asked = AddEntry(RavenLogKind.You, text, chat);
                 // The rest of a request split by a pause (#219): the first half has gone to the brain already, and its answer
                 // gives way to this one, so the brain is told what this goes on from. One not sent yet goes along anyway.
-                var earlier = continues && _namedQuestion is { Sent: true, Merged: false } first && first.Chat == chat
-                    ? $"[After a pause the user goes on from what they asked just before: \"{first.Text}\"]\n" : "";
+                var goesOnFrom = continues && _namedQuestion is { Sent: true, Merged: false } first && first.Chat == chat ? first : null;
                 var before = CurrentChat;
-                var question = Ask(text, ended, chat, aloud: true, out var tookOffer, asked, openMic: open is not null, earlier: earlier);
+                var question = Ask(text, ended, chat, aloud: true, out var tookOffer, asked, openMic: open is not null, goesOnFrom: goesOnFrom);
                 if (tookOffer && CurrentChat != before)
                 {
                     // A yes to "Next?" went to the next card's chat (#233): what was said behind it goes there, as after "chat three".
@@ -2198,16 +2197,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </remarks>
     /// <param name="asked">The words as written to the log, which go with the question wherever it goes (#180).</param>
     /// <param name="openMic">Said in Open mic: once its answer is heard, the follow-up runs (#217).</param>
-    /// <param name="earlier">Words that go along before these, as <see cref="AskBrain"/> takes them.</param>
+    /// <param name="goesOnFrom">The first half of the request, sent already, when a pause split it (#219): these words are the rest of it. Null for none.</param>
     /// <param name="aloud">The words were said, not typed: muted, what answers them is said all the same (#242).</param>
     /// <param name="tookOffer">The words were a yes to "Next?": they went to the next card's chat (#233).</param>
     /// <returns>The question, or null when the words were a yes to an allow or to "Next?".</returns>
     private Question? Ask(string text, DateTimeOffset ended, RavenChat chat, bool aloud, out bool tookOffer, RavenLogEntry? asked = null,
-        bool openMic = false, string earlier = "")
+        bool openMic = false, Question? goesOnFrom = null)
     {
         tookOffer = false;
-        // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489).
-        var before = _brainAsked && _exchange.Chat == chat ? _exchange.Lines : [];
+        // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489). So does the first half of one split by a pause.
+        var before = goesOnFrom?.Lines ?? (_brainAsked && _exchange.Chat == chat ? _exchange.Lines : []);
         _brainAsked = false; // these words answer it, whatever they are
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
@@ -2243,6 +2242,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return null;
         }
 
+        var earlier = goesOnFrom is null ? "" : $"[After a pause the user goes on from what they asked just before: \"{goesOnFrom.Text}\"]\n";
         return AskBrain(text, ended, chat, aloud, earlier, asked: asked, openMic: openMic, before: before);
     }
 
@@ -2572,6 +2572,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>The tool Raven's brain tells a chat something with, by its send name (<see cref="YardChat.SendName"/>).</summary>
     private const string SendTool = "SendMessage";
 
+    /// <summary>
+    /// The send name a SendMessage call goes to; null for a call that names none. Where the name alone did not say who is meant, Claude Code sends nothing and
+    /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out.
+    /// </summary>
+    private static string? SentTo(string input) =>
+        SentText(input, "to") is { } to ? to.EndsWith(']') && to.LastIndexOf(" [", StringComparison.Ordinal) is > 0 and var at ? to[..at] : to : null;
+
     /// <summary>A text a SendMessage call is given: the name it goes to ("to"), what the chat is told ("message"); null for input without it.</summary>
     private static string? SentText(string input, string field)
     {
@@ -2795,8 +2802,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// </summary>
         public IReadOnlyList<string> Before { get; init; } = [];
 
-        /// <summary>The user's lines of the exchange up to and with it, the latest of them: what a mission of its turn's is for (<see cref="Missions.Mission.UserLines"/>).</summary>
-        public IReadOnlyList<string> Lines => [.. Before.TakeLast(Missions.MostLines - 1), Text];
+        /// <summary>
+        /// The user's lines of the exchange up to and with it: what a mission of its turn's is for (<see cref="Missions.Mission.UserLines"/>). Of a long one
+        /// the first, which is the request, and the last (<see cref="Missions.MostLines"/>).
+        /// </summary>
+        public IReadOnlyList<string> Lines => [.. Before.Take(1), .. Before.Skip(1).TakeLast(Missions.MostLines - 2), Text];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;
@@ -2966,15 +2976,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <remarks>
     /// This turn's words only, the entries after the last one before it: a turn that only looked something up asked nothing. And only while the
     /// user is still in that chat: one who moved on is not answering it. Not once the user was moved to a chat of another brain with it (#180):
-    /// that brain did not ask, and would not hear.
+    /// that brain did not ask, and would not hear. Of a report it does hear, and there the chat the user heard it in counts (<see cref="TellMissionAsync"/>).
     /// </remarks>
     /// <param name="chat">Where the answer is written.</param>
     /// <param name="brain">Whose answer it is.</param>
     /// <param name="before">The last entry before the turn; null for none.</param>
     private bool EndsOnAQuestion(RavenChat chat, IConductorBrain? brain, RavenLogEntry? before) =>
         brain == BrainOf(chat) && CurrentChat == chat
-        && Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).LastOrDefault(e => e.Kind == RavenLogKind.Raven && e.Chat == chat) is { } said
-        && said.Text.TrimEnd().EndsWith('?');
+        && IsQuestion(Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).LastOrDefault(e => e.Kind == RavenLogKind.Raven && e.Chat == chat));
+
+    /// <summary>Whether the last that Raven said in a turn asks something. Null, for a turn it said nothing in, does not.</summary>
+    private static bool IsQuestion(RavenLogEntry? said) => said?.Text.TrimEnd().EndsWith('?') == true;
 
     /// <summary>
     /// The follow-up (#217) runs from when the answer was heard to its end, or at once when it was only written, muted or
@@ -3094,7 +3106,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                         {
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489).
                             var followed = BriefedFrom is not null && mission is not { IsLastStep: true };
-                            var handout = handouts[call.Id] = new Handout(call.Id, SentText(call.Input, "to"), followed ? SentText(call.Input, "message") : null,
+                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? SentText(call.Input, "message") : null,
                                 brain, question, mission, chat, question?.Mutes ?? _mutes);
                             handout.Look = FollowMessageAsync(handout);
                         }
@@ -6509,12 +6521,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private (long At, long Through, RavenChat From, RavenChat Via, RavenChat To)? _spokenSwitch;
 
-    /// <summary>The brain's last answer asked the user something, and nothing was said since (UI thread).</summary>
+    /// <summary>The brain's last answer, or what it said to a report, asked the user something, and nothing was said since (UI thread).</summary>
     private bool _brainAsked;
 
     /// <summary>
-    /// The exchange that answer was given in, while <see cref="_brainAsked"/>: where, and what the user had said in it. What they say next there goes on
-    /// with it (#489). UI thread.
+    /// The exchange that was said in, while <see cref="_brainAsked"/>: where the user is to answer it, and what they had said in it. What they say next there
+    /// goes on with it (#489). UI thread.
     /// </summary>
     private (RavenChat? Chat, IReadOnlyList<string> Lines) _exchange = (null, []);
 
@@ -6721,19 +6733,30 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            // The chat may have ended a turn since, too: the ledger is making its entry, or has it and has not announced it (OnLedgerChanged). Those in the
+            // making are looked at first: an entry made in between is in both then, and in neither the other way round.
+            var making = _ledger?.InTheMaking ?? [];
+            if (_ledger?.Of(mission.SessionId) is { } latest)
+            {
+                _missions.Offer(latest);
+            }
+
             if (floor.IsCancellationRequested || !_missions.IsDue(mission) || mission.Due is not { } ended)
             {
                 return;
             }
 
-            if (mission.IsInDoubt && chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended))
+            var begunSince = making.Any(e => e.SessionId == ended.SessionId && e.At > ended.At)
+                || (chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended));
+            if (mission.IsInDoubt && begunSince)
             {
                 _missions.Release(mission);
-                _logger.LogInformation("Chat {Id} in {Workspace} is in a turn since the one that was to be reported: the task has begun one of its own", mission.SessionId,
-                    mission.Workspace);
+                _logger.LogInformation("Chat {Id} in {Workspace} has begun a turn since the one that was to be reported: that may be the task's own, and is waited for",
+                    mission.SessionId, mission.Workspace);
                 return;
             }
 
+            _missions.TakeIn(mission, begunSince);
             asked = true;
             chat = Chats.Contains(mission.Chat) ? mission.Chat : YardChat; // now: its window may have left the list since
             var now = _time.GetUtcNow();
@@ -6766,10 +6789,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 _heardReports.Add(new HeardReport(toldIn, HeardLine(chat, answer), _time.GetUtcNow()));
             }
 
-            if (!floor.IsCancellationRequested && EndsOnAQuestion(chat, mission.Brain, before))
+            // Where it asked the user something, if it did: "shall I close it then?", and their yes is for what they asked at first. They may have heard it in
+            // another chat than it is written in: its brain hears that yes, and is told what they heard when it did not say it itself. Not what the voice left
+            // out, past the sentences it speaks of a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
+            spoken.Complete(); // so it is known whether anything is left out
+            var reached = answer.LastOrDefault() is { } last && ((IsOpen && IsShown(last)) || !(spoken.IsCut || spoken.IsStopped));
+            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : toldIn == CurrentChat && reached && IsQuestion(answer.LastOrDefault()) ? toldIn : null;
+            if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;
-                _exchange = (chat, mission.UserLines); // "shall I close it then?", and their yes: it is for what they asked at first
+                _exchange = (asksIn, mission.UserLines);
             }
         }
         catch (Exception ex)

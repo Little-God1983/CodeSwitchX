@@ -15,12 +15,19 @@ internal sealed class Missions(TimeProvider time)
     /// <summary>The most steps a request of the user's takes without a word of theirs in between, the one they asked for first included.</summary>
     internal const int MostSteps = 3;
 
-    /// <summary>How long a mission waits for its chat's turn to end and to be told, and how long the turn it told is known.</summary>
+    /// <summary>How long a mission waits for its chat's turn to end and to be told.</summary>
     internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(6);
 
     /// <summary>
+    /// How long the turn a report told is known (<see cref="HasTold"/>). Its card stays unread in a chat the user does not go to, for days, and a turn no
+    /// longer known is new again: heard in the evening, it was news in the morning.
+    /// </summary>
+    internal static readonly TimeSpan ToldKnownFor = TimeSpan.FromDays(7);
+
+    /// <summary>
     /// The most of the user's lines a question hands on: its own, and those before it in the same exchange. "Have the docs published and then tell the
-    /// others", and "the docs one" as Raven asked which: repeated alone, the last of them said neither what was wanted nor what comes next.
+    /// others", and "the docs one" as Raven asked which: repeated alone, the last of them said neither what was wanted nor what comes next. Of more the
+    /// first, which is the request, stays with the last ones: with a yes to each of its steps, the fourth yes had pushed the request out.
     /// </summary>
     internal const int MostLines = 4;
 
@@ -53,7 +60,7 @@ internal sealed class Missions(TimeProvider time)
     /// What the user said, in order (<see cref="UserLines"/>). The report repeats it: the brain's conversation may have begun anew since.
     /// </param>
     /// <param name="Sent">The task as it was sent; null for a watch.</param>
-    /// <param name="Step">1 for what the user asked for; one more for each step taken from a report.</param>
+    /// <param name="Step">1 for what the user asked for; one more for each step taken from a report (<see cref="Step"/>).</param>
     /// <param name="Aloud">The user said it, not typed it (<see cref="Aloud"/>).</param>
     /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn, mostly (<see cref="IsInDoubt"/>).</param>
     internal sealed record Mission(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace,
@@ -83,6 +90,23 @@ internal sealed class Missions(TimeProvider time)
         /// </summary>
         public bool OnlyWritten { get; private set; }
 
+        /// <summary>How many steps the request it is for has had, with this one (<see cref="MostSteps"/>).</summary>
+        public int Step { get; internal set; } = Step;
+
+        /// <summary>
+        /// What came of the other is told in this one's report (<see cref="TakeIn"/>): for what the user said for both, aloud or only written as the one asked for
+        /// last is to be, as where one takes the place of another (<see cref="Note"/>), and with no step left when either has had all of its own.
+        /// </summary>
+        internal void Join(Mission other)
+        {
+            UserLines = [.. UserLines.Union(other.UserLines)]; // in this order, and none twice
+            Step = Math.Max(Step, other.Step);
+            if (other.NotedAt >= NotedAt)
+            {
+                (Aloud, OnlyWritten) = (other.Aloud, other.OnlyWritten);
+            }
+        }
+
         /// <summary>Raven is muted now: what is still to come of it is quiet, and so is the one it took the place of, which may get that back.</summary>
         internal void Quiet()
         {
@@ -94,17 +118,18 @@ internal sealed class Missions(TimeProvider time)
         public ChatLedgerEntry? Due { get; set; }
 
         /// <summary>
-        /// The turn it was due with, and is no more: as its report was to be told, the chat was found in a turn begun since (<see cref="Release"/>). Null
-        /// for none.
+        /// The turn it was due with, and is no more: as its report was to be told, the chat was found to have begun another since (<see cref="Release"/>).
+        /// Null for none.
         /// </summary>
         internal ChatLedgerEntry? LetGo { get; set; }
 
         /// <summary>
-        /// The turn it is due with was asked something else. That one took the message in, mostly; but one that comes as the chat writes its last words
-        /// begins a turn of its own, and then this turn says nothing of the task. Which it was, the chat shows as the report is to be told. Asked of one
-        /// turn only: where the next one was not the task's either, the one let go had been it.
+        /// The turn it is due with was asked something else; or, of a chat that was at work, nobody has words for what: a command began it, a background
+        /// job's end or another chat's message. That one took the message in, mostly; but one that comes as the chat writes its last words begins a turn of
+        /// its own, and then this turn says nothing of the task. Which it was, the chat shows as the report is to be told, or the ledger, which may have that
+        /// turn's end by then. Asked of one turn only: where the next one was not the task's either, the one let go had been it.
         /// </summary>
-        public bool IsInDoubt => LetGo is null && Sent is { } task && Due is { Asked: { } asked } && !IsTask(asked, task);
+        public bool IsInDoubt => LetGo is null && Sent is { } task && Due is { } due && (due.Asked is { } asked ? !IsTask(asked, task) : WasWorking);
 
         /// <summary>How often its brain was asked with the report and did not take it.</summary>
         public int Tries { get; set; }
@@ -227,7 +252,8 @@ internal sealed class Missions(TimeProvider time)
 
         if (mission.LetGo is { } another)
         {
-            return its ? entry : another; // the turn the chat was found in was not asked the task: the one let go had taken it in after all
+            // The turn the chat was found in was not asked the task: the one let go had taken it in after all. So it is held to have when neither has words.
+            return its && (another.Asked is not null || entry.Asked is not null) ? entry : another;
         }
 
         return its || mission.WasWorking ? entry : null;
@@ -238,10 +264,25 @@ internal sealed class Missions(TimeProvider time)
         replaced is not null && ((replaced.Sent is { } task && IsTask(asked, task)) || IsReplacedTask(asked, replaced.Replaced));
 
     /// <summary>
-    /// The chat is in a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
-    /// follows, and the mission waits for the chat's next turn to end (<see cref="EndOf"/>).
+    /// The chat has begun a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
+    /// follows, and the mission waits for the entry of the chat's next one (<see cref="EndOf"/>).
     /// </summary>
     internal void Release(Mission mission) => (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
+
+    /// <summary>
+    /// The mission is about to be told, and any other of its brain that the same turn ended goes with it: two tasks may have gone into one turn, and a brain is
+    /// told of one turn once, for what the user said for each. Not one in doubt when the chat has begun a turn since: that may be its own.
+    /// </summary>
+    /// <param name="begunSince">The chat has begun a turn since the one that is told.</param>
+    internal void TakeIn(Mission mission, bool begunSince)
+    {
+        foreach (var other in _missions.Where(m => !ReferenceEquals(m, mission) && m.Brain == mission.Brain && m.Due is { } due && IsOf(mission.Due, due)
+            && !(begunSince && m.IsInDoubt)).ToList())
+        {
+            mission.Join(other);
+            Remove(other);
+        }
+    }
 
     /// <summary>
     /// Whether what the ledger kept of a turn's prompt is the task, by how the two begin. The ledger keeps only the start of a long one, which can be
@@ -322,7 +363,7 @@ internal sealed class Missions(TimeProvider time)
     {
         var now = time.GetUtcNow();
         _missions.RemoveAll(m => now - m.NotedAt > KeptFor);
-        _told.RemoveWhere(t => now - t.At > KeptFor);
+        _told.RemoveWhere(t => now - t.At > ToldKnownFor);
     }
 
     /// <summary>

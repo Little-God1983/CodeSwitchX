@@ -19,8 +19,8 @@ public sealed partial class RavenPanelViewModelTests
     private static readonly Guid Harbor = FakeYardDirectory.WorkspaceOf("Harbor");
     private static readonly Guid Quay = FakeYardDirectory.WorkspaceOf("Quay");
 
-    /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here.</summary>
-    private readonly Dictionary<string, string> _askedOf = [];
+    /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here. Null for a prompt with no words.</summary>
+    private readonly Dictionary<string, string?> _askedOf = [];
 
     /// <summary>What the ledger of <see cref="BriefedVmAsync"/> saves its entries in.</summary>
     private readonly FakeLedgerStore _ledgerStore = new();
@@ -30,8 +30,9 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>Three windows, each with an idle chat; the user is in chat 0.</summary>
     /// <param name="stopped">Whether Raven stopped the chat's turn; it stopped none, without it.</param>
+    /// <param name="openMic">Open mic can be switched to (<see cref="ToOpenMicAsync"/>).</param>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
-        IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null)
+        IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false)
     {
         _yard.Show("lamp", "Lighthouse", "Lamp timer");
         _yard.Show("docs", "Harbor", "Docs pass");
@@ -44,7 +45,8 @@ public sealed partial class RavenPanelViewModelTests
         var told = news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null;
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
-            sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null, ledger: ledger, notes: notes);
+            sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null, ledger: ledger, notes: notes,
+            openMic: openMic ? _openMic : null);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);

@@ -27,14 +27,21 @@ public sealed partial class RavenPanelViewModelTests
         return vm;
     }
 
+    /// <summary>A panel that listens in Open mic (<see cref="ToOpenMicAsync"/>).</summary>
+    private async Task<RavenPanelViewModel> InOpenMicAsync(ReplyVoice? voice = null)
+    {
+        var vm = await NewOpenMicVmAsync(voice);
+        await ToOpenMicAsync(vm);
+        return vm;
+    }
+
     /// <summary>
     /// Switches to Open mic and waits until it listens. The start is held until the switch has returned, so it goes on
     /// after the switch, as in the app: a start before it would set Attending, and the switch would then write the state and
     /// caption it worked out before (Idle, "Starting Open mic…"), which would stay (#464).
     /// </summary>
-    private async Task<RavenPanelViewModel> InOpenMicAsync(ReplyVoice? voice = null)
+    private async Task ToOpenMicAsync(RavenPanelViewModel vm)
     {
-        var vm = await NewOpenMicVmAsync(voice);
         var switched = new TaskCompletionSource();
         _openMic.StartGate = switched;
         try
@@ -47,7 +54,6 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         await WithinAsync(vm.PendingOpenMic);
-        return vm;
     }
 
     /// <summary>
