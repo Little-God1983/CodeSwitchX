@@ -240,6 +240,7 @@ public sealed class YardInsightToolsTests
         (await Tools().GetRepository("lighthouse IN marina", cancellationToken: Ct)).ShouldHaveSingleItem().Folder.ShouldBe("Lighthouse");
         (await Tools().GetCommits("Lighthouse", " ", cancellationToken: Ct)).Repository.ShouldBe("Lighthouse in Marina", "a blank folder is one left out");
         (await Tools().GetCommits("Lighthouse in Marina", "DockCrane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "a folder named apart is the one meant");
+        (await Tools().GetCommits("Lighthouse in Marine", "DockCrane", cancellationToken: Ct)).Repository.ShouldBe("DockCrane in Marina", "also where the workspace was misheard");
 
         (await RefusedAsync(t => t.GetCommits("Lighthouse in Nowhere", cancellationToken: Ct))).ShouldBe("No workspace matches 'Nowhere'. list_workspaces lists them all.");
         (await RefusedAsync(t => t.GetCommits("Nothing in Marina", cancellationToken: Ct))).ShouldStartWith("Marina has no folder like 'Nothing'.");
@@ -266,6 +267,18 @@ public sealed class YardInsightToolsTests
             .ShouldBe($"Tide.Installer.Sdk in {place.Split(' ')[^1]}", "a folder named apart is the one meant, in the workspace said");
     }
 
+    /// <summary>#498: said with an article, the place was the workspace again, which asked back which of its repositories is meant.</summary>
+    [Fact]
+    public async Task A_place_said_with_an_article_is_the_same_place()
+    {
+        Add("LighthouseKeeper", "docs", "Kelp");
+        _insight.Commits = [];
+
+        (await Tools().GetCommits("docs in the LighthouseKeeper", cancellationToken: Ct)).Repository.ShouldBe("docs in LighthouseKeeper");
+        (await Tools().GetCommits("docs im LighthouseKeeper", cancellationToken: Ct)).Repository.ShouldBe("docs in LighthouseKeeper", "\"in dem\", as a German speaker says it");
+        (await Tools().GetCommits("docs in the LighthouseKeeper", "Kelp", cancellationToken: Ct)).Repository.ShouldBe("Kelp in LighthouseKeeper", "a folder named apart is the one meant");
+    }
+
     [Fact]
     public async Task A_name_that_only_looks_like_a_place_is_still_that_name()
     {
@@ -277,6 +290,8 @@ public sealed class YardInsightToolsTests
         (await Tools().GetCommits("boats in marina", cancellationToken: Ct)).Repository.ShouldBe("Boats in Marina");
         (await Tools().GetCommits("Rope in Harbor", cancellationToken: Ct)).Repository.ShouldBe("Rope in Harbor in Packages");
         (await Tools().GetCommits("Rope in Harbor in Packages", cancellationToken: Ct)).Repository.ShouldBe("Rope in Harbor in Packages", "as the answer has it");
+        (await Tools().GetCommits("boats in the marina", cancellationToken: Ct)).Repository.ShouldBe("Boats in Marina", "with an article it does not have (#498)");
+        (await Tools().GetCommits("rope in the harbor", cancellationToken: Ct)).Repository.ShouldBe("Rope in Harbor in Packages");
 
         Add("Tide in Port");
         Add("Ports");

@@ -4748,6 +4748,26 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     internal static string SummaryPrompt(string kind, IReadOnlyList<(string What, LastTurn Turn)> turns) => Summaries(kind, turns, "");
 
+    /// <summary>
+    /// The user's notes for everything, in front of a question to the chat ledger's teller (#498): "keep the news shorter" is one of them, and the news is
+    /// worded there. Nothing says what a note is about, so all of them go along, and the teller is told which count: those about how things are told, and
+    /// no further than the question allows, by whose form its lines are read (<see cref="SummedParts"/>). "" for no note.
+    /// </summary>
+    /// <remarks>
+    /// The words are measured on the real teller, not guessed (2026-12-23, the same two turns each time). Put as "only a wish about how news is told
+    /// changes your lines", a wish to leave something out was followed, and "keep the news shorter" was not: shorter than what? So "shorter" is said to be
+    /// half of what is allowed. A wish among others was passed over, three times of three, until the notes were numbered and to be taken one by one. And
+    /// "tell me the news in German" was followed, with "es fragt", which the app does not read as what a chat asks: the language is said to stay. So is what a
+    /// chat asks: by it the briefing knows which chats wait for the user (<see cref="Briefing"/>), and nothing else has it once the news leaves it out.
+    /// </remarks>
+    internal static string StandingWishes(IReadOnlyList<RavenNote> notes) => notes.Count == 0 ? ""
+        // On one line and with no square bracket of their own, as in NotesFor: the file can be edited by hand.
+        : "[The user has told Raven how they want things: "
+            + TextCut.OneLine(string.Join("; ", notes.Select((n, i) => $"({i + 1}) {n.Text.TrimEnd('.')}"))).Replace('[', '(').Replace(']', ')')
+            + ". Take them one by one. Each that is about how things are told (how long, in which words, what to leave out) holds for your lines: news "
+            + "wanted shorter has at most half the words allowed, longer than allowed it never is, what a chat asks or needs is never left out, and the "
+            + "number of lines, their form and their language stay: English, with \"it asks\" or \"it needs\". One that is about anything else is not for you.]\n";
+
     /// <summary>What the teller is given of the lines; one it sums up has a turn (<see cref="NeedsSummary"/>).</summary>
     private static List<(string What, LastTurn Turn)> Turns(IReadOnlyList<ChatNewsLine> lines) => [.. lines.Select(l => (l.What, l.Turn!))];
 
@@ -4877,9 +4897,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         @"(?:^\W*|\b(?:it|the chat|the reply)\s+(?:also\s+|still\s+|only\s+)?|[,;.]\s*(?:and\s+|but\s+|then\s+)?)(asks|needs)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /// <summary>"asks nothing", "needs no question answered", "asks the user nothing": no question, unless it goes on ("needs nothing but your yes").</summary>
+    /// <summary>"asks nothing", "needs no action", "asks the user nothing": no question, unless it goes on ("needs nothing but your yes").</summary>
     private static readonly System.Text.RegularExpressions.Regex NoAsk = new(
-        @"^(?:asks|needs)(?: the user| you| for)? (?:nothing|none|no questions?|no one|not)\b(?!.*\b(?:but|except|until)\b)",
+        @"^(?:asks|needs)(?: the user| you| for)? (?:nothing|none|no|not)\b(?!.*\b(?:but|except|until)\b)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -4925,7 +4945,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The line without the marks the teller put around its summary: a list number ("2. ", not the "0." of "0.1.0.24"), a
-    /// bullet, quotes, and a "finished:" or "failed:" it repeated, which Raven says itself (#303).
+    /// bullet, quotes, and a "finished:" or "failed:" it repeated, which Raven says itself (#303). A number with nothing behind it is a line left
+    /// empty, as a wish to leave things out may have it (#498): Raven said "finished: 1."
     /// </summary>
     private static (int? Number, string Text) Unmarked(string line)
     {
@@ -4937,7 +4958,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             mark++;
         }
 
-        if (mark is > 0 and < 6 && mark + 1 < text.Length && text[mark] is '.' or ')' or ':' && text[mark + 1] == ' ')
+        if (mark is > 0 and < 6 && mark < text.Length && text[mark] is '.' or ')' or ':' && (mark + 1 == text.Length || text[mark + 1] == ' '))
         {
             number = int.Parse(text[..mark], System.Globalization.CultureInfo.InvariantCulture);
             text = text[(mark + 1)..];

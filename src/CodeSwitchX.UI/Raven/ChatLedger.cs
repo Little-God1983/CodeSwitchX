@@ -62,6 +62,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     private readonly Func<string?, LastTurn?> _lastTurn;
     private readonly Func<string, bool> _stoppedOnPurpose;
     private readonly Func<string, bool> _fromRaven;
+    private readonly IRavenNotes? _notes;
     private readonly ILogger<ChatLedger> _logger;
     private readonly IDisposable _subscription;
 
@@ -92,8 +93,12 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// Whether the session that asked a turn (<see cref="LastTurn.AskedBy"/>) was one of Raven's brains (<c>RavenMessages.FromRaven</c>); none
     /// was, without it. Called on a pool thread.
     /// </param>
+    /// <param name="notes">
+    /// What the user told Raven to remember (#490): those for everything go along with each question to the teller, whose words the news is told in (#498).
+    /// None does, without it.
+    /// </param>
     public ChatLedger(IEventBus bus, IConductorBrain teller, IChatLedgerStore store, TimeProvider time, Func<string?, LastTurn?> lastTurn,
-        Func<string, bool> stoppedOnPurpose, ILogger<ChatLedger> logger, Func<string, bool>? fromRaven = null)
+        Func<string, bool> stoppedOnPurpose, ILogger<ChatLedger> logger, Func<string, bool>? fromRaven = null, IRavenNotes? notes = null)
     {
         _teller = teller;
         _store = store;
@@ -101,6 +106,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         _lastTurn = lastTurn;
         _stoppedOnPurpose = stoppedOnPurpose;
         _fromRaven = fromRaven ?? (_ => false);
+        _notes = notes;
         _logger = logger;
         _subscription = bus.Subscribe<SessionChanged>(Note);
         _ = Task.Run(LoadAsync); // not on the thread the app starts on: SQLite reads on its caller's
@@ -408,6 +414,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// </summary>
     private async Task<(string? Outcome, string? Ask)[]> AskAsync(IReadOnlyList<(string What, LastTurn Turn)> turns)
     {
+        await RefreshNotesAsync().ConfigureAwait(false);
         var asked = _time.GetTimestamp();
         var reply = new StringBuilder();
         var cut = false;
@@ -415,7 +422,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         using var both = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, limit.Token);
         try
         {
-            await foreach (var e in _teller.AskAsync(RavenPanelViewModel.SummaryPrompt("Turns ended", turns), both.Token).ConfigureAwait(false))
+            var question = RavenPanelViewModel.StandingWishes(_notes?.For(null, []) ?? []) + RavenPanelViewModel.SummaryPrompt("Turns ended", turns);
+            await foreach (var e in _teller.AskAsync(question, both.Token).ConfigureAwait(false))
             {
                 switch (e)
                 {
@@ -473,6 +481,14 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             _time.GetElapsedTime(asked).TotalMilliseconds);
         return said;
     }
+
+    /// <summary>
+    /// The notes are as their file has them now, before a question to the teller goes with them (#498), as the panel has it before one of the user's: after a
+    /// start of the app nothing has read them until the user asks Raven something, and the file may be changed by hand. Read on a pool thread, and waited
+    /// for no longer than there. Never faults: while they cannot be read the question goes with those last read, and the notes say why in the log.
+    /// </summary>
+    private Task RefreshNotesAsync() => _notes is { } notes
+        ? Task.WhenAny(Task.Run(notes.Refresh), Task.Delay(RavenPanelViewModel.NotesWait, _time, _stop.Token)) : Task.CompletedTask;
 
     /// <summary>
     /// The text on one line, with no square bracket: the entries go into a bracketed block of what a brain is told, which a chat's words must
