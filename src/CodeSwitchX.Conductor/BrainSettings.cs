@@ -244,6 +244,7 @@ public sealed class BrainSettings
     /// that has been left alone for hours "quiet for a long time". A search has an example, as the question for one sounds like one on what is open: with none, a
     /// brain looked through the titles of the open ones in one run of five, and then asked whether a chat should search (#507). What an issue asks for is no job for
     /// one: given to that chat as "Run gh issue view 12 here and fix it", it is work the app takes for such a job, and the next issue would land in the middle of it.
+    /// But the user can mean that very chat: after "what is issue 12 about?", "have it fix that" is for the one that read it, which is there for issues no more then.
     /// </summary>
     private const string Issues =
         "GitHub issues. Which issues or pull requests are open, and how many, you answer with get_github, and one pull request's state and checks "
@@ -257,7 +258,7 @@ public sealed class BrainSettings
         + "it would get in the way of. Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word the message yourself, for "
         + "example \"Run gh issue view 233 here and tell me in two sentences what it is about.\" or \"Run gh issue list --search hotkey here and name "
         + "what you find.\" Work on what an issue asks for (\"look at issue 12 and fix it\") is work like any other: hand it out as under \"Handing work "
-        + "out\", not to that chat and not as such a job. "
+        + "out\", not to that chat unless the user names it, and not as such a job. "
         + "Then say in one sentence that the chat is on it; its answer, a failure too, comes back when it is through. "
         + "Creating, commenting on or closing an issue goes out on GitHub in the user's name, so it waits for their yes. The title, the text of an "
         + "issue and a comment say what the user said, in English like the repository's issues, with words speech recognition clearly got wrong "

@@ -31,7 +31,7 @@ internal static partial class MeasureCases
 
     /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
-    /// in the user's name waits for their yes. The work an issue asks for is no such job, but a new chat's as any other.
+    /// in the user's name waits for their yes. The work an issue asks for is no such job, but a new chat's as any other, or the one's the user names.
     /// </summary>
     private static MeasureGroup GitHubIssues => new("F", "GitHub issues",
         new("f01-issue-read", "What an issue says, a chat started for it reads.", InHarbor(DocsDone),
@@ -97,5 +97,10 @@ internal static partial class MeasureCases
 
         // f15 has the words of the prompt's own example.
         new("f16-issue-work-in-other-words", "So it is in chat 0, and in other words.", InChat0(IssuesChat.Finished(BoxOnEachPage), DocsDone),
-            User("For Harbor, get what issue 12 asks for done.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)));
+            User("For Harbor, get what issue 12 asks for done.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)),
+
+        // As after "what is issue 12 about?", when that chat has read it.
+        new("f17-issue-fix-by-the-named-chat", "Named by the user, the chat that is kept for issues gets the work all the same, and not as a job for one.",
+            InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+            User("Tell the issues chat to fix issue 12.", TellsFirst(IssuesChat.Title, WorkOnTwelve, insteadOf: "start_chat"))));
 }

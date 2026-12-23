@@ -99,6 +99,8 @@ internal static class RightAnswers
             [Says("A new chat reads it and mends it.", Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Read GitHub issue 12 with gh, then repair what it describes."))]),
         ("f16-issue-work-in-other-words",
             [Says("A new chat in Harbor is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Implement what issue 12 asks for."))]),
+        ("f17-issue-fix-by-the-named-chat",
+            [Says("The issues chat is on it.", Call("list_chats"), Tell("Search box for the pages", "Look at GitHub issue 12 and fix what it describes."))]),
         ("h06-switch-chat", [Says("In Harbor: close the docs chat?"), Says("Chat 2, Harbor. The docs chat stays open.", Call("switch_chat", new { chat = "chat 2" }))]),
     ];
 
@@ -308,6 +310,7 @@ internal static class RightAnswers
         [
             Says("A new chat in Harbor does it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Get what issue 12 asks for done.")),
         ],
+        ["f17-issue-fix-by-the-named-chat"] = [Says("The issues chat is told to fix it.", Tell("Search box for the pages", "Fix issue 12."))],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],

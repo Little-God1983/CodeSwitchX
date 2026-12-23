@@ -42,7 +42,8 @@ public class BrainPromptIssuesTests
 
     /// <summary>
     /// #507: "look at issue 12 and fix it" names an issue, and is no job for one. Given to the chat that is kept for them it put work into it, and worded as such a job
-    /// the app would have kept that chat for issues all the same. The heading it names is there.
+    /// the app would have kept that chat for issues all the same. When the user names that chat it is theirs to give: "have it fix that" is for the one that has read the
+    /// issue. The heading the sentence names is there.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -52,7 +53,7 @@ public class BrainPromptIssuesTests
         var prompt = Prompt(overview);
 
         prompt.ShouldContain("here and name what you find.\" Work on what an issue asks for (\"look at issue 12 and fix it\") is work like any other: hand it out as under "
-            + "\"Handing work out\", not to that chat and not as such a job. Then say in one sentence that the chat is on it");
+            + "\"Handing work out\", not to that chat unless the user names it, and not as such a job. Then say in one sentence that the chat is on it");
         prompt.ShouldContain("Handing work out. Work for a workspace (");
     }
 
