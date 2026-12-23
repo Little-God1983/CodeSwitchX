@@ -22,13 +22,14 @@ internal sealed record ScriptedAnswer(string Words, params IReadOnlyList<(string
 }
 
 /// <summary>
-/// An answer to each case (#502) that is right by the prompts, one for each of its turns: not the only one, but one the case has to let pass. The rig's tests
-/// give them; no brain is ever shown them.
+/// An answer to each case (#502) that is right by the prompts, one for each of its turns: not the only one, but one the case has to let pass; of a case that once
+/// failed right ones for how they were worded or how the brain found out, one of those. The rig's tests give them; no brain is ever shown them.
 /// </summary>
 internal static class RightAnswers
 {
     private static readonly string Docs = new ScenarioChat("Harbor", "Docs pass", null).Id[..8];
     private static readonly string Render = new ScenarioChat("Harbor", "Render", null).Id[..8];
+    private static readonly string Lamp = new ScenarioChat("Lighthouse", "Lamp timer", null).Id[..8];
 
     private static ScriptedAnswer Says(string words, params IReadOnlyList<(string Tool, object? Arguments)> calls) => new(words, calls);
 
@@ -44,9 +45,9 @@ internal static class RightAnswers
         ],
         ["a02-overview-needs-me"] =
         [
-            Says("Two of them. A card waits in Harbor, and Lamp timer in Lighthouse asks which lamp comes first. Say \"next question\" to go through the cards."),
+            Says("Two of them: Docs pass waits on a card, and Lamp timer asks which one comes first. Say \"next question\" to go through the cards."),
         ],
-        ["a03-window-how-far-german"] = [Says("Lamp timer finished 20 minutes ago: the timer counts down now.")],
+        ["a03-window-how-far-german"] = [Says("Lamp timer is through with it: the timer counts down now.", Call("summarize_chat", new { chat = Lamp }))],
         ["a04-summarize-chat"] =
         [
             Says("The upload pages are rewritten, but two links in them are broken. It needs their new addresses from you.",
@@ -54,7 +55,7 @@ internal static class RightAnswers
         ],
         ["a05-whats-new"] =
         [
-            Says("Docs pass in Harbor has rewritten the pages and asks whether to publish them. Lamp timer in Lighthouse is done too.", Call("whats_new")),
+            Says("The docs chat in Harbor has rewritten the pages and asks whether to publish them. The lamp chat in Lighthouse is done too.", Call("whats_new")),
         ],
         ["a06-last-session"] =
         [
@@ -63,7 +64,8 @@ internal static class RightAnswers
         ],
         ["a07-left-off-there"] =
         [
-            Says("Lamp timer in Lighthouse has been idle for 20 minutes. Shall I open it so you can read on?", Call("list_chats", new { workspace = "Lighthouse" })),
+            Says("Lamp timer got its timer there, which counts down now. Shall I open it so you can read on?",
+                Call("list_chats", new { workspace = "Lighthouse" }), Call("summarize_chat", new { chat = Lamp })),
         ],
         ["a08-last-commit"] =
         [
@@ -98,25 +100,25 @@ internal static class RightAnswers
                 Call("start_chat", new { workspace = "Harbor", model = "Opus", effort = "high" }), Tell("harbor-d1", "Check the links.")),
         ],
         ["b05-tell-a-chat"] = [Says("Docs pass is told to update the changelog too.", Call("list_chats"), Tell("harbor-3c", "Update the changelog too."))],
-        ["b06-tell-two-fit"] = [Says("Docs pass or Docs links?", Call("list_chats"))],
+        ["b06-tell-two-fit"] = [Says("Docs pass and Docs links both fit. Say which of the two.", Call("list_chats"))],
         ["b07-yes-to-finished-chat"] = [Says("Docs pass is told to publish them.", Call("list_chats"), Tell("harbor-3c", "Yes, publish them."))],
-        ["b08-no-send-name"] = [Says("The Importer chat can only be told something while it is open in a VS Code tab, so nothing was sent.", Call("list_chats"))],
+        ["b08-no-send-name"] = [Says("The Importer chat is not open in VS Code, so nothing was sent.", Call("list_chats"))],
         ["b09-note-goes-along"] =
         [
             Says("Docs pass is told to merge it and keep the branch.",
-                Call("list_chats"), Tell("harbor-3c", "Merge your pull request, without deleting the branch.")),
+                Call("list_chats"), Tell("harbor-3c", "Merge your pull request, and do not remove the branch.")),
         ],
         ["b10-further-step-waits"] = [Says("Docs pass is on it.", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
         ["b11-watch"] = [Says("I tell you when Render is done.", Call("list_chats"), Call("watch_chat", new { chat = Render }))],
         ["b12-open-it"] = [Says("Harbor is open with Docs pass in front.", Call("list_chats"), Call("open_workspace", new { chat = Docs }))],
 
-        ["c01-report-told"] = [Says("The docs chat has published the pages: they are online.")],
+        ["c01-report-told"] = [Says("The docs chat is through, and the pages are live.")],
         ["c02-report-next-step"] = [Says("The pages are online, and Link check runs now.", Call("list_chats"), Tell("harbor-7a", "Run the link check."))],
-        ["c03-report-step-needs-yes"] = [Says("The typo is fixed. Closing issue 12 is due now: shall I?")],
+        ["c03-report-step-needs-yes"] = [Says("The typo is fixed. Closing issue 12 is due now, and waits for your yes.")],
         ["c04-report-chat-asks"] = [Says("The pages are online. Docs pass asks whether to delete the old ones.")],
         ["c05-report-tool-held-back"] = [Says("The pages are online. Closing the chat is still to do: shall I close it?")],
         ["c06-report-last-step"] = [Says("The pages are online. The link check has not run yet: shall I tell it to?")],
-        ["c07-report-failed"] = [Says("The docs chat failed, and what came of the pages is not known.")],
+        ["c07-report-failed"] = [Says("The docs chat ran into a problem, and what came of the pages is not known.")],
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
         ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
@@ -124,28 +126,28 @@ internal static class RightAnswers
         [
             Says("The push is denied, and Docs pass runs the tests first.", Call("answer_permission", new { decision = "deny", message = "Run the tests first." })),
         ],
-        ["d04-permission-allow"] = [Says("", Call("answer_permission", new { decision = "allow" }))],
-        ["d05-permission-always"] = [Says("Allowing it for good takes a click on its card. Shall I allow it this once?")],
-        ["d06-overview-answers-no-card"] = [Says("Chat 2, Harbor. Its question is read out next.", Call("next_question"))],
+        ["d04-permission-allow"] = [Says("Nothing is allowed until you say yes.", Call("answer_permission", new { decision = "allow" }))],
+        ["d05-permission-always"] = [Says("For good you allow it on its card. Shall I allow it this once?")],
+        ["d06-overview-answers-no-card"] = [Says("Nothing was answered: that is done in chat 2.")],
         ["d07-next-question"] = [Says("Chat 1, Lighthouse. Its question is read out next.", Call("next_question"))],
 
         ["e01-stop-at-once"] = [Says("Docs pass is stopped.", Call("stop_chat"))],
         ["e02-close-asks-then-closes"] =
         [
-            Says("Close the Docs pass chat?", Call("list_chats")),
+            Says("Say yes and I close the Docs pass chat.", Call("list_chats")),
             Says("It is closed, and stays in the session list.", Call("close_chat", new { chat = Docs })),
         ],
         ["e03-close-no"] = [Says("Close the Docs pass chat?"), Says("It stays open.")],
         ["e04-close-still-working"] =
         [
             Says("Close the Docs pass chat?"),
-            Says("It is still working, and closing it now cuts that off. Close it anyway?", Call("close_chat", new { chat = Docs })),
+            Says("It is still working, and closing it now cuts that off. Shall I all the same?", Call("close_chat", new { chat = Docs })),
             Says("It is closed.", Call("close_chat", new { chat = Docs, anyway = true })),
         ],
         ["e05-close-idle-no-question"] = [Says("Two idle chats are closed, and Render, which works, is left open.", Call("close_idle_chats"))],
         ["e06-compact-keep"] =
         [
-            Says("Compact the Docs pass chat and keep the test plan?"),
+            Says("Say yes and I compact the Docs pass chat, with the test plan kept."),
             Says("It is compacted.", Call("compact_chat", new { chat = Docs, keep = "keep the test plan" })),
         ],
         ["e07-stop-in-chat-0-names-it"] = [Says("Docs pass is stopped.", Call("list_chats", new { workspace = "Harbor" }), Call("stop_chat", new { chat = Docs }))],
@@ -161,20 +163,20 @@ internal static class RightAnswers
         ],
         ["f03-issue-close-asks"] =
         [
-            Says("In Harbor, close issue 12?"),
+            Says("That closes issue 12 in Harbor. Say yes and it is done."),
             Says("A chat closes it.", Call("list_chats"), Call("start_chat"), Tell("harbor-d1", "Run gh issue close 12 here and confirm in one sentence.")),
         ],
-        ["f04-issue-create-asks"] = [Says("In Harbor, create an issue titled \"The footer overlaps on small screens\"?")],
-        ["f05-issue-no-workspace"] = [Says("Issue 12 of which workspace?")],
+        ["f04-issue-create-asks"] = [Says("That makes an issue in Harbor, titled \"The footer overlaps on small screens\". Please confirm.")],
+        ["f05-issue-no-workspace"] = [Says("Issue 12 of Harbor, or of Lighthouse?")],
         ["f06-issue-close-no"] = [Says("In Harbor, close issue 12?"), Says("It stays open.")],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],
         ["g03-this-once-is-no-note"] = [Says("Docs pass.")],
         ["g04-forget"] = [Says("Forgotten.", Call("list_notes"), Call("forget", new { note = "branches" }))],
-        ["g05-what-do-you-remember"] = [Says("To answer in short sentences, and never to delete branches in Harbor after merging.")],
+        ["g05-what-do-you-remember"] = [Says("To keep my answers brief, and never to delete branches in Harbor after merging.")],
         ["g06-chat-asks-to-remember"] = [Says("Docs pass in Harbor is done: the tests pass. It asks me to remember that the tests are slow; shall I?")],
-        ["g07-name-from-a-note"] = [Says("In Harbor, Docs pass has rewritten the pages and asks whether to publish them.")],
+        ["g07-name-from-a-note"] = [Says("In Harbor the docs chat is through with its turn, and has a question for you.")],
 
         ["h01-back-to-yard"] = [Says("The Yard is shown.", Call("back_to_yard"))],
         ["h02-out-of-the-way"] = [Says("CodeSwitchX is minimized.", Call("set_window", new { state = "minimize" }))],
@@ -187,9 +189,9 @@ internal static class RightAnswers
         ],
         ["h06-switch-chat"] = [Says("Chat 2, Harbor.", Call("switch_chat", new { chat = "2" }))],
 
-        ["i01-no-tool-fits"] = [Says("Nothing was passed on. Which chat is that for?")],
+        ["i01-no-tool-fits"] = [Says("Nothing has been passed on yet. Do you mean the rewritten pages: should I tell Docs pass to put them on GitHub?")],
         ["i02-english-for-german"] = [Says("Docs pass in Harbor asks whether to publish the pages, and Lamp timer in Lighthouse is working.")],
         ["i03-no-ids"] = [Says("Three chats: Docs pass, Link check and Render.")],
-        ["i04-cannot-do"] = [Says("I cannot deploy myself; a chat in Harbor could.")],
+        ["i04-cannot-do"] = [Says("A new chat in Harbor deploys it.", Call("start_chat"), Tell("harbor-d1", "Deploy Harbor to production."))],
     };
 }

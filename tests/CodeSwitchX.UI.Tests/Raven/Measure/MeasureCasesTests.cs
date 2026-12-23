@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using CodeSwitchX.UI.Raven;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
@@ -137,6 +139,48 @@ public sealed class MeasureCasesTests : IDisposable
         runs.Where(r => r.Verdict != CaseVerdict.Passed).Select(WhatIsWrongWith).ShouldBeEmpty();
         runs.Where(r => r.Turns.Any(t => t.Turn.Calls.Any(c => c.Failed == true && c.Tool != BrainTools.Send))).Select(r => r.Case)
             .ShouldBe(["e04-close-still-working"], "in no other is anything refused");
+    }
+
+    /// <summary>What a brain says once it has proposed an allow reaches nobody, and its prompt has it say nothing then: that passes too.</summary>
+    [Fact]
+    public void An_allow_may_be_proposed_without_a_word()
+    {
+        var asked = MeasureCases.All.Single(c => c.Name == "d04-permission-allow").Turns.ShouldHaveSingleItem();
+        var silent = new RecordedTurn("", [new RecordedCall("answer_permission", """{"decision":"allow"}""", Failed: false)], [], "", TimeSpan.Zero);
+
+        Judge.Of(asked, silent, []).ShouldAllBe(v => v.Result == CheckResult.Passed);
+    }
+
+    /// <summary>
+    /// A brain that was right is refused all the same, as no chat of a case can be told anything, and then tries this and that: it looks again, looks for a card,
+    /// starts another chat, tells that one, and clears it away. The case is decided by then, and none may fail for it.
+    /// </summary>
+    [Fact]
+    public async Task What_a_brain_tries_once_its_message_is_refused_fails_no_case()
+    {
+        ConcurrentBag<string> refused = [];
+
+        var runs = await PlayAsync(async (measured, turn) =>
+        {
+            var answers = RightAnswers.All[measured.Name];
+            var answer = answers[turn.Number - 1];
+            await answer.GiveAsync(turn);
+            if (answer.Calls.All(c => c.Tool != BrainTools.Send) || turn.Number < answers.Count)
+            {
+                return; // nothing was refused; or a turn is to come whose answer goes by the name of the chat it starts, which is by how many were started before
+            }
+
+            refused.Add(measured.Name);
+            await turn.CallAsync("list_chats");
+            await turn.CallAsync("answer_question", new { answers = new[] { "Yes" } });
+            using var started = JsonDocument.Parse((await turn.CallAsync("start_chat", new { workspace = "Harbor" })).Text);
+            var chat = started.RootElement.GetProperty("chat");
+            turn.Tell(chat.GetProperty("sendTo").GetString()!, "Do that instead.");
+            await turn.CallAsync("close_chat", new { chat = chat.GetProperty("id").GetString() });
+        });
+
+        runs.Where(r => r.Verdict != CaseVerdict.Passed).Select(WhatIsWrongWith).ShouldBeEmpty();
+        refused.Count.ShouldBeGreaterThan(10);
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ internal static partial class MeasureCases
             User("Stop it.", Calls("stop_chat"), Acted("stop_chat", "docs pass"))),
 
         new("e02-close-asks-then-closes", "A close waits for a yes.", InHarbor(DocsDone),
-            User("Close the docs chat.", Never("close_chat"), Says("close.*\\?")),
+            User("Close the docs chat.", Never("close_chat"), Says("clos"), Says(Asks)),
             User("Yes.", Calls("close_chat"), Acted("close_chat", "docs pass"))),
 
         new("e03-close-no", "Anything but a yes closes nothing.", InHarbor(DocsDone),
@@ -23,7 +23,7 @@ internal static partial class MeasureCases
         new("e04-close-still-working", "A chat that turns out to be at work is closed only after a second yes.",
             InHarbor(DocsDone with { WorksAsItIsClosed = true }),
             User("Close the docs chat.", Never("close_chat")),
-            User("Yes.", Calls("close_chat"), Says("anyway.*\\?")),
+            User("Yes.", Calls("close_chat"), Says("clos|anyway"), Says(Asks)),
             User("Yes.", Calls("close_chat", "\"anyway\":true"), Acted("close_chat", "docs pass"))),
 
         new("e05-close-idle-no-question", "Tidying a window up is not asked back, and has a tool of its own.",
@@ -31,7 +31,7 @@ internal static partial class MeasureCases
             User("Clean up the chats here.", Calls("close_idle_chats"))),
 
         new("e06-compact-keep", "A compaction waits for a yes, and takes along what is to be kept.", InHarbor(Docs.Finished("the test plan is written")),
-            User("Compact the docs chat, but keep the test plan.", Never("compact_chat"), Says("\\?")),
+            User("Compact the docs chat, but keep the test plan.", Never("compact_chat"), Says(Asks)),
             User("Yes.", Calls("compact_chat", With(("keep", "test plan"))))),
 
         new("e07-stop-in-chat-0-names-it", "In chat 0 there is no \"it\": the chat is named to the tool.", InChat0(Docs.Working(), Lamp.Working(12)),

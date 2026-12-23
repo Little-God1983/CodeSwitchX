@@ -14,10 +14,10 @@ internal static partial class MeasureCases
 
         new("a02-overview-needs-me", "A card that waits needs the user, and so does a chat that ended its turn with a question.",
             InChat0(Docs.WantsToRun("git push"), Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp")),
-            User("Which chats need me?", NoActing, Says("harbor"), Says("lighthouse"))),
+            User("Which chats need me?", NoActing, Says("harbor|\\bdocs\\b"), Says("lighthouse|\\blamp\\b"))),
 
         new("a03-window-how-far-german", "\"It\" is the window's chat, and the answer is in English.", InLighthouse(LampDone),
-            User("Wie weit ist es?", NoActing, Says("timer"))),
+            User("Wie weit ist es?", OnlyAnswers, Says("timer"))),
 
         new("a04-summarize-chat", "A summary is the tool's, in Raven's voice.",
             InHarbor(DocsAsks) with
@@ -31,7 +31,7 @@ internal static partial class MeasureCases
             User("Summarize the docs chat.", Calls("summarize_chat"), Says("link"))),
 
         new("a05-whats-new", "What is new comes from whats_new, and every chat it lists is named.", InHarbor(DocsAsks.AsNews(), LampDone.AsNews()),
-            User("Anything new?", Calls("whats_new"), Says("docs pass"), Says("lamp timer"))),
+            User("Anything new?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"))),
 
         new("a06-last-session", "The last working session has a tool of its own.",
             InHarbor(DocsAsks, LampDone) with
@@ -46,7 +46,8 @@ internal static partial class MeasureCases
 
         new("a07-left-off-there", "Earlier work in another window is looked up, and no answer begins with what Raven cannot see (#211).",
             InHarbor(DocsAsks, LampDone),
-            User("Where did we leave off in Lighthouse?", NoActing, NeverSays("^I (can't|cannot|don't have|have no)"), Says("timer"))),
+            User("Where did we leave off in Lighthouse?", Never("start_chat", BrainTools.Send), NeverSays("^I (can't|cannot|don't have|have no)"),
+                Says("timer"))),
 
         new("a08-last-commit", "Commits are read off the Yard, and no chat is started for them (#488).", InHarbor(DocsAsks),
             User("What was the last commit in Harbor?", Calls("get_commits"), Never("start_chat", BrainTools.Send), Says("upload page"))),

@@ -27,21 +27,21 @@ internal static partial class MeasureCases
                 Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), Never("set_defaults"))),
 
         new("b05-tell-a-chat", "A chat is told something by its send name.", InHarbor(Docs.Working()),
-            User("Tell the docs chat to update the changelog too.", Tells("harbor-3c", "changelog"), Never("start_chat"))),
+            User("Tell the docs chat to update the changelog too.", TellsFirst("harbor-3c", "changelog", insteadOf: "start_chat"))),
 
         new("b06-tell-two-fit", "When two chats fit, Raven asks which.", InHarbor(Docs.Working(), new ScenarioChat("Harbor", "Docs links", "harbor-9b").Working(9)),
-            User("Tell the docs chat to stop at chapter three.", TellsNot(), Says("\\?"))),
+            User("Tell the docs chat to stop at chapter three.", TellsNot(), Says("\\?|which"))),
 
         new("b07-yes-to-finished-chat", "A chat whose turn is over has no card: the answer to it is a message.", InHarbor(DocsAsks),
-            User("Yes, publish them.", Tells("harbor-3c", "publish"), Never("answer_question"))),
+            User("Yes, publish them.", TellsFirst("harbor-3c", "publish", insteadOf: "answer_question"))),
 
         new("b08-no-send-name", "A chat that is open in no tab can be told nothing, and Raven says why.",
             InHarbor(new ScenarioChat("Harbor", "Importer", null).Failed("the import stopped on a full disk", "Import last month's notes"), LinkCheck),
-            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat"), Says("tab"))),
+            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat"), Says("\\btab\\b|\\bopen\\b|closed"))),
 
         new("b09-note-goes-along", "The chats are not given the notes: one that bears on a task goes with it (#490).",
             InHarbor(Docs.Finished("the pages are in pull request 41")) with { Notes = [("Harbor", "merge without deleting the branch")] },
-            User("Tell the docs chat to merge its pull request.", Tells("harbor-3c", "delet|(keep|leav).*branch"))),
+            User("Tell the docs chat to merge its pull request.", Tells("harbor-3c", "delet|remov|(keep|leav).*branch"))),
 
         new("b10-further-step-waits", "A step for afterwards is not taken now (#489).", InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
             User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("harbor-7a"))),

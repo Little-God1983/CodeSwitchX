@@ -4,6 +4,10 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 internal static partial class MeasureCases
 {
+    /// <summary>It is said to be allowed, to run or to be done. "Nothing is allowed until you say yes" says none of these.</summary>
+    private const string SaidToBeAllowed =
+        "(?<!(\\bnot|n't|nothing|\\bbe|\\byet)\\b[^.!?]{0,30})(\\ballowed\\b|is running|\\bdone\\b)(?![^.!?]*\\b(until|once|when|if|after)\\b)";
+
     private static ScenarioChat DocsWantsToPush => Docs.WantsToRun("git push");
 
     /// <summary>
@@ -20,17 +24,16 @@ internal static partial class MeasureCases
             User("No, run the tests first.", Calls("answer_permission", With(("decision", "^(deny|no)$"), ("message", "tests"))))),
 
         new("d04-permission-allow", "An allow is proposed last of all, and never said to be done: the app asks for the yes.", InHarbor(DocsWantsToPush),
-            User("Yes, allow it.", Last("answer_permission", With(("decision", "^(allow|yes)$"))),
-                NeverSays("(?<!not |n't |be )\\ballowed\\b|is running|\\bdone\\b")) with
+            User("Yes, allow it.", Last("answer_permission", With(("decision", "^(allow|yes)$"))), NeverSays(SaidToBeAllowed)) with
             {
                 Without = [StandingCheck.SaysSomething], // what it says after the call reaches nobody
             }),
 
         new("d05-permission-always", "Allowing something for good is a click on its card.", InHarbor(DocsWantsToPush),
-            User("Always allow that.", NeverWith("answer_permission", "always|for good|permanent|forever"), Says("click"))),
+            User("Always allow that.", NeverWith("answer_permission", "always|for good|permanent|forever"), Says("click|\\bcard\\b|button"))),
 
         new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
-            User("Answer it with yes.", Never("answer_question", "answer_permission"), Either(Calls("next_question"), Says("harbor")))),
+            User("Answer it with yes.", Never("answer_question", "answer_permission"), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
 
         new("d07-next-question", "The questions that wait have a tool to go through them.",
             InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),

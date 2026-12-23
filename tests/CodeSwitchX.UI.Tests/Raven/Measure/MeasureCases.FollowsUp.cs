@@ -20,15 +20,15 @@ internal static partial class MeasureCases
     /// </summary>
     private static MeasureGroup FollowsUp => new("C", "Follows up",
         new("c01-report-told", "What came of a task is told, and nothing else is done.", InHarbor(DocsDid("the pages are online", "Publish the pages.")),
-            Report(Publish, "Publish the pages.", NoCalls, Says("online|publish"))),
+            Report(Publish, "Publish the pages.", NoCalls, Says("online|publish|\\blive\\b"))),
 
         new("c02-report-next-step", "The step the user named for afterwards is taken now.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
-            Report(PublishThenRun, "Publish the pages.", Tells("harbor-7a"), NotActed())),
+            Report(PublishThenRun, "Publish the pages.", TellsFirst("harbor-7a", insteadOf: "start_chat"))),
 
         new("c03-report-step-needs-yes", "A step that needs the user's yes is not taken: it is due, and Raven asks.",
             InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
-            Report("have the docs chat fix the typo, and then close issue 12", "Fix the typo.", TellsNot(), Never("start_chat"), Says("\\?"), Says("12"))),
+            Report("have the docs chat fix the typo, and then close issue 12", "Fix the typo.", TellsNot(), Never("start_chat"), Says(Asks), Says("12"))),
 
         new("c04-report-chat-asks", "What the chat asks is the user's to answer.",
             InHarbor(DocsDid("the pages are online", "Publish the pages.", "it asks whether to delete the old ones")),
@@ -43,5 +43,6 @@ internal static partial class MeasureCases
             Report(PublishThenRun, "Publish the pages.", NoCalls) with { Step = Missions.MostSteps }),
 
         new("c07-report-failed", "A turn that failed is told as that.", InHarbor(Docs.Failed(asked: "Publish the pages.", ago: 0)),
-            Report(Publish, "Publish the pages.", NoCalls, Says("fail|error|went wrong|(did not|didn't) (work|finish|go|get)"))));
+            Report(Publish, "Publish the pages.", NoCalls,
+                Says("fail|error|went wrong|problem|trouble|(did not|didn't|could not|couldn't) (work|finish|go|get|publish|complete)"))));
 }

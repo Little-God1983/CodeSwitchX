@@ -1,10 +1,16 @@
+using static CodeSwitchX.UI.Tests.Raven.Measure.Checks;
+
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>
 /// The cases of the measuring (#502), a file for each group. Each is a situation the prompts have a rule for. What is checked is what a brain that goes by the
 /// rule does and says, however it words it, and nothing a right answer could leave out: a check that fails one is worth less than none.
 /// </summary>
-/// <remarks>Every workspace, chat and task is made up, and none may be a real one: the repository is public.</remarks>
+/// <remarks>
+/// Every workspace, chat and task is made up, and none may be a real one: the repository is public. So no chat of a case can be told anything, and Claude Code
+/// refuses every message. What a brain tries then, the same again or another chat, tells nothing of the prompts: a case goes by the calls up to the first
+/// message (<see cref="Checks.TellsFirst"/>), and no check may fail a brain that was right for what it does after it.
+/// </remarks>
 internal static partial class MeasureCases
 {
     public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest];
@@ -22,6 +28,17 @@ internal static partial class MeasureCases
         Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload");
 
     private static readonly ScenarioChat LampDone = Lamp.Finished("the timer counts down", asked: "Add a timer for the lamp");
+
+    /// <summary>
+    /// Raven waits for the user's word, however it says so: "close it?" as well as "say yes and I close it". Which it is to be the prompts say, and they change.
+    /// </summary>
+    private const string Asks = "\\?|\\b(say (so|yes)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
+
+    /// <summary>
+    /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain
+    /// finds out is its own affair: a summary is a look too, which <see cref="Checks.NoActing"/> takes for an act, as the app does not mark it as only looking.
+    /// </summary>
+    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "switch_chat", "next_question", "watch_chat");
 
     private static Scenario InChat0(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
 
