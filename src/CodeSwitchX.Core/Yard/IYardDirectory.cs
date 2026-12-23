@@ -50,7 +50,7 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// </param>
 /// <param name="TurnFailed">Its last turn ended on an API error (<see cref="SessionSnapshot.TurnFailed"/>), though it is idle like any that is done.</param>
 /// <param name="ForIssues">
-/// Raven keeps it for GitHub issues (#507): it started the chat, in this run of the app or an earlier one, and gave it jobs for issues and nothing else.
+/// Raven keeps it for GitHub issues (#507): it started the chat, in this run of the app or an earlier one, and the chat was given jobs for issues and nothing else.
 /// </param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,

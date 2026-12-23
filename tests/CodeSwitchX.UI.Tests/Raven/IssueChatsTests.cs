@@ -198,23 +198,43 @@ public sealed class IssueChatsTests
         saves.ShouldHaveSingleItem().ShouldBe([.. hundred[1..], "one more"]);
     }
 
-    /// <summary>What a chat was told before the saved ones were read, or as they are, is not lost to them: marked, it is the newest; told something else, it is none.</summary>
+    /// <summary>
+    /// The ledger tells what each chat was last asked as the app starts, which can be before the saved marks are read. A chat that was asked for work is not marked by
+    /// them then, and is saved without its mark. Until they are read nothing is saved: that would take the marks of all the others. That a job is told before them
+    /// cannot be: it takes a question of the user's, and the shell reads them before its window shows.
+    /// </summary>
     [Fact]
-    public async Task What_was_told_before_the_saved_ones_are_read_stays()
+    public async Task A_chat_known_to_have_work_in_it_before_the_saved_marks_are_read_is_not_marked_by_them()
     {
-        Stored([.. Enumerable.Range(1, 101).Select(n => $"s{n}")]);
+        Stored("s1", "s2", "s3");
         var saves = Saves();
         var issues = Create();
-        Job(issues, "early");
-        Job(issues, "s2");
+        Work(issues, "S2");
+        Work(issues, "s4");
+        await issues.PendingSave;
+        saves.ShouldBeEmpty();
+
+        await issues.LoadAsync(Ct);
+
+        (issues.Has("s1"), issues.Has("s2"), issues.Has("s3")).ShouldBe((true, false, true));
+        await issues.PendingSave;
+        saves.ShouldHaveSingleItem().ShouldBe(["s1", "s3"]);
+    }
+
+    /// <summary>Most starts are so: what the ledger tells is of chats that were never marked, and nothing is written for them.</summary>
+    [Fact]
+    public async Task Marks_that_are_read_as_they_were_saved_are_not_saved_again()
+    {
+        Stored("s1", "s2");
+        var saves = Saves();
+        var issues = Create();
         Work(issues, "s4");
 
         await issues.LoadAsync(Ct);
 
-        (issues.Has("early"), issues.Has("s2"), issues.Has("s4"), issues.Has("s1"), issues.Has("s3")).ShouldBe((true, true, false, false, true));
-        Job(issues, "late");
         await issues.PendingSave;
-        saves[^1].ShouldBe([.. Enumerable.Range(5, 97).Select(n => $"s{n}"), "early", "s2", "late"], "the oldest first, and none twice");
+        saves.ShouldBeEmpty();
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((true, true));
     }
 
     [Fact]

@@ -359,6 +359,40 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
     }
 
+    /// <summary>
+    /// What the user types into the chat in VS Code only the ledger tells of, once that turn is over: "fix it" there puts work into the chat as it does said to Raven.
+    /// </summary>
+    /// <param name="asked">Null for a turn that a command, a background job's end or another chat's message began: of that it is not known what the chat was given.</param>
+    [WpfTheory]
+    [InlineData("Fix it, and run the tests.", false)]
+    [InlineData("run gh issue view 13 here", true)]
+    [InlineData(null, true)]
+    public async Task What_the_user_types_into_a_chat_that_is_kept_for_issues_counts_once_that_turn_is_over(string? asked, bool kept)
+    {
+        var (_, _, ledger) = await MissionsVmAsync(muted: true);
+        _issueChats.Told("docs", issueJob: true, startedByRaven: true);
+
+        await EndsAskedAsync(ledger, "docs", asked, "it is done");
+        await SettleAsync();
+
+        KeptForIssues().ShouldBe(kept ? ["docs"] : []);
+    }
+
+    /// <summary>And a chat Raven started, in which the user has typed work of their own since, is not kept for issues by a job for one.</summary>
+    [WpfFact]
+    public async Task A_chat_the_user_has_typed_work_into_is_not_kept_for_issues_by_a_job_for_one()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.StartedByRaven("docs");
+        await EndsAskedAsync(ledger, "docs", "Mend the footer.", "the footer is mended");
+        await SettleAsync();
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "Run gh issue comment 12 here."));
+
+        await AsksInAsync(vm, 2, "Have it comment on issue 12 that it is mended.");
+
+        KeptForIssues().ShouldBeEmpty();
+    }
+
     /// <summary>A panel with no ledger and one brain for every chat: it follows nothing up.</summary>
     private async Task<RavenPanelViewModel> FollowsNothingVmAsync(UnaskedTurns? unasked = null)
     {

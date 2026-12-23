@@ -538,8 +538,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>A chat's turn has ended, and the ledger has what came of it: what Raven is to follow up on may be over with it (#489). Any thread.</summary>
+    /// <remarks>
+    /// What the user typed into the chat in VS Code is heard of here alone: "fix it", there too, puts work into a chat that was kept for GitHub issues (#507). As the
+    /// app starts, the ledger tells so of every chat it has an entry of.
+    /// </remarks>
     private void OnLedgerChanged(ChatLedgerEntry entry) => _dispatcher.Post(() =>
     {
+        if (entry.Asked is { } asked && !IssueChats.IsJob(asked))
+        {
+            _issueChats?.Told(entry.SessionId, issueJob: false, startedByRaven: false);
+        }
+
         if (_missions.Offer(entry) is not null)
         {
             ScheduleNews();

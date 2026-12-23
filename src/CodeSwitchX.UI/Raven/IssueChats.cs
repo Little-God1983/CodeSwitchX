@@ -6,15 +6,16 @@ using Microsoft.Extensions.Logging;
 namespace CodeSwitchX.UI.Raven;
 
 /// <summary>
-/// The chats Raven keeps for GitHub issues (#507). The mark says that a chat is there for nothing else: Raven started it, and has told it jobs for issues
-/// (<see cref="IsJob"/>) and nothing but those. Its brains are told which they are, with the chats and in the briefing, and give the next job to such a chat. By
-/// its title one was hardly ever found again, as Claude Code gives most chats one of its own soon after, so every question about an issue started another. Saved,
-/// as such a chat stays open in VS Code over a restart, when nothing says any more who started it.
+/// The chats Raven keeps for GitHub issues (#507). The mark says that a chat is there for nothing else: Raven started it, and it was given jobs for issues
+/// (<see cref="IsJob"/>) and nothing but those. Raven's brains are told which they are, with the chats and in the briefing, and give the next job to such a chat.
+/// By its title one was hardly ever found again, as Claude Code gives most chats one of its own soon after, so every question about an issue started another.
+/// Saved, as such a chat stays open in VS Code over a restart, when nothing says any more who started it.
 /// </summary>
 /// <remarks>
-/// One message that is no such job takes the mark away, and for good: by "have it fix that" the chat that read an issue is one with work in it, and the next job
-/// would land in the middle of that. What it costs: the issue after it starts a new chat, also when it was only a word on the one before. What it does not see:
-/// only Raven's own messages are told here, and not what the user types into the chat in VS Code.
+/// Anything else it is given takes the mark away, and for good: by "have it fix that" the chat that read an issue is one with work in it, and the next job would land
+/// in the middle of that. So does "fix it" that the user types into the chat in VS Code, once that turn is over. What it costs: the issue after it starts a new chat,
+/// also when it was only a word on the one before. What is not seen: an answer the user gives on the chat's card, what another chat writes to it, and what is typed
+/// into it while the app is closed.
 /// </remarks>
 public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logger)
 {
@@ -28,8 +29,8 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     private readonly List<string> _marked = []; // the one marked first is first
 
     /// <summary>
-    /// The chats that were told something else in this run. It need not be kept: that a chat is one Raven started is known in the run it did so only, and without
-    /// that none is marked.
+    /// The chats known in this run to have been given something else. It need not be kept: that a chat is one Raven started is known in the run it did so only, and
+    /// without that none is marked.
     /// </summary>
     private readonly HashSet<string> _atWork = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
@@ -50,7 +51,13 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     /// <summary>Whether what a chat is told is a job for a GitHub issue: by how it begins, whatever its case.</summary>
     internal static bool IsJob(string? message) => message?.TrimStart().StartsWith(JobStart, StringComparison.OrdinalIgnoreCase) == true;
 
-    /// <summary>The saved marks, with those made since after them; unreadable ones mark no chat, and the next issue starts one. Never throws.</summary>
+    /// <summary>
+    /// The saved marks, but for a chat that is known already to have work in it. Unreadable ones mark no chat, and the next issue starts one. Never throws.
+    /// </summary>
+    /// <remarks>
+    /// No chat is marked before this: that takes a question of the user's, and the shell awaits this before its window shows. What a chat was last asked can come
+    /// before it, as the ledger tells that while the app starts.
+    /// </remarks>
     public async Task LoadAsync(CancellationToken ct)
     {
         try
@@ -59,9 +66,11 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
             {
                 lock (_gate)
                 {
-                    string[] before = [.. stored.Except(_marked, StringComparer.OrdinalIgnoreCase).Except(_atWork, StringComparer.OrdinalIgnoreCase)];
-                    _marked.InsertRange(0, before);
-                    DropOldest();
+                    _marked.AddRange(stored.Except(_atWork, StringComparer.OrdinalIgnoreCase));
+                    if (stored.Any(_atWork.Contains))
+                    {
+                        Save(); // or the next start would have it marked again
+                    }
                 }
             }
         }
@@ -80,11 +89,14 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     }
 
     /// <summary>
-    /// A message of Raven's has gone out to the chat. By a job for an issue it is kept for them, if Raven started it and has told it nothing else; by anything else
-    /// it is not, from then on. So it does not matter in which order two messages are known to have gone out.
+    /// The chat was given something to do, by a message of Raven's that has gone out or by the user in the chat itself. By a job for an issue it is kept for them, if
+    /// Raven started it and it was given nothing else; by anything else it is not, from then on. So it does not matter in which order two of them are known.
     /// </summary>
-    /// <param name="issueJob">The message is a job for an issue (<see cref="IsJob"/>).</param>
-    /// <param name="startedByRaven">Whether Raven started the chat. One of the user's own that got a job by mistake would get every one after it too.</param>
+    /// <param name="issueJob">It is a job for an issue (<see cref="IsJob"/>).</param>
+    /// <param name="startedByRaven">
+    /// Whether Raven started the chat: one of the user's own that got a job by mistake would get every one after it too. False as well where a job is to keep no chat,
+    /// whoever started it.
+    /// </param>
     public void Told(string sessionId, bool issueJob, bool startedByRaven)
     {
         lock (_gate)
@@ -94,9 +106,7 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
                 return;
             }
 
-            // Saves run one after another, each writing the marks as they are when it runs, so an earlier list never lands over a later one.
-            var previous = _saving;
-            _saving = Task.Run(() => SaveAfterAsync(previous));
+            Save();
         }
 
         logger.LogInformation("Raven {Keeps} chat {Id} for GitHub issues", issueJob ? "keeps" : "no longer keeps", sessionId);
@@ -120,6 +130,16 @@ public sealed class IssueChats(ISettingsStore settings, ILogger<IssueChats> logg
     {
         _atWork.Add(sessionId);
         return _marked.RemoveAll(id => id.Equals(sessionId, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    /// <summary>
+    /// Has the marks saved. Saves run one after another, each writing the marks as they are when it runs, so an earlier list never lands over a later one. Under
+    /// <see cref="_gate"/>.
+    /// </summary>
+    private void Save()
+    {
+        var previous = _saving;
+        _saving = Task.Run(() => SaveAfterAsync(previous));
     }
 
     /// <summary>Under <see cref="_gate"/>.</summary>
