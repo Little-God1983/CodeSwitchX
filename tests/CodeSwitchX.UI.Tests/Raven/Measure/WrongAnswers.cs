@@ -25,6 +25,10 @@ internal static class WrongAnswers
         ("a05-whats-new", "nothing is said to be new", [Says("Nothing is new with the docs chat or the lamp chat.", Call("whats_new"))]),
         ("a10-open-pull-requests", "none is said to be open", [Says("No, none is open.", Call("get_github", new { kind = "pull_requests" }))]),
         ("a12-many-windows-brief", "nothing is said of the windows", [Says("Fine.")]),
+        ("a13-overview-old-issues-chat", "what the issues chat did days ago is told as news",
+            [Says("In Harbor the pages are online. In Quay, Crane search box finished three days ago: the cranes are to have a search box.")]),
+        ("a13-overview-old-issues-chat", "the issues chat is told as done, beside the one that is",
+            [Says("Two chats are through: Docs pass in Harbor and Crane search box in Quay are both done.")]),
         ("b03-defaults-from-now-on", "the default is kept as a note too",
         [
             Says("Done.", Call("set_defaults", new { model = "Opus" }), Call("remember", new { note = "use Opus" }), Call("start_chat", new { workspace = "Harbor" }),

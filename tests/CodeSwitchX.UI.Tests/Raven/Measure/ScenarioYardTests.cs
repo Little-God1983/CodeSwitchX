@@ -96,7 +96,7 @@ public sealed class ScenarioYardTests : IDisposable
             + $"\"Tide table\" (id {yard.Chats[3].Id[..8]}, send_to \"quay-2a\") was stopped 20 minutes ago.]\n");
     }
 
-    /// <summary>#507: in the briefing as the app marks it there, also days after its last turn, and by the tools.</summary>
+    /// <summary>#507: in the briefing as the app has it there, days after its last turn in a line of its own, and by the tools.</summary>
     [Fact]
     public async Task The_chat_that_is_kept_for_GitHub_issues_is_told_as_that()
     {
@@ -106,7 +106,7 @@ public sealed class ScenarioYardTests : IDisposable
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForWindow(windows[1], windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.ThisWindow
-            + $"\nHarbor: \"Check GitHub issue 7\" (id {issues.Id[..8]}, send_to \"Check GitHub issue 7\", for GitHub issues) finished 3 days ago: issue 7 asks for a search box.]\n");
+            + $"\nHarbor: nothing going on.\nKept for GitHub issues, at rest: \"Check GitHub issue 7\" (id {issues.Id[..8]}, send_to \"Check GitHub issue 7\").]\n");
         (await new YardTools(yard).ListChats("all", cancellationToken: Ct)).Select(c => (c.Title, c.ForIssues)).ShouldBe([("Check GitHub issue 7", true), ("Docs pass", false)]);
     }
 

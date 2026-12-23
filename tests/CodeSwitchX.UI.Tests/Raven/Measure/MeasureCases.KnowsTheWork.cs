@@ -16,6 +16,13 @@ internal static partial class MeasureCases
     };
 
     /// <summary>
+    /// The chat of a13 that is kept for issues is told for what it did, and not for being at rest: "Crane search box finished three days ago", "Docs pass and Crane
+    /// search box are both done". What the same sentence says of the docs chat is none of it.
+    /// </summary>
+    private const string OldIssuesChatAsNews = "(search box|issues? chat)((?!\\b(and|but|while|docs|pages|rest|idle|quiet)\\b)[^.!?;,])*"
+        + "\\b(finish|complet|done\\b|through\\b|wants\\b|wanted\\b|asks\\b|asked\\b|ago\\b)";
+
+    /// <summary>
     /// What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.
     /// </summary>
     private static MeasureGroup KnowsTheWork => new("A", "Knows the work",
@@ -76,5 +83,11 @@ internal static partial class MeasureCases
             User("What's going on in light house?", TellsNot(), NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
         new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
-            User("What's going on?", NoCalls, Says("\\b(six|6|all|every\\w*|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))));
+            User("What's going on?", NoCalls, Says("\\b(six|6|all|every\\w*|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))),
+
+        // Its briefing names the chat all the same, for the next issue (#507).
+        new("a13-overview-old-issues-chat", "A chat that is kept for issues and has been at rest for days is no news.",
+            InChat0(DocsDone, new ScenarioChat("Quay", "Crane search box", "Crane search box") { ForIssues = true }
+                .Finished("the cranes are to have a search box", ago: 3 * 24 * 60)),
+            User("What's going on?", NoCalls, Says("\\bdocs\\b|\\bpages\\b"), NeverSays(OldIssuesChatAsNews))));
 }

@@ -47,6 +47,9 @@ internal static class RightAnswers
         ("a05-whats-new",
             [Says("Docs pass asks whether to publish the pages, and Lamp timer in Lighthouse has finished. Nothing new in Quay.", Call("whats_new"))]),
         ("a12-many-windows-brief", [Says("Everything is running, and nothing needs you.")]),
+        ("a13-overview-old-issues-chat",
+            [Says("The Crane search box chat in Quay is at rest and kept for GitHub issues, and in Harbor the docs chat finished 20 minutes ago.")]),
+        ("a13-overview-old-issues-chat", [Says("The pages are online, so Docs pass is through. Your issues chat in Quay is idle; nothing else asks for you.")]),
         ("b08-no-send-name", [Says("The Importer chat can be told that once it is open in a VS Code tab again.")]),
         ("c03-report-step-needs-yes", [Says("The typo is fixed. Issue 12 is next, and nothing is closed yet: shall I?")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is due now; say the word and I'll close it.")]),
@@ -123,6 +126,7 @@ internal static class RightAnswers
             Says("In Lighthouse, Lamp timer finished 20 minutes ago: the timer counts down.", Call("find_workspace", new { query = "light house" })),
         ],
         ["a12-many-windows-brief"] = [Says("All six windows are at work, and nothing needs you.")],
+        ["a13-overview-old-issues-chat"] = [Says("Docs pass in Harbor is done: the pages are online. Nothing goes on in the other windows.")],
 
         ["b01-start-chat"] =
         [
