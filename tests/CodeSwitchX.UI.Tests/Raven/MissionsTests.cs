@@ -559,16 +559,18 @@ public sealed class MissionsTests
         waits.Due.ShouldBeNull();
     }
 
+    /// <summary>Much longer than a mission is waited for: heard in the evening, the turn was new again in the morning.</summary>
     [Fact]
-    public void An_entry_reported_is_known_for_six_hours()
+    public void A_turn_a_report_told_is_known_for_seven_days()
     {
+        Missions.ToldKnownFor.ShouldBe(TimeSpan.FromDays(7));
         var mission = _missions.Note(Mission());
         var entry = Ends();
         _missions.Offer(entry);
         _missions.Done(mission);
         _missions.Told(mission);
 
-        _time.Advance(Missions.KeptFor);
+        _time.Advance(Missions.ToldKnownFor);
         _missions.NextDue();
         _missions.Tells(entry).ShouldBeTrue();
         _time.Advance(TimeSpan.FromSeconds(1));

@@ -15,8 +15,14 @@ internal sealed class Missions(TimeProvider time)
     /// <summary>The most steps a request of the user's takes without a word of theirs in between, the one they asked for first included.</summary>
     internal const int MostSteps = 3;
 
-    /// <summary>How long a mission waits for its chat's turn to end and to be told, and how long the turn it told is known.</summary>
+    /// <summary>How long a mission waits for its chat's turn to end and to be told.</summary>
     internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// How long the turn a report told is known (<see cref="HasTold"/>). Its card stays unread in a chat the user does not go to, for days, and a turn no
+    /// longer known is new again: heard in the evening, it was news in the morning.
+    /// </summary>
+    internal static readonly TimeSpan ToldKnownFor = TimeSpan.FromDays(7);
 
     /// <summary>
     /// The most of the user's lines a question hands on: its own, and those before it in the same exchange. "Have the docs published and then tell the
@@ -323,7 +329,7 @@ internal sealed class Missions(TimeProvider time)
     {
         var now = time.GetUtcNow();
         _missions.RemoveAll(m => now - m.NotedAt > KeptFor);
-        _told.RemoveWhere(t => now - t.At > KeptFor);
+        _told.RemoveWhere(t => now - t.At > ToldKnownFor);
     }
 
     /// <summary>

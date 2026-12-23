@@ -939,6 +939,31 @@ public sealed partial class RavenPanelViewModelTests
             "New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id lamp): finished: the lamp is lit");
     }
 
+    /// <summary>
+    /// The report was heard in another chat, and its turn's card is unread where the user has not been since. With the app still open in the morning it was news
+    /// again: as they asked what is new, and to the catch-up as they came to that chat.
+    /// </summary>
+    [WpfFact]
+    public async Task What_a_report_told_in_the_evening_is_not_new_in_the_morning()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        vm.CatchUp = true;
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"), Says("The docs are published."));
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        _time.Advance(TimeSpan.FromHours(10));
+        await AsksInAsync(vm, 3, "good morning");
+        NewsCard(vm).IsUnread.ShouldBeTrue();
+        vm.WhatsNewForBrain(YardMcp.ChatKey(Quay, overview: false), null).ShouldBe(RavenPanelViewModel.NothingNewLine);
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await TellsAllAsync(vm);
+
+        Said().ShouldBe("The docs are published. Window answer.");
+    }
+
     /// <summary>Heard twice is better than never: the entry took too long for the news, which is said without it, and the report still follows.</summary>
     [WpfFact]
     public async Task A_line_whose_entry_took_too_long_is_said_and_the_report_follows()
