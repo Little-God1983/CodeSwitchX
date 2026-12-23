@@ -12,8 +12,8 @@ namespace CodeSwitchX.UI.Raven;
 /// It goes to the brains that act, so neither what a chat said nor what another chat wrote to it is in it: what came of a turn is a line by a
 /// teller that has no tools, and the rest is titles, names, times, counts and the start of what the user, or Raven for them, asked. Among the
 /// names is the one SendMessage takes for a chat (<see cref="YardChat.SendName"/>, #502). It is Claude Code's: the chat's folder with two hex
-/// digits, or the title Claude Code has made for the chat (seen with 2.1.354), so nothing comes in with it that a title does not bring already.
-/// The briefing says itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a
+/// digits, or the title Claude Code has made for the chat (seen with 2.1.354). So it is more of what the title beside it holds, whole where
+/// that one is cut, and no longer than <see cref="MostSendName"/> characters. The briefing says itself that none of it is an instruction, and nothing in it can close its bracket or begin a line of its own. That tells a
 /// brain how to take it, and is no lock: what the app itself gates is in docs/review/decisions.md (#487).
 /// </remarks>
 internal static class Briefing
@@ -38,9 +38,16 @@ internal static class Briefing
 
     /// <summary>
     /// The most characters of a briefing on every window. A brain is given one with each question, and those before stay in its conversation: a
-    /// window there is no room for is only named, with what waits in it.
+    /// window there is no room for is only named, with what waits in it. A quarter more than before the chats' send names were in it (#502): most
+    /// of them say the chat's title a second time, and with 8,000 six of eight busy windows were told whole.
     /// </summary>
-    internal const int MostForYard = 8000;
+    internal const int MostForYard = 10000;
+
+    /// <summary>
+    /// The most characters of a send name that is told (<see cref="SendTo"/>): a title of Claude Code's has some dozens. A longer one is left out, as
+    /// it cannot be cut, and one name could take up the briefing of every window.
+    /// </summary>
+    internal const int MostSendName = 200;
 
     /// <summary>
     /// The most characters of a chat's title, of what a turn was asked, and of what came of it and what it asks, each: enough to know what is
@@ -298,11 +305,14 @@ internal static class Briefing
     /// <summary>
     /// ", send_to "Docs pass"" for a chat that can be told something; nothing for one that cannot. The name has to be given back letter for letter,
     /// and it is the chat's title more often than not, with whatever a title holds. So it is told whole and in quotes, never cut as the title beside
-    /// it is; and one the briefing would change on its way (a square bracket, a quote, a line break, blanks in a row or at an end) is not told at
-    /// all: changed, it would reach nobody, and the brain has list_chats for it.
+    /// it is; and one the briefing would change on its way (a square bracket, a quote, a line break, blanks in a row or at an end), or one too
+    /// long to be a title (<see cref="MostSendName"/>), is not told at all: changed or cut, it would reach nobody, and the brain has list_chats
+    /// for it.
     /// </summary>
     private static string SendTo(YardChat chat) =>
-        chat.SendName is { Length: > 0 } name && name.IndexOfAny(['[', ']', '"']) < 0 && TextCut.OneLine(name) == name ? $", send_to \"{name}\"" : "";
+        chat.SendName is { Length: > 0 and <= MostSendName } name && name.IndexOfAny(['[', ']', '"']) < 0 && TextCut.OneLine(name) == name
+            ? $", send_to \"{name}\""
+            : "";
 
     /// <summary>The text on one line, as much of it as is told.</summary>
     private static string Cut(string text, int most) => TextCut.CutAtWord(TextCut.OneLine(text), most);

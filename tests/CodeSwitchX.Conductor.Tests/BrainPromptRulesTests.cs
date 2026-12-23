@@ -47,14 +47,17 @@ public class BrainPromptRulesTests
     [InlineData("nobody but the Yard's chats is told anything (#96)", "and never use it to reach anything but a chat on the Yard. ")]
     [InlineData("a stop is not asked back (#98)", "call stop_chat at once, without asking first, then say in one sentence what it answers. ")]
     [InlineData("idle chats are closed without a question (#297)", "do not ask; call close_idle_chats, then say in one sentence what it closed and what it left open. ")]
-    [InlineData("a chat that is not in the briefing is looked for (#502)", "look with list_chats when you are unsure. ")]
+    [InlineData("a chat that is not in the briefing is looked for (#502)", "It leaves out chats long quiet: before you say that one is not there, call list_chats. ")]
+    [InlineData("two orders for two chats are both carried out, and two for one go to it together (#502)", "Orders for two chats in one breath are two calls. ")]
     [InlineData("what a compaction is to keep goes along (#226)", "Pass on what the user said to keep (\"but keep the test plan\") as keep. ")]
     [InlineData("what goes out on GitHub is said first (#240)", "when it is unclear what they want written, ask. First say in one or two sentences what will happen, naming the workspace "
         + "and the issue (")]
     [InlineData("what a chat can do is not refused (#240)", "and do not refuse up front. ")]
     [InlineData("a note that is gone was forgotten (#490)", "Only the notes given with the latest question count: one that is no longer among them was forgotten. ")]
     [InlineData("every chat of the news is named (#243)", "call whats_new and tell briefly what it returns, the most pressing first, naming every chat it lists. ")]
-    [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id and say only the summary it returns. ")]
+    [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id. \"What did I do yesterday?\", \"where did I leave off?\": call "
+        + "summarize_last_session. Of both, say only the summary returned. ")]
+    [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "never give SendMessage any other name, unless it tells you which to send again with, ")]
     [InlineData("a setting is changed on the user's word (#126)", "Change one only when the user asked for it, and say what you set. ")]
     [InlineData("Raven's own effort is a setting (#201)", "set_setting, not set_defaults, which is only for the chats you start.")]
     public void Both_prompts_say_so(string rule, string sentence)

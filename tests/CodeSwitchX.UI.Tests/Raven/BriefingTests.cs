@@ -194,8 +194,8 @@ public sealed class BriefingTests
 
         var whole = said.Split('\n').Count(l => l.StartsWith("Chat ", StringComparison.Ordinal));
         said.ShouldBe(Whole(whole));
-        said.Length.ShouldBeLessThanOrEqualTo(8000);
-        Whole(whole + 1).Length.ShouldBeGreaterThan(8000, "there was room for one more");
+        said.Length.ShouldBeLessThanOrEqualTo(Briefing.MostForYard);
+        Whole(whole + 1).Length.ShouldBeGreaterThan(Briefing.MostForYard, "there was room for one more");
         Briefing.ForWindow(windows[0], windows, _chats, _entries, Now).ShouldStartWith(ThisWindow + Whole(1)[EveryWindow.Length..].Split('\n')[1].Replace("Chat 1, ", "\n"),
             customMessage: "a window's own is as long as its five chats");
     }
@@ -740,6 +740,24 @@ public sealed class BriefingTests
         Chat(Harbor, "00000001", title, SessionState.Working, since: 1, sendTo: title);
 
         const string harbor = $"Harbor: \"Rewrite the pages on the upload (all five), check every…\" (id 00000001, send_to \"{title}\") is working, for 1m.]\n";
+        ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, " + harbor);
+        Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldBe(ThisWindow + "\n" + harbor);
+    }
+
+    /// <summary>
+    /// A name is told whole or not at all, and one name is not to take up the briefing of every window: one longer than any title of Claude Code's is left
+    /// out, the chat is told by its id, and list_chats has its name.
+    /// </summary>
+    [Theory]
+    [InlineData(Briefing.MostSendName, true)]
+    [InlineData(Briefing.MostSendName + 1, false)]
+    [InlineData(9000, false)]
+    public void A_send_name_longer_than_a_title_ever_is_is_left_out(int length, bool told)
+    {
+        var sendTo = new string('n', length);
+        Chat(Harbor, "00000001", "Import", SessionState.Working, since: 1, sendTo: sendTo);
+
+        var harbor = $"Harbor: \"Import\" (id 00000001{(told ? $", send_to \"{sendTo}\"" : "")}) is working, for 1m.]\n";
         ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, " + harbor);
         Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldBe(ThisWindow + "\n" + harbor);
     }
