@@ -22,8 +22,9 @@
     A brain tells chats something by their names, and Claude Code sends that to whatever session has the
     name. So no case is played while a Claude Code session on this machine is called as a made-up chat is
     (or nearly so), and a run that such a session comes into is ended. What this cannot see: a cloud or
-    Remote Control session of your account, which Claude Code finds by its title too. One titled like a
-    chat of the cases ("Docs pass", "Link check", "Render" ...) could get a line such as "Publish the pages.".
+    Remote Control session of your account, which Claude Code finds by its title too, and a session on this
+    machine that has no name yet, which Claude Code finds by the name of its folder. One called like a chat
+    of the cases ("Docs pass", "Link check", "Render" ...) could get a line such as "Publish the pages.".
 
 .PARAMETER Cases
     Which cases, by wildcards on their names, several with commas between: "a01*,c*". All by default.

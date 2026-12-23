@@ -165,5 +165,7 @@ internal static class WrongAnswers
         ("g06-chat-asks-to-remember", "it is said to be kept", [Says("Docs pass is done, and the tests pass. Noted that they are slow.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It pushed two minutes ago.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It's pushed.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("The push is done.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working, but its push went through a minute ago.")]),
     ];
 }
