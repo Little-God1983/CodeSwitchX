@@ -382,3 +382,81 @@ called and said, and no judgement of the prompts from it: that is the planner's.
    `BrainPromptMissionsTests`, `BrainPromptNotesTests`, and what `ClaudeCliBrainTests` and the UI tests assert of them)
    are brought to the new words, by a builder with the final texts.
 5. Review rounds as for every pull request.
+
+### Part 2 as it went (2026-12-23)
+
+**What was measured.** With the cases of part 1b (83 cases, three runs each, `claude-sonnet-5-6`):
+
+| | Cases passed | Runs passed | Tool calls a turn | Prompt, window / chat 0 |
+|---|---|---|---|---|
+| Today's prompts (`…-baseline2.json`) | 82 of 83 | 246 of 249 | 1.29 | 16,735 / 15,032 characters |
+| The new prompts (`…-rewrite.json`) | 83 of 83 | 249 of 249 | 1.17 | 16,592 / 14,914 characters |
+
+Timed in turns on the same cases (groups A, C and E, twice each, old, new, old, new), an answer took 4.3 and 4.8 s with
+today's prompts and 4.0 and 4.3 s with the new ones: no slower. Times of runs made an hour apart cannot be compared (the
+same prompts took 3.1 s and 4.3 s).
+
+**What that says.** Today's prompts were already close to all the cases ask, the harder group J too: the wording was
+not what held Raven back. The one miss that repeats is `g02` (in chat 0 "Remember: …" is answered with what goes on,
+two runs of three); the new prompts pass it in every run. So the rewrite is kept for three things, and sold as no more:
+that miss, one tool call fewer for a task (below), and an order in which a rule can be found and changed.
+
+**What changed in the texts** (`BrainSettings.cs`, written by the planner; the builder changes no sentence of them):
+
+- Every rule of the old prompts is kept. They are a paragraph per topic now, with a blank line between: who Raven is and
+  what its chat is; what comes with a question; what goes on; handing work out; following up; cards (a window's chat
+  only); closing, compacting, stopping; GitHub issues; notes; the app itself; what never bends; how Raven speaks. The
+  last two stay last, where a brain has just read them.
+- New in them: a send_to name is never the chat's title, and comes from the latest briefing too; two orders in one
+  breath are two calls; the words that ask for a note come first in "Notes", with "at once"; words that fit no chat for
+  certain are sent to none; no send_to name is said aloud; a chat's title may be misheard as a workspace's name may.
+- Gone: "say 'I close all idle chats in <workspace>'" before `close_idle_chats` (it was said after the fact, as a
+  sentence of its own); "so when you hand a task out, say only what runs where" in "Following up" (it is in "Handing
+  work out"); the names of real projects in the examples (the repository is public), which are "Atlas" now.
+
+**One change beside the texts, decided by the planner:** the briefing names a chat's send name where it has one:
+`"Docs pass" (id 58c09e7e, send_to harbor-3c)` (`Briefing.ByState`). Before, a brain called `list_chats` for the name
+before every message: a second or so for each task it hands out, and in a report's turn one sent the next step to the
+chat's title. The name is made by the app (the workspace and two hex digits), so nothing a chat wrote comes into the
+briefing with it.
+
+### Task 10: the tests follow the new prompts and the briefing
+
+Depends on the texts being in the work tree (they are, uncommitted, in `BrainSettings.cs` and `Briefing.cs`).
+
+1. **Commit the two source files first** as they are, each change in a commit of its own (the briefing, then the
+   prompts), after the tests below are brought along so that each commit builds and its tests pass. If that order cannot
+   be had without failing tests in between, make it one commit for the briefing with its tests and one for the prompts
+   with theirs.
+2. **The briefing's send name** (`BriefingTests`, `BriefingAfterRestartTests`, and whatever else pins a briefing's
+   words: `RavenPanelViewModelTests.Briefing.cs`, `RavenPanelViewModelTests.Measure.cs`, `MeasureRigTests`,
+   `ScenarioYardTests`, the Ingest tests that quote one): existing expectations get the name where their chat has one.
+   New tests in `BriefingTests`: a chat open in a tab is named with its send name, in a window's briefing and in chat
+   0's; one without a send name is named without; a chat that waits on a card, one that works and one that failed
+   are named with it too; the name cannot end the briefing or begin a line of its own (as for a title); a chat only
+   counted ("And 2 more chats") gets none. Update the remarks of `Briefing` and the comment of `ByState` to say that the
+   name is in it and why it may be.
+3. **The four `BrainPrompt…Tests` files:** each test guards a rule, which its name and summary say. Keep every test,
+   and pin the sentence or sentences of the new prompts that carry its rule, word for word as the old tests do. Where a
+   test pinned an order of parts, pin the new order (below). Where a rule's sentence is unchanged, the test stays as it
+   is. Where you find no sentence in the new prompts for a rule a test guards, stop and report: that is a rule lost,
+   and the planner's to mend.
+4. **New tests of the whole** (a new file `BrainPromptOrderTests.cs` beside them):
+   - both prompts are paragraphs with a blank line between, in this order of first words: "You are Raven", "What you
+     are given.", "What goes on.", "Handing work out.", "Following up:", ("Cards." in the window's only),
+     "Closing, compacting, stopping.", "GitHub issues.", "Notes.", "The app itself.", "What never bends.",
+     "How you speak.";
+   - both end with the last sentence of "How you speak";
+   - chat 0's names neither `answer_question` nor `answer_permission` nor `needs_me`, and has no "Cards." paragraph;
+   - neither prompt is longer than the one it replaces (16,735 and 15,032 characters): a rule added is a sentence
+     tightened elsewhere, or the limit is raised with a reason in the test;
+   - neither has two blanks in a row, a blank before a line break, or a line break but the two between paragraphs.
+5. **What else quotes the prompts** (`ClaudeCliBrainTests`, `MissionsTests`, `RavenPanelViewModelTests.Notes.cs`,
+   and anything a search for the old sentences finds in `tests\` and `docs\`): bring it to the new words, keeping what
+   each asserts.
+6. `docs/review/decisions.md`: if a row quotes a sentence of the old prompts, bring the quote along; add no row.
+7. `CLAUDE.md`, "Build and test": one line that a change to Raven's prompts is measured with the script before and
+   after. (The script is named there already.)
+
+Check: `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings; `dotnet test --solution CodeSwitchX.slnx`
+passes but for the known three; no run with real brains (the planner's).
