@@ -101,17 +101,18 @@ internal sealed class Missions(TimeProvider time)
         public ChatLedgerEntry? Due { get; set; }
 
         /// <summary>
-        /// The turn it was due with, and is no more: as its report was to be told, the chat was found in a turn begun since (<see cref="Release"/>). Null
-        /// for none.
+        /// The turn it was due with, and is no more: as its report was to be told, the chat was found to have begun another since (<see cref="Release"/>).
+        /// Null for none.
         /// </summary>
         internal ChatLedgerEntry? LetGo { get; set; }
 
         /// <summary>
-        /// The turn it is due with was asked something else. That one took the message in, mostly; but one that comes as the chat writes its last words
-        /// begins a turn of its own, and then this turn says nothing of the task. Which it was, the chat shows as the report is to be told. Asked of one
-        /// turn only: where the next one was not the task's either, the one let go had been it.
+        /// The turn it is due with was asked something else; or, of a chat that was at work, nobody has words for what: a command began it, a background
+        /// job's end or another chat's message. That one took the message in, mostly; but one that comes as the chat writes its last words begins a turn of
+        /// its own, and then this turn says nothing of the task. Which it was, the chat shows as the report is to be told, or the ledger, which may have that
+        /// turn's end by then. Asked of one turn only: where the next one was not the task's either, the one let go had been it.
         /// </summary>
-        public bool IsInDoubt => LetGo is null && Sent is { } task && Due is { Asked: { } asked } && !IsTask(asked, task);
+        public bool IsInDoubt => LetGo is null && Sent is { } task && Due is { } due && (due.Asked is { } asked ? !IsTask(asked, task) : WasWorking);
 
         /// <summary>How often its brain was asked with the report and did not take it.</summary>
         public int Tries { get; set; }
@@ -234,7 +235,8 @@ internal sealed class Missions(TimeProvider time)
 
         if (mission.LetGo is { } another)
         {
-            return its ? entry : another; // the turn the chat was found in was not asked the task: the one let go had taken it in after all
+            // The turn the chat was found in was not asked the task: the one let go had taken it in after all. So it is held to have when neither has words.
+            return its && (another.Asked is not null || entry.Asked is not null) ? entry : another;
         }
 
         return its || mission.WasWorking ? entry : null;
@@ -245,8 +247,8 @@ internal sealed class Missions(TimeProvider time)
         replaced is not null && ((replaced.Sent is { } task && IsTask(asked, task)) || IsReplacedTask(asked, replaced.Replaced));
 
     /// <summary>
-    /// The chat is in a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
-    /// follows, and the mission waits for the chat's next turn to end (<see cref="EndOf"/>).
+    /// The chat has begun a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
+    /// follows, and the mission waits for the entry of the chat's next one (<see cref="EndOf"/>).
     /// </summary>
     internal void Release(Mission mission) => (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
 

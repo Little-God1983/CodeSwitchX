@@ -6726,16 +6726,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            // The chat may have ended a turn since, too: the ledger is making its entry, or has it and has not announced it (OnLedgerChanged). Those in the
+            // making are looked at first: an entry made in between is in both then, and in neither the other way round.
+            var making = _ledger?.InTheMaking ?? [];
+            if (_ledger?.Of(mission.SessionId) is { } latest)
+            {
+                _missions.Offer(latest);
+            }
+
             if (floor.IsCancellationRequested || !_missions.IsDue(mission) || mission.Due is not { } ended)
             {
                 return;
             }
 
-            if (mission.IsInDoubt && chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended))
+            if (mission.IsInDoubt && (making.Any(e => e.SessionId == ended.SessionId && e.At > ended.At)
+                || (chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended))))
             {
                 _missions.Release(mission);
-                _logger.LogInformation("Chat {Id} in {Workspace} is in a turn since the one that was to be reported: the task has begun one of its own", mission.SessionId,
-                    mission.Workspace);
+                _logger.LogInformation("Chat {Id} in {Workspace} has begun a turn since the one that was to be reported: that may be the task's own, and is waited for",
+                    mission.SessionId, mission.Workspace);
                 return;
             }
 

@@ -71,7 +71,8 @@ public sealed partial class RavenPanelViewModelTests
     private static string UserSaid(string report) => report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
 
     /// <summary>A minute later, or so many seconds, the chat's turn, which was asked this, ends, and the ledger has what came of it.</summary>
-    private async Task EndsAskedAsync(ChatLedger ledger, string id, string asked, string said, int seconds = 60)
+    /// <param name="asked">Null for a turn a command, a background job's end or another chat's message began: the ledger has no words of the user's for it.</param>
+    private async Task EndsAskedAsync(ChatLedger ledger, string id, string? asked, string said, int seconds = 60)
     {
         _askedOf[$"{id}.jsonl"] = asked;
         _ledgerTeller.Answer = _ => [new BrainText(said)];
@@ -1682,12 +1683,13 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// The message went into the turn that has ended, and what goes on in the chat since is no turn of the task's: a background job the turn began, or the
-    /// app's own ping that keeps the chat warm. Nor is the turn itself, on a board that is a moment behind.
+    /// app's own ping that keeps the chat warm. Nor is the turn itself, on a board that is a moment behind, or another chat's, which the ledger is writing down.
     /// </summary>
     [WpfTheory]
     [InlineData("a job")]
     [InlineData("a ping")]
     [InlineData("the board is behind")]
+    [InlineData("another chat's end")]
     public async Task A_chat_in_no_turn_since_the_one_that_took_the_task_in_is_reported_at_once(string works)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
@@ -1697,8 +1699,19 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "have the docs published");
 
         await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended and the pages are online");
-        _yard.Now("docs", SessionState.Working, since: _time.GetUtcNow().AddMinutes(works == "the board is behind" ? -1 : 0), onJobs: works == "a job",
-            keepAlive: works == "a ping");
+        if (works == "another chat's end")
+        {
+            _ledgerTeller.Gate = new TaskCompletionSource(); // still at it as the report is told
+            _time.Advance(TimeSpan.FromSeconds(1));
+            Changes("crane", SessionState.Working, SessionState.Idle);
+            ledger.InTheMaking.ShouldHaveSingleItem();
+        }
+        else
+        {
+            _yard.Now("docs", SessionState.Working, since: _time.GetUtcNow().AddMinutes(works == "the board is behind" ? -1 : 0), onJobs: works == "a job",
+                keepAlive: works == "a ping");
+        }
+
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem().ShouldContain("the header is mended and the pages are online.");
@@ -1726,6 +1739,93 @@ public sealed partial class RavenPanelViewModelTests
 
         Reports(harbor).ShouldHaveSingleItem().ShouldContain("it finished 1 minute ago: the header is mended and the pages are online.");
         LastSaid(vm).Text.ShouldBe("The docs are published.");
+    }
+
+    /// <summary>
+    /// The task began a turn of its own, which was over in seconds: as the report comes due the chat is at rest, and nothing on the Yard says that there was
+    /// one. The ledger is still making its entry, or has it and is saving it. The turn before was told as what came of the task, and the readers were told of
+    /// pages that were never published.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_task_whose_own_turn_is_over_is_reported_with_that_one_before_the_ledger_announces_it(bool inTheMaking)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        vm.PressMic(TalkInput.MicButton); // the user talks as the chat ends both turns
+        await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
+
+        var gate = new TaskCompletionSource();
+        _askedOf["docs.jsonl"] = "publish the pages";
+        _ledgerTeller.Answer = _ => [new BrainText("the build is broken")];
+        _ledgerTeller.Gate = inTheMaking ? gate : null;
+        _ledgerStore.SaveGate = inTheMaking ? null : gate;
+        _time.Advance(TimeSpan.FromSeconds(20));
+        Changes("docs", SessionState.Working, SessionState.Idle);
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => inTheMaking ? ledger.InTheMaking.Count == 1 : ledger.Of("docs")?.Asked == "publish the pages");
+        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await TellsAllAsync(vm);
+        Reports(harbor).Count.ShouldBe(inTheMaking ? 0 : 1, "what is not known yet is waited for, and what is known is told");
+
+        gate.SetResult();
+        await Until(() => _ledgerTeller.Rests == 2);
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain(": the build is broken. Tell the user ");
+    }
+
+    /// <summary>
+    /// The chat was at a turn the ledger has no words of the user's for: a command began it, a background job's end or another chat's message. That one may have
+    /// taken the task in too, or have been over as it came: found in a turn since, the chat's next one is the task's when it was asked that.
+    /// </summary>
+    [WpfFact]
+    public async Task A_task_that_began_a_turn_of_its_own_after_one_with_no_words_is_reported_at_the_end_of_that_one()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, ThenTheReaders);
+
+        await EndsAskedAsync(ledger, "docs", asked: null, "the links are checked");
+        IsInAnotherTurn("docs");
+        await TellsAllAsync(vm);
+        Reports(harbor).ShouldBeEmpty("the task has only begun");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("it finished just now: the pages are online.");
+    }
+
+    /// <summary>Such a turn took the task in, as most do: with the chat at rest it is told at once. So it was when the next has no words of the user's either.</summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_turn_with_no_words_that_took_the_task_in_is_reported(bool another)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, "have the docs published");
+
+        await EndsAskedAsync(ledger, "docs", asked: null, "the links are checked and the pages are online");
+        if (another)
+        {
+            IsInAnotherTurn("docs"); // another background job of the chat's has ended
+            await TellsAllAsync(vm);
+            Reports(harbor).ShouldBeEmpty();
+            await EndsAskedAsync(ledger, "docs", asked: null, "the pictures are smaller");
+        }
+
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain($"it finished {(another ? "1 minute ago" : "just now")}: the links are checked and the pages are online.");
     }
 
     /// <summary>The user talks on as the chat ends both turns, its old one and the task's: the report is of the task's.</summary>

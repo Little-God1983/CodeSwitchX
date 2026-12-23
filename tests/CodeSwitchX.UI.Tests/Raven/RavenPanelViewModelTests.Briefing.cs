@@ -19,8 +19,8 @@ public sealed partial class RavenPanelViewModelTests
     private static readonly Guid Harbor = FakeYardDirectory.WorkspaceOf("Harbor");
     private static readonly Guid Quay = FakeYardDirectory.WorkspaceOf("Quay");
 
-    /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here.</summary>
-    private readonly Dictionary<string, string> _askedOf = [];
+    /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here. Null for a prompt with no words.</summary>
+    private readonly Dictionary<string, string?> _askedOf = [];
 
     /// <summary>What the ledger of <see cref="BriefedVmAsync"/> saves its entries in.</summary>
     private readonly FakeLedgerStore _ledgerStore = new();
