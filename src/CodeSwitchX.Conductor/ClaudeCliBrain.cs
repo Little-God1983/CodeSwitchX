@@ -479,6 +479,9 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
         /// question's init, told with it, and its own), which is one try.
         /// </summary>
         public bool YardTried { get; set; }
+
+        /// <summary>The calls of <c>SendMessage</c> that have not come back: what comes back says whether the message went out (<see cref="Refused"/>).</summary>
+        public HashSet<string> Sends { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>What an update of the answer tells the panel.</summary>
@@ -495,10 +498,15 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
                     yield return new BrainText(text.Text);
                     break;
                 case FunctionCallContent call:
+                    if (ToolName(call.Name) == SendTool)
+                    {
+                        turn.Sends.Add(call.CallId);
+                    }
+
                     yield return Call(call.CallId, call.Name, call.Arguments is null ? "{}" : JsonSerializer.Serialize(call.Arguments, Compact));
                     break;
                 case FunctionResultContent result:
-                    yield return new BrainToolResult(result.CallId, result.Exception is not null);
+                    yield return new BrainToolResult(result.CallId, result.Exception is not null || (turn.Sends.Remove(result.CallId) && Refused(result.Result)));
                     break;
                 case ClaudeCliAnswerEndedContent:
                     yield return new BrainTextEnded();
@@ -520,6 +528,30 @@ public sealed class ClaudeCliBrain : IConductorBrain, IDisposable
                     yield return said;
                     break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether what <c>SendMessage</c> answered says that the message did not go out. To Claude Code that is no error of the tool's: a name no running
+    /// session has is answered with <c>{"success":false,"message":"No agent named … is reachable. …"}</c>, as any result. Taken for sent, the chat was
+    /// followed for a task it never got (#489). Whatever else it answers counts as sent.
+    /// </summary>
+    internal static bool Refused(object? result)
+    {
+        if (result is not string text)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var answer = JsonDocument.Parse(text);
+            return answer.RootElement.ValueKind == JsonValueKind.Object && answer.RootElement.TryGetProperty("success", out var success)
+                && success.ValueKind == JsonValueKind.False;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
