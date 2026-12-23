@@ -229,3 +229,28 @@ this one is brought up by the new one (the Data tests have a test of that kind f
 
 `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings and `dotnet test --solution CodeSwitchX.slnx`, which
 passes but for the three known `HotkeyServiceTests`.
+
+## Review round 1 of the pull request (#506): what it found, and what became of it
+
+Verdict: not yet, for two Medium findings around the new "next question" line. Nothing wrong was found in `whats_new`,
+the stored last use and `Briefing` (old and new `ByState` gave the same words for 93,240 made-up chats).
+
+- **Fixed (2.1, Medium): the line outlived whatever asked the user after it.** "Next question" names Docs pass; the
+  user leaves it; a permission card of their own window is read out; they say "yes". The brain was given the card and,
+  after it, the line that their words "may be their answer to" Docs pass. The line is forgotten now whenever something
+  else asks the user in that chat: a card that is read out, a report or news that asks, and when the named chat asks
+  nothing any more.
+- **Fixed (2.2, Medium): in Open mic the answer the line asks for was dropped.** "Raven, next question." … "Say your
+  answer, and I pass it on." … "Yes, publish them." counted as talk around the room. The line now opens the same
+  follow-up as any answer of Raven's (#217): for ten seconds what is said is taken.
+- **Fixed (2.3, Low), six small ones:** words said before the line carried it; the line was said into a mute; a second
+  look at the Yard that timed out wrote "No questions are waiting." after the line; a title ending in `!".` or `!)?`
+  left a fourth sentence, so the last one was not said; what the brain had asked before stayed open beside the line; and
+  a brain was told of a line nobody had heard or seen (muted, panel closed, by hotkey).
+- **Left (2.4, a design choice): "Stop.", "Enough." or "Chat two." as the answer** silence Raven or switch the chat, as
+  they do everywhere but after a question of a brain's own. After "asks whether to go on or stop", "Stop it." goes
+  through and "Stop." does not.
+- **Fixed (2.5):** the comment of `Question.Heard`; the row of `docs/review/decisions.md` gets its line once `main` is
+  merged in. Two rules still have no test: the Open mic grace handed on to a card that comes meanwhile, and that "next
+  question" does not wait for the Yard where there is no ledger.
+

@@ -177,6 +177,8 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("Harbor", "Fix\nthe   header", "Harbor, Fix the header")]
     [InlineData("Harbor", "Rewrite the pages on the upload (all five), check every link in them and say what's broken", "Harbor, Rewrite the pages on the upload (all five), check every…")]
     [InlineData("Harbor. Old!", "Docs pass", "Harbor, Old, Docs pass")]
+    [InlineData("Harbor", "Rename the button to \"Go!\".", "Harbor, Rename the button to \"Go\"")]
+    [InlineData("Harbor", "Why not (now!)?", "Harbor, Why not (now)")]
     public async Task Next_question_says_all_of_its_line_whatever_the_chat_is_called(string window, string title, string called)
     {
         var (vm, _, _) = await DocsAskVmAsync();
@@ -431,6 +433,49 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => SpokenSince(said) == DocsAsk);
     }
 
+    /// <summary>
+    /// "Say your answer, and I pass it on": in Open mic the answer needs no name for a while, as after an answer of Raven's own. It was dropped as talk around the room, and
+    /// nothing said so. With nobody asking there is nothing to answer, and the name is needed as ever.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Next_question_with_no_card_open_takes_the_answer_without_the_name_in_Open_mic(bool asks, bool byKey)
+    {
+        var words = "Raven, next question.";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(words, TimeSpan.FromSeconds(1))));
+        var (vm, _, _) = await DocsAskVmAsync(openMic: true);
+        await ToOpenMicAsync(vm);
+        if (!asks)
+        {
+            _yard.Now("docs", SessionState.Working);
+        }
+
+        if (byKey)
+        {
+            vm.GoToNextQuestionByKey();
+        }
+        else
+        {
+            await TurnAsync(vm);
+            _time.Advance(TrafficWatcher.NewsGrace);
+        }
+
+        await Until(() => Said() == (asks ? DocsAsk : "No questions are waiting."));
+        await SettleVoiceAsync();
+        await WithinAsync(vm.PendingFollowUp);
+        _time.Advance(RavenPanelViewModel.ContinueWindow + TimeSpan.FromSeconds(1)); // no rest of what they said with the name
+
+        words = "Yes, publish them.";
+        await TurnAsync(vm);
+        await SettleAsync();
+
+        _brain.Asked.Count.ShouldBe(asks ? 1 : 0);
+        _brain.Asked.ShouldAllBe(q => q.EndsWith("\n" + ToldNext(DocsAsk, DocsChat) + InYard + "Yes, publish them.", StringComparison.Ordinal));
+    }
+
     // #242: muted, what answers words said aloud is said all the same, and what answers a key is only written
     [WpfTheory]
     [InlineData(true)]
@@ -650,6 +695,213 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 3, "what does it test?");
 
         brains.Windows[Quay].Asked.ShouldHaveSingleItem().ShouldNotContain("CodeSwitchX told the user");
+    }
+
+    /// <summary>
+    /// A card that comes in the chat the user is in is read out by itself, with no "next question", and their next word is for that. Told last of what "next question" said before,
+    /// the brain would take a bare "yes" to Harbor's chat, which would publish the pages.
+    /// </summary>
+    [WpfFact]
+    public async Task Next_question_s_line_is_not_told_once_a_card_was_read_out_there()
+    {
+        var (vm, brains, asks, _) = await ToldNextInAsync(3);
+        var said = _speech.Spoken.Count;
+        _ = asks.HoldAsync(PermittingIn("crane", "p1"), CancellationToken.None);
+        await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
+        await GraceAsync(vm);
+        await Until(() => SpokenSince(said) == "Chat Quay wants to run npm test.");
+
+        await AsksInAsync(vm, 3, "yes");
+
+        AfterBriefing(brains.Windows[Quay].Asked.ShouldHaveSingleItem()).ShouldStartWith("[Chat news the user was given since their last question: Quay, chat \"Crane log\" (chat id crane) asks, ");
+        brains.Windows[Quay].Asked[0].ShouldNotContain("CodeSwitchX told the user");
+    }
+
+    /// <summary>
+    /// The brain of the chat the user is in tells what came of a task, and asks them something. That is the last they heard, and the brain knows it; told of the line after it, it
+    /// would take their "yes" for an answer to that. A report that asks nothing leaves the line: the user can still answer it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_s_line_is_not_told_once_a_report_has_asked_the_user_something(bool asks)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var quay = (FakeBrain)brains.For(Quay);
+        quay.Answer = Answers(Gives("crane", "tidy the branches"), Says(asks ? "The branches are listed. Shall I delete them?" : "The branches are tidy."));
+        await AsksInAsync(vm, 3, "have the branches tidied");
+        await EndsAskedAsync(ledger, "docs", "rewrite the pages", "the pages are rewritten | it asks whether to publish them");
+        Type(vm, "next question");
+        await SettleVoiceAsync();
+        vm.Log.Last(e => e.Kind == RavenLogKind.Note).Text.ShouldBe(DocsAsk);
+        await EndsAskedAsync(ledger, "crane", "tidy the branches", asks ? "the branches are listed | it asks whether to delete them" : "the branches are tidy");
+        await TellsAllAsync(vm);
+        LastSaid(vm).Text.ShouldStartWith("The branches are ");
+
+        await AsksInAsync(vm, 3, "yes");
+
+        quay.Asked[^1].Contains("CodeSwitchX told the user", StringComparison.Ordinal).ShouldBe(!asks);
+    }
+
+    /// <summary>News of the window the user is in is told aloud there. One that asks something is what a "yes" after it answers; one that asks nothing leaves the line.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_s_line_is_not_told_once_news_there_has_asked_the_user_something(bool asks)
+    {
+        var (vm, brains, _, ledger) = await BriefedVmAsync(news: true);
+        InTabs("lamp", "docs", "crane");
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        await GraceAsync(vm);
+        (await NextLineAsync(vm, byTool: false)).ShouldBe(DocsAsk);
+        var said = _speech.Spoken.Count;
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "crane", asks ? "the branches are listed | it asks whether to delete them" : "the branches are tidy");
+        await GraceAsync(vm);
+        await Until(() => SpokenSince(said).StartsWith("Chat Quay finished: the branches are ", StringComparison.Ordinal));
+
+        await AsksInAsync(vm, 3, "yes");
+
+        brains.Windows[Quay].Asked.ShouldHaveSingleItem().Contains("CodeSwitchX told the user", StringComparison.Ordinal).ShouldBe(!asks);
+    }
+
+    /// <summary>The user answered the chat in its VS Code tab, minutes ago: nothing they say here now is for that. Neither is it once the chat has left the Yard.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_s_line_is_not_told_once_its_chat_asks_nothing_any_more(bool gone)
+    {
+        var (vm, brains, _, ledger) = await ToldNextInAsync(3);
+        _time.Advance(TimeSpan.FromMinutes(3));
+        if (gone)
+        {
+            _yard.Gone("docs");
+        }
+        else
+        {
+            Changes("docs", SessionState.Idle, SessionState.Working);
+            await EndsWithAsync(ledger, "docs", "the pages are online");
+        }
+
+        await AsksInAsync(vm, 3, "yes, go ahead");
+
+        AfterBriefing(brains.Windows[Quay].Asked.ShouldHaveSingleItem()).ShouldBe(InQuay + "yes, go ahead");
+    }
+
+    /// <summary>Words said before the line, in the same chat, that still wait for the answer they cut off to end: they answer something else, and the line is left to those after it.</summary>
+    [WpfFact]
+    public async Task Next_question_s_line_is_not_told_with_words_said_before_it()
+    {
+        var (vm, _, _) = await DocsAskVmAsync();
+        _brain.Gate = new TaskCompletionSource();
+        _brain.IgnoresCancel = true; // an answer cut off takes a while to end
+        Type(vm, "how is the lamp timer doing?");
+        await Until(() => _brain.Sent.Count == 1);
+        Type(vm, "yes, close it");
+        await SettleAsync();
+        _time.Advance(TimeSpan.FromMilliseconds(300));
+        vm.GoToNextQuestionByKey();
+        await SettleAsync();
+        vm.Log[^1].Text.ShouldBe(DocsAsk);
+        _brain.Gate.SetResult();
+        _brain.Gate = null;
+        await WithinAsync(vm.PendingAnswers);
+
+        await AsksInAsync(vm, 0, "publish them");
+
+        _brain.Asked[1].ShouldEndWith("]\nyes, close it");
+        _brain.Asked[1].ShouldNotContain("CodeSwitchX told the user");
+        AfterBriefing(_brain.Asked[2]).ShouldBe(ToldNext(DocsAsk, DocsChat) + InYard + "publish them");
+    }
+
+    /// <summary>By its hotkey, with Raven muted, the line is only written. With the panel closed too nobody has heard or read it, and nothing the user says answers it.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_s_line_is_told_only_when_the_user_heard_it_or_had_it_before_them(bool open)
+    {
+        var (vm, _, _) = await DocsAskVmAsync();
+        vm.IsMuted = true;
+        vm.IsOpen = open;
+        vm.GoToNextQuestionByKey();
+        await SettleVoiceAsync();
+        vm.Log[^1].Text.ShouldBe(DocsAsk);
+        _speech.Spoken.ShouldBeEmpty();
+
+        await SayAloudAsync(vm, "Yes.");
+
+        _brain.Asked.ShouldHaveSingleItem().Contains("CodeSwitchX told the user", StringComparison.Ordinal).ShouldBe(open);
+    }
+
+    /// <summary>The brain asked something, and the user goes to the next question by its hotkey instead: what they say then is no part of that exchange, which a report would repeat.</summary>
+    [WpfFact]
+    public async Task Next_question_s_answer_goes_on_with_nothing_the_brain_asked_before()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        var quay = (FakeBrain)brains.For(Quay);
+        quay.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("Done.")
+            : text.EndsWith("close the crane chat", StringComparison.Ordinal) ? Says("Close the Crane log chat?")
+            : Gives("docs", "yes, publish them");
+        await AsksInAsync(vm, 3, "close the crane chat");
+        vm.GoToNextQuestionByKey();
+        await AsksInAsync(vm, 3, "yes, publish them");
+        await EndsAskedAsync(ledger, "docs", "yes, publish them", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(quay).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"yes, publish them\".");
+    }
+
+    /// <summary>Asked for aloud, and muted before it is said, as before a meeting: it is only written, as a card asked for so is only shown.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_with_no_card_open_is_only_written_once_Raven_was_muted_since(bool inTheGrace)
+    {
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Transcript("Raven, next question.", TimeSpan.FromSeconds(1))));
+        var (vm, _, _) = await DocsAskVmAsync(openMic: true);
+        await ToOpenMicAsync(vm);
+        await TurnAsync(vm);
+        vm.Log[^1].Text.ShouldBe(DocsAsk);
+        var board = new TaskCompletionSource();
+        if (inTheGrace)
+        {
+            vm.IsMuted = true;
+        }
+        else
+        {
+            _yard.Gate = board; // muted as Raven looks again who asks
+        }
+
+        _time.Advance(TrafficWatcher.NewsGrace);
+        await SettleAsync();
+        vm.IsMuted = true;
+        board.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+
+        _speech.Spoken.ShouldBeEmpty();
+    }
+
+    /// <summary>The Yard is not read in time as the line is to be said: what was written a moment ago is said, not that no question waits.</summary>
+    [WpfFact]
+    public async Task Next_question_with_no_card_open_said_later_with_the_Yard_not_read_in_time_says_what_was_written()
+    {
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Transcript("Raven, next question.", TimeSpan.FromSeconds(1))));
+        var (vm, _, _) = await DocsAskVmAsync(openMic: true);
+        await ToOpenMicAsync(vm);
+        await TurnAsync(vm);
+        _yard.Gate = new TaskCompletionSource(); // never answers
+        _time.Advance(TrafficWatcher.NewsGrace);
+        await SettleAsync();
+        _time.Advance(TimeSpan.FromSeconds(2));
+
+        await Until(() => Said() == DocsAsk);
+
+        vm.Log.Count(e => e.Kind == RavenLogKind.Note).ShouldBe(1);
     }
 
     /// <summary>The brain that was asked for the next question says the line itself, and has it in its conversation.</summary>
