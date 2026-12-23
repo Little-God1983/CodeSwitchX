@@ -1,3 +1,4 @@
+using System.Collections;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
@@ -128,56 +129,55 @@ public sealed class FollowUpsFileTests : IDisposable
     }
 
     /// <summary>
-    /// The UI thread saves with every change and waits for no file, however long another program holds it: of what is saved meanwhile only the last is written, as each has all
-    /// that is followed. What waits for the file is told once it is.
+    /// The UI thread saves with every change and waits for no disk, however slow it is. What is saved as the writer is at a write is written after that one: with nobody to take it up, it
+    /// waited for the next change, and the app closed before one. Of several only the last is, as each has all that is followed. Who waits for the file is told once that is written.
     /// </summary>
     [Fact]
-    public async Task Saving_waits_for_no_file_and_the_latest_wins()
+    public async Task Saving_waits_for_no_write_and_the_latest_is_written_after_it()
     {
-        _file.Save([Record("one")]);
-        await _file.FlushAsync();
-        Task written;
-        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            foreach (var task in new[] { "two", "three", "four" })
-            {
-                _file.Save([Record(task)]);
-            }
+        using var first = new SlowToWrite(Record("one"));
+        using var passedOver = new SlowToWrite(Record("two"));
+        _file.Save(first);
+        await first.Begun.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-            written = _file.FlushAsync();
-            written.IsCompleted.ShouldBeFalse("the file is held");
-        }
-
-        await written;
-
-        Next().ShouldHaveSingleItem().Sent.ShouldBe("four");
-        _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
-    }
-
-    /// <summary>What is saved as the writer is at the one before is written after that: with nobody to take it up, it waited for the next change, and the app closed before one.</summary>
-    [Fact]
-    public async Task What_is_saved_during_a_write_is_written_after_it()
-    {
-        _file.Save([Record("one")]);
-        await _file.FlushAsync();
-        Task written;
-        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            _file.Save([Record("two")]);
-            var limit = DateTime.UtcNow.AddSeconds(30);
-            while (!File.Exists(InFile + ".tmp")) // the writer has taken that, and tries to put it in place
-            {
-                DateTime.UtcNow.ShouldBeLessThan(limit, "nothing was ever written");
-                await Task.Delay(1, TestContext.Current.CancellationToken);
-            }
-
-            _file.Save([Record("three")]);
-            written = _file.FlushAsync();
-        }
-
-        await written;
+        _file.Save(passedOver);
+        _file.Save([Record("three")]);
+        var written = _file.FlushAsync();
+        written.IsCompleted.ShouldBeFalse("the writer is still at the first");
+        first.GoOn();
+        await written.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         Next().ShouldHaveSingleItem().Sent.ShouldBe("three");
+        passedOver.Begun.IsCompleted.ShouldBeFalse("what came after it has all of it");
+        _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
+        _log.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>What is followed, and the writer that takes it up stands still at it until it may go on, as at a slow disk. By no clock: a busy machine makes no difference.</summary>
+    private sealed class SlowToWrite(params FollowUpRecord[] records) : IReadOnlyList<FollowUpRecord>, IDisposable
+    {
+        private readonly TaskCompletionSource _begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _goesOn = new();
+
+        /// <summary>The writer is at it.</summary>
+        public Task Begun => _begun.Task;
+
+        public int Count => records.Length;
+
+        public FollowUpRecord this[int index] => records[index];
+
+        public void GoOn() => _goesOn.Set();
+
+        public IEnumerator<FollowUpRecord> GetEnumerator()
+        {
+            _begun.TrySetResult();
+            _goesOn.Wait(TimeSpan.FromSeconds(60));
+            return records.AsEnumerable().GetEnumerator();
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public void Dispose() => _goesOn.Dispose();
     }
 
     /// <summary>Nothing of it reaches whoever saves or waits; it is tried again as it changes.</summary>
