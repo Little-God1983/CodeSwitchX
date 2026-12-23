@@ -98,6 +98,17 @@ public sealed class RealSessionsTests : IDisposable
         RealSessions.Taken(cases, [running, "Something else"]).ShouldBe(taken ? [running] : []);
     }
 
+    /// <summary>
+    /// Unicode has other forms of the plain letters, which Claude Code takes for those: a name written with them is the same name, and its session gets the message
+    /// (#507). The first two are further off than the two letters that are taken in any case, so nothing but that step finds them.
+    /// </summary>
+    [Theory]
+    [InlineData("Ｔｒａｆｆｉｃ ｌｉｇｈｔｓ")] // full-width letters
+    [InlineData("Tra\uFB03c lights")] // a ligature, one character for "ffi"
+    [InlineData("Traffic\u00A0lights")] // a no-break space
+    public void A_name_in_other_forms_of_its_letters_is_the_same_name(string running) =>
+        RealSessions.Taken([Case(new ScenarioChat("Harbor", "Traffic lights", "Traffic lights"))], [running, "Something else"]).ShouldBe([running]);
+
     /// <summary>Told once, however many sessions have the name and however they write it.</summary>
     [Fact]
     public void A_name_two_sessions_have_is_told_once() =>

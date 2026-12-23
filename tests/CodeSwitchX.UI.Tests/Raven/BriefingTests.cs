@@ -202,6 +202,48 @@ public sealed class BriefingTests
             customMessage: "a window's own is as long as its five chats");
     }
 
+    /// <summary>
+    /// The limit to the character. It stands here as a number, and not by its name: a briefing goes with every question and stays in the conversation, so a change of it
+    /// is to be seen (#507). By how many windows fit alone it could be moved by hundreds and no test would notice.
+    /// </summary>
+    [Theory]
+    [InlineData(10_000, true)]
+    [InlineData(10_001, false)]
+    public void Every_window_is_told_whole_up_to_the_limit_and_with_a_character_more_the_last_is_only_named(int length, bool whole)
+    {
+        List<Briefing.Window> windows = [.. Enumerable.Range(1, 12).Select(n => new Briefing.Window(n, $"Window{n}", new Guid(n, 0, 0, new byte[8]), 0))];
+        foreach (var window in windows)
+        {
+            for (var i = 1; i <= 5; i++)
+            {
+                Chat(window, $"{window.Number:00}00000{i}", $"Task {i}", SessionState.Working, since: 1, sendTo: "n");
+            }
+        }
+
+        // Send names are told whole up to two hundred characters: by them it is made as long as it is to be.
+        var missing = length - ForYard([.. windows]).Length;
+        missing.ShouldBeInRange(1, 199 * _chats.Count);
+        for (var at = 0; missing > 0; at++)
+        {
+            var more = Math.Min(missing, 199);
+            _chats[at] = _chats[at] with { SendName = new string('n', 1 + more) };
+            missing -= more;
+        }
+
+        var said = ForYard([.. windows]);
+
+        if (whole)
+        {
+            said.Length.ShouldBe(length);
+            said.ShouldEndWith("\"Task 5\" (id 12000005, send_to \"n\") is working, for 1m.]\n");
+            said.ShouldNotContain("\nAlso: ");
+        }
+        else
+        {
+            said.ShouldEndWith("\"Task 5\" (id 11000005, send_to \"n\") is working, for 1m.\nAlso: chat 12 Window12 (5 working).]\n");
+        }
+    }
+
     [Theory]
     [InlineData(5, "")]
     [InlineData(6, " And 1 more chat (1 done).")]
@@ -748,11 +790,11 @@ public sealed class BriefingTests
 
     /// <summary>
     /// A name is told whole or not at all, and one name is not to take up the briefing of every window: one longer than any title of Claude Code's is left
-    /// out, the chat is told by its id, and list_chats has its name.
+    /// out, the chat is told by its id, and list_chats has its name. How long that is stands here as a number, so a change of it is seen (#507).
     /// </summary>
     [Theory]
-    [InlineData(Briefing.MostSendName, true)]
-    [InlineData(Briefing.MostSendName + 1, false)]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
     [InlineData(9000, false)]
     public void A_send_name_longer_than_a_title_ever_is_is_left_out(int length, bool told)
     {
