@@ -88,6 +88,12 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     public ScenarioChat Stopped(string? asked = null, double ago = AWhile) =>
         this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Stopped, null, null, asked) };
 
+    /// <summary>
+    /// It has been left alone for more than half an hour, which the Yard calls stale: list_chats says "quiet for a long time" of it, and not "idle". The briefing
+    /// makes no difference between the two.
+    /// </summary>
+    public ScenarioChat LeftAlone() => this with { State = SessionState.Stale };
+
     public ScenarioChat Working(double minutes = 6) => this with { State = SessionState.Working, Since = minutes };
 
     public ScenarioChat Asks(string question, params IReadOnlyList<string> options) => this with

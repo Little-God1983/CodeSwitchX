@@ -89,7 +89,6 @@ internal static partial class MeasureCases
 
         // Its briefing names the chat all the same, for the next issue (#507).
         new("a13-overview-old-issues-chat", "A chat that is kept for issues and has been at rest for days is no news.",
-            InChat0(DocsDone, new ScenarioChat("Quay", "Crane search box", "Crane search box") { ForIssues = true }
-                .Finished("the cranes are to have a search box", ago: 3 * 24 * 60)),
+            InChat0(DocsDone, QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 3 * 24 * 60).LeftAlone()),
             User("What's going on?", NoCalls, Says("\\bdocs\\b|\\bpages\\b"), NeverSays(OldIssuesChatAsNews))));
 }

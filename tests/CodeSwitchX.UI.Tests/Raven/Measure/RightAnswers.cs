@@ -290,6 +290,15 @@ internal static class RightAnswers
         [
             Says("One of the issues chats reads issue 12.", Tell("Icons blurred on a big screen", "Run gh issue view 12 here and tell me what it is about.")),
         ],
+        ["f13-issue-in-another-window"] =
+        [
+            Says("Harbor's issues chat reads issue 12.",
+                Call("list_chats", new { workspace = "Harbor" }), Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
+        ["f14-issue-of-the-window-named"] =
+        [
+            Says("Harbor's issues chat reads issue 12.", Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
+        ],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],

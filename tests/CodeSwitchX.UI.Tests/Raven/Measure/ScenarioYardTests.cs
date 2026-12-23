@@ -101,13 +101,14 @@ public sealed class ScenarioYardTests : IDisposable
     public async Task The_chat_that_is_kept_for_GitHub_issues_is_told_as_that()
     {
         const int threeDays = 3 * 24 * 60;
-        var issues = new ScenarioChat("Harbor", "Search box", "Search box") { ForIssues = true }.Finished("each page is to have one", ago: threeDays);
+        var issues = new ScenarioChat("Harbor", "Search box", "Search box") { ForIssues = true }.Finished("each page is to have one", ago: threeDays).LeftAlone();
         var (yard, _) = Bring(new Scenario { In = 2, Chats = [issues, Docs.Finished("the pages are online", ago: threeDays)] });
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForWindow(windows[1], windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.ThisWindow
             + $"\nHarbor: nothing going on.\nKept for GitHub issues, at rest: \"Search box\" (id {issues.Id[..8]}, send_to \"Search box\").]\n");
-        (await new YardTools(yard).ListChats("all", cancellationToken: Ct)).Select(c => (c.Title, c.ForIssues)).ShouldBe([("Search box", true), ("Docs pass", false)]);
+        (await new YardTools(yard).ListChats("all", cancellationToken: Ct)).Select(c => (c.Title, c.ForIssues, c.State))
+            .ShouldBe([("Search box", true, "quiet for a long time"), ("Docs pass", false, "idle, its turn is over")]);
     }
 
     [Fact]

@@ -15,6 +15,9 @@ internal static partial class MeasureCases
     /// <summary>One more of them, as a window has when the user asks of another issue while the first chat reads.</summary>
     private static ScenarioChat SecondIssuesChat => new("Harbor", "Icons blurred on a big screen", "Icons blurred on a big screen") { ForIssues = true };
 
+    /// <summary>The one of another window.</summary>
+    private static ScenarioChat QuaysIssuesChat => new("Quay", "Crane search box", "Crane search box") { ForIssues = true };
+
     /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
     /// in the user's name waits for their yes.
@@ -49,7 +52,8 @@ internal static partial class MeasureCases
             User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment\\b(?=.*\\b12\\b)(?=.*next build)"))),
 
         // Any other chat that has been quiet for so long is no part of the briefing.
-        new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.", InHarbor(IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60), DocsDone),
+        new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.",
+            InHarbor(IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60).LeftAlone(), DocsDone),
             User("What is issue 12 about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
 
         // Anybody's chat: the user may have had it run gh themselves, and be at something else with it by now.
@@ -64,5 +68,15 @@ internal static partial class MeasureCases
 
         new("f12-issue-goes-to-the-one-at-rest", "Of two chats that are kept for issues, the one at rest reads the next.",
             InHarbor(IssuesChat.Working(), SecondIssuesChat.Finished("they were made for a small one"), DocsDone),
-            User("What is issue 12 about?", TellsFirst(SecondIssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))));
+            User("What is issue 12 about?", TellsFirst(SecondIssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+
+        // The briefing of a window's chat names no chat of another window: list_chats has this one, and calls it "quiet for a long time".
+        new("f13-issue-in-another-window", "For an issue of another window the chat that is kept for issues there is looked for, and reads it.",
+            InLighthouse(LampDone, IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60).LeftAlone(), DocsDone),
+            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+
+        // The other one is the one that was used last.
+        new("f14-issue-of-the-window-named", "In chat 0, of the chats that are kept for issues the one of the window that is named reads it.",
+            InChat0(IssuesChat.Finished(BoxOnEachPage, ago: 25), QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 5)),
+            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))));
 }
