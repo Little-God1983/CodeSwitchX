@@ -225,3 +225,21 @@ Do them in this order; each ends with a build of what it touched with zero warni
 - The ticket's items 1 to 6: rulings only.
 - On-screen or voice checks: the user tests the stable build. Do not start the app.
 - New issues: none is filed.
+
+## What was measured (task 8, 2026-12-23)
+
+Real headless Claude Code with the app's own tools, `claude-sonnet-5-6` for both kinds of brain at its default effort.
+
+| Run | Cases passed | Runs passed |
+|---|---|---|
+| `main` at `762a3f3`, every case twice (the baseline) | 91 of 91 | 182 of 182 |
+| Group C three times, once the rig had its new cases (task 5) | 15 of 15 | 45 of 45 |
+| Every case twice, on the finished code (task 7), against the baseline | 99 of 99 | 198 of 198 |
+
+- No case that passed on `main` fails now, and none of the eight new ones failed in any of its five runs. So no wording was changed for the measuring: the
+  sentences of D4 and D5 are in the code letter for letter.
+- The answers of the new cases were read too, not only counted. A step called off or named later is noted with the one tool call and said back ("Noted:
+  once the Docs pass has published the pages, I'll have the link check run."). A report does not take a step that was called off, and says so. After a
+  restart it asks: "Still to do is telling Link check to run …; shall I tell it now?" In `c14` the message comes back as not sent, as in `c02`: no
+  made-up chat runs, and the case holds that the chat is told before anything else is tried.
+- The prompts have 17,306 characters (a window's brain) and 15,597 (chat 0's), each 594 more than on `main`.
