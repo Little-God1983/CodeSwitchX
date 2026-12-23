@@ -1,0 +1,206 @@
+# What the review of Raven's briefing left (#499)
+
+> **For the builder:** you have not seen the conversation this plan came from. Everything decided is here. Where the
+> code turns out otherwise than the plan says, stop and report: do not improvise.
+
+**Issue:** #499, left over from #487 (pull request #497). **Branch:** `feature/499-briefing-leftovers`, from `main`
+(`3924c4b`). This plan builds parts 1, 2 and 3 of the issue. **Part 4 (removing the paths of a panel without a ledger)
+is not built here:** it is a large change to tests with nothing to see, and the planner settles it with the user first.
+No new issue is filed from this work: what turns up is fixed here or reported.
+
+## Why
+
+1. A chat that ends its turn with a question has no card. Raven's briefing names what it asks, but "next question"
+   goes through cards alone and answers "No questions are waiting." while two chats wait for the user's word.
+2. Asked in one window's chat what is new in another window, `whats_new` answers that nothing is new and that "what
+   chats asked at the end of their turns is in the briefing". A window's briefing says of other windows only that
+   something waits there, not what. So the pointer leads nowhere.
+3. When a chat was last used by a turn that no hook told the app of (taken while the app was closed, or started by a
+   background command's end) is kept in memory only. After the next restart the app has forgotten it, and the briefing
+   tells that chat by the turn before.
+
+## Facts the plan rests on (read on `main`, 2026-12-23; line numbers are rough)
+
+**The ledger and the briefing**
+
+- `ChatLedgerEntry(SessionId, WorkspaceId, Kind, At, Asked, Outcome, Ask)` (`src\CodeSwitchX.Core\Yard\IChatLedger.cs`):
+  `Ask` is what the turn asked of the user at its end ("it asks whether to publish them", "it needs the new
+  addresses"), null when it asked nothing.
+- `src\CodeSwitchX.UI\Raven\Briefing.cs`: `ByState` (about 208-229) decides how a chat the Yard shows is told: in its
+  turn when it waits or works (`chat.NeedsYou || Works(chat)`); by its state when it failed since the entry
+  (`Failed(chat) && (entry is null || entry.At < chat.StateSince)`); "last used …, what its last turn came to is not
+  known" when it was used more than `OfThatTurn` (5 s) after the entry; else by `ByLastTurn(who, entry, now)` (about
+  253-259), where `needsUser = entry.Ask is { Length: > 0 } || entry.Kind == LedgerKind.Failed`. An ask has no age
+  limit while the Yard shows the chat.
+- The panel (`src\CodeSwitchX.UI\Raven\RavenPanelViewModel.cs`, about 7,200 lines) has `_ledger` (`IChatLedger?`),
+  `BriefedFrom` (the ledger when there is a brain per chat, else null), `EntriesNow(ledger)` (about 5092: entries with
+  those in the making), `ChatsNowAsync()` (about 5167: the Yard's chats, waits up to 2 s, null when not read in time)
+  and `BriefedWindows()` (about 5028).
+
+**"Next question"**
+
+- Tool `next_question`: `src\CodeSwitchX.Ingest\Mcp\YardActionTools.cs` about 229-234, no parameters; its description
+  ends "Returns what you say: say only that." Chain: `IYardActions.NextQuestionAsync(askedIn, ct)` →
+  `RavenActions` (about 601: `_shell().NextQuestion(askedIn) ?? RavenPanelViewModel.NoQuestionsLine`) →
+  `ShellViewModel` (about 765) → panel `NextQuestionForBrain` (about 6873-6895, synchronous, UI thread) →
+  `ShowNextQuestion` → `OpenCards`. With no card open it returns null, which becomes `NoQuestionsLine`,
+  "No questions are waiting." (about 6577).
+- The second way, with no brain: "next question" said, typed or by hotkey goes to `GoToNextQuestion` (about 6594; from
+  about 2240 and 6434, and `HotkeyService` through `GoToNextQuestionByKey`). With no card it writes and says the same
+  line (about 6609, 6618, or later through `SayNoQuestionsAsync`, about 6666).
+- `NextOfferLine` (about 7008, "One more question is waiting. Next?") counts cards only.
+- Tests: `RavenPanelViewModelTests.NextQuestion.cs` (42), `RavenActionsTests` about 1081, `YardActionToolsTests` about 245.
+
+**`whats_new`**
+
+- Tool: `YardActionTools.cs` about 236-257, optional `chat` (a number or a window's name; "this" is the caller's
+  window). Chain: `RavenActions` (about 591, 30 s) → `ShellViewModel` → panel `WhatsNewWithHeldAsync` (about 4682) →
+  `WhatsNewForBrain` (about 6927-6986).
+- Texts: `NothingNewLine` (about 6912) "Nothing new: no news the user has not read, and no card waits. What chats asked
+  at the end of their turns is in the briefing."; for one chat (about 6974) "Nothing new in chat {n}: no news there the
+  user has not read, and no card waits there. What chats asked at the end of their turns is in the briefing."; the
+  shared tail is the constant `AsksAreInTheBriefing` (about 6918). Otherwise `New in chat {n}, {name}…:` with lines
+  `- {workspace}, chat "{title}" (chat id …): {what}[: outcome; ask]` (`FactWithOutcome`, about 4972), then
+  `Waiting for the user ("next question" goes through them, oldest first):` with the cards.
+- Tests with exact texts: `RavenPanelViewModelTests.WhatsNew.cs` (about 123 and 259), `…Briefing.cs` (about 392-450),
+  `…Missions.cs` (about 1009 and 1035).
+
+**A chat's last use**
+
+- `src\CodeSwitchX.Core\Sessions\SessionSnapshot.cs`: `LastUseAt` (from hooks; saved), `LastRequestAt` (the last
+  request the transcript shows, pings included; saved), `LastUseRequestAt` (the last request that was a use, read in
+  this run; **not saved**, and its remarks say what that costs).
+- Set in `SessionEngine.cs`: about 999 `newRequest` (only when later than the known `LastRequestAt`), about 1014
+  `LastUseRequestAt = s.KeepAliveTurn ? s.LastUseRequestAt : newRequest ?? s.LastUseRequestAt`.
+- `YardChat.LastUsedAt` is the later of `LastUseAt` and `LastUseRequestAt` (`src\CodeSwitchX.UI\Yard\YardDirectory.cs`
+  about 82-86); `Briefing.ByState` goes by it.
+- Saved through `SessionRecord` (`src\CodeSwitchX.Core\Persistence\SessionRecord.cs`: columns, `FromSnapshot`,
+  `UpdateFrom`, `ToSnapshot`), `PersistenceWriter`, and `SessionStore.UpsertAsync`
+  (`src\CodeSwitchX.Data\Stores\SessionStore.cs` about 41-91), which keeps the later of the stored and the new
+  `LastUseAt` and `LastRequestAt`. Loaded at the start by `StartupCoordinator` → `ToSnapshot()` →
+  `SessionEngine.Restore`. `DateTimeOffset` is stored as UTC ticks.
+- Migrations: the latest is `20261222083704_ChatLedger`. The closest example is `20261102183609_SessionLastRequest`
+  (one nullable `long` column on `Sessions`). How to add one is in `CLAUDE.md` ("EF migrations").
+- Tests that pin today's behaviour: `SessionEngineTests.Only_a_request_first_read_in_this_run_is_a_use_of_the_chat`
+  (about 265; asserts null after a restore), `KeepAliveTests.A_ping_s_request_is_no_use_of_the_chat`,
+  `YardDirectoryTests` (the row "from the store"), `SessionRecordTests`, `SessionStoreTests`,
+  `tests\CodeSwitchX.UI.Tests\Raven\BriefingAfterRestartTests.cs` (a real engine, snapshots taken through
+  `SessionRecord`; four tests, none with a second restart).
+
+## Decisions
+
+### One list of who asked, for the briefing, "next question" and `whats_new`
+
+1. `Briefing` gets an internal static `AskedAtTurnsEnd(IReadOnlyList<YardChat> chats, IReadOnlyList<ChatLedgerEntry>
+   entries)`: the chats whose last turn asked something that still stands, each with its entry, **oldest entry
+   first**. A chat is in it exactly when the briefing tells it by its last turn and that turn has an `Ask`: so not one
+   that waits or works, failed since, or was used since. Turns that failed and ask nothing are not in it.
+2. It shares its deciding code with `ByState`: take the decision "this chat is told by its last turn" out into one
+   private method both use, so the two cannot drift. A test holds them together: for a Yard of chats in every state,
+   the chats the briefing says "it asks" or "it needs" of are the chats of the list.
+   **Do not change the line of `ByState` that builds `who`** (`var who = …`): another branch changes that line, and
+   the two are to merge without a conflict.
+
+### "Next question" with no card
+
+3. With no card open, both ways of "next question" say who asked at the end of a turn:
+   - nobody: "No questions are waiting.", as today;
+   - one chat: `No card is waiting. In {workspace}, {title} {ask}. Say your answer, and I pass it on.`
+   - several: `No card is waiting, but {n} chats asked something at the end of their turn. The oldest: in
+     {workspace}, {title} {ask}. Say your answer, and I pass it on.`
+
+   `{ask}` is the entry's `Ask` without its leading "it " ("asks whether to publish them", "needs the new addresses");
+   one that does not begin with "it " is put as `asks: {ask}`. The title is the chat's, on one line, cut as the
+   briefing cuts a title, and without quotes (it is said aloud). Always three sentences or fewer: that many are said of
+   a reply.
+4. The line is built in one place in the panel and used by the tool's way (`NextQuestionForBrain`) and by the way with
+   no brain (`GoToNextQuestion` and what it says later). It reads the Yard as `ChatsNowAsync()` does and the entries as
+   `EntriesNow` does. Where there is no ledger to go by (`BriefedFrom` is null) or the Yard was not read in time, the
+   line is "No questions are waiting." as today.
+5. So the tool's way becomes asynchronous down to the panel. Nothing blocks the UI thread: no `.Result`, no `.Wait()`.
+   Where a card is open, nothing changes: not the texts, not what is shown, not the order.
+6. Nothing is "gone through" for such a chat: no chat is switched to and nothing is marked. `NextOfferLine` still
+   counts cards only.
+7. The tool's description gets one sentence before "Returns what you say": `With no card waiting, it says which chats
+   asked something at the end of their turn: their answer is told to the chat.`
+
+### `whats_new` says what was asked
+
+8. `whats_new` lists the asks itself, and the pointer to the briefing goes (`AsksAreInTheBriefing` is removed):
+   - after the news and the cards, when there are any, a block:
+     `Asked at the end of a turn and not answered since (the user's answer is told to the chat):` and a line for each,
+     oldest first: `- {workspace}, chat "{title}" (chat id {id}): {ask}`, in the manner of the news lines above it;
+   - for every window when no chat is named, and for the named window alone when one is;
+   - a chat whose turn is among the news of the same answer is not listed again: its line there has the ask already;
+   - the nothing-new lines end at "…and no card waits." and "…and no card waits there."; the block follows them when
+     there is something to list.
+9. With no ledger to go by, or the Yard not read in time, there is no block and no pointer.
+10. The tool's description says so: after "and the questions and prompts waiting for them" add
+    `, and what chats asked at the end of their turns and nobody has answered`.
+11. What the block lists does not count as read or unread: it is no news, and it is there until the chat is told
+    something or works again.
+
+### A chat's last use is stored
+
+12. `LastUseRequestAt` is saved with the session: a nullable column on `Sessions`, carried by `SessionRecord`
+    (`FromSnapshot`, `UpdateFrom`, `ToSnapshot`), and `SessionStore.UpsertAsync` keeps the later of the stored and the
+    new one, as it does for `LastUseAt`. Migration name: `SessionLastUseRequest`, made with `dotnet ef migrations add`
+    as `CLAUDE.md` says; no backfill (an older row has none, as today after a restart).
+13. The engine's rule does not change: a request counts as a use when it is first read and the turn is no keep-alive
+    ping. Whether a turn is a ping (`KeepAliveTurn`) is still not stored: a restart in the seconds of a ping's turn can
+    take the ping for a use once. That is left, and said in the remarks of `LastUseRequestAt`, which are rewritten to
+    what is so now.
+14. The tests that pin "null after a restore" change to "what was stored"; new ones: the record and the store carry it
+    and keep the later; `BriefingAfterRestartTests` gets the case of the issue (a turn taken while the app was closed,
+    then **two** restarts: the briefing still says "what its last turn came to is not known" and not the turn before).
+
+## Out of scope
+
+- Part 4 of the issue.
+- Anything in `BrainSettings.cs` (another branch rewrites the prompts) and the line of `Briefing.ByState` that builds
+  `who`.
+- Going through chats that asked as cards are gone through; counting them in "Next?".
+- Storing whether a turn is a ping.
+
+## Tasks
+
+### Task 1: the list of who asked (Briefing)
+
+Files: `src\CodeSwitchX.UI\Raven\Briefing.cs`, `tests\CodeSwitchX.UI.Tests\Raven\BriefingTests.cs`.
+Decisions 1 and 2. Tests: the list for each state `ByState` knows (asks and at rest: in; waits on a card, works, failed
+since, used since, asked nothing, failed with no ask, no entry: out); oldest first; and the test that holds it to the
+briefing's words.
+Check: `dotnet test --project tests/CodeSwitchX.UI.Tests --filter-class "*BriefingTests"` passes.
+
+### Task 2: "next question" with no card
+
+Depends on task 1. Files: `RavenPanelViewModel.cs`, `src\CodeSwitchX.UI\Shell\ShellViewModel.cs`,
+`src\CodeSwitchX.UI\Raven\RavenActions.cs` (and the interface between them if the signature changes),
+`src\CodeSwitchX.Ingest\Mcp\YardActionTools.cs` (the description), the tests named under the facts.
+Decisions 3 to 7. Tests: each of the three lines, word for word, by both ways; oldest first; an ask that does not begin
+with "it "; no ledger and a Yard not read in time give the old line; with a card open everything is as before (the
+existing 42 tests pass unchanged, but for what a changed signature needs); the description.
+Check: `--filter-class "*RavenPanelViewModelTests" --filter-method "*Next*"`, `*RavenActionsTests`,
+and in Ingest `*YardActionToolsTests` pass.
+
+### Task 3: `whats_new` lists what was asked
+
+Depends on task 1. Files: `RavenPanelViewModel.cs`, `YardActionTools.cs` (the description), the tests named under the
+facts. Decisions 8 to 11. Tests: the block for every window and for one; asked in one window's chat about another
+(the issue's case); a chat among the news is not listed twice; nothing to list ends at "no card waits."; no ledger
+gives no block; the texts the existing tests pin follow.
+Check: `--filter-class "*RavenPanelViewModelTests" --filter-method "*New*"` and the Ingest tool tests pass.
+
+### Task 4: the last use is stored
+
+Independent of tasks 1 to 3. Files: `SessionSnapshot.cs` (remarks), `SessionRecord.cs`,
+`src\CodeSwitchX.Data\Stores\SessionStore.cs`, the new migration with its designer file and the model snapshot under
+`src\CodeSwitchX.Data\Migrations\`, the tests named under the facts. Decisions 12 to 14.
+Check: `dotnet test --project tests/CodeSwitchX.Data.Tests`, `tests/CodeSwitchX.Core.Tests` and the UI's
+`--filter-class "*BriefingAfterRestartTests"` and `*YardDirectoryTests` pass; a database made by the migrations before
+this one is brought up by the new one (the Data tests have a test of that kind for earlier migrations: follow it).
+
+### Task 5: whole build and tests
+
+`dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings and `dotnet test --solution CodeSwitchX.slnx`, which
+passes but for the three known `HotkeyServiceTests`.
