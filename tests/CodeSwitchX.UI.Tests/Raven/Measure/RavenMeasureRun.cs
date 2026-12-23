@@ -80,10 +80,10 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
             catch (InvalidOperationException ex)
             {
                 met = ex.Message;
-                throw;
             }
 
-            return brains(setup);
+            // Once one was met the run is lost, though the session goes again: no more of the user's plan is spent on it.
+            return met is null ? brains(setup) : throw new InvalidOperationException(met);
         }, time, temporary, claude.ProjectsDirectory);
         var runs = await rig.PlayAsync(cases, options.Runs, options.Parallel, run => say(MeasureReport.Played(run, options.Runs)), ct);
 

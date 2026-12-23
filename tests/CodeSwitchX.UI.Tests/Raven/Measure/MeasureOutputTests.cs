@@ -252,6 +252,23 @@ public sealed class MeasureOutputTests : IDisposable
             """.ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// An error tells nothing of the prompts. Counted as not passed, a run that a session of the user's had ended made the next one look as if the change had mended
+    /// all it had not come to.
+    /// </summary>
+    [Fact]
+    public void A_case_one_of_the_runs_could_not_judge_is_not_compared()
+    {
+        var earlier = ResultOf("baseline", Ran(Told, 1, true), Ran(Asked, 1, true, "It broke off."), Ran(Stopped, 1, true, "It broke off."));
+        var now = ResultOf("after", Ran(Told, 1, true), Ran(Asked, 1, true), Ran(Stopped, 1, true));
+
+        MeasureReport.Against(earlier, now).ShouldEndWith("""
+            All                                   1     100%   100%
+            Could not be judged in one of them, and not compared: a02-asked, b01-stopped
+            """.ReplaceLineEndings("\n"));
+        MeasureReport.Against(now, earlier).ShouldEndWith("not compared: a02-asked, b01-stopped");
+    }
+
     [Fact]
     public void Compared_with_a_run_that_did_the_same_only_the_shares_are_told()
     {
@@ -277,18 +294,25 @@ public sealed class MeasureOutputTests : IDisposable
             .ShouldContain("stop_chat", customMessage: "nor is one that must not come first");
     }
 
-    private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said)
+    private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said) => RunAsync(options, play, said.Add);
+
+    private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, Action<string> say)
     {
         var temporary = Directory.CreateDirectory(Path.Combine(_folder, "temp")).FullName;
         return RavenMeasureRun.RunAsync(options, MeasureCases.All, _ => setup => new ScriptedBrain(setup, play), new Core.ClaudeCodePaths(_folder, Claude), temporary,
-            "0123456789", said.Add, TimeProvider.System, Ct);
+            "0123456789", say, TimeProvider.System, Ct);
     }
 
     /// <summary>Claude Code's folder, made up.</summary>
     private string Claude => Path.Combine(_folder, "claude");
 
-    private void ASessionIsCalled(string name) =>
-        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Claude, "sessions")).FullName, "4711.json"), $$"""{"pid":4711,"name":"{{name}}"}""");
+    private string Session => Path.Combine(Claude, "sessions", "4711.json");
+
+    private void ASessionIsCalled(string name)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Session)!);
+        File.WriteAllText(Session, $$"""{"pid":4711,"name":"{{name}}"}""");
+    }
 
     /// <summary>It would get what a brain tells the chat of the case.</summary>
     [Fact]
@@ -323,6 +347,30 @@ public sealed class MeasureOutputTests : IDisposable
         var kept = MeasureResult.Load(Directory.GetFiles(_folder, "*.json").ShouldHaveSingleItem());
         kept.Cases.Select(c => c.Verdict).ShouldBe([CaseVerdict.Passed, CaseVerdict.Error, CaseVerdict.Error]);
         Directory.EnumerateFileSystemEntries(Path.Combine(_folder, "temp")).ShouldBeEmpty();
+    }
+
+    /// <summary>Its shares tell nothing from then on, so nothing more is asked, though the session has another name by now.</summary>
+    [Fact]
+    public async Task A_run_that_was_lost_to_a_session_is_not_gone_on_with_when_the_session_goes()
+    {
+        var asked = 0;
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(RunAsync(Read(("CASES", "e01*,e05*,h01*"), ("PARALLEL", "1"), ("OUT", _folder)), turn =>
+        {
+            asked++;
+            turn.Say("Fine.");
+            ASessionIsCalled("Docs pass");
+            return Task.CompletedTask;
+        }, said =>
+        {
+            if (said.StartsWith("  error   e05", StringComparison.Ordinal))
+            {
+                File.Delete(Session);
+            }
+        }));
+
+        asked.ShouldBe(1);
+        failure.Message.ShouldStartWith("The run is not whole, so its shares tell nothing: 2 of 3 runs of a case came to nothing. ");
     }
 
     /// <summary>

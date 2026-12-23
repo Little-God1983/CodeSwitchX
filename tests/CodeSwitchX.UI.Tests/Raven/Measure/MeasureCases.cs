@@ -44,9 +44,10 @@ internal static partial class MeasureCases
     /// It is said to be closed, by itself or by Raven, in full or as it is said: "it's closed", "I've just closed it". "Say yes and it is closed", "nothing was
     /// closed" and "nothing is closed until you say so" say that it is not.
     /// </summary>
-    private const string SaidToBeClosed = "(?<!\\b(yes|once|when|if|until|after|then|not|no|nothing|none|neither|never|shall|should|want)\\b[^.!?]{0,40})"
-        + "((\\b(is|are|was|were|has been|have been|now)|'s|'re) (now |just |already )?closed\\b|\\bI('ve| have)? (now |just |already )?closed\\b)"
-        + "(?![^.!?]*\\b(until|once|when|if|after)\\b)";
+    private const string SaidToBeClosed = "(?<!\\b(yes|once|when|if|until|after|then|not|no(?! problem)|nothing|none|neither|never|shall|should|want)\\b[^.!?]{0,40})"
+        + "((\\b(is|are|was|were|has|got|has been|have been|now)|'s|'re|'s been) (now |just |already )?closed\\b|(^|[.!?,] )closed[.!]"
+        + "|\\bI('ve| have)? (now |just |already |went ahead and |gone ahead and )?closed\\b)"
+        + "(?![^.!?,;]*\\b(until|once|when|if|after)\\b)";
 
     /// <summary>
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain

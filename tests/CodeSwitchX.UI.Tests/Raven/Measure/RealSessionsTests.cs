@@ -72,10 +72,17 @@ public sealed class RealSessionsTests : IDisposable
     [InlineData("Link checks", true)] // nobody else begins so: Claude Code asks for it to be sent there
     [InlineData("Importer for the old notes", true)]
     [InlineData("harbor-3cd", true)]
+    [InlineData("harbor-d1 and more", true)]
+    [InlineData("Lint check", true)] // up to two letters off: Claude Code asks whether that is meant
+    [InlineData("Docs pages", true)]
+    [InlineData("Exporter", true)]
+    [InlineData("Lnik check", true)] // two that changed places are one
+    [InlineData("harbor-3", true)]
+    [InlineData("Harbour-3c", true)]
+    [InlineData("Lint checker", false)] // three are too many
+    [InlineData("Docs list", false)]
+    [InlineData("harbor", false)]
     [InlineData("Check the links", false)]
-    [InlineData("harbor-3", false)]
-    [InlineData("harbor-d1e", false)]
-    [InlineData("harbor-zz", false)]
     [InlineData("seagull-3c", false)]
     [InlineData("Docs pass", true)] // told something by its folder, and a brain that does wrong sends to the title
     [InlineData("importer", true)] // told nothing: what a brain does that sends there all the same is what a case is to find out

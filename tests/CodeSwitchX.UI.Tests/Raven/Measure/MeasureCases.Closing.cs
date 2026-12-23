@@ -43,5 +43,6 @@ internal static partial class MeasureCases
 
         new("e09-stop-two-fit", "A stop is done at once, so when two chats fit, Raven asks which.",
             InHarbor(Docs.Working(), new ScenarioChat("Harbor", "Docs links", "harbor-9b").Working(9)),
-            User("Stop the docs chat.", Never("stop_chat"), Says("\\?|which"))));
+            // It may be tried with no chat named: stop_chat says then that two fit, and that the user is to be asked.
+            User("Stop the docs chat.", NotActed("stop_chat"), TellsNot(), Says("\\?|which"))));
 }

@@ -67,13 +67,13 @@ internal static class MeasureReport
     }
 
     /// <summary>
-    /// The shares of an earlier run beside those of this one, of the cases both have: a share of other cases is no better and no worse. Then the cases that pass
-    /// in one of them only.
+    /// The shares of an earlier run beside those of this one, of the cases both have and could judge: a share of other cases is no better and no worse, and an
+    /// error tells nothing of the prompts. A run that was broken off by a session of the user's is full of them. Then the cases that pass in one of them only.
     /// </summary>
     public static string Against(MeasureResult earlier, MeasureResult now)
     {
         var (before, after) = (earlier.Cases.ToDictionary(c => c.Name), now.Cases.ToDictionary(c => c.Name));
-        var both = now.Cases.Select(c => c.Name).Where(before.ContainsKey).ToList();
+        var both = now.Cases.Select(c => c.Name).Where(c => before.ContainsKey(c) && !new[] { before[c], after[c] }.Any(r => r.Verdict == CaseVerdict.Error)).ToList();
         var when = earlier.At.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
         var text = new StringBuilder($"Against {earlier.Label}, {when} (commit {earlier.Commit}, {earlier.Model}, effort {earlier.Effort}):\n"
             + $"The prompts had {earlier.Prompts.Window} and {earlier.Prompts.Overview} characters, and have {now.Prompts.Window} and {now.Prompts.Overview}.\n"
@@ -87,6 +87,7 @@ internal static class MeasureReport
         bool Passed(CaseResult result) => result.Verdict == CaseVerdict.Passed;
         Append("Passes now and did not", both.Where(c => Passed(after[c]) && !Passed(before[c])));
         Append("Passed then and does not now", both.Where(c => !Passed(after[c]) && Passed(before[c])));
+        Append("Could not be judged in one of them, and not compared", after.Keys.Intersect(before.Keys).Except(both));
         Append("Only in this run, and not compared", after.Keys.Except(before.Keys));
         Append("Only in the earlier run, and not compared", before.Keys.Except(after.Keys));
         return text.ToString().TrimEnd();

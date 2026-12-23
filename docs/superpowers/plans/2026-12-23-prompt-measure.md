@@ -515,7 +515,7 @@ Depends on task 10 and on main being merged in (it is: the merge commit is in th
 Check: `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings; `dotnet test --solution CodeSwitchX.slnx`
 passes but for the known three.
 
-### The last measuring, on the final texts and cases
+### The measuring after tasks 10 and 11
 
 After tasks 10 and 11, with main merged in, both states were played on the same 83 cases, three runs each: the prompts
 and briefing of main, and those of this branch.
@@ -609,4 +609,33 @@ Verdict: not yet, for one point (1); nothing wrong in how the app behaves.
 - **Outside this pull request, noted on #503:** since #489 the panel cuts any " […]" off the end of a name a message
   goes to, so a chat titled "Fix the parser [2]" is told its task and not followed. Claude Code's refs are 6 to 12 hex
   digits.
+
+**Measured again after both rounds** (three runs of each case, `claude-sonnet-5-6`): this branch at `74a6943` 88 of 88
+cases and 264 of 264 runs, with 16,712 / 15,003 characters; main's prompts, before `e09` was added, 87 of 87 and 260 of
+261. Over the 87 cases both were played on, 1.31 tool calls a turn against 1.36.
+
+## Review round 3 of the pull request, the last: what it found, and what became of it
+
+Verdict: not yet, for one point (1); nothing wrong in the app, the two prompts or the briefing. All of its fixes are in
+the test project; no sentence of a prompt changed, so nothing was measured anew. The recorded runs judged again by the
+changed checks come out as before.
+
+- **Fixed (1, Medium): the guard did not take names one or two letters off**, though this plan and the pull request
+  said it did. A real "Lint check" beside a brain that sends to "Link check" is answered "Did you mean: Lint check?" by
+  Claude Code. The guard stops for such names now.
+- **Fixed (2, Medium): `-Compare` with a run that was not whole reported a false improvement** ("20 % → 100 %"): cases
+  that could not be judged in the earlier run counted as not passed. They are left out of the comparison and named.
+- **Fixed (3, Low): `b13` and `e09` still judged wrongly.** `b13` passed a brain that sends on a guess and looks only
+  after the refusal; `e09` passed one that tells both chats to stop, and failed one that calls `stop_chat`, is told that
+  two fit, and asks.
+- **Fixed (4, Low): a run that a session came into was not ended**: once that session was gone again, more cases were
+  played, and then the run was called worthless all the same. It ends there now. Cases already under way play out.
+- **Fixed (5, 6, Low):** the record's "last measuring" was no longer the last; one long line; more everyday wordings a
+  check misjudged in either direction.
+- **Looked at, no finding:** both reworded sentences are true of Claude Code and of the app. "When two chats fit, ask
+  which." stands beside "at once, without asking first" without saying which wins; measured, a brain asked in three of
+  three where two fit and stopped at once where one did.
+- **Left for the ticket:** what a check cannot tell by words alone will come up again ("the push is done"); a session
+  with no name is reached by its folder's name, which the guard does not know; the briefing's limit and the send name's
+  are held coarsely by their tests; a killed run leaves an empty folder in the temp folder.
 

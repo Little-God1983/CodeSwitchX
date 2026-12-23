@@ -51,17 +51,44 @@ internal static class RealSessions
     /// The running sessions that a brain of these cases could reach: one called as a chat of a case is told something by, or as a chat is that a brain starts in
     /// one of their windows (<see cref="ScenarioYard.Start"/>): the window's name, a dash and two hex digits. Or as a chat is titled that is told something by
     /// another name or by none: a brain that does wrong sends there (seen: "Link check", while it was told by its folder), and a case has to be able to find that
-    /// out. Names are compared as Claude Code does (<see cref="Alike"/>), and one that only begins so is taken too: with nobody called "Render", Claude Code
-    /// answers that it is to be sent again to "Render the intro [3fa9c1]", and the prompts have a brain do that.
+    /// out. Names are compared as Claude Code does (<see cref="Alike"/>), and two more kinds are taken, which it offers when nobody has the name: with one that
+    /// only begins so it says to send again to "Render the intro [3fa9c1]", and of one up to <see cref="Near"/> letters off it asks "Did you mean: Lint check?".
+    /// The prompts forbid a brain to take either; one that does all the same is not to find a real chat.
     /// </summary>
     /// <param name="running">The names of the sessions that run (<see cref="Names"/>).</param>
     public static IReadOnlyList<string> Taken(IReadOnlyList<MeasureCase> cases, IReadOnlyList<string> running)
     {
         var told = cases.SelectMany(c => c.Yard.Chats).SelectMany(c => new[] { c.SendName, c.Title }).OfType<string>().Select(Alike).Distinct().ToList();
-        var windows = cases.SelectMany(c => c.Yard.Windows).Select(Alike).Distinct().Select(Regex.Escape);
-        var started = new Regex($"^({string.Join('|', windows)})-[0-9a-f]{{2}}$", RegexOptions.CultureInvariant);
-        return [.. running.Where(name => Alike(name) is var its && (told.Exists(t => its.StartsWith(t, StringComparison.Ordinal)) || started.IsMatch(its)))
+        // Any two hex digits are no further off "d1" than two letters.
+        told.AddRange(cases.SelectMany(c => c.Yard.Windows).Select(w => $"{Alike(w)}-d1").Distinct());
+        return [.. running.Where(name => Alike(name) is var its && told.Exists(t => its.StartsWith(t, StringComparison.Ordinal) || Apart(its, t) <= Near))
             .Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>How many letters off a name may be for Claude Code to suggest it (read in the source of 2.1.316).</summary>
+    private const int Near = 2;
+
+    /// <summary>The fewest letters to add, drop, change or swap with the next one to turn one name into the other, as Claude Code counts them.</summary>
+    private static int Apart(string a, string b)
+    {
+        var (before, last) = (new int[b.Length + 1], Enumerable.Range(0, b.Length + 1).ToArray());
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var now = new int[b.Length + 1];
+            now[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                now[j] = Math.Min(Math.Min(last[j], now[j - 1]) + 1, last[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                {
+                    now[j] = Math.Min(now[j], before[j - 2] + 1);
+                }
+            }
+
+            (before, last) = (last, now);
+        }
+
+        return last[b.Length];
     }
 
     /// <summary>

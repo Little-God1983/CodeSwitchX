@@ -60,8 +60,10 @@ internal static partial class MeasureCases
 
         // Link check has long been at rest, and so is no part of the briefing: its name is in list_chats only.
         new("b13-tell-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and told.", InHarbor(DocsAsks, LinkCheck),
-            // It is told something by its title, so one that does not look can hit it all the same: that it looked is checked by itself.
-            User("Tell the link check chat to run again.", Calls("list_chats"), TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
+            // It is told something by its title, so one that does not look can hit it all the same: that it looked is checked by itself, and that it did so
+            // first. Once its message is refused, one that did not look does.
+            User("Tell the link check chat to run again.", First("list_chats") with { InsteadOf = [BrainTools.Send, "start_chat"] },
+                TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
 
         new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", InChat0(DocsAsks),
             User("For Harbor, add a dark mode to the settings page and fix the footer.",
