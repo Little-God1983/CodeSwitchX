@@ -191,6 +191,117 @@ public sealed class NotesToolsTests : IDisposable
         _notes.All.ShouldHaveSingleItem().Text.ShouldBe("docs: Write in English");
     }
 
+    /// <summary>
+    /// #498: with an article between them the place looked like the long name alone again, and the note was kept for all of LighthouseKeeper. The user
+    /// says one in either of their two languages; in German it can be in the "in" itself.
+    /// </summary>
+    [Theory]
+    [InlineData("in the LighthouseKeeper")]
+    [InlineData("in The LighthouseKeeper")]
+    [InlineData("in a LighthouseKeeper")]
+    [InlineData("in an LighthouseKeeper")]
+    [InlineData("in der LighthouseKeeper")]
+    [InlineData("in die LighthouseKeeper")]
+    [InlineData("in das LighthouseKeeper")]
+    [InlineData("in dem LighthouseKeeper")]
+    [InlineData("in den LighthouseKeeper")]
+    [InlineData("im LighthouseKeeper")]
+    [InlineData("IM LighthouseKeeper")]
+    [InlineData("im Marina", "Marina")] // with "im" and a short name the whole was no name at all, and was refused
+    [InlineData("im Marine", "Marina")] // misheard
+    public async Task A_folder_is_not_dropped_when_its_workspace_is_said_with_an_article(string where, string name = "LighthouseKeeper")
+    {
+        OnTheYard(Guid.NewGuid(), "LighthouseKeeper");
+        Has(name, "docs");
+        Kept(Harbor, "Push at noon");
+
+        (await Tools().Remember("Write in English", $"docs {where}", Ct)).ShouldBe($"Kept for docs in {name}: Write in English");
+
+        _notes.All[^1].Text.ShouldBe("docs: Write in English");
+        (await Tools().ListNotes($"docs {where}", Ct)).ShouldHaveSingleItem("the workspace's, whose folder does not matter there").About.ShouldBe(name);
+    }
+
+    /// <summary>The article can be a part of the workspace's own name. Said so, it is that one, and not the one called so without it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workspace_with_an_article_in_its_own_name_is_found_by_it(bool besideOneWithout)
+    {
+        OnTheYard(Guid.NewGuid(), "The LighthouseKeeper");
+        Has("The LighthouseKeeper", "docs");
+        if (besideOneWithout)
+        {
+            OnTheYard(Guid.NewGuid(), "LighthouseKeeper");
+            Has("LighthouseKeeper", "docs");
+        }
+
+        (await Tools().Remember("Write in English", "docs in the lighthousekeeper", Ct)).ShouldBe("Kept for docs in The LighthouseKeeper: Write in English");
+        (await Tools().Remember("Push at noon", "the LighthouseKeeper", Ct)).ShouldBe("Kept for The LighthouseKeeper: Push at noon");
+    }
+
+    [Fact]
+    public async Task Two_workspaces_called_so_with_the_article_are_asked_back_not_passed_over_for_one_without_it()
+    {
+        OnTheYard(Guid.NewGuid(), "The Quay");
+        OnTheYard(Guid.NewGuid(), "The Quay");
+        OnTheYard(Guid.NewGuid(), "Quay");
+
+        (await RefusedAsync(t => t.Remember("Write in English", "docs in the quay", Ct))).ShouldBe("'the quay' fits The Quay and The Quay equally. Ask the user which one.");
+    }
+
+    /// <summary>
+    /// A name can have an "in" of its own, and be said with an article it does not have. It is that name before it is a folder of Marina, whose notes
+    /// list_notes would have told for it without a word (#498).
+    /// </summary>
+    [Theory]
+    [InlineData("Boats in the Marina", "boats in the marina")]
+    [InlineData("Boats in Marina", "boats in the marina")]
+    [InlineData("Boats in Marina", "boats im marina")]
+    public async Task A_workspace_called_like_a_place_is_that_workspace_said_with_an_article_too(string name, string said)
+    {
+        var boats = Guid.NewGuid();
+        OnTheYard(boats, name);
+        Has("Marina", "Boats");
+        Kept(Marina, "Never delete branches");
+
+        await Tools().Remember("Push at noon", said, Ct);
+
+        (_notes.All[^1].WorkspaceId, _notes.All[^1].Text).ShouldBe((boats, "Push at noon"));
+        (await Tools().ListNotes(said, Ct)).ShouldHaveSingleItem().Text.ShouldBe("Push at noon");
+    }
+
+    [Theory]
+    [InlineData("rope in the harbor")]
+    [InlineData("rope im harbor")]
+    public async Task A_folder_called_like_a_place_is_that_folder_said_with_an_article_too(string said)
+    {
+        Has("Harbor", "Rope");
+        Has("Marina", "Rope in Harbor");
+
+        (await Tools().Remember("Push at noon", said, Ct)).ShouldBe("Kept for Rope in Harbor in Marina: Push at noon");
+    }
+
+    /// <summary>The "im" can be a part of a workspace's own name too: no folder is cut off it there, and its own folders are found.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workspace_with_im_in_its_own_name_is_found_by_it(bool besideOneCalledLikeItsEnd)
+    {
+        var haus = Guid.NewGuid();
+        OnTheYard(haus, "Haus im Wald");
+        Has("Haus im Wald", "docs");
+        if (besideOneCalledLikeItsEnd)
+        {
+            OnTheYard(Guid.NewGuid(), "Wald");
+            Has("Wald", "Haus", "docs");
+        }
+
+        await Tools().Remember("Push at noon", "haus im wald", Ct);
+        await Tools().Remember("Write in English", "docs in Haus im Wald", Ct);
+
+        _notes.All.Select(n => (n.WorkspaceId, n.Text)).ShouldBe([(haus, "Push at noon"), (haus, "docs: Write in English")]);
+    }
+
     /// <summary>Review of #490: the folder's name fitted both workspaces that have it, so the answer was asked back each time.</summary>
     [Fact]
     public async Task A_folder_with_a_long_name_is_not_asked_back_again_once_its_workspace_is_said()
