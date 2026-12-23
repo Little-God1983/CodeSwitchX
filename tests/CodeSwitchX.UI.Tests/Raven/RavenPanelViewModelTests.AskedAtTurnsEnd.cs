@@ -15,10 +15,20 @@ public sealed partial class RavenPanelViewModelTests
 {
     private const string DocsAsk = "No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.";
 
-    /// <summary>As <see cref="BriefedVmAsync"/>, and Harbor's chat has ended its turn on a question.</summary>
+    /// <summary>Each of the chats is open in a VS Code tab: SendMessage reaches it as "docs-1a".</summary>
+    private void InTabs(params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            _yard.Named(id, $"{id}-1a");
+        }
+    }
+
+    /// <summary>As <see cref="BriefedVmAsync"/>, with each chat in a tab, and Harbor's has ended its turn on a question.</summary>
     private async Task<(RavenPanelViewModel Vm, ChatAsks Asks, ChatLedger Ledger)> DocsAskVmAsync(bool openMic = false)
     {
         var (vm, _, asks, ledger) = await BriefedVmAsync(openMic: openMic);
+        InTabs("lamp", "docs", "crane");
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
         return (vm, asks, ledger);
     }
@@ -69,6 +79,7 @@ public sealed partial class RavenPanelViewModelTests
         _yard.Show("index", "Quay", "Index");
         _yard.Show("links", "Harbor", "Links");
         var (vm, _, _, ledger) = await BriefedVmAsync();
+        InTabs("index", "links", "lamp", "docs", "crane");
         await EndsWithAsync(ledger, "index", "the index is built");
         _time.Advance(TimeSpan.FromMinutes(1));
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it needs the new addresses");
@@ -123,9 +134,34 @@ public sealed partial class RavenPanelViewModelTests
     {
         _ledgerStore.Stored.Add(new ChatLedgerEntry("docs", Harbor, LedgerKind.Finished, _time.GetUtcNow(), null, "the pages are rewritten", "which pages go online first?"));
         var (vm, _, _, ledger) = await BriefedVmAsync();
+        InTabs("docs");
         await Until(() => ledger.Of("docs") is not null);
 
         (await NextLineAsync(vm, byTool)).ShouldBe("No card is waiting. In Harbor, Docs pass asks: which pages go online first? Say your answer, and I pass it on.");
+    }
+
+    /// <summary>
+    /// Nothing can be told to a chat that is closed, or runs in a terminal, so "say your answer, and I pass it on" could not be kept: it is neither named nor counted. With
+    /// only such chats asking none waits.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_question_names_and_counts_only_chats_that_can_be_told_the_answer(bool byTool)
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync();
+        InTabs("lamp", "crane");
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        (await NextLineAsync(vm, byTool)).ShouldBe("No questions are waiting.");
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
+        (await NextLineAsync(vm, byTool)).ShouldBe("No card is waiting. In Lighthouse, Lamp timer needs the new bulbs. Say your answer, and I pass it on.");
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "crane", "the cranes are logged | it asks whether to go on with the ships");
+        (await NextLineAsync(vm, byTool)).ShouldBe("No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Lighthouse, Lamp timer needs the new bulbs. "
+            + "Say your answer, and I pass it on.");
     }
 
     /// <summary>
@@ -143,7 +179,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _, _) = await DocsAskVmAsync();
         _yard.Gone("docs");
-        _yard.Show("docs", window, title);
+        _yard.Show("docs", window, title, "docs-1a");
 
         (await NextLineAsync(vm, byTool: false)).ShouldBe($"No card is waiting. In {called} asks whether to publish them. Say your answer, and I pass it on.");
     }
@@ -167,6 +203,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_with_no_ledger_to_go_by_says_that_none_waits(bool byTool)
     {
         var (vm, ledger) = await LedgerVmAsync();
+        InTabs("a");
         await EndsWithAsync((ChatLedger)ledger, "a", "the tests pass | it asks whether to merge"); // chat 2's
         await GraceAsync(vm);
 
@@ -423,6 +460,20 @@ public sealed partial class RavenPanelViewModelTests
         await EndsWithAsync(ledger, "crane", "the cranes are logged");
 
         (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), number)).ShouldBe(said);
+    }
+
+    /// <summary>What a closed chat asked is asked all the same, and the briefing says it too: only "next question", which offers to pass the answer on, leaves it out.</summary>
+    [WpfFact]
+    public async Task Whats_new_lists_what_a_chat_asked_that_can_be_told_nothing_now()
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync();
+        InTabs("lamp");
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        _yard.Now("docs", SessionState.Ended);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe(NothingNew + AskedSince + DocsAsked + LampAsked);
     }
 
     /// <summary>The line of the news has what the chat asks; what another asked, whose news is read, comes after it.</summary>

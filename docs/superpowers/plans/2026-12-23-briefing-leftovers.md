@@ -113,6 +113,11 @@ No new issue is filed from this work: what turns up is fixed here or reported.
    one that does not begin with "it " is put as `asks: {ask}`. The title is the chat's, on one line, cut as the
    briefing cuts a title, and without quotes (it is said aloud). Always three sentences or fewer: that many are said of
    a reply.
+
+   Named and counted are only chats that can be told something, those with a send name (`YardChat.SendName`); added after
+   the build: "Say your answer, and I pass it on" could not be kept for a chat that is closed, or runs in a terminal. With
+   only such chats asking, the line is "No questions are waiting." `AskedAtTurnsEnd` has them all the same, as the briefing
+   tells what they asked, and `whats_new` lists them.
 4. The line is built in one place in the panel and used by the tool's way (`NextQuestionForBrain`) and by the way with
    no brain (`GoToNextQuestion` and what it says later). It reads the Yard as `ChatsNowAsync()` does and the entries as
    `EntriesNow` does. Where there is no ledger to go by (`BriefedFrom` is null) or the Yard was not read in time, the

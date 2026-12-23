@@ -6582,10 +6582,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What Raven says when "next question" finds no card open, whichever way it was asked for (#499): which chats asked something at the end of their
-    /// turn, as such a chat has no card. That none waits, too, where there is no ledger to go by, or the Yard was not read in time. Never faults.
+    /// turn, as such a chat has no card. Only those that can be told the answer, which it offers to pass on: a chat that is closed, or runs in a terminal,
+    /// has no send name. That none waits, too, where there is no ledger to go by, or the Yard was not read in time. Never faults.
     /// </summary>
     private async Task<string> NoCardLineAsync() =>
-        BriefedFrom is { } ledger && await ChatsNowAsync() is { } chats ? AskedLine(Briefing.AskedAtTurnsEnd(chats, EntriesNow(ledger))) : NoQuestionsLine;
+        BriefedFrom is { } ledger && await ChatsNowAsync() is { } chats
+            ? AskedLine([.. Briefing.AskedAtTurnsEnd(chats, EntriesNow(ledger)).Where(a => a.Chat.SendName is { Length: > 0 })])
+            : NoQuestionsLine;
 
     /// <summary>
     /// "No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.": the chat that has waited longest, and
