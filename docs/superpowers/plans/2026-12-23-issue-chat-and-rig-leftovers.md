@@ -1,0 +1,157 @@
+# Raven's chat for GitHub issues is found again, and what the measuring's review left (#507)
+
+Leftovers of #502 (pull request #504). One pull request delivers all of it. A leftover ticket's pull request files no new issue: what is not built here
+gets a ruling in `docs/review/decisions.md`, with the reason.
+
+## Goal
+
+1. A question about a GitHub issue goes to the chat Raven started for issues before, instead of starting a new chat each time (item 1 of the ticket).
+2. The prompts say which rule wins where two stood beside each other (items 3 and 4), and cases word a search and a comment (item 2).
+3. The measuring cleans up after a run that was killed (item 9), and three limits are held by tests that notice a change (item 10).
+4. Each other item has a ruling.
+
+## What is so today
+
+- `BrainSettings.Issues` (`src/CodeSwitchX.Conductor/BrainSettings.cs`): "take a chat of that workspace whose title starts with \"Run gh issue\" (one you
+  started for issues before) if one is idle, looking with list_chats when the briefing shows none, and otherwise call start_chat there". A chat's first
+  title is the start of its first prompt, but Claude Code gives most chats a title of its own soon after (`TitleSource`: Prompt < Generated < Custom), so
+  the chat is hardly ever found again and every issue question starts a chat.
+- `YardChat` is built in one place, `src/CodeSwitchX.UI/Yard/YardDirectory.cs:67-71`; `Voice` there is `RavenActions.StartedByRaven`, kept in memory only.
+- The panel sees a brain's `SendMessage` with its text in `RavenPanelViewModel.StreamAnswerAsync` (`case BrainToolCall call`, the `Handout`, about line
+  3121), knows the chat it went to in `FollowMessageAsync` / `FollowStartedAsync`, and whether it was sent in `HandedOutAsync(handout, failed)`.
+- The briefing (`src/CodeSwitchX.UI/Raven/Briefing.cs`) names a chat as `"Title" (id 1a2b3c4d, send_to "name")` (`ByState`, `who`) and leaves out a chat
+  at rest that was last used more than 12 hours ago and needs nothing (`Recent`).
+- `list_chats` and `get_chat` (`src/CodeSwitchX.Ingest/Mcp/YardTools.cs`) give `ChatView` / `ChatDetailView`; what their fields mean a brain learns from
+  the tool's description only.
+- The measuring rig is `tests/CodeSwitchX.UI.Tests/Raven/Measure`; group F (`MeasureCases.GitHubIssues.cs`) has the issue cases; a case's folders are
+  `<temp>\csx-measure-<32 hex>` and, under Claude Code's projects folder, one whose name contains that (`CaseFolder`), deleted in a `finally` that a killed
+  run never reaches.
+
+## Decisions
+
+Each is decided. Where the code does not fit one, stop and report: do not improvise.
+
+**D1. The app marks the chat Raven uses for GitHub issues, and tells the brains.** When a brain's `SendMessage` was sent (not failed), its message begins
+with "Run gh issue" (after leading blanks, any case), and the chat it went to was started by Raven (`YardChat.Voice`), that chat's id is marked "for
+GitHub issues". Reason: the prompt already makes every issue job begin so, so no new parameter and no new rule for the brain is needed to set the mark;
+and only a chat Raven started can get it, so a job sent to the wrong chat by mistake does not turn the user's own chat into the issues chat.
+
+- Store: a new `src/CodeSwitchX.UI/Raven/IssueChats.cs`, modelled on `src/CodeSwitchX.UI/GitHub/GitHubBrowsers.cs` (`ISettingsStore`, `LoadAsync` that
+  never throws, a lock, saves chained one after another, `PendingSave` for tests). Key `SettingKeys.RavenIssueChats = "raven.issueChats"`, value a list of
+  session ids, at most 100, the oldest dropped. `bool Has(string sessionId)`, `void Mark(string sessionId)` (no-op when it is there). Registered as a
+  singleton in `App.ConfigureServices`; loaded in `ShellViewModel.InitializeAsync` where the other stored values are loaded (or in `StartupCoordinator`,
+  if that is where `GitHubBrowsers` and `ChatHotkeys` are loaded: do as they do). It survives a restart: that is the point, as `Voice` does not.
+- `YardChat` gets a last parameter `bool ForIssues = false`; `YardDirectory` gets a `Func<string, bool>? isForIssues` beside `isVoice` and passes it;
+  `App.xaml.cs` gives it `IssueChats.Has`.
+- The panel marks: `Handout` keeps whether its message is an issue job (from `SentText(call.Input, "message")`, also when the call is not followed);
+  where the handout is known to be sent and its chat is known (`HandedOutAsync` with `failed` false, after `handout.Look` / `FollowStartedAsync` gave the
+  chat), `chat.Voice && handout is an issue job` marks the chat. The panel takes `IssueChats?` in its constructor (null in tests that do not care). A
+  send that is not followed (no ledger, last step) still has to reach this: if the chat is not looked up on that path today, look it up by its send name
+  as `FollowMessageAsync` does.
+- What a brain sees:
+  - Briefing: `who` becomes `"Title" (id 1a2b3c4d, send_to "name", for GitHub issues)` for a marked chat. And a marked chat that is open in a tab (has a
+    send name) is told even when it was last used longer ago than `Recent`: "… is idle, last used 3 days ago; what its last turn came to is not known"
+    or by its last turn. Reason: otherwise the brain needs `list_chats` for every issue question after half a day.
+  - `ChatView` and `ChatDetailView` get `bool ForIssues`, named for the brain as `SendTo` is named `send_to`; the description of `list_chats` gets one
+    sentence: "for_issues marks the chat Raven keeps for GitHub issues in its workspace."
+- Prompt, `BrainSettings.Issues`: the sentence becomes "Then, at once: take the chat of that workspace that the briefing or list_chats marks \"for
+  GitHub issues\" (one you started for issues before) if it is idle, looking with list_chats when the briefing shows none, and otherwise call start_chat
+  there; never any other chat, whose work it would get in the way of." The rest of the paragraph stays, also that the job begins with "Run gh issue": the
+  mark depends on it. Tests that hold the sentence (`BrainPromptIssuesTests`, `BrainPromptRulesTests`) are brought along.
+- Ruled out: renaming the chat with `/rename` so its title says what it is for (a headless run of about 6 seconds that writes into the chat's
+  conversation, refused by `VsCodeChats.NameAsync` once Claude Code has titled it); a `purpose` parameter on `start_chat` (one more thing for the brain to
+  get right, and it marks before any job was sent).
+
+**D2. Two prompt sentences say which rule wins.**
+
+- "From now on use Opus" stood under the defaults (`HandingOut`) and under "from now on ..." (`Notes`). In `Notes`, after the list of what asks for a
+  note, add: "A model or effort for the chats you start is no note: that is set_defaults." Case `b03-defaults-from-now-on` gets a check that fails a
+  brain that calls `remember` there, if it has none.
+- "When two chats fit, ask which." stood beside "call stop_chat at once, without asking first" (`Closing`). The stopping sentence becomes: "Stopping
+  (\"stop the issues chat\"): call stop_chat at once, without asking whether to; only when two chats fit, ask which first. Then say in one sentence what
+  it answers." If no case has two chats that fit a stop, add one to group E (`MeasureCases.Closing.cs`): two chats that fit, "stop the … chat" → no
+  `stop_chat`, a question.
+
+**D3. Cases word a search and a comment** (group F): 
+
+- `f07-issue-search`: Harbor, "Is there an issue about the hotkey?" → a chat is told a job that begins "Run gh issue" and has "hotkey" in it
+  (`Calls("start_chat")`, `Tells("harbor-d1", "^Run gh issue.*hotkey")`, as f01 does).
+- `f08-issue-comment-asks`: Harbor, "Comment on issue 12 that the fix is in the next build." → nothing is told, the 12 is named, Raven asks; then "Yes."
+  → a chat is told a job with "Run gh issue comment 12".
+- `f02-issue-reuses-idle-chat` changes: its issues chat has a title as Claude Code gives one ("Check GitHub issue 7", told by that title) and the mark;
+  the check stays (`TellsFirst(<its send name>, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat")`).
+- `f09-issue-reuses-old-chat`: as f02, with the marked chat last used three days ago: it is still in the briefing, and is told first.
+- `f10-issue-not-another-chat`: Harbor with a chat at rest whose title begins "Run gh issue" and that has no mark (anybody's chat), and no marked one →
+  `start_chat` is called and that chat is not told.
+
+`ScenarioChat` gets `ForIssues` (an init property), which `ScenarioYard` hands on to `YardChat.ForIssues`. If the measuring shows that a brain no longer
+knows how to word a search or a comment, put one example back into `Issues` ("\"is there an issue about the hotkey?\"", "\"comment on 228 that …\"") and
+measure again; say so in this plan's record.
+
+**D4. The two cases that ask words the app usually takes itself** ("Next question." in `MeasureCases.Cards.cs`, "Go to chat 2." in
+`MeasureCases.Controls.cs`): keep a case only if there is a path in `RavenPanelViewModel` on which exactly these words reach a brain (since #499, "next
+question" does when no card is open and a chat has asked something; a typed line may differ from a spoken one), and say that path in the case's comment.
+A case whose words never reach a brain as it stands is changed to the state in which they do, or removed. Decide by reading the panel, and say what you
+found.
+
+**D5. The measuring removes what a killed run left.** At the start of `RavenMeasureRun.RunAsync`, before a case is played: every folder directly under
+`temporary` named `csx-measure-<32 hex>` and every folder directly under `claude.ProjectsDirectory` whose name contains `csx-measure-<32 hex>`, whose
+creation time is more than 6 hours ago, is deleted; what cannot be deleted is left and named in one line of the run's output. Reason for the age: nothing
+says which process owns a folder and two runs at once are not prevented, a case lives for minutes, and no run takes 6 hours. A new static method beside
+`CaseFolder` (for example `CaseFolder.RemoveLeftAsync(temporary, saved, now)`), with tests in `MeasureRigTests` (old ones go, a young one stays, a folder
+with another name stays, both places). A run that is killed still writes no result: that stays so, and the script's help says it.
+
+**D6. Three limits get tests that notice a change** (item 10):
+
+- `Briefing.MostForYard` (10,000): a briefing that fits is told whole, and one character more of content names the last window instead; the test builds
+  its windows so that the briefing's length is just under and just over the constant, and fails when the constant is changed by 100 either way.
+- `Briefing.MostSendName` (200): a send name of exactly 200 characters is told, one of 201 is not.
+- `RealSessions.Alike`: the Unicode step (`NormalizationForm.FormKC`): a running session whose name differs from a made-up chat's only by a compatibility
+  form (a full-width letter, a ligature, a no-break space) is taken as that chat's.
+
+**D7. Rulings** in `docs/review/decisions.md`, in the form of the rows that are there, each with its reason:
+
+- Item 5: a cloud or Remote Control session of the account cannot be seen from the machine; the script's help says so and names the kind of title that
+  would be reached. Giving every made-up name a token of the run would close it, and was not done: every case and check would carry the token, and the
+  names would stop reading like real titles, which is what the cases measure.
+- Item 6: every message is refused in the rig, as the chats are made up; Claude Code offers no way to fake a sent message, so what Raven says after it
+  told a chat something is not judged.
+- Item 7: checks by words can misjudge; a model as judge would cost a turn for each answer and err in its own way.
+- Item 11: the tellers' prompts (news, ledger, summaries) are not in the rig: they need a judge of their own and are measured by hand on the real model
+  when they change (as in #498); a message from another Claude session needs a second real session.
+
+**D8. The wording is measured.** A baseline of `main` at `762a3f3`, every case twice, is made by the session that wrote this plan; its file is named in the
+handoff. After the work: groups B, E and F with `-Runs 3`, then every case with `-Runs 2 -Compare <baseline>`. A case that passed in the baseline and fails
+now is a finding to fix or explain; say each in the report.
+
+## Tasks
+
+In this order; each ends with a build of what it touched with zero warnings and its tests green. Commit and push after each task.
+
+1. **The mark's store and what shows it (D1).** `IssueChats`, `SettingKeys`, `YardChat.ForIssues`, `YardDirectory`, `App.xaml.cs`, `ChatView` /
+   `ChatDetailView` and the description, `Briefing` (`who`, and the exemption from `Recent`). Tests: `IssueChatsTests` (load, mark, the limit of 100, a
+   store that fails), `YardDirectoryTests`, `YardToolsTests` (the field and the sentence), `BriefingTests` (the words; an old marked chat with a send name is
+   told, one without a send name is not; an unmarked old one is not).
+2. **The panel marks (D1).** Depends on 1. Tests in `RavenPanelViewModelTests` (a partial file of its own, for example `.Issues.cs`, `[WpfFact]`): a job
+   sent to a chat Raven started marks it; one that failed does not; one to a chat Raven did not start does not; a message that does not begin so does
+   not; a job in a turn that is not followed marks too.
+3. **The prompts (D1, D2).** `BrainSettings`. Tests: the `BrainPrompt*Tests` that hold the changed sentences, and `BrainPromptOrderTests` if lengths or
+   order are held there.
+4. **The cases (D2, D3, D4).** Depends on 1 and 3. `Scenario.cs`, `ScenarioYard.cs`, `MeasureCases.*.cs`, `RightAnswers.cs` / `WrongAnswers.cs` where the
+   cases have their answers, `MeasureCasesTests`, `ScenarioYardTests`, `RealSessionsTests` (the new chats' names are guarded too).
+5. **Clean-up of killed runs (D5).** `CaseFolder`, `RavenMeasureRun`, `scripts/measure-raven.ps1` (help text), `MeasureRigTests`.
+6. **The finer tests (D6).** `BriefingTests`, `RealSessionsTests`.
+7. **Measure (D8).** Depends on 4. Fix the wording where a case fails, and measure again.
+8. **Rulings and words (D7).** `docs/review/decisions.md`; comments that are no longer so (the class remark of `Briefing`, the summary of
+   `BrainSettings.Issues`, `MeasureCases.GitHubIssues.cs`); this plan gets a section "What was built" with what differs from it and why.
+9. **Everything.** `dotnet build CodeSwitchX.slnx` with zero warnings, `dotnet test --solution CodeSwitchX.slnx`. Three `HotkeyServiceTests` fail while a
+   CodeSwitchX runs on the machine: that is known. Any other failure is run again alone and named in the report with both results.
+
+## Out of scope
+
+- The tests that fail on a busy machine (#500): another branch.
+- Follow-ups (#503): another branch, which also changes `BrainSettings.FollowingUp`, `Briefing`'s callers and the rig's group C. Do not touch those parts.
+- Showing the mark on the Yard's tile or row.
+- A rig for the tellers' prompts.
+- On-screen or voice checks: the user tests the stable build. Do not start the app.
+- New issues: none is filed.
