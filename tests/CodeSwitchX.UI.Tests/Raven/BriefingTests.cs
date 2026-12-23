@@ -1016,23 +1016,36 @@ public sealed class BriefingTests
     }
 
     /// <summary>
-    /// Behind five others a chat is only counted, and of a window there is no room for only the counts are told: such a chat is named nowhere, so it is in the line,
-    /// however fresh.
+    /// Behind five others a chat is only counted. One kept for issues is named nowhere then, so it is in the line, however fresh; and one that is at work or needs
+    /// the user is not, as nothing before it says so.
     /// </summary>
-    [Fact]
-    public void A_chat_kept_for_GitHub_issues_that_is_only_counted_is_in_that_line()
+    [Theory]
+    [InlineData("1 done", true)]
+    [InlineData("1 working", false)]
+    [InlineData("1 needs the user", false)]
+    public void Behind_five_others_a_chat_kept_for_GitHub_issues_is_in_that_line_only_at_rest(string counted, bool isIn)
     {
-        Chat(Harbor, "00000009", "Search box", sendTo: "harbor-5b", forIssues: true);
-        Entry(Harbor, "00000009", 600, "the issue is read");
         for (var i = 1; i <= 5; i++)
         {
-            Chat(Harbor, $"0000000{i}", $"Task {i}");
-            Entry(Harbor, $"0000000{i}", 100 * i, $"part {i} is done");
+            Chat(Harbor, $"0000000{i}", $"Task {i}", SessionState.Waiting, since: i);
         }
 
-        const string kept = " And 1 more chat (1 done).\nKept for GitHub issues, at rest: \"Search box\" (id 00000009, send_to \"harbor-5b\")";
-        ForYard(Harbor).ShouldEndWith(kept + " in Harbor.]\n");
-        Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldEndWith(kept + ".]\n");
+        Chat(Harbor, "00000009", "Search box", counted == "1 working" ? SessionState.Working : SessionState.Idle, since: 20, sendTo: "harbor-5b", forIssues: true);
+        Entry(Harbor, "00000009", 20.5, "the issue is read", counted == "1 needs the user" ? "it asks whether to close it" : null);
+
+        string Ends(string where) => $" And 1 more chat ({counted})."
+            + (isIn ? $"\nKept for GitHub issues, at rest: \"Search box\" (id 00000009, send_to \"harbor-5b\"){where}." : "") + "]\n";
+        ForYard(Harbor).ShouldEndWith(Ends(" in Harbor"));
+        Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldEndWith(Ends(""));
+    }
+
+    /// <summary>Of a window there is no room for only the counts are told, so its chat that is kept for issues is named in that line alone, however fresh.</summary>
+    [Fact]
+    public void A_chat_kept_for_GitHub_issues_in_a_window_there_is_no_room_for_is_in_that_line()
+    {
+        Chat(Harbor, "00000009", "Search box", sendTo: "harbor-5b", forIssues: true);
+        Entry(Harbor, "00000009", 20, "the issue is read");
+        ForYard(Harbor).ShouldNotContain("Kept for", customMessage: "told whole, its window names it");
 
         // More windows with a card than there is room for, all told before this one.
         List<Briefing.Window> others = [.. Enumerable.Range(11, 60).Select(n => new Briefing.Window(n, $"Window{n}", new Guid(n, 0, 0, new byte[8]), 1))];
@@ -1043,7 +1056,8 @@ public sealed class BriefingTests
         }
 
         var said = ForYard([Harbor, .. others]);
-        said.ShouldEndWith(", chat 2 Harbor (6 done).\nKept for GitHub issues, at rest: \"Search box\" (id 00000009, send_to \"harbor-5b\") in Harbor.]\n");
+
+        said.ShouldEndWith(", chat 2 Harbor (1 done).\nKept for GitHub issues, at rest: \"Search box\" (id 00000009, send_to \"harbor-5b\") in Harbor.]\n");
         said.Length.ShouldBeLessThanOrEqualTo(10_000);
     }
 
