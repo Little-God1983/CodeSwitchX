@@ -381,6 +381,22 @@ public sealed partial class RavenPanelViewModelTests
         KeptForIssues().ShouldBe(kept ? ["docs"] : []);
     }
 
+    /// <summary>
+    /// A job for an issue that the user types is their own affair: also in a chat Raven started it says nothing of whether the next one may go there. Only one that Raven
+    /// has given it does.
+    /// </summary>
+    [WpfFact]
+    public async Task A_job_for_an_issue_that_the_user_types_keeps_no_chat_for_them()
+    {
+        var (_, _, ledger) = await MissionsVmAsync(muted: true);
+        _yard.StartedByRaven("docs");
+
+        await EndsAskedAsync(ledger, "docs", "Run gh issue view 13 here", "it is about the footer");
+        await SettleAsync();
+
+        KeptForIssues().ShouldBeEmpty();
+    }
+
     /// <summary>And a chat Raven started, in which the user has typed work of their own since, is not kept for issues by a job for one.</summary>
     [WpfFact]
     public async Task A_chat_the_user_has_typed_work_into_is_not_kept_for_issues_by_a_job_for_one()

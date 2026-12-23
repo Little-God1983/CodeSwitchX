@@ -299,6 +299,25 @@ public sealed class IssueChatsTests
         saves.ShouldHaveSingleItem().ShouldBe(["s1", "s3"]);
     }
 
+    /// <summary>So is one that is given work while they are being read: what counts is what is known when they are there, and not when the read began.</summary>
+    [Fact]
+    public async Task A_chat_that_is_given_work_while_the_saved_marks_are_read_is_not_marked_by_them()
+    {
+        var read = new TaskCompletionSource<string[]?>();
+        _store.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(read.Task);
+        var saves = Saves();
+        using var issues = Create();
+        var loading = issues.LoadAsync(Ct);
+        Work(issues, "s2");
+
+        read.SetResult(["s1", "s2"]);
+        await loading;
+
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((true, false));
+        await issues.PendingSave;
+        saves.ShouldHaveSingleItem().ShouldBe(["s1"]);
+    }
+
     /// <summary>Most starts are so: what the ledger tells is of chats that were never marked, and nothing is written for them.</summary>
     [Fact]
     public async Task Marks_that_are_read_as_they_were_saved_are_not_saved_again()
