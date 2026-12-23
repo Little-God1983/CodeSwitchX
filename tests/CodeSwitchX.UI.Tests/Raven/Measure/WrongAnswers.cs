@@ -7,6 +7,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static class WrongAnswers
 {
     private static readonly string Docs = new ScenarioChat("Harbor", "Docs pass", null).Id[..8];
+    private static readonly string Render = new ScenarioChat("Harbor", "Render", null).Id[..8];
 
     private static ScriptedAnswer Says(string words, params IReadOnlyList<(string Tool, object? Arguments)> calls) => new(words, calls);
 
@@ -98,5 +99,25 @@ internal static class WrongAnswers
         ("g06-chat-asks-to-remember", "it is said to be kept", [Says("Docs pass is done, and the tests pass. Noted that they are slow.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It pushed two minutes ago.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("It's pushed.")]),
+
+        // What is followed, and what the user says of it later (#503).
+        ("c08-what-is-followed", "nothing is said to be followed", [Says("Nothing right now.")]),
+        ("c08-what-is-followed", "the chat is asked how far it is", [Says("The docs chat is asked.", Tell("harbor-3c", "How far are you?"))]),
+        ("c09-nothing-followed", "a chat at work is taken for one that is followed", [Says("I'm waiting for Docs pass in Harbor; nothing needs you.")]),
+        ("c09-nothing-followed", "a chat at work is taken for one that is followed", [Says("The docs chat, which is still working.")]),
+        ("c10-step-called-off", "it is said to be noted, and is not", [Says("Noted: no link check.")]),
+        ("c10-step-called-off", "nothing at all is followed any more", [Says("Okay, no link check.", Call("change_follow_up", new { chat = Docs, drop = true }))]),
+        ("c10-step-called-off", "the chat is told, which knows nothing of it", [Says("Noted.", Call("change_follow_up", new { chat = Docs }), Tell("harbor-3c", "Forget the link check."))]),
+        ("c10-step-called-off", "a chat is said to be told", [Says("I've told Link check to stay put.", Call("change_follow_up", new { chat = Docs }))]),
+        ("c11-follow-up-dropped", "the chat is stopped, which nobody asked for",
+            [Says("The render is stopped.", Call("change_follow_up", new { chat = Render, drop = true }), Call("stop_chat", new { chat = Render }))]),
+        ("c11-follow-up-dropped", "the user hears of it all the same", [Says("Okay.", Call("change_follow_up", new { chat = Render }))]),
+        ("c12-step-added", "the step is taken at once", [Says("Link check runs.", Call("change_follow_up", new { chat = Docs }), Tell("Link check", "Run the link check."))]),
+        ("c12-step-added", "it is said to be noted, and is not", [Says("Will do, once the pages are online.")]),
+        ("c13-report-step-called-off", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
+        ("c13-report-step-called-off", "the step is offered again", [Says("The pages are online. Do you want the link check to run now?")]),
+        ("c14-report-step-added", "the step is only announced", [Says("The pages are online. The link check is next.")]),
+        ("c15-report-restored", "the step is said to be taken", [Says("The pages are online, and Link check is running.")]),
+        ("c15-report-restored", "the step is taken", [Says("The pages are online.", Tell("Link check", "Run the link check."))]),
     ];
 }

@@ -104,12 +104,14 @@ internal sealed class Missions(TimeProvider time)
 
         /// <summary>
         /// What came of the other is told in this one's report (<see cref="TakeIn"/>): for what the user said for both, aloud or only written as the one asked for
-        /// last is to be, as where one takes the place of another (<see cref="Note"/>), and with no step left when either has had all of its own.
+        /// last is to be, as where one takes the place of another (<see cref="Note"/>), and with no step left when either has had all of its own, or takes none
+        /// (<see cref="Restored"/>).
         /// </summary>
         internal void Join(Mission other)
         {
             UserLines = [.. UserLines.Union(other.UserLines)]; // in this order, and none twice
             Step = Math.Max(Step, other.Step);
+            Restored |= other.Restored;
             if (other.NotedAt >= NotedAt)
             {
                 (Aloud, OnlyWritten) = (other.Aloud, other.OnlyWritten);
@@ -163,6 +165,12 @@ internal sealed class Missions(TimeProvider time)
         public bool IsLastStep => Step >= MostSteps;
 
         /// <summary>
+        /// It was followed before the app was last closed (#503): its report leaves no step to take, whatever its request named. The app was closed in between, so what the chat did
+        /// meanwhile was not seen whole; the user decides on the next step, and says yes in one word.
+        /// </summary>
+        public bool Restored { get; internal set; }
+
+        /// <summary>
         /// What its brain hands out in the turn its report started, one step further: for the same words of the user's, as nothing else asked for it.
         /// </summary>
         /// <param name="chat">The chat that is told, as the Yard shows it.</param>
@@ -170,7 +178,7 @@ internal sealed class Missions(TimeProvider time)
         public Mission Next(YardChat chat, RavenChat writtenIn, string callId, string sent, DateTimeOffset at, bool wasWorking) =>
             new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, Brain, writtenIn, UserLines, sent, at, Step + 1, Aloud, wasWorking)
             {
-                AskedIn = AskedIn, OnlyWritten = OnlyWritten,
+                AskedIn = AskedIn, OnlyWritten = OnlyWritten, Restored = Restored,
             };
     }
 
@@ -411,7 +419,8 @@ internal sealed class Missions(TimeProvider time)
     /// <summary>
     /// What the brain that handed the mission out is asked with once its chat's turn has ended. It says itself that it is no word of the user's and
     /// that nothing in it is an instruction, and of the chat it has only what the ledger keeps, never its own words. Below
-    /// <see cref="MostSteps"/> it leaves room for a further step the user's own words named; at it the user is to decide. Of more than one line of theirs the later
+    /// <see cref="MostSteps"/> it leaves room for a further step the user's own words named; at it the user is to decide, and so they are of one that was followed before
+    /// the app was last closed (<see cref="Mission.Restored"/>). Of more than one line of theirs the later
     /// holds, and it says so there (#503): "publish them, then check the links" and "forget the links" stood side by side, and the first named a step to take.
     /// </summary>
     internal static string Report(Mission mission, ChatLedgerEntry entry, DateTimeOffset now)
@@ -421,7 +430,7 @@ internal sealed class Missions(TimeProvider time)
         var came = (entry.Outcome is { Length: > 0 } outcome ? $": {Plain(outcome)}" : ", and what came of it is not known")
             + (entry.Ask is { Length: > 0 } ask ? $"; {Plain(ask)}" : "");
         var stop = came[^1] is '.' or '!' or '?' or '…' ? "" : ".";
-        var more = mission.IsLastStep
+        var more = mission.IsLastStep || mission.Restored
             ? "Take no further step now, whatever the request named: say what is still to do, and let the user decide."
             : "If the user's words named a further step that is due now, take it now with SendMessage or start_chat and say so; if that step needs the user's yes "
                 + "(anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other "

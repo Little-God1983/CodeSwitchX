@@ -13,11 +13,12 @@ public sealed partial class RavenPanelViewModelTests
 {
     /// <summary>What the panel of <see cref="BriefedVmAsync"/> goes by.</summary>
     /// <param name="at">When it asked; now, when not given.</param>
-    private async Task<Known> KnownAsync(ChatLedger ledger, ChatAsks? asks = null, DateTimeOffset? at = null)
+    /// <param name="followed">What it follows, for the brain that is asked; nothing, when not given.</param>
+    private async Task<Known> KnownAsync(ChatLedger ledger, ChatAsks? asks = null, DateTimeOffset? at = null, IReadOnlyList<Missions.FollowedLine>? followed = null)
     {
         static YardWorkspace Window(Guid id, string name, int number) => new(id, name, "Apps", "", [], [], number);
         return new Known([Window(Lighthouse, "Lighthouse", 1), Window(Harbor, "Harbor", 2), Window(Quay, "Quay", 3)], await _yard.ChatsAsync(CancellationToken.None),
-            [.. ledger.InTheMaking.Concat(ledger.Entries).DistinctBy(e => e.SessionId)], asks?.Open() ?? [], _notes, at ?? _time.GetUtcNow());
+            [.. ledger.InTheMaking.Concat(ledger.Entries).DistinctBy(e => e.SessionId)], followed ?? [], asks?.Open() ?? [], _notes, at ?? _time.GetUtcNow());
     }
 
     private static ChatAsk QuestionOf(string session, string id, DateTimeOffset at) => new(id,
@@ -156,6 +157,46 @@ public sealed partial class RavenPanelViewModelTests
         harbor.Reported[0].ShouldContain("[Report from CodeSwitchX");
     }
 
+    /// <summary>
+    /// What is followed goes along with every question, in the chat it was asked in and in any other, and with a report what else is (#503). By the rig's own lines of the same
+    /// follow-ups: how a case's are made (<see cref="ScenarioYard.FollowedIn"/>) is held there.
+    /// </summary>
+    [WpfFact]
+    public async Task The_Measure_tells_of_what_is_followed_as_the_panel_does()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        DateTimeOffset at = default;
+        var answers = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")], Says("The docs."));
+        harbor.Answer = text =>
+        {
+            at = _time.GetUtcNow();
+            return answers(text);
+        };
+        await AsksInAsync(vm, 2, "have the pages published and the cranes logged");
+        var noted = at;
+        _yard.Now("docs", SessionState.Working);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", ["have the pages published and the cranes logged"], "publish the pages", noted, Ended: false, null);
+        var crane = docs with { Title = "Crane log", Workspace = "Quay", SessionId = "crane", Sent = "log the cranes" };
+
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        await AsksInAsync(vm, 0, "what are you waiting for?");
+
+        harbor.Asked[1].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs, crane]), 2, "what are you waiting for?", []));
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs with { AskedElsewhere = "chat 2 Harbor" }, crane with
+        {
+            AskedElsewhere = "chat 2 Harbor",
+        }]), 0, "what are you waiting for?", []));
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at, followed: [crane]), 2,
+            new ReportTurn("Docs pass", ["have the pages published and the cranes logged"], "publish the pages"), harbor));
+        harbor.Reported[0].ShouldContain("[Follow-ups: ");
+    }
+
     /// <summary>A watch hands no task out, and a request on its last step leaves no room for another: both are said in the report.</summary>
     [WpfFact]
     public async Task The_Measure_reports_of_a_watched_chat_as_the_panel_does()
@@ -184,5 +225,6 @@ public sealed partial class RavenPanelViewModelTests
         harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null), harbor));
         QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Step = Missions.MostSteps }, harbor)
             .ShouldContain("Take no further step now");
+        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Restored = true }, harbor).ShouldContain("Take no further step now");
     }
 }

@@ -932,6 +932,41 @@ public sealed class MissionsTests
             + Tell + (last ? NoStep : NextStep) + Ended);
     }
 
+    /// <summary>
+    /// Followed before the app was last closed (#503): what the chat did meanwhile was not seen whole, so the user decides on the next step, whichever it is. That what they
+    /// said later holds is said as ever: what is still to do is not what they called off.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void The_report_of_one_that_was_restored_lets_the_user_decide_at_any_step(int step)
+    {
+        const string what = "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. ";
+
+        Report(Mission() with { Step = step, Restored = true }).ShouldBe(Begins + what + Tell + NoStep + Ended);
+        Report(Mission() with { Step = step, Restored = true, UserLines = ["publish them, then check the links", "forget the links"] }).ShouldBe(
+            "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"publish them, then check the links\"; \"forget the links\". "
+            + (step == Missions.MostSteps ? "" : LaterHolds) + what + Tell + NoStep + Ended);
+    }
+
+    /// <summary>What comes of a restored one is a restored one's: a step after it, and one report for it and another.</summary>
+    [Fact]
+    public void What_comes_of_one_that_was_restored_is_as_it_is()
+    {
+        var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", CodeSwitchX.Core.Sessions.SessionState.Idle, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
+        var restored = _missions.Note(Mission(wasWorking: true) with { Restored = true });
+        _missions.Offer(Ends("mend the header first"));
+        var later = _missions.Note(Mission("and check the links", wasWorking: true));
+        _missions.Offer(Ends());
+
+        restored.Next(crane, restored.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: false).Restored.ShouldBeTrue();
+        later.Next(crane, later.Chat, "t8", "tell the others", _time.GetUtcNow(), wasWorking: false).Restored.ShouldBeFalse();
+        later.Due.ShouldBe(restored.Due);
+        _missions.TakeIn(later, begunSince: false);
+        later.Restored.ShouldBeTrue();
+    }
+
     /// <summary>Whatever a title, a name, the user's words, the task or the entry hold, none of it closes a quote or the report, nor begins a line.</summary>
     [Fact]
     public void Nothing_in_its_parts_closes_the_report_or_a_quote_in_it()

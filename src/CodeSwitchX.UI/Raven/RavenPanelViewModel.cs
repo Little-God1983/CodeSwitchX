@@ -2645,19 +2645,18 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var open = BriefedFrom is null ? [] : _missions.Open;
         if (open.Count == 0)
         {
-            return "Nothing is followed now.";
+            return NothingFollowedLine;
         }
 
         List<Missions.Mission> its = [.. open.Where(m => chat is null || m.SessionId == chat.Id)];
         if (its is not [var first, ..])
         {
-            return $"The {chat!.Title} chat is not followed.";
+            return NotFollowedLine(chat!.Title);
         }
 
         if (its.DistinctBy(m => m.SessionId).ToList() is { Count: > 1 } several)
         {
-            return $"Several chats are followed: {string.Join("; ", several.Select(m => $"{m.Title} (id {Briefing.Short(m.SessionId)})"))}. Call this again with the id of "
-                + "the one the user means, or ask them.";
+            return SeveralFollowedLine(several.Select(m => (m.Title, m.SessionId)));
         }
 
         var title = chat?.Title ?? first.Title;
@@ -2667,7 +2666,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _missions.Forget(m => m.SessionId == first.SessionId);
             NoteFollowUp($"No longer following the \"{title}\" chat.", question?.Chat ?? first.Chat, question);
             ScheduleNews(); // a turn that was passed over for its report is news again
-            return $"No longer followed: the {title} chat. What its turn comes to is told as any chat's news.";
+            return FollowedNoLongerLine(title);
         }
 
         if (question is null)
@@ -2682,8 +2681,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         NoteFollowUp($"The \"{title}\" chat is followed with what you said now.", question.Chat, question);
-        return $"Noted for the {title} chat: its report will repeat what the user said now.";
+        return FollowUpNotedLine(title);
     }
+
+    // What change_follow_up answers: the measuring of the prompts (#502) gives its brains the same.
+
+    internal const string NothingFollowedLine = "Nothing is followed now.";
+
+    internal static string NotFollowedLine(string title) => $"The {title} chat is not followed.";
+
+    internal static string SeveralFollowedLine(IEnumerable<(string Title, string Id)> chats) =>
+        $"Several chats are followed: {string.Join("; ", chats.Select(c => $"{c.Title} (id {Briefing.Short(c.Id)})"))}. Call this again with the id of the one the user means, "
+        + "or ask them.";
+
+    internal static string FollowedNoLongerLine(string title) => $"No longer followed: the {title} chat. What its turn comes to is told as any chat's news.";
+
+    internal static string FollowUpNotedLine(string title) => $"Noted for the {title} chat: its report will repeat what the user said now.";
 
     /// <summary>Writes that Raven follows up on the chat (#489).</summary>
     /// <param name="question">As for <see cref="NoteFollowUp"/>.</param>

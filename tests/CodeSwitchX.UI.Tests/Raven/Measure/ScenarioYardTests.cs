@@ -244,6 +244,60 @@ public sealed class ScenarioYardTests : IDisposable
         ]);
     }
 
+    /// <summary>#503: what is followed is told as the panel tells it: since when, and where it was asked for when that is another chat than the one that is asked.</summary>
+    [Fact]
+    public void What_is_followed_is_told_as_the_panel_does()
+    {
+        var (yard, _) = Bring(new Scenario
+        {
+            Chats = [Docs.Working(), Lamp.Finished("the timer counts down", ago: 1)],
+            Followed =
+            [
+                new("Docs pass", ["have the pages published", "the docs one"], "Publish the pages.", AskedIn: 2),
+                new("Lamp timer", ["tell me when the lamp is done"], Task: null, AskedIn: 0, Ago: 9, Ended: true),
+            ],
+        });
+
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", Docs.Id, ["have the pages published", "the docs one"], "Publish the pages.", _time.GetUtcNow().AddMinutes(-6), false, null);
+        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, ["tell me when the lamp is done"], null, _time.GetUtcNow().AddMinutes(-9), true, "chat 0");
+        string Told(int chat) => Missions.Followed(yard.FollowedIn(chat), _time.GetUtcNow());
+
+        Told(2).ShouldBe(Missions.Followed([docs, lamp], _time.GetUtcNow()));
+        Told(0).ShouldBe(Missions.Followed([docs with { AskedElsewhere = "chat 2 Harbor" }, lamp with { AskedElsewhere = null }], _time.GetUtcNow()));
+    }
+
+    /// <summary>The panel's answers to change_follow_up (#503), word for word as the panel's own tests have them, and what is followed after each.</summary>
+    [Fact]
+    public async Task A_follow_up_is_changed_as_the_panel_does()
+    {
+        var (yard, actions) = Bring(new Scenario
+        {
+            In = 2, Chats = [Docs.Working(), Lamp.Working(), new ScenarioChat("Quay", "Crane log", "quay-1f")],
+            Followed =
+            [
+                new("Docs pass", ["have the pages published"], "Publish the pages.", AskedIn: 2), new("Lamp timer", ["watch the lamp"], Task: null, AskedIn: 0),
+                new("Docs pass", ["and the links checked"], "Check the links.", AskedIn: 1),
+            ],
+        });
+        var tools = ToolsOver(yard, actions);
+        yard.Saying = "forget the links";
+
+        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe($"Several chats are followed: Docs pass (id {Docs.Id[..8]}); Lamp timer (id {Lamp.Id[..8]}). Call this again "
+            + "with the id of the one the user means, or ask them.");
+        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed.");
+        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now.");
+        yard.FollowedIn(2).Select(f => string.Join(" / ", f.UserLines)).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
+        (await tools.ChangeFollowUp(Docs.Id, drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.");
+        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");
+        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now.");
+
+        yard.FollowedIn(2).ShouldBeEmpty();
+        Acts.ShouldBe([
+            "change_follow_up: which one is not said", "change_follow_up: Crane log", "change_follow_up: Docs pass", "change_follow_up: Docs pass, dropped",
+            "change_follow_up: Lamp timer, dropped", "change_follow_up: which one is not said",
+        ]);
+    }
+
     [Fact]
     public async Task What_is_new_is_told_in_the_panel_s_lines_and_the_cards_with_it()
     {

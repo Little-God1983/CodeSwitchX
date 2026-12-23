@@ -1,12 +1,14 @@
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>
 /// The Yard of a case, alive (#502): the board as Raven's tools read it, with what the chat ledger has of its chats and the cards that wait in it. It changes as
-/// what is done to it does in the app: a chat that is started is on it, and one that is closed is not. Thread-safe, as the tools run on the server's threads.
+/// what is done to it does in the app: a chat that is started is on it, one that is closed is not, and what Raven follows changes as the user has it changed.
+/// Thread-safe, as the tools run on the server's threads.
 /// </summary>
 internal sealed class ScenarioYard : IYardDirectory
 {
@@ -15,6 +17,9 @@ internal sealed class ScenarioYard : IYardDirectory
     private readonly List<YardChat> _chats = [];
     private readonly Dictionary<string, ChatLedgerEntry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _everyone = new(StringComparer.Ordinal);
+
+    /// <summary>What Raven follows, each with the number of the Raven chat it was asked for in.</summary>
+    private readonly List<(int AskedIn, Missions.FollowedLine Line)> _followed = [];
     private int _started;
 
     public ScenarioYard(Scenario scenario, TimeProvider time)
@@ -42,6 +47,10 @@ internal sealed class ScenarioYard : IYardDirectory
         }
 
         Cards = cards;
+        _followed.AddRange(from followed in scenario.Followed
+                           let chat = scenario.Chats.Single(c => c.Title == followed.Chat)
+                           select (followed.AskedIn, new Missions.FollowedLine(chat.Title, chat.Window, chat.Id, followed.Said, followed.Task, now.AddMinutes(-followed.Ago),
+                               followed.Ended, AskedElsewhere: null)));
     }
 
     /// <summary>The windows on it, in the order of their numbers.</summary>
@@ -71,6 +80,43 @@ internal sealed class ScenarioYard : IYardDirectory
             lock (_gate)
             {
                 return [.. _entries.Values];
+            }
+        }
+    }
+
+    /// <summary>What Raven follows now, as the brain of the Raven chat with that number is told of it.</summary>
+    public IReadOnlyList<Missions.FollowedLine> FollowedIn(int chat)
+    {
+        lock (_gate)
+        {
+            return [.. _followed.Select(f => f.Line with { AskedElsewhere = f.AskedIn == chat ? null : f.AskedIn == 0 ? "chat 0" : $"chat {f.AskedIn} {Windows[f.AskedIn - 1].Name}" })];
+        }
+    }
+
+    /// <summary>What the user says in the turn that is played now: it is added to what is followed when the brain has that done (<see cref="Follow"/>).</summary>
+    public string Saying { get; set; } = "";
+
+    /// <summary>The user said something more of what is followed of the chat; or, dropped, it is followed no longer.</summary>
+    public void Follow(string id, bool drop)
+    {
+        lock (_gate)
+        {
+            for (var at = _followed.Count - 1; at >= 0; at--)
+            {
+                var (askedIn, line) = _followed[at];
+                if (line.SessionId != id)
+                {
+                    continue;
+                }
+
+                if (drop)
+                {
+                    _followed.RemoveAt(at);
+                }
+                else
+                {
+                    _followed[at] = (askedIn, line with { UserLines = [.. line.UserLines.Where(l => l != Saying), Saying] });
+                }
             }
         }
     }

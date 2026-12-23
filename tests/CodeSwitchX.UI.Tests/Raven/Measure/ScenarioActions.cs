@@ -93,8 +93,21 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
 
-    public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct) =>
-        Done("change_follow_up", [chat?.Title, drop ? "drop" : null], "Nothing is followed now.");
+    /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUp"/>, #503).</summary>
+    public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct)
+    {
+        var followed = yard.FollowedIn(scenario.In).Select(f => (f.Title, f.SessionId)).Distinct().ToList();
+        var meant = followed.Where(f => chat is null || f.SessionId == chat.Id).ToList();
+        if (meant is [var (title, id)])
+        {
+            yard.Follow(id, drop);
+            return Done("change_follow_up", [title, drop ? "dropped" : null],
+                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title));
+        }
+
+        return Done("change_follow_up", [chat?.Title ?? "which one is not said", drop ? "dropped" : null], followed.Count == 0 ? RavenPanelViewModel.NothingFollowedLine
+            : chat is null ? RavenPanelViewModel.SeveralFollowedLine(followed) : RavenPanelViewModel.NotFollowedLine(chat.Title));
+    }
 
     public Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct)
     {

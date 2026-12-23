@@ -23,12 +23,24 @@ internal sealed record Scenario
     /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
     public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
 
+    /// <summary>What Raven follows for the user, in the order they asked for it (#503). In a report's case not the one that is reported: the panel leaves that out.</summary>
+    public IReadOnlyList<ScenarioFollowUp> Followed { get; init; } = [];
+
     /// <summary>
     /// What comes back from a tool, by its name, in place of what the app would answer there; from one that sums up, the summary the app would put its words
     /// around. With none written here, a chat is summed up by its last turn.
     /// </summary>
     public IReadOnlyDictionary<string, string> Answers { get; init; } = new Dictionary<string, string>();
 }
+
+/// <summary>A chat Raven follows for the user on the Yard of a <see cref="Scenario"/>.</summary>
+/// <param name="Chat">Its title.</param>
+/// <param name="Said">What the user said for it, in order.</param>
+/// <param name="Task">What the chat was told; null for one that is only watched for them.</param>
+/// <param name="AskedIn">The number of the Raven chat they said it in.</param>
+/// <param name="Ago">How many minutes ago that was.</param>
+/// <param name="Ended">The chat's turn is over since, and its report is the next thing.</param>
+internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, int AskedIn, double Ago = 6, bool Ended = false);
 
 /// <summary>A chat of a <see cref="Scenario"/>: at rest, with nothing known of it, until it is said otherwise.</summary>
 /// <param name="SendName">

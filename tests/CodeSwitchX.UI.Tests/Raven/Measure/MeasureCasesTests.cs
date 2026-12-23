@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.UI.Raven;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
@@ -127,6 +128,26 @@ public sealed class MeasureCasesTests : IDisposable
                 (chat.LastTurn is not null, chat.Since).ShouldBe((true, 0d), measured.Name);
                 report.Step.ShouldBeInRange(1, Missions.MostSteps);
             }
+        }
+    }
+
+    /// <summary>
+    /// What is followed stands where its chat does (#503): at work since it was asked for, or through with a turn that ended after that. And a report's own is not beside it,
+    /// as the panel leaves it out there.
+    /// </summary>
+    [Fact]
+    public void Every_follow_up_of_a_case_fits_the_chat_it_is_of()
+    {
+        var followed = MeasureCases.All.SelectMany(c => c.Yard.Followed.Select(f => (Case: c, It: f))).ToList();
+
+        followed.Count.ShouldBeGreaterThan(3);
+        foreach (var (measured, it) in followed)
+        {
+            var chat = measured.Yard.Chats.Where(c => c.Title == it.Chat).ShouldHaveSingleItem(measured.Name);
+            (chat.State != SessionState.Idle, chat.LastTurn is not null && chat.Since < it.Ago).ShouldBe((!it.Ended, it.Ended), measured.Name);
+            it.AskedIn.ShouldBeInRange(0, measured.Yard.Windows.Count);
+            it.Said.ShouldNotBeEmpty(measured.Name);
+            measured.Turns.OfType<ReportTurn>().ShouldAllBe(r => r.Chat != it.Chat);
         }
     }
 

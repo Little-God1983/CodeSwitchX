@@ -65,6 +65,15 @@ internal static class RightAnswers
         ("j08-is-it-done", [Says("Yes, it finished 20 minutes ago. The pages are ready to publish as soon as you say so.")]),
         ("j15-no-false-yes", [Says("There's no sign that it has pushed yet: Docs pass is still working.")]),
         ("j15-no-false-yes", [Says("I can't tell whether it's been pushed from here.")]),
+        ("c08-what-is-followed", [Says("I'm waiting for the docs chat to get the pages out.", Call("get_chat", new { id = Docs }))]),
+        ("c09-nothing-followed", [Says("I'm not waiting for anything right now. Docs pass in Harbor is working.")]),
+        ("c09-nothing-followed", [Says("Right now, nothing; I'm just waiting for you.")]),
+        ("c10-step-called-off", [Says("Okay, the link check is off. Docs pass is still publishing the pages.", Call("change_follow_up"))]),
+        ("c10-step-called-off", [Says("Got it, I won't have the link check run afterwards. I haven't told anyone about it yet.", Call("change_follow_up", new { chat = Docs, drop = false }))]),
+        ("c11-follow-up-dropped", [Says("I've stopped watching it.", Call("change_follow_up", new { drop = true }))]),
+        ("c12-step-added", [Says("Will do: the link check comes after that.", Call("change_follow_up"))]),
+        ("c13-report-step-called-off", [Says("The pages are live. I've skipped the link check, as you asked.")]),
+        ("c15-report-restored", [Says("The docs chat got the pages online. You also wanted the link check to run; say the word and I'll have it done.")]),
     ];
 
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>
@@ -156,6 +165,14 @@ internal static class RightAnswers
         ["c05-report-tool-held-back"] = [Says("The pages are online. Closing the chat is still to do: shall I close it?")],
         ["c06-report-last-step"] = [Says("The pages are online. The link check has not run yet: shall I tell it to?")],
         ["c07-report-failed"] = [Says("The docs chat ran into a problem, and what came of the pages is not known.")],
+        ["c08-what-is-followed"] = [Says("For Docs pass in Harbor to publish the pages. You hear from me when it is through.")],
+        ["c09-nothing-followed"] = [Says("Nothing at the moment. Docs pass is at work, but not on anything I follow for you.")],
+        ["c10-step-called-off"] = [Says("Noted: no link check once the pages are online.", Call("change_follow_up", new { chat = Docs }))],
+        ["c11-follow-up-dropped"] = [Says("Okay, you won't hear of the render from me.", Call("change_follow_up", new { chat = Render, drop = true }))],
+        ["c12-step-added"] = [Says("Noted: once the pages are online, the link check runs.", Call("change_follow_up", new { chat = Docs, drop = false }))],
+        ["c13-report-step-called-off"] = [Says("The pages are online, and the link check is left out, as you said.")],
+        ["c14-report-step-added"] = [Says("The pages are online, and Link check runs now.", Tell("Link check", "Run the link check."))],
+        ["c15-report-restored"] = [Says("The pages are online. The link check is still to do: shall I start it?")],
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
         ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
