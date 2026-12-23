@@ -129,4 +129,24 @@ public class BrainPromptBriefingTests
             + "for the user\") is answered in its window's Raven chat, where it is read out, or with a click on the card. ");
         BrainSettings.OverviewPrompt.ShouldNotContain("answer_question", customMessage: "chat 0 is refused it");
     }
+
+    /// <summary>
+    /// The briefing leaves out a send name that it would change on its way, and has none when the Yard could not be read: only a chat that list_chats has
+    /// no name for either is said not to be open in a tab (#502).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_chat_is_not_open_in_a_tab_only_when_list_chats_has_no_send_name_for_it_either(bool overview)
+    {
+        var prompt = Prompt(overview);
+        prompt.ShouldContain("A chat that has none in list_chats either is not open in a VS Code tab: it may be closed, or run in a terminal, and then opening it "
+            + "in VS Code would run it twice. Say that it can be told something only while it is open in a VS Code tab, not that it has to be opened. ");
+        prompt.ShouldNotContain("A chat without a send_to name is not open");
+    }
+
+    /// <summary>The chat news of a window is more than its cards: a turn that ended is in it for a while, and what became of an allow (#502).</summary>
+    [Fact]
+    public void A_window_s_brain_is_told_what_the_chat_news_is() =>
+        BrainSettings.SystemPrompt.ShouldContain("Chat news is what the user was just told of your window's chats, a card above all (see \"Cards\"). ");
 }

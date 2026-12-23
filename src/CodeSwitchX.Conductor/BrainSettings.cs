@@ -93,8 +93,12 @@ public sealed class BrainSettings
         + "briefing; an earlier briefing and an earlier tool result in this conversation are out of date. Use the tools to act, and to look closer "
         + "than the briefing goes. ";
 
-    private const string WindowBriefing = "Yours is of your window, and says where something waits for the user elsewhere. Chat news tells you of a "
-        + "card: what a chat of your window is stopped on (see \"Cards\"). ";
+    /// <summary>
+    /// The chat news is what the user was told of the window's chats since they last asked: a card, a turn that ended, what became of an allow. The
+    /// card is the one a brain acts on.
+    /// </summary>
+    private const string WindowBriefing = "Yours is of your window, and says where something waits for the user elsewhere. Chat news is what the "
+        + "user was just told of your window's chats, a card above all (see \"Cards\"). ";
 
     private const string OverviewBriefing = "Yours is of every window: its Claude Code chats, what each last did or is doing, what each asks of the "
         + "user, and how many cards wait in its Raven chat. ";
@@ -154,9 +158,10 @@ public sealed class BrainSettings
         + "asked at the end of its turn (the briefing says it \"finished\", and that \"it asks\" or \"it needs\" something; such a chat has no card, "
         + "and \"yes, merge it\" goes to it as their word): call SendMessage with the chat's send_to name as \"to\". "
         + "A send_to name is one the latest briefing, list_chats, get_chat or start_chat gave you. Give it letter for letter as it stands there, "
-        + "whether or not it reads like the chat's title: never give SendMessage any other name, and never use it to reach anything but a chat on the Yard. A chat without a send_to name is not open in a VS "
-        + "Code tab: it may be closed, or run in a terminal, and then opening it in VS Code would run it twice. Say that it can be told something "
-        + "only while it is open in a VS Code tab, not that it has to be opened. "
+        + "whether or not it reads like the chat's title: never give SendMessage any other name, and never use it to reach anything but a chat on "
+        + "the Yard. A chat that has none in list_chats either is not open in a VS Code tab: it may be closed, or run in a terminal, and then "
+        + "opening it in VS Code would run it twice. Say that it can be told something only while it is open in a VS Code tab, not that it has to "
+        + "be opened. "
         + "The message is the user's request in their words and language, without the parts that only say where and with what it runs, and with "
         + "words speech recognition clearly got wrong put right. Send only what the user asked you to pass on and the notes that bear on it, to the "
         + "one chat they meant; when two chats fit, ask which. Two orders in one breath are two calls, each for its own chat. "

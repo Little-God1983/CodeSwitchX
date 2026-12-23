@@ -20,6 +20,13 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var repository = RepositoryRoot();
         var options = MeasureOptions.Read(Environment.GetEnvironmentVariable, Path.Combine(repository, "artifacts", "raven-measure"));
+        // A brain's message goes to whatever session has the name it gives: no chat of the user's may be called as one of the cases' is.
+        if (RealSessions.Taken(options.Of(MeasureCases.All), RealSessions.Names(ClaudeCodePaths.Default().ClaudeDirectory)) is { Count: > 0 } taken)
+        {
+            throw new InvalidOperationException("Nothing was measured: a Claude Code session that runs now is called as a chat of the cases is, and would "
+                + $"get a brain's messages ({string.Join(", ", taken)}). Close it or give it another name, and run again.");
+        }
+
         foreach (var (name, value) in OutsideClaudeCode(Environment.GetEnvironmentVariables(), Lasting))
         {
             Environment.SetEnvironmentVariable(name, value);

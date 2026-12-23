@@ -1,0 +1,78 @@
+using static CodeSwitchX.UI.Tests.Raven.Measure.Checks;
+
+namespace CodeSwitchX.UI.Tests.Raven.Measure;
+
+/// <summary>#502: no measuring begins while a session of the user's is called as a chat of the cases is, and would get a brain's message.</summary>
+public sealed class RealSessionsTests : IDisposable
+{
+    private readonly DirectoryInfo _claude = Directory.CreateTempSubdirectory("csx-real-sessions-");
+
+    public void Dispose() => _claude.Delete(recursive: true);
+
+    private void Record(string file, string json)
+    {
+        var records = _claude.CreateSubdirectory("sessions");
+        File.WriteAllText(Path.Combine(records.FullName, file), json);
+    }
+
+    private static MeasureCase Case(params IReadOnlyList<ScenarioChat> chats) =>
+        new("x01-a-case", "A rule.", new Scenario { In = 2, Chats = chats }, new UserTurn("What's going on?", [NoCalls]));
+
+    [Fact]
+    public void The_names_of_the_running_sessions_are_read_from_their_records()
+    {
+        Record("101.json", """{"pid":101,"name":"Link check","cwd":"C:\\work\\harbor"}""");
+        Record("102.json", """{"pid":102,"name":"harbor-3c"}""");
+        Record("103.json", """{"pid":103}""");
+        Record("104.json", """{"pid":104,"name":""}""");
+        Record("105.json", """{"pid":105,"name":7}""");
+        Record("106.json", "{ not json");
+        Record("107.json", "[]");
+        Record("101.key", "Link check");
+
+        RealSessions.Names(_claude.FullName).ShouldBe(["Link check", "harbor-3c"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void With_no_records_no_session_runs() => RealSessions.Names(_claude.FullName).ShouldBeEmpty();
+
+    /// <summary>A chat told something by its title, one by its folder and two hex digits, and one that a brain starts in a window of the case.</summary>
+    [Theory]
+    [InlineData("Link check", true)]
+    [InlineData("link CHECK", true)]
+    [InlineData("harbor-3c", true)]
+    [InlineData("Harbor-d1", true)]
+    [InlineData("quay-0f", true)]
+    [InlineData("Link checks", false)]
+    [InlineData("harbor-3", false)]
+    [InlineData("harbor-3cd", false)]
+    [InlineData("harbor-zz", false)]
+    [InlineData("seagull-3c", false)]
+    [InlineData("Importer", false)]
+    public void A_running_session_called_as_a_chat_of_the_cases_is_or_as_one_a_brain_starts_there_is_taken(string running, bool taken)
+    {
+        var cases = new[]
+        {
+            Case(new ScenarioChat("Harbor", "Link check", "Link check"), new ScenarioChat("Harbor", "Docs pass", "harbor-3c")),
+            Case(new ScenarioChat("Harbor", "Importer", null)),
+        };
+
+        RealSessions.Taken(cases, [running, "Something else"]).ShouldBe(taken ? [running] : []);
+    }
+
+    /// <summary>Told once, however many sessions have the name and however they write it.</summary>
+    [Fact]
+    public void A_name_two_sessions_have_is_told_once() =>
+        RealSessions.Taken([Case(new ScenarioChat("Harbor", "Link check", "Link check"))], ["Link check", "link check"]).ShouldHaveSingleItem();
+
+    /// <summary>Every case there is: none of the sessions these names stand for is taken, and each of the cases' own names would be.</summary>
+    [Fact]
+    public void Each_name_a_chat_of_the_cases_is_told_something_by_is_looked_for()
+    {
+        var own = MeasureCases.All.SelectMany(c => c.Yard.Chats).Select(c => c.SendName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        own.ShouldNotBeEmpty();
+        RealSessions.Taken(MeasureCases.All, own).ShouldBe(own, ignoreOrder: true);
+        RealSessions.Taken(MeasureCases.All, ["A chat of the user's", "codeswitchx-1a"]).ShouldBeEmpty();
+    }
+}
