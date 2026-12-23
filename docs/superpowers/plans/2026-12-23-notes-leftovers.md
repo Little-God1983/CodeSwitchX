@@ -35,7 +35,10 @@ here or reported.
   for everything. `All` and `For` never touch the file and may be called from any thread; `Refresh`, `Add` and `Remove`
   must not run on the UI thread. `RavenNote(Id, WorkspaceId, Text, At, Root)`, `WorkspaceId` null = for everything.
   The one `RavenNotesFile` is registered in `App.xaml.cs` (about line 313) and is the same object the `remember` tool
-  adds to, so `All` is current within the process.
+  adds to. `All` is what was last read or kept: after a start of the app it is empty until something calls `Refresh`,
+  `Add` or `Remove`, and on `main` only the panel (before a question of the user's, before a report) and the notes tools
+  do. The three may be called from several threads at once: each takes the file's lock. While the file is unchanged,
+  `Refresh` only looks at its time and length.
 - How the panel words notes for a brain: `RavenPanelViewModel.NotesFor` about lines 5058-5085; each note as
   `(about) text` without a full stop at its end, joined with "; ", on one line, square brackets made round.
 - **The folder.** `src\CodeSwitchX.Ingest\Mcp\NotesTools.cs`: `remember` (about 34-63) resolves its `workspace`
@@ -76,16 +79,32 @@ here or reported.
    and ten words the question allows; that is said in the line above and is the price of a format the app can read.
 5. **Where the notes come from:** `ChatLedger` takes an optional `IRavenNotes? notes` in its constructor (last, default
    null, so its tests and callers stay as they are) and reads `notes.For(null, [])` as it builds a question. `App.xaml.cs`
-   hands it the registered `IRavenNotes`. The ledger does not call `Refresh`: the notes object is the one the tool adds
-   to.
+   hands it the registered `IRavenNotes`. Before each question to its teller the ledger has the notes read again
+   (`Refresh`), as the panel does before a question of the user's: after a start of the app nothing else has read them
+   until the user asks Raven something, so a wish of yesterday's would shape none of the morning's news, and the file
+   may be changed by hand. It is read on a pool thread and waited for no longer than the panel does (`NotesWait`). A
+   file that cannot be read costs the news nothing: the question goes with the notes last read, and the log has the
+   reason from the notes themselves, as for the panel. The ledger adds no line of its own.
 6. **The words are built in one place:** a static next to `SummaryPrompt` in `RavenPanelViewModel` (or in `ChatLedger`
    if that reads better there), with a test of its text. `SummaryPrompt` itself is not changed, so every test that pins
    its text holds.
 7. **The folder:** step 1 of `OnePlaceAsync` also takes `its` without an article in front. Articles: "the", "a",
    "an", and the German "der", "die", "das", "dem", "den" (the user speaks both), as a whole first word, whatever its
    case. So "docs in the LongWorkspaceName" is the folder `docs` of that workspace when "LongWorkspaceName" is one
-   workspace's own name in full. The guard of step 1 stays: when the whole phrase is itself a name in full, it is that
-   name. Nothing else in the matching changes; `WorkspaceMatcher` is not touched.
+   workspace's own name in full. The article is dropped only where no workspace is called so with it: "docs in the Quay"
+   beside two workspaces called "The Quay" asks back which, and does not go to a third one called "Quay". The guard of
+   step 1 stays: when the whole phrase is itself a name in full, it is that name. It also looks at the phrase without
+   the article that is dropped: "boats in the marina" is a workspace called "Boats in Marina" also beside one called
+   "Marina", and "rope in the harbor" a folder called "Rope in Harbor".
+
+   **The German "im"** (in dem) splits a phrase as "in" does, whatever its case: "docs im Harbor" is the folder `docs`
+   of Harbor. The guard holds for it too: when something is called so in full, as written or with "in" in its place, it
+   is that name, so "boats im marina" is the workspace "Boats in Marina", and "Haus im Wald" the workspace of that name.
+   A phrase with both words is split at its last "in" first, as before, and at its last "im" where that gives nothing.
+   Split only at whichever word comes last, "docs in Haus im Wald" would lose its folder, which it does not on `main`:
+   the "im" is a part of the workspace's name there.
+
+   Nothing else in the matching changes; `WorkspaceMatcher` is not touched.
 8. **Out of scope:** the panel's teller; notes of a workspace for the teller; what a note is about being stored; any
    change to `SummaryPrompt`, the parsing or `TellerPrompt`; the matcher's scores.
 
@@ -98,7 +117,7 @@ Files: `src\CodeSwitchX.UI\Raven\ChatLedger.cs`, `src\CodeSwitchX.UI\Raven\Raven
 checks what the ledger is built with.
 
 1. The static that words the line of decision 3 from a list of notes; empty for none.
-2. `ChatLedger` takes the notes and puts the line in front of each question to its teller.
+2. `ChatLedger` takes the notes, has them read again before each question to its teller and puts the line in front of it.
 3. `App.xaml.cs` gives the ledger the notes.
 4. Tests, in the manner of `ChatLedgerTests` (it fakes the teller with `FakeBrain`, whose `Asked` holds the questions;
    its helpers `Lines` and `Outcomes` read the turns by their `Asked: "` text, so they must still find them behind the
@@ -107,6 +126,11 @@ checks what the ledger is built with.
    - with none, the question is exactly what it was;
    - a workspace's note is not given;
    - a note kept between two turns is in the second question and not in the first;
+   - a note of an earlier run, which nothing has read yet, is in the first question; the same over the app's host
+     (`AppHostTests`) with a `notes.json` left by an earlier run;
+   - a note changed in the file by hand is in the next question;
+   - while the file is damaged, or held by another program, a turn is worded with the notes last read, and a read that
+     takes its time holds no turn up for longer than `NotesWait`;
    - a note with a square bracket or a line break cannot end the line or begin one of its own;
    - the answer is parsed as before with the line in front (one existing parsing test run with a note).
 
@@ -118,7 +142,7 @@ Check: `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings;
 Files: `src\CodeSwitchX.Ingest\Mcp\YardLookup.cs`, `tests\CodeSwitchX.Ingest.Tests\Mcp\NotesToolsTests.cs`,
 `tests\CodeSwitchX.Ingest.Tests\Mcp\YardInsightToolsTests.cs`.
 
-1. Step 1 of `OnePlaceAsync` as decision 7 says. Update the method's comments so they say what the three steps do now.
+1. `OnePlaceAsync` as decision 7 says. Update the method's comments so they say what the three steps do now.
 2. Tests, beside `A_folder_in_a_workspace_with_a_long_name_is_not_dropped` and with a workspace name as long as the
    one there:
    - "docs in the <name>" keeps the note for the folder, and the answer says "Kept for docs in <name>";
@@ -127,10 +151,17 @@ Files: `src\CodeSwitchX.Ingest\Mcp\YardLookup.cs`, `tests\CodeSwitchX.Ingest.Tes
      and by its name alone;
    - a workspace whose name is the whole phrase ("Boats in the Marina" as a workspace) is still that workspace, with
      no folder;
+   - so is one called "Boats in Marina" that is said as "boats in the marina" beside a workspace Marina, for `remember`
+     and for `list_notes`, and a folder called "Rope in Harbor" said as "rope in the harbor" beside a workspace Harbor;
+   - "docs in the quay" beside two workspaces "The Quay" and one "Quay" asks back which;
    - `list_notes` with "docs in the <name>" (it shares the resolution, without folders) still answers for the
      workspace;
+   - "docs im <name>" keeps the folder of a workspace with a long name, and of one with a short name, which was refused
+     before, also misheard; "boats im marina" beside "Boats in Marina" is that workspace, and "rope im harbor" the
+     folder "Rope in Harbor"; a workspace called "Haus im Wald" is found by its name with no folder cut off it, and
+     "docs in Haus im Wald" is its folder, both also beside a workspace called "Wald";
    - one read tool of `YardInsightTools` that takes a place (as `A_place_as_the_tools_name_it_is_taken_back` does)
-     takes "docs in the <name>" as that folder.
+     takes "docs in the <name>" and "docs im <name>" as that folder.
    All names made up, in the manner of the tests there.
 
 Check: `dotnet test --project tests/CodeSwitchX.Ingest.Tests --filter-class "*NotesToolsTests"` and
@@ -140,6 +171,22 @@ Check: `dotnet test --project tests/CodeSwitchX.Ingest.Tests --filter-class "*No
 
 `dotnet build CodeSwitchX.slnx -nodeReuse:false` with 0 warnings and `dotnet test --solution CodeSwitchX.slnx`, which
 passes but for the three known `HotkeyServiceTests`.
+
+## What changed while it was built
+
+The builder found three things the plan had wrong or had not thought of, and measured them. The planner decided them on
+2026-12-23, and the facts and decisions above say what is so now.
+
+1. "`All` is current within the process" did not hold after a start of the app: a note kept in an earlier run was in no
+   question to the teller until the user had asked Raven something. The ledger now has the notes read again before each
+   question (decision 5).
+2. With the article rule and the guard as they were planned, "boats in the marina" would no longer have been the
+   workspace "Boats in Marina" beside one called "Marina": `remember` would have refused it, and `list_notes` would have
+   listed Marina's notes without a word. The guard looks at the phrase without the article too (decision 7).
+3. After "in" a German speaker says "im" for "in dem". "docs im LighthouseKeeper" still lost its folder with the
+   articles alone, and "docs im Harbor" was refused. The "im" splits a phrase as the "in" does (decision 7). That the
+   "in" goes first where a phrase has both words is the builder's detail: the decision said the last of either, which
+   would have dropped the folder of "docs in Haus im Wald" (measured).
 
 ## What the planner does afterwards
 
