@@ -376,8 +376,8 @@ public sealed class MeasureOutputTests : IDisposable
     }
 
     /// <summary>
-    /// Run by a Claude Code, as when it was asked to measure, a brain would inherit that it is part of its session. A variable the user has set for good is the
-    /// app's too.
+    /// Run by a Claude Code, as when it was asked to measure, a brain would inherit that it is part of its session, and not to wait for its tools. A variable the
+    /// user has set for good is the app's too.
     /// </summary>
     [Fact]
     public void What_a_Claude_Code_around_the_run_has_set_is_not_handed_on_to_the_brains()
@@ -385,14 +385,17 @@ public sealed class MeasureOutputTests : IDisposable
         var environment = new Dictionary<string, string?>
         {
             ["PATH"] = @"C:\bin", ["CLAUDECODE"] = "1", ["claude_code_session"] = "x", ["CLAUDE_CONFIG_DIR"] = @"C:\claude", ["CLAUDE_EFFORT"] = "max",
-            ["ANTHROPIC_BASE_URL"] = "http://proxy",
+            ["MCP_CONNECTION_NONBLOCKING"] = "true", ["MCP_TIMEOUT"] = "9000", ["AI_AGENT"] = "claude-code", ["ANTHROPIC_BASE_URL"] = "http://proxy",
         };
 
         RavenMeasureRun.OutsideClaudeCode(environment, name => name switch
         {
             "CLAUDE_CONFIG_DIR" => @"C:\claude",
             "CLAUDE_EFFORT" => "high",
+            "MCP_TIMEOUT" => "9000",
             _ => null,
-        }).ShouldBe([("CLAUDECODE", null), ("claude_code_session", null), ("CLAUDE_EFFORT", "high")], ignoreOrder: true);
+        }).ShouldBe([
+            ("CLAUDECODE", null), ("claude_code_session", null), ("CLAUDE_EFFORT", "high"), ("MCP_CONNECTION_NONBLOCKING", null), ("AI_AGENT", null),
+        ], ignoreOrder: true);
     }
 }

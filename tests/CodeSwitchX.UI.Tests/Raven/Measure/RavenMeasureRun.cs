@@ -71,15 +71,21 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// What to change in the environment, which the brains inherit, for a run that was started by a Claude Code: its sessions leave variables that make a brain take
-    /// itself for a part of the session. The app has none of them. One the user has set for good stays as it is there.
+    /// What the variables begin with that a Claude Code sets for all it starts: by some a brain would take itself for a part of its session, and by
+    /// MCP_CONNECTION_NONBLOCKING begin its first turn without waiting for the Yard's tools.
+    /// </summary>
+    private static readonly IReadOnlyList<string> OfClaudeCode = ["CLAUDE", "MCP_", "AI_AGENT"];
+
+    /// <summary>
+    /// What to change in the environment, which the brains inherit, for a run that was started by a Claude Code (<see cref="OfClaudeCode"/>): the app, which the
+    /// user starts, has none of that. A variable they have set for good stays as it is there.
     /// </summary>
     /// <param name="environment">This process's.</param>
     /// <param name="lasting">What a variable is for a program the user starts; null for none.</param>
     /// <returns>The variables that are to be another, with null for one that is to go.</returns>
     internal static IReadOnlyList<(string Name, string? Value)> OutsideClaudeCode(IDictionary environment, Func<string, string?> lasting)
     {
-        var claudes = environment.Keys.Cast<string>().Where(n => n.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase));
+        var claudes = environment.Keys.Cast<string>().Where(n => OfClaudeCode.Any(o => n.StartsWith(o, StringComparison.OrdinalIgnoreCase)));
         return [.. claudes.Where(n => (string?)environment[n] != lasting(n)).Select(n => (n, lasting(n)))];
     }
 
