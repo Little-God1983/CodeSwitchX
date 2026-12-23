@@ -1,0 +1,114 @@
+using CodeSwitchX.Tests;
+
+namespace CodeSwitchX.Core.Tests;
+
+/// <summary>The rule every test of a run waits by (#500). Each of these has a <see cref="Patience"/> of its own: the shared one would be short from here on.</summary>
+public class PatienceTests
+{
+    private static readonly TimeSpan Never = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(20);
+
+    [Fact]
+    public void Every_wait_has_the_long_limit_until_one_gives_up_and_the_short_one_from_then_on()
+    {
+        var patience = new Patience(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(10));
+        var given = new List<double>();
+        bool Waits(bool comes) => patience.Within(limit =>
+        {
+            given.Add(limit.TotalSeconds);
+            return comes;
+        });
+
+        Waits(comes: true).ShouldBeTrue();
+        Waits(comes: true).ShouldBeTrue();
+        Waits(comes: false).ShouldBeFalse();
+        Waits(comes: true).ShouldBeTrue();
+        Waits(comes: false).ShouldBeFalse();
+
+        given.ShouldBe([60, 60, 60, 10, 10]);
+    }
+
+    /// <summary>What a wait says as it gives up on something that never comes.</summary>
+    private static async Task<string> SaysAsItGivesUpAsync(Patience patience, string way)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var wait = way switch
+        {
+            "until a condition holds" => patience.UntilAsync(() => false, "it never came"),
+            "until an awaited condition holds" => patience.UntilAsync(async () => await Task.FromResult(false), "it never came"),
+            "until a condition holds, on this thread" => Task.Run(() => patience.Until(() => false, () => Thread.Sleep(1), "it never came"), ct),
+            "for a task" => patience.WithinAsync(new TaskCompletionSource().Task),
+            "for a task's result" => patience.WithinAsync(new TaskCompletionSource<int>().Task),
+            "for a task with two waits in it" => patience.WithinAsync(new TaskCompletionSource().Task, waits: 2),
+            _ => throw new ArgumentOutOfRangeException(nameof(way), way, null),
+        };
+        try
+        {
+            await wait.WaitAsync(Patience.Long, ct); // by the wrong limit it would wait for an hour
+            return "it did not give up";
+        }
+        catch (ShouldAssertException gaveUp)
+        {
+            return gaveUp.Message;
+        }
+    }
+
+    [Theory]
+    [InlineData("until a condition holds")]
+    [InlineData("until an awaited condition holds")]
+    [InlineData("until a condition holds, on this thread")]
+    [InlineData("for a task")]
+    [InlineData("for a task's result")]
+    public async Task A_wait_that_gives_up_says_how_long_it_waited_and_changes_the_limit_of_those_after_it(string way)
+    {
+        var patience = new Patience(longLimit: Soon, shortLimit: Never);
+
+        (await SaysAsItGivesUpAsync(patience, way)).ShouldEndWith(" (waited 0.02 s)");
+
+        patience.Limit.ShouldBe(Never);
+    }
+
+    [Theory]
+    [InlineData("until a condition holds")]
+    [InlineData("until an awaited condition holds")]
+    [InlineData("until a condition holds, on this thread")]
+    [InlineData("for a task")]
+    [InlineData("for a task's result")]
+    public async Task A_wait_after_one_that_gave_up_has_the_short_limit_and_says_so(string way)
+    {
+        var patience = new Patience(longLimit: Never, shortLimit: Soon);
+        patience.Within(_ => false);
+
+        (await SaysAsItGivesUpAsync(patience, way)).ShouldEndWith(" (waited 0.02 s: a wait before it in this run had given up, so the rest are short)");
+    }
+
+    [Fact]
+    public async Task A_task_with_waits_of_its_own_in_it_gives_up_after_them()
+    {
+        var patience = new Patience(longLimit: Soon, shortLimit: Never);
+
+        (await SaysAsItGivesUpAsync(patience, "for a task with two waits in it")).ShouldEndWith(" (waited 0.04 s)");
+    }
+
+    [Fact]
+    public async Task What_comes_in_time_or_fails_by_itself_leaves_the_limit_as_it_was()
+    {
+        var patience = new Patience(longLimit: TimeSpan.FromMinutes(1), shortLimit: Soon);
+        var looks = 0;
+
+        await patience.UntilAsync(() => ++looks == 3);
+        patience.Until(() => ++looks == 5, () => { });
+        (await patience.WithinAsync(Task.FromResult(7))).ShouldBe(7);
+        var failed = await Should.ThrowAsync<TimeoutException>(() => patience.WithinAsync(Task.FromException(new TimeoutException("the app gave up"))));
+
+        failed.Message.ShouldBe("the app gave up");
+        patience.Limit.ShouldBe(TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public void A_gate_stays_closed_for_longer_than_any_wait_lasts()
+    {
+        Patience.Gate.ShouldBeGreaterThan(Patience.Long);
+        Patience.Long.ShouldBeGreaterThan(Patience.Short);
+    }
+}

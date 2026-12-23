@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows.Threading;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Listening;
@@ -16,9 +17,6 @@ public sealed partial class RavenPanelViewModelTests
     private static readonly MicrophoneDevice Headset = new("id-headset", "Headset");
     private static readonly MicrophoneDevice Desk = new("id-desk", "Desk mic");
     private static readonly TimeSpan Hold = TimeSpan.FromSeconds(1);
-
-    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
 
     private readonly IMicrophoneCatalog _catalog = Substitute.For<IMicrophoneCatalog>();
     private readonly IMicrophoneRecorder _recorder = Substitute.For<IMicrophoneRecorder>();
@@ -98,7 +96,9 @@ public sealed partial class RavenPanelViewModelTests
         }
     }
 
-    private static async Task WithinAsync(Task task) => await task.WaitAsync(Patience);
+    private static Task WithinAsync(Task task) => Patience.Shared.WithinAsync(task);
+
+    private static Task<T> WithinAsync<T>(Task<T> task) => Patience.Shared.WithinAsync(task);
 
     /// <summary>
     /// The panel thread runs what is already queued for it (the panel's code after an <c>await</c>, what was posted to it
@@ -752,7 +752,7 @@ public sealed partial class RavenPanelViewModelTests
         using var hold = new ManualResetEventSlim();
         _recorder.Stop().Returns(_ =>
         {
-            hold.Wait(TimeSpan.FromSeconds(10));
+            hold.Wait(Patience.Gate);
             return new RecordedClip(new float[32000], TimeSpan.FromSeconds(2));
         });
         var vm = await NewVmAsync();
@@ -935,8 +935,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time, logger);
         vm.Microphones.CollectionChanged += (_, _) => throw new InvalidOperationException("binding broke");
 
-        await Should.ThrowAsync<InvalidOperationException>(() => vm.RefreshMicrophonesAsync().WaitAsync(Patience,
-            TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<InvalidOperationException>(() => WithinAsync(vm.RefreshMicrophonesAsync()));
 
         logger.Entries.ShouldContain(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error);
     }
@@ -951,7 +950,7 @@ public sealed partial class RavenPanelViewModelTests
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
-                hold.Wait(TimeSpan.FromSeconds(10));
+                hold.Wait(Patience.Gate);
                 return [Headset, Desk];
             }
 

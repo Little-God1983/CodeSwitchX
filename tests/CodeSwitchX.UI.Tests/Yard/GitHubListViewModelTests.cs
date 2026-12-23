@@ -15,6 +15,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Hosting.Browsers;
 using CodeSwitchX.Telemetry;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.GitHub;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Tests.Infrastructure;
@@ -28,9 +29,6 @@ namespace CodeSwitchX.UI.Tests.Yard;
 [Collection(KeyboardFocusCollection.Name)]
 public partial class GitHubListViewModelTests
 {
-    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
-
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeGh _gh = new();
     private readonly FakeClipboard _clipboard = new();
@@ -129,15 +127,11 @@ public partial class GitHubListViewModelTests
     private static string PullRequestsOf(int count) => "[" + string.Join(",", Enumerable.Range(1, count).Select(n =>
         $$$"""{"number":{{{n}}},"title":"Pull {{{n}}}","url":"https://github.com/acme/app/pull/{{{n}}}","updatedAt":"2026-09-23T06:00:00Z","labels":[],"headRefName":"b{{{n}}}","author":{"login":"me"}}""")) + "]";
 
-    private static async Task Eventually(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
-    }
+    private static Task Eventually(Func<bool> condition) => Patience.Shared.UntilAsync(condition);
+
+    /// <summary>Until gh was asked for a list: it is, on a thread of its own.</summary>
+    private void GhIsAskedForAList() =>
+        Patience.Shared.Within(limit => _gh.ListAsked.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("gh was never asked for the list");
 
     private GitHubBrowsers Browsers(Func<ProcessStartInfo, bool>? start = null) =>
         new(new BrowserCatalog(new FakeSource()), Substitute.For<ISettingsStore>(), start ?? (info => _start(info)), NullLogger<GitHubBrowsers>.Instance);
@@ -645,7 +639,7 @@ public partial class GitHubListViewModelTests
         var yard = NewYard(activity);
         yard.OpenGitHubListCommand.Execute(pill);
         var first = yard.GitHubPanel.ShouldNotBeNull();
-        _gh.ListAsked.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+        GhIsAskedForAList();
         var token = _gh.ListToken;
 
         yard.OpenGitHubListCommand.Execute(new GitHubPill(pill.Activity, GitHubItemKind.PullRequest));
@@ -888,7 +882,7 @@ public partial class GitHubListViewModelTests
         {
             NewYard(activity).OpenGitHubListCommand.Execute(pill);
 
-            _gh.ListAsked.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+            GhIsAskedForAList();
             _gh.ListThread.ShouldNotBe(Environment.CurrentManagedThreadId);
         });
     }

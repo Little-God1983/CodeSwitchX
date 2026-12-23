@@ -2,6 +2,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -180,7 +181,7 @@ public sealed partial class RavenPanelViewModelTests
         _notes.Add(null, "answer in short sentences");
         var (vm, _, _) = await NotesVmAsync();
         var let = new ManualResetEventSlim(); // not disposed: the read may still be on its way out
-        _notes.Refreshing = () => let.Wait(TimeSpan.FromSeconds(30));
+        _notes.Refreshing = () => let.Wait(Patience.Gate);
         try
         {
             vm.SelectedChat = vm.YardChat;

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using CodeSwitchX.Hosting.Win32;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Shell;
@@ -386,7 +387,7 @@ public class HotkeyServiceTests
         using var turn = new Mutex(initiallyOwned: false, @"Local\CodeSwitchX.Tests.GlobalHotkeys");
         try
         {
-            turn.WaitOne(TimeSpan.FromMinutes(1)).ShouldBeTrue("another run of these tests kept the hotkeys");
+            Patience.Shared.Within(turn.WaitOne).ShouldBeTrue("the hotkeys were not handed on: by a test of this run before this one, whose body hangs, or by another run of these tests");
         }
         catch (AbandonedMutexException)
         {

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Tests.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -678,7 +679,7 @@ public partial class GitHubListViewModelTests
         _gh.PullRequestList.SetResult(PullRequestNine("new"));
         await Task.WhenAll(first, again);
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
-        await model.PullRequests.Loaded.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(model.PullRequests.Loaded);
 
         model.ActionMessage.ShouldBeNull("the read the line spoke of has ended (#469)");
         Row(model).Item.HeadSha.ShouldBe("new");
@@ -695,7 +696,7 @@ public partial class GitHubListViewModelTests
         _gh.PullRequestList.SetResult(PullRequestsOf(1));
         await again;
 
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using CodeSwitchX.Conductor;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech;
 
@@ -8,15 +9,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 /// <summary>Raven says its answers: as they stream in, quiet when muted, and never on after the user talks again.</summary>
 public sealed partial class RavenPanelViewModelTests
 {
-    private static async Task Until(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(deadline, "the condition never came true");
-            await Task.Delay(5);
-        }
-    }
+    private static Task Until(Func<bool> condition) => Patience.Shared.UntilAsync(condition);
 
     [WpfFact]
     public async Task An_answer_is_spoken_and_the_panel_shows_it_speaking_until_it_has_played_out()

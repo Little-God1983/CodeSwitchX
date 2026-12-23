@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Telemetry;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,9 +15,6 @@ namespace CodeSwitchX.UI.Tests.Yard;
 
 public partial class YardGitHubTests : IDisposable
 {
-    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
-
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "csx-yardgh-" + Guid.NewGuid().ToString("N"));
     private readonly HoldingTime _time = new(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero));
     private readonly EventBus _bus = new(NullLogger<EventBus>.Instance);
@@ -163,7 +160,7 @@ public partial class YardGitHubTests : IDisposable
     {
         if (period == YardViewModel.GitRefreshInterval)
         {
-            read.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+            Patience.Shared.Within(limit => read.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the read never ended");
         }
     };
 
@@ -232,7 +229,7 @@ public partial class YardGitHubTests : IDisposable
             if (Volatile.Read(ref _blockAt) > 0 && Interlocked.Increment(ref _posts) == _blockAt)
             {
                 Blocked = true;
-                _release.Wait(TimeSpan.FromSeconds(30));
+                _release.Wait(Patience.Gate);
             }
 
             ui.Post(action);
@@ -254,17 +251,18 @@ public partial class YardGitHubTests : IDisposable
         }
 
         // A git round a pull's end started (#407) can still be reading a .git\HEAD here: the delete waits for it.
-        var waited = Stopwatch.StartNew();
-        while (Directory.Exists(_tempRoot))
+        Patience.Shared.Until(() => !Directory.Exists(_tempRoot), DeleteTempRoot, "a file in the test's folder is still open");
+    }
+
+    private void DeleteTempRoot()
+    {
+        try
         {
-            try
-            {
-                Directory.Delete(_tempRoot, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && waited.Elapsed < Patience)
-            {
-                Thread.Sleep(100);
-            }
+            Directory.Delete(_tempRoot, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Thread.Sleep(100);
         }
     }
 
@@ -304,15 +302,7 @@ public partial class YardGitHubTests : IDisposable
         return yard;
     }
 
-    private static async Task Eventually(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
-    }
+    private static Task Eventually(Func<bool> condition) => Patience.Shared.UntilAsync(condition);
 
     /// <summary>
     /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads
@@ -325,7 +315,7 @@ public partial class YardGitHubTests : IDisposable
         do
         {
             round = yard.CurrentGitRefresh;
-            await round.WaitAsync(Patience, TestContext.Current.CancellationToken);
+            await Patience.Shared.WithinAsync(round);
             await Eventually(() => IsAtRest(yard));
         }
         while (!ReferenceEquals(round, yard.CurrentGitRefresh));
@@ -767,7 +757,7 @@ public partial class YardGitHubTests : IDisposable
         _originOf = path =>
         {
             Interlocked.Increment(ref lookups);
-            release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
         await yard.InitializeAsync(CancellationToken.None);
@@ -796,7 +786,7 @@ public partial class YardGitHubTests : IDisposable
         _originOf = path =>
         {
             Interlocked.Increment(ref lookups);
-            release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
         await yard.InitializeAsync(CancellationToken.None);
@@ -882,7 +872,7 @@ public partial class YardGitHubTests : IDisposable
         _originOf = path =>
         {
             Interlocked.Increment(ref lookups);
-            release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
         await yard.InitializeAsync(CancellationToken.None);
@@ -913,14 +903,12 @@ public partial class YardGitHubTests : IDisposable
 
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => Volatile.Read(ref lookups) >= 1);
-        var until = DateTime.UtcNow + Patience;
-        while (yard.FindTile(app.Id)!.GitLines[0].Issues is null && DateTime.UtcNow < until)
+
+        await Patience.Shared.UntilAsync(async () =>
         {
             await yard.RefreshGitAsync(CancellationToken.None);
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
-
-        yard.FindTile(app.Id)!.GitLines[0].Issues.ShouldNotBeNull();
+            return yard.FindTile(app.Id)!.GitLines[0].Issues is not null;
+        });
     }
 
     [Fact]
@@ -997,7 +985,7 @@ public partial class YardGitHubTests : IDisposable
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => _gh.Reads >= 1);
 
-        await yard.RefreshGitAsync(CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(yard.RefreshGitAsync(CancellationToken.None));
 
         var line = yard.FindTile(app.Id)!.GitLines.ShouldHaveSingleItem();
         line.Branch.ShouldBe("main");
@@ -1021,7 +1009,7 @@ public partial class YardGitHubTests : IDisposable
         _originOf = path =>
         {
             lookup.TrySetResult(Environment.CurrentManagedThreadId);
-            release.Wait(2 * Patience, TestContext.Current.CancellationToken); // longer than the join below waits for the thread it would hold up
+            release.Wait(Patience.Gate, TestContext.Current.CancellationToken); // longer than the join below waits for the thread it would hold up
             return origin(path);
         };
         var ui = new Thread(() => _ui.Post(() => _time.Advance(YardViewModel.GitHubRefreshInterval))) { IsBackground = true, Name = "test-ui" };
@@ -1029,8 +1017,8 @@ public partial class YardGitHubTests : IDisposable
         try
         {
             ui.Start();
-            ui.Join(Patience).ShouldBeTrue("a slow git held up the UI thread");
-            (await lookup.Task.WaitAsync(Patience, TestContext.Current.CancellationToken)).ShouldNotBe(ui.ManagedThreadId);
+            Patience.Shared.Within(ui.Join).ShouldBeTrue("a slow git held up the UI thread");
+            (await Patience.Shared.WithinAsync(lookup.Task)).ShouldNotBe(ui.ManagedThreadId);
         }
         finally
         {

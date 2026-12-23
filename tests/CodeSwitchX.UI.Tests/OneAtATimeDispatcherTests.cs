@@ -1,10 +1,9 @@
+using CodeSwitchX.Tests;
+
 namespace CodeSwitchX.UI.Tests;
 
 public class OneAtATimeDispatcherTests
 {
-    /// <summary>Ends a test that hangs.</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
-
     [Fact]
     public void A_post_has_run_when_Post_returns_while_no_other_runs()
     {
@@ -29,20 +28,21 @@ public class OneAtATimeDispatcherTests
         using var begun = new ManualResetEventSlim();
         using var goOn = new ManualResetEventSlim();
         var ran = new List<string>();
+        var wasLetGo = false;
         var first = Task.Run(() => ui.Post(() =>
         {
             begun.Set();
-            goOn.Wait(Patience, ct);
+            wasLetGo = Patience.Shared.Within(limit => goOn.Wait(limit, ct));
             ran.Add("first");
             ui.Post(() => ran.Add("made by the first"));
         }), ct);
-        begun.Wait(Patience, ct).ShouldBeTrue();
+        Patience.Shared.Within(limit => begun.Wait(limit, ct)).ShouldBeTrue("the first post runs");
 
         ui.Post(() => ran.Add("second")); // returns, though the first still runs
 
-        goOn.IsSet.ShouldBeFalse();
         goOn.Set();
-        await first.WaitAsync(Patience, ct);
+        await Patience.Shared.WithinAsync(first);
+        wasLetGo.ShouldBeTrue("the second's poster waited until the first gave up");
         ran.ShouldBe(["first", "second", "made by the first"], "in the order they were made, by the thread that was at it");
     }
 

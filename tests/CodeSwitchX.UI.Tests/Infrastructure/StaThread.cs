@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.UI.Tests.Infrastructure;
 
@@ -9,10 +9,8 @@ public static class StaThread
 {
     /// <summary>
     /// A body that blocks (a window that cannot be created on a locked desktop, say) fails its test instead of hanging the
-    /// run. Longer than <see cref="PumpUntil"/> waits within it, which then says what never came.
+    /// run. It has twice a wait's time: <see cref="PumpUntil"/> within it gives up first, and says what never came.
     /// </summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
-
     public static Task RunAsync(Action body)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -34,28 +32,25 @@ public static class StaThread
         }) { IsBackground = true, Name = "test-sta" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        return done.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        return Patience.Shared.WithinAsync(done.Task, waits: 2);
     }
 
     /// <summary>
     /// Runs the thread's dispatcher (window messages, timers, awaited continuations, layout) until the condition holds,
-    /// however long a busy machine takes for it (#500). One that never holds fails the test after a minute.
+    /// however long a busy machine takes for it (#500).
     /// </summary>
-    public static void PumpUntil(Func<bool> condition, string otherwise = "the condition never held")
+    public static void PumpUntil(Func<bool> condition, string otherwise = "the condition never held") => Patience.Shared.Until(condition, PumpABit, otherwise);
+
+    private static void PumpABit()
     {
-        var waited = Stopwatch.StartNew();
-        while (!condition())
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (sender, _) =>
         {
-            waited.Elapsed.ShouldBeLessThan(TimeSpan.FromMinutes(1), otherwise);
-            var frame = new DispatcherFrame();
-            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (sender, _) =>
-            {
-                ((DispatcherTimer)sender!).Stop();
-                frame.Continue = false;
-            }, Dispatcher.CurrentDispatcher);
-            timer.Start();
-            Dispatcher.PushFrame(frame);
-        }
+            ((DispatcherTimer)sender!).Stop();
+            frame.Continue = false;
+        }, Dispatcher.CurrentDispatcher);
+        timer.Start();
+        Dispatcher.PushFrame(frame);
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]

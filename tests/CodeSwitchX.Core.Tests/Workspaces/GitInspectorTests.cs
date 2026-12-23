@@ -1,12 +1,10 @@
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.Core.Tests.Workspaces;
 
 public class GitInspectorTests : IAsyncDisposable
 {
-    /// <summary>Ends a test that hangs. How long a busy machine takes is nothing a test fails for (#500).</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
-
     /// <summary>A process that hangs for longer than anything here waits: when it outlives its kill, it is still there to be found.</summary>
     private const string Hangs = "/c ping -n 300 127.0.0.1 > nul";
 
@@ -21,17 +19,7 @@ public class GitInspectorTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
-        await Eventually(() => Deleted(() => Directory.Delete(_root, recursive: true)) || !Directory.Exists(_root), "a process the test started still runs in its folder");
-    }
-
-    private static async Task Eventually(Func<bool> condition, string otherwise)
-    {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            waited.Elapsed.ShouldBeLessThan(Patience, otherwise);
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        await Patience.Shared.UntilAsync(() => Deleted(() => Directory.Delete(_root, recursive: true)) || !Directory.Exists(_root), "a process the test started still runs in its folder");
     }
 
     /// <summary>False while a process holds the file, or runs in the folder.</summary>
@@ -578,13 +566,13 @@ public class GitInspectorTests : IAsyncDisposable
     {
         var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", Hangs) { WorkingDirectory = _root };
 
-        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var result = await Patience.Shared.WithinAsync(GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None));
 
         result.TimedOut.ShouldBeTrue();
         result.Output.ShouldBeNull();
         var pid = result.Pid.ShouldNotBeNull();
         // The process itself; the ping it started runs in the folder too, which DisposeAsync cannot delete before that has gone.
-        await Eventually(() => !Runs(pid), "the whole process tree must be gone");
+        await Patience.Shared.UntilAsync(() => !Runs(pid), "the whole process tree must be gone");
     }
 
     [Fact]
@@ -644,11 +632,11 @@ public class GitInspectorTests : IAsyncDisposable
         var trace = Path.Combine(_root, "grandchild.txt");
 
         // Both grandchildren have to be there before the kill: they get five seconds to start (#500).
-        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromSeconds(5), CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var result = await Patience.Shared.WithinAsync(GitInspector.RunProcessAsync(info, TimeSpan.FromSeconds(5), CancellationToken.None));
 
         result.TimedOut.ShouldBeTrue();
         result.Output.ShouldBeNull();
         File.Exists(trace).ShouldBeTrue("the grandchildren did run");
-        await Eventually(() => Deleted(() => File.Delete(trace)), "a grandchild still holding the file survived the kill of the tree");
+        await Patience.Shared.UntilAsync(() => Deleted(() => File.Delete(trace)), "a grandchild still holding the file survived the kill of the tree");
     }
 }

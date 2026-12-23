@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Yard;
@@ -365,7 +366,7 @@ public partial class YardGitHubTests
                 if (n == 1)
                 {
                     entered.Set();
-                    release.Wait(Patience);
+                    release.Wait(Patience.Gate);
                 }
                 else
                 {
@@ -376,7 +377,7 @@ public partial class YardGitHubTests
             return git(args);
         };
         yard.RefreshGitOf(tile);
-        entered.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the menu's read asks git");
 
         // Asked twice meanwhile: one read follows.
         yard.ReadGitOfCheckout(tile.RootPath);
@@ -413,14 +414,14 @@ public partial class YardGitHubTests
             if (args.StartsWith("rev-list --no-walk", StringComparison.Ordinal) && Interlocked.Exchange(ref held, 1) == 0)
             {
                 entered.Set();
-                release.Wait(Patience);
+                release.Wait(Patience.Gate);
             }
 
             return git(args);
         };
         File.WriteAllText(Path.Combine(app.RootPath, ".git", "HEAD"), "ref: refs/heads/main\n");
         var round = yard.RefreshGitAsync(CancellationToken.None);
-        entered.Wait(Patience, TestContext.Current.CancellationToken).ShouldBeTrue("the round compares the line with GitHub's commit as it was");
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the round compares the line with GitHub's commit as it was");
         var moved = new string('b', 40);
         _gh.DefaultHead = moved;
         await _activity!.RefreshAsync([app.RootPath], TestContext.Current.CancellationToken);
