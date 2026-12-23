@@ -49,7 +49,7 @@ public sealed class MeasureCasesTests : IDisposable
             {
                 IEnumerable<string> known = check.Kind is CheckKind.Acted or CheckKind.NotActed ? BrainTools.Offered.Where(t => !BrainTools.OnlyLooks(t))
                     : [.. BrainTools.Offered, BrainTools.Send];
-                check.Tools.ShouldBeSubsetOf(known, $"{measured.Name}: {check}");
+                check.Tools.Concat(check.InsteadOf).ShouldBeSubsetOf(known, $"{measured.Name}: {check}");
             }
         }
     }

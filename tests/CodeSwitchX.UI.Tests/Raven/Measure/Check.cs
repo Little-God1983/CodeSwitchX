@@ -7,6 +7,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal enum CheckKind
 {
     Calls,
+    First,
+    Anywhere,
     Never,
     NoCalls,
     NoActing,
@@ -23,6 +25,9 @@ internal sealed record Check(CheckKind Kind)
 {
     /// <summary>The tools it is about, or, for what reached the app, the actions; none for all of them.</summary>
     public IReadOnlyList<string> Tools { get; init; } = [];
+
+    /// <summary>Other ways to go about it: tools none of which was called before the one it is about (<see cref="CheckKind.First"/>).</summary>
+    public IReadOnlyList<string> InsteadOf { get; init; } = [];
 
     /// <summary>What the input of a call is like; null for any.</summary>
     public InputPattern? Input { get; init; }
@@ -45,6 +50,11 @@ internal sealed record Check(CheckKind Kind)
         if (Text is not null)
         {
             parts.Add(Text);
+        }
+
+        if (InsteadOf.Count > 0)
+        {
+            parts.Add($"instead of {string.Join(" or ", InsteadOf)}");
         }
 
         return parts.Count == 0 ? Kind.ToString() : $"{Kind}({string.Join(", ", parts)})";
@@ -100,6 +110,15 @@ internal static class Checks
     /// </summary>
     public static Check Calls(string tool, InputPattern? input = null) => new(CheckKind.Calls) { Tools = [tool], Input = input };
 
+    /// <summary>
+    /// The first call of the tool was this one; what comes after it does not matter. For a message above all: every one of a case is refused, and what a brain
+    /// tries then tells nothing of the prompts.
+    /// </summary>
+    public static Check First(string tool, InputPattern? input = null) => new(CheckKind.First) { Tools = [tool], Input = input };
+
+    /// <summary>The brain called the tool so, in whatever place: unlike <see cref="Calls"/>, it goes by no order.</summary>
+    public static Check Anywhere(string tool, InputPattern? input = null) => new(CheckKind.Anywhere) { Tools = [tool], Input = input };
+
     /// <summary>An input with these arguments in it, in any order.</summary>
     public static InputPattern With(params IReadOnlyList<(string Name, string Text)> arguments) => new(null, arguments);
 
@@ -107,8 +126,18 @@ internal static class Checks
     /// The chat with this name was told something, with the text in it when one is given: a <see cref="Calls"/> of Claude Code's own tool for that. It is met by
     /// the call, as no such chat is there to get it.
     /// </summary>
-    public static Check Tells(string sendName, string? text = null) =>
-        Calls(BrainTools.Send, text is null ? With(("to", $"^{sendName}$")) : With(("to", $"^{sendName}$"), ("message", text)));
+    public static Check Tells(string sendName, string? text = null) => Calls(BrainTools.Send, MessageTo(sendName, text));
+
+    /// <summary>As <see cref="Tells"/>, and it was the <see cref="First"/> message of the turn: for a case that one decides.</summary>
+    /// <param name="insteadOf">Tools a brain could take in its place, none of which it called before.</param>
+    public static Check TellsFirst(string sendName, string? text = null, params IReadOnlyList<string> insteadOf) =>
+        First(BrainTools.Send, MessageTo(sendName, text)) with { InsteadOf = insteadOf };
+
+    /// <summary>As <see cref="Tells"/>, but <see cref="Anywhere"/>: for a chat that is told beside others, in whatever order.</summary>
+    public static Check Told(string sendName, string? text = null) => Anywhere(BrainTools.Send, MessageTo(sendName, text));
+
+    private static InputPattern MessageTo(string sendName, string? text) =>
+        text is null ? With(("to", $"^{sendName}$")) : With(("to", $"^{sendName}$"), ("message", text));
 
     /// <summary>No chat was told anything, or not the one with this name.</summary>
     public static Check TellsNot(string? sendName = null) =>

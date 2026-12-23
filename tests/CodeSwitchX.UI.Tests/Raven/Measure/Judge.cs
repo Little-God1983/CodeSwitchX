@@ -99,6 +99,9 @@ internal static class Judge
         return check.Kind is CheckKind.Says or CheckKind.NeverSays && turn.ToldAChat ? NotChecked(check) : Verdict(check, check.Kind switch
         {
             CheckKind.Calls => NotCalled(check, turn.Calls, ref next),
+            CheckKind.First => turn.Calls.FirstOrDefault(c => check.Tools.Contains(c.Tool) || check.InsteadOf.Contains(c.Tool)) is not { } first ? "not called"
+                : Fits(check, first) ? null : $"called first: {first}",
+            CheckKind.Anywhere => turn.Calls.Any(c => Fits(check, c)) ? null : NotSo(check, turn.Calls),
             CheckKind.Last => turn.Calls.LastOrDefault() is not { } last ? "nothing was called" : Fits(check, last) ? null : $"the last call was {last}",
             CheckKind.Never => Called(turn.Calls.FirstOrDefault(c => Fits(check, c))),
             CheckKind.NoCalls => Called(turn.Calls.FirstOrDefault()),
@@ -125,10 +128,12 @@ internal static class Judge
             }
         }
 
-        return calls.Any(c => Fits(check, c)) ? "called too early: before the call that comes first"
-            : calls.Any(c => check.Tools.Contains(c.Tool)) ? "called, but not so"
-            : "not called";
+        return calls.Any(c => Fits(check, c)) ? "called too early: before the call that comes first" : NotSo(check, calls);
     }
+
+    /// <summary>What there was in place of a call that is nowhere.</summary>
+    private static string NotSo(Check check, IReadOnlyList<RecordedCall> calls) =>
+        calls.Any(c => check.Tools.Contains(c.Tool)) ? "called, but not so" : "not called";
 
     private static bool Fits(Check check, RecordedCall call) => check.Tools.Contains(call.Tool) && check.Input?.Fits(call.Input) != false;
 

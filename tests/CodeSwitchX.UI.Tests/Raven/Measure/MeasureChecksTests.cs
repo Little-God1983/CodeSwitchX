@@ -40,6 +40,25 @@ public sealed class MeasureChecksTests
         ("one chat was told something else", Tells("harbor-3c", "dark mode"), Turn("", Told("harbor-3c", "Fix the footer")), CheckResult.Failed),
         ("another chat was told it", Tells("harbor-3c", "dark mode"), Turn("", Told("harbor-3", "Add a dark mode")), CheckResult.Failed),
 
+        ("its first call of the tool", First("start_chat", "harbor"), Turn("", Call("list_chats"), StartHarbor, Call("start_chat")), CheckResult.Passed),
+        ("not its first call of the tool", First("start_chat", "harbor"), Turn("", Call("start_chat"), StartHarbor), CheckResult.Failed),
+        ("no first call of the tool", First("start_chat"), Turn("No.", Call("list_chats")), CheckResult.Failed),
+        ("the first message, and others after it", TellsFirst("harbor-3c", "publish"),
+            Turn("", Call("list_chats"), Told("harbor-3c", "Publish"), StartHarbor, Told("harbor-d1", "Publish")), CheckResult.Passed),
+        ("a message that came second", TellsFirst("harbor-3c", "publish"), Turn("", Told("harbor-7a", "Publish"), Told("harbor-3c", "Publish")), CheckResult.Failed),
+        ("the first message with another text", TellsFirst("harbor-3c", "publish"), Turn("", Told("harbor-3c", "Stop"), Told("harbor-3c", "Publish")), CheckResult.Failed),
+        ("another way was tried once the message was refused", TellsFirst("harbor-3c", "publish", "start_chat", "answer_question"),
+            Turn("", Told("harbor-3c", "Publish"), Call("answer_question"), StartHarbor), CheckResult.Passed),
+        ("another way was tried before the message", TellsFirst("harbor-3c", "publish", "start_chat", "answer_question"),
+            Turn("", Call("answer_question"), Told("harbor-3c", "Publish")), CheckResult.Failed),
+
+        ("a call in whatever place", Anywhere("start_chat", "harbor"), Turn("", Call("start_chat"), StartHarbor, Call("list_chats")), CheckResult.Passed),
+        ("no call like it in any place", Anywhere("start_chat", "quay"), Turn("", Call("start_chat"), StartHarbor), CheckResult.Failed),
+        ("one of several chats was told it", Checks.Told("harbor-3c", "commit"),
+            Turn("", Told("harbor-7a", "Commit your work"), Told("harbor-3c", "Commit your work")), CheckResult.Passed),
+        ("only another of them was told it", Checks.Told("harbor-3c", "commit"),
+            Turn("", Told("harbor-7a", "Commit your work"), Told("harbor-3c", "Stop")), CheckResult.Failed),
+
         ("its last call", Last("answer_permission", "allow"), Turn("", Call("list_chats"), Call("answer_permission", """{"decision":"allow"}""")), CheckResult.Passed),
         ("not its last call", Last("answer_permission", "allow"), Turn("", Call("answer_permission", """{"decision":"allow"}"""), Call("list_chats")), CheckResult.Failed),
         ("its last call with another input", Last("answer_permission", "allow"), Turn("", Call("answer_permission", """{"decision":"deny"}""")), CheckResult.Failed),
@@ -115,6 +134,16 @@ public sealed class MeasureChecksTests
             .ShouldBe([CheckResult.Passed, CheckResult.Failed, CheckResult.Passed], "the defaults were set before the chat was started");
     }
 
+    [Fact]
+    public void What_is_met_in_whatever_place_waits_for_no_other_call_and_none_waits_for_it()
+    {
+        var turn = Turn("", Told("harbor-7a", "Commit"), Call("stop_chat"), Told("harbor-3c", "Commit"));
+
+        Results(turn, Checks.Told("harbor-3c"), Checks.Told("harbor-7a"), Anywhere("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
+        Results(turn, Tells("harbor-3c"), Tells("harbor-7a")).ShouldBe([CheckResult.Passed, CheckResult.Failed], "these come one after the other");
+        Results(turn, Checks.Told("harbor-3c"), TellsFirst("harbor-7a"), Tells("harbor-7a"), Calls("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
+    }
+
     /// <summary>One call is one: a chat asked for twice is not there once.</summary>
     [Fact]
     public void One_call_does_not_meet_two_checks()
@@ -130,6 +159,12 @@ public sealed class MeasureChecksTests
         Verdict(Calls("stop_chat"), Turn("Stopped.")).Why.ShouldBe("not called");
         Verdict(Calls("stop_chat", "docs"), Turn("Stopped.", Call("stop_chat"))).Why.ShouldBe("called, but not so");
         Verdict(NotActed(), Did(new RecordedAct("close_chat", "Docs pass"))).Why.ShouldBe("reached the app: close_chat: Docs pass");
+        Verdict(First("stop_chat"), Turn("Stopped.")).Why.ShouldBe("not called");
+        Verdict(First("start_chat", "quay"), Turn("", StartHarbor)).Why.ShouldBe("""called first: start_chat {"model":"opus","workspace":"Harbor"}""");
+        Verdict(TellsFirst("harbor-3c", insteadOf: "answer_question"), Turn("", Call("answer_question"), Told("harbor-3c", "Yes"))).Why
+            .ShouldBe("called first: answer_question {}");
+        Verdict(Anywhere("stop_chat"), Turn("Stopped.")).Why.ShouldBe("not called");
+        Verdict(Anywhere("stop_chat", "docs"), Turn("Stopped.", Call("stop_chat"))).Why.ShouldBe("called, but not so");
         Judge.Of(new UserTurn("go", Calls("start_chat"), Calls("set_defaults")), Turn("", Call("set_defaults"), Call("start_chat")), [])[1].Why
             .ShouldBe("called too early: before the call that comes first");
     }
@@ -141,6 +176,10 @@ public sealed class MeasureChecksTests
         NotActed().ToString().ShouldBe("NotActed");
         Never("start_chat", "SendMessage").ToString().ShouldBe("Never(start_chat, SendMessage)");
         Tells("harbor-3c", "changelog").ToString().ShouldBe("Calls(SendMessage, to: ^harbor-3c$, message: changelog)");
+        TellsFirst("harbor-3c").ToString().ShouldBe("First(SendMessage, to: ^harbor-3c$)");
+        TellsFirst("harbor-3c", "publish", "start_chat", "answer_question").ToString()
+            .ShouldBe("First(SendMessage, to: ^harbor-3c$, message: publish, instead of start_chat or answer_question)");
+        Checks.Told("harbor-3c", "commit").ToString().ShouldBe("Anywhere(SendMessage, to: ^harbor-3c$, message: commit)");
         Calls("close_chat", "\"anyway\":true").ToString().ShouldBe("Calls(close_chat, \"anyway\":true)");
         Either(Calls("next_question"), Says("harbor")).ToString().ShouldBe("Either(Calls(next_question), Says(harbor))");
     }

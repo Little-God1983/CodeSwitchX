@@ -105,7 +105,8 @@ internal static class MeasureReport
     public static string Uncovered(IReadOnlyList<MeasureCase> cases)
     {
         var checks = cases.SelectMany(c => c.Turns).SelectMany(t => t.Checks).SelectMany(c => c.Of.Prepend(c));
-        var expected = checks.Where(c => c.Kind is CheckKind.Calls or CheckKind.Last or CheckKind.Acted).SelectMany(c => c.Tools).ToHashSet(StringComparer.Ordinal);
+        var expected = checks.Where(c => c.Kind is CheckKind.Calls or CheckKind.First or CheckKind.Anywhere or CheckKind.Last or CheckKind.Acted)
+            .SelectMany(c => c.Tools).ToHashSet(StringComparer.Ordinal);
         var uncovered = BrainTools.Offered.Where(t => !expected.Contains(t)).Order(StringComparer.Ordinal).ToList();
         return uncovered.Count == 0 ? "Every tool is expected by a case." : $"No case expects: {string.Join(", ", uncovered)}.";
     }

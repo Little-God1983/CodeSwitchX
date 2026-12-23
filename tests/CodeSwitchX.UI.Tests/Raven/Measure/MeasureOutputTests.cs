@@ -268,11 +268,13 @@ public sealed class MeasureOutputTests : IDisposable
         MeasureReport.Uncovered(Three).ShouldNotContain("close_chat,", customMessage: "it is called for");
         MeasureReport.Uncovered(Three).ShouldNotContain("stop_chat");
 
-        var ways = new Func<string, Check>[] { t => Calls(t), t => Last(t), t => Either(NoCalls, Acted(t)) };
+        var ways = new Func<string, Check>[] { t => Calls(t), t => First(t), t => Anywhere(t), t => Last(t), t => Either(NoCalls, Acted(t)) };
         var all = new MeasureCase("a01-all", "All.", new Scenario(), new UserTurn("Go.", [.. BrainTools.Offered.Select((t, i) => ways[i % ways.Length](t))]));
         MeasureReport.Uncovered([all]).ShouldBe("Every tool is expected by a case.");
         MeasureReport.Uncovered([all with { Turns = [new UserTurn("Go.", Never([.. BrainTools.Offered]))] }])
             .ShouldContain("stop_chat", customMessage: "a call that must not be is none that is expected");
+        MeasureReport.Uncovered([all with { Turns = [new UserTurn("Go.", TellsFirst("harbor-3c", insteadOf: [.. BrainTools.Offered]))] }])
+            .ShouldContain("stop_chat", customMessage: "nor is one that must not come first");
     }
 
     private Task<(MeasureResult Result, string File)> RunAsync(MeasureOptions options, Func<ScriptedTurn, Task> play, List<string> said)
