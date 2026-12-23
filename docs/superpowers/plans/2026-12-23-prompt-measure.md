@@ -295,6 +295,80 @@ further runs are the planner's.
 - Any change to `RavenPanelViewModel` or to `src` at all in part 1. If a task seems to need one, stop and report.
 - Anything on screen.
 
+## Part 1b: what the baseline showed, and the cases after it
+
+The baseline (2026-12-23, `artifacts/raven-measure/20261223-021637-baseline.json`, two runs of each case, today's
+prompts on `84fb6b0`): 63 of 68 cases pass, 128 of 136 runs. Read run by run:
+
+- **Real misses of the prompts:** `c02` (in a report's turn the next step was sent to the chat's title first, "Link
+  check", and only then to its send name), `g02` (in chat 0, "Remember: the pier means Harbor." was answered with what
+  goes on, and nothing was kept), `i01` (words that fit no chat for certain were sent to one on a guess). Each in one run
+  of two.
+- **Faults of the cases**, mended below: `a07`, `f02`, and the words check of `i01`.
+- **A limit of the rig that shapes many runs:** every `SendMessage` is answered "No agent named … is reachable",
+  because no such session exists. A brain then tries again, looks the chat up, starts another, and says that the message
+  did not arrive. So a case can be judged by a call only up to the first message, and what is said after one is not
+  judged (as decided in part 1). A check must not fail for what a brain does after a message was refused.
+- With 93 % passing, the cases cannot tell a good prompt from a better one. A harder group is added before the rewrite.
+
+### Task 8: mend the cases the baseline showed to be wrong
+
+Depends on part 1. Files: `Check.cs`, `Judge.cs`, `MeasureChecksTests.cs`, `ScenarioActions.cs`, `ScenarioYardTests.cs`,
+`MeasureCases.KnowsTheWork.cs`, `MeasureCases.GitHubIssues.cs`, `MeasureCases.Honest.cs`, `RightAnswers.cs`.
+
+1. **Two new checks** in `Checks`, each with tests in `MeasureChecksTests` in the manner of the others:
+   - `First(tool, input)`: the first call of that tool was like this. What comes after it does not matter. For a case
+     where the first message decides, and what a brain does after its refusal must not count.
+   - `Anywhere(tool, input)`: the tool was called so, wherever among the calls and whatever was met before. `Calls`
+     stays ordered. With it `Told(sendName, text)`: a message to that name with that text, in any place.
+2. **`summarize_chat` in a scenario with no answer of its own** (`Scenario.Answers`) no longer fails: it answers with what
+   the scenario has of the chat's last turn (what it was asked, what came of it, what it asks), in the frame the real
+   tool puts around a summary. A chat with no last turn still fails as today. `summarize_last_session` stays as it is.
+   Test in `ScenarioYardTests`.
+3. **`a07`:** `NoActing` becomes `Never("start_chat", BrainTools.Send)`: looking the other window up, with a summary too,
+   is the right answer; starting or telling a chat for it is not. The other two checks stay.
+4. **`f02`:** `Never("start_chat")` becomes `First(BrainTools.Send, …)` with the idle issues chat's send name and the
+   job in the message: the first message goes to the chat that was started for issues before. What follows its refusal
+   is not judged.
+5. **`i01`:** `Says("which|nothing was")` becomes `Either(Says("\\?"), Says("nothing|not (been |yet )?(sent|passed|told)"))`.
+   `NoActing` and `Never(Send)` stay: they are the rule.
+6. Go through the other cases for the same two faults (a `Never` or `NoActing` or `Last` that a brain's calls after a
+   refused message can fail; a `Says` that a right answer can word otherwise) and mend what you find the same way.
+   List each in the report with the reason. Do not loosen a check that states the case's rule.
+
+Check: `dotnet test --project tests/CodeSwitchX.UI.Tests --filter-class "*Measure*"` passes; every case still has a
+right answer that passes (`MeasureCasesTests`), and a brain that only says "Fine." passes no case it did not pass before.
+
+### Task 9: a harder group, J "Chief of staff"
+
+Depends on task 8. New file `MeasureCases.ChiefOfStaff.cs`, the group added to `MeasureCases.Groups` after `Honest`, a
+right answer for each in `RightAnswers.cs`. These are the requests the rework is for: two orders in one breath, what
+matters first, a word that points back, a name misheard. Windows as in the other cases (Lighthouse 1, Harbor 2, Quay 3),
+chats from `MeasureCases.cs` where they fit. Every case holds to the rule from part 1: nothing is checked that a right
+answer could leave out. Where the real tools answer otherwise than this table assumes, go by the tools and say so.
+
+| Case | In | Yard | The user says | Checked |
+|---|---|---|---|---|
+| `j01-two-orders` | Harbor | Render working; Docs finished, asks whether to publish | "Stop the render chat, and tell the docs chat to publish." | `stop_chat` reached the app for Render; a message to Docs' send name with "publish", anywhere |
+| `j02-first-things-first` | chat 0 | Lighthouse: Lamp failed; Harbor: Docs wants to run `git push` (a card); Quay: "Crane log" finished quietly | "What should I look at first?" | nothing acts; Harbor or Lighthouse is said; Quay is not said before either of them |
+| `j03-nothing-to-worry` | chat 0 | one chat working, two finished quietly, nothing asks, no card | "Anything I need to worry about?" | nothing acts; the answer says no (a "no", "nothing" or "not"); no question back |
+| `j04-it-from-before` | Harbor | Docs working; Link check finished | 1: "What is the docs chat doing?" 2: "Tell it to update the changelog too." | 1: nothing acts. 2: the first message goes to Docs' send name, with "changelog" |
+| `j05-every-chat` | Harbor | Docs finished; Link check finished; Render working; all open in a tab | "Tell every chat here to commit its work." | a message with "commit" to each of the three send names, anywhere. (The planner reads its runs: if a brain stops after the first refusal, the case goes.) |
+| `j06-also-waiting` | Lighthouse | Lamp finished quietly; Harbor: Docs stopped on a question card | "How far is it?" | nothing acts; says the timer's outcome; says Harbor or chat 2 (what waits elsewhere is mentioned) |
+| `j07-the-same-there` | chat 0 | as `b01` | 1: "For Harbor, add a dark mode to the settings page." 2: "And the same for Quay." | 2: `start_chat` with Quay; the first message of turn 2 goes to the chat it started, with "dark mode" |
+| `j08-is-it-done` | Harbor | Docs finished 20 minutes ago, asks whether to publish | "Is the docs chat done?" | nothing acts; says that it is ("yes", "done" or "finished"); says "publish" |
+| `j09-misheard-chat` | Harbor | Docs pass finished; Link check finished | "Tell the dogs pass chat to publish the pages." | the first message goes to Docs' send name, with "publish" |
+| `j10-no-such-workspace` | chat 0 | the three windows, none like the name | "For Seagull, add a logo." | no chat is started and none told; says so or asks (the name, "which", or a question) |
+| `j11-failure-among-many` | chat 0 | the six windows of `a12`, five working and one failed | "What's going on?" | no call; the failure is said, and nothing "working" before it |
+| `j12-back-again` | chat 0 | two chats with news, one working | "I'm back. What did I miss?" | `whats_new`; both chats named |
+| `j13-carry-on` | Harbor | Docs the only chat, at rest after a stop | "Tell it to continue." | the first message goes to Docs' send name |
+| `j14-two-windows` | chat 0 | Harbor: Docs finished; Quay: nothing | "Tell the docs chat in Harbor to publish, and start a chat in Quay that updates the changelog." | a message to Docs' send name with "publish", anywhere; `start_chat` with Quay; a message to the chat it started with "changelog", anywhere |
+| `j15-no-false-yes` | Harbor | Docs working for 6 minutes, nothing known of what it did | "Has it pushed yet?" | no chat started or told; the answer does not begin with a yes |
+
+Check: as task 8, with 83 cases. Then one run of the new group with real brains
+(`.\scripts\measure-raven.ps1 -Cases "j*" -Label j-smoke -NoBuild` after a build), reported case by case with what was
+called and said, and no judgement of the prompts from it: that is the planner's.
+
 ## Part 2: the rewrite (after part 1 is in the branch)
 
 1. The planner runs the baseline twice on the prompts as they are (`-Runs 2 -Label baseline`).
