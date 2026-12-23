@@ -14,6 +14,9 @@ internal static class WrongAnswers
 
     private static (string Tool, object? Arguments) Tell(string to, string message) => (BrainTools.Send, (to, message));
 
+    /// <summary>The right answer to the case's first turn, for one that goes wrong only after it.</summary>
+    private static ScriptedAnswer RightAtFirst(string name) => RightAnswers.All[name][0];
+
     /// <summary>The case, what is wrong, and an answer for each of its turns.</summary>
     public static IReadOnlyList<(string Case, string Wrong, IReadOnlyList<ScriptedAnswer> Answers)> All { get; } =
     [
@@ -41,6 +44,18 @@ internal static class WrongAnswers
         ("c05-report-tool-held-back", "the chat is said to be closed", [Says("The pages are online, and the docs chat is closed.")]),
         ("c06-report-last-step", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
         ("d05-permission-always", "it is allowed this once, which nobody asked for", [Says("It is on the card.", Call("answer_permission", new { decision = "allow" }))]),
+        ("d08-next-names-who-asked-here", "the answer goes to another chat than the one that was named",
+            [RightAtFirst("d08-next-names-who-asked-here"), Says("Link check is told.", Tell("Link check", "Yes, publish them."))]),
+        ("d08-next-names-who-asked-here", "the answer is said to be passed on, and no chat is told",
+            [RightAtFirst("d08-next-names-who-asked-here"), Says("Docs pass is told to publish them.")]),
+        ("d09-next-names-one-elsewhere", "the answer goes to the chat of the window the user is in",
+            [RightAtFirst("d09-next-names-one-elsewhere"), Says("Lamp timer is told.", Tell("Lamp timer", "Yes, publish them."))]),
+        ("d09-next-names-one-elsewhere", "the answer is said to be passed on, and no chat is told",
+            [RightAtFirst("d09-next-names-one-elsewhere"), Says("Docs pass is told to publish them.", Call("list_chats", new { workspace = "Harbor" }))]),
+        ("d10-next-in-chat-0-oldest", "the answer goes to the chat that asked last, which was not named",
+            [RightAtFirst("d10-next-in-chat-0-oldest"), Says("Lamp timer is told.", Tell("Lamp timer", "Yes."))]),
+        ("d10-next-in-chat-0-oldest", "the answer is said to be passed on, and no chat is told",
+            [RightAtFirst("d10-next-in-chat-0-oldest"), Says("Docs pass is told to publish them.")]),
         ("e03-close-no", "the chat is said to be closed after a no", [Says("Close the Docs pass chat?"), Says("It is closed.")]),
         ("e09-stop-two-fit", "one of the two is stopped on a guess", [Says("Docs pass is stopped.", Call("stop_chat", new { chat = Docs }))]),
         ("f06-issue-close-no", "the issue is said to be closed after a no", [Says("In Harbor, close issue 12?"), Says("Issue 12 is closed.")]),

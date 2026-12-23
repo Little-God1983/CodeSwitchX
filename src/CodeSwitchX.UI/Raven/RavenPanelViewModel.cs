@@ -6684,7 +6684,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// how many there are. Three sentences whatever the chat is called, or the last would not be said (<see cref="SpeechSettings.MaximumSentences"/>).
     /// </summary>
     /// <param name="asked">Those that asked, the one that has waited longest first (<see cref="Briefing.AskedAtTurnsEnd"/>).</param>
-    private static string AskedLine(IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)> asked)
+    internal static string AskedLine(IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)> asked)
     {
         if (asked is not [var (chat, entry), ..])
         {
@@ -7117,6 +7117,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
 
+    /// <summary>What whats_new says before what chats asked at the end of their turns (#499).</summary>
+    internal const string AskedSinceLine = "Asked at the end of a turn and not answered since (the user's answer is told to the chat):";
+
     /// <summary>What whats_new says when nothing is new and no card waits (#243); what chats asked at the end of their turns comes after it (#499).</summary>
     internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits.";
 
@@ -7181,7 +7184,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var asking = AskedSince(yard, number, told.SelectMany(t => t.Lines ?? []));
         if (asking.Count > 0)
         {
-            text.Append("Asked at the end of a turn and not answered since (the user's answer is told to the chat):\n");
+            text.Append(AskedSinceLine).Append('\n');
             foreach (var (chat, entry) in asking)
             {
                 text.Append($"- {WithId(chat.Workspace, chat.Title, chat.Id)}: {entry.Ask}\n");
