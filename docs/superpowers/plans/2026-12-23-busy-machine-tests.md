@@ -201,3 +201,52 @@ prompts, which only runs when asked, and one that needs the right to make symbol
 | 10 | the second copy | 286 s | 7185 | 7180 | 0 | 5 | 77 % |
 
 A first proof was stopped in its third round for the push that went out to github.com; its other three runs were green.
+
+## Review round 1
+
+A fresh review read the branch as it was at `0ff8de5`. What became of each finding; the faults named here were put into a
+second copy, once as the branch was reviewed and once as it is now, and taken out again.
+
+- **H1. Two tests no longer saw the fault they are named after.** The longer limits outlasted a gate in the test that opens
+  by itself: code that wrongly waits for the gate got through in the end, and the test was green.
+  `A_file_of_notes_that_takes_its_time_…` had a gate of 30 seconds, `A_listing_that_finishes_after_a_newer_one_…` one of 10.
+  Their gates, that of one more test of the panel and all those of `YardGitHubTests` stay closed for `Patience.Gate` now, twice
+  as long as a wait. Looking through the classes with longer limits found two more tests of that kind:
+  `A_change_that_lands_between_…` of `YardGitHubTests` (pills held up until the round of git ends), and
+  `A_post_made_while_another_threads_runs_…` of `OneAtATimeDispatcherTests`, where nothing told that the gate had opened by
+  itself. With their fault in the code all four were green before, and all four are red now. The other gates of the panel's
+  tests are as they were: what a test waits for beside them happened before the gate, so nothing is hidden, and where it
+  asserts that a call was back within two seconds, a longer gate would only make it say so later.
+- **H2. The host area told once too often went unseen.** The tests count after `PumpThrough` now, which lets the dispatcher
+  run through what it holds, as `main` did: as the window shows, on its way down and on its way back up. An area told once
+  more, a moment later, went unseen as the window shows and on its way back up, and turns the tests red now.
+- **H3. The look that tells whether the Yard is at rest is exact now.** It is a post, so no other runs beside it; it asks
+  first whether a read runs and then whether a post waits, and whatever follows from a read is posted before the read ends.
+  Counting the commands of git in flight in the fake would not have been exact: there are none between two commands of one
+  read, nor between the last one and the read's post. Reads of GitHub that no line shows count too, for which the Yard has
+  a new internal property (`IsReadingGitHub`); the detour one test took for them is gone. The look slowed down on purpose
+  showed a second fault: its answer counted only when the post ran on the test's own thread, so it could ask on until the
+  test gave up, though all was at rest (4 of 34 runs of the class, on healthy code). It waits for its answer now: none of 60
+  such runs failed, and a read too many, which the old look let pass once in 40 runs, was seen in all 40.
+- **H4. One patience for the whole process** (`tests/Shared/Patience.cs`): a wait has a minute until one has given up, and
+  ten seconds from then on. All helpers with the longer limit use it, `StaThread.RunAsync` twice of it. A failure says how long
+  it waited, so the one that waited a minute can be told from those after it. With the Yard not listening to GitHub at all,
+  73 of the 123 tests of `YardGitHubTests` fail in 13 minutes and not in 73.
+- **H5.** The hotkey tests name an earlier test of the same run among those that may hold the hotkeys. `YardViewModel.UiTimeout`
+  has the long limit in `YardGitHubTests`; so has `YardGitJobs.CheckTimeout`, which became an internal property for that, as
+  the other one is. `OriginLookupTests` is out of the collection of the tests that change the environment. The line on
+  `CLAUDE.md` above is put right.
+
+### The rounds after the review
+
+After the last change of code: one full run by itself (7200 tests, 7195 passed, 0 failed, 5 skipped, 3 min 44 s), then three
+rounds of two full runs side by side. No test failed; the five skipped ones are those of the ten rounds.
+
+| Round | Run in | Took | Total | Passed | Failed | Skipped | Processor, mean |
+|---|---|---|---|---|---|---|---|
+| 1 | the work folder | 267 s | 7200 | 7195 | 0 | 5 | 62 % |
+| 1 | the second copy | 254 s | 7200 | 7195 | 0 | 5 | 62 % |
+| 2 | the work folder | 251 s | 7200 | 7195 | 0 | 5 | 58 % |
+| 2 | the second copy | 241 s | 7200 | 7195 | 0 | 5 | 58 % |
+| 3 | the work folder | 247 s | 7200 | 7195 | 0 | 5 | 54 % |
+| 3 | the second copy | 235 s | 7200 | 7195 | 0 | 5 | 54 % |
