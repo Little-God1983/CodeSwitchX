@@ -688,6 +688,95 @@ public sealed class MissionsTests
         new[] { first, second, third }.Select(m => m.IsLastStep).ShouldBe([false, false, true]);
     }
 
+    /// <summary>What is followed is what a brain is told of (#503): in the order it was noted, due or not, and neither what its brain has the report of nor what is over.</summary>
+    [Fact]
+    public void What_is_followed_is_what_is_not_reported_yet_in_the_order_it_was_noted()
+    {
+        var reporting = _missions.Note(Mission(id: "lamp"));
+        _missions.Offer(Ends(id: "lamp"));
+        _missions.Done(reporting);
+        var due = _missions.Note(Mission(id: "crane"));
+        _missions.Offer(Ends(id: "crane"));
+        _missions.Note(Mission());
+        var second = _missions.Note(Mission("and check the links", wasWorking: true));
+        var watch = _missions.Note(Mission(sent: null, id: "pier"));
+        _missions.Note(Mission(id: "buoy", call: "t9"));
+        _missions.Drop("t9");
+
+        _missions.Open.ShouldBe([due, second, watch], "one that took the place of another is one, and its place is where it was noted");
+
+        _time.Advance(Missions.KeptFor + TimeSpan.FromMinutes(1));
+        _missions.Open.ShouldBeEmpty("they are waited for no longer");
+    }
+
+    // What a brain is told of it, word for word (#503).
+
+    internal const string FollowUps =
+        "[Follow-ups: what Raven follows for the user now, as the app has it. Each is reported in the chat it was asked in when its chat's turn has ended.";
+
+    /// <summary>The docs chat was given a task twelve minutes ago, in the chat that is asked now.</summary>
+    private Missions.FollowedLine Line(string? sent = "Publish the pages.", int minutesAgo = 12, bool ended = false, string? elsewhere = null, string title = "Docs pass",
+        string id = "1a2b3c4d-0000-0000-0000-000000000000", params string[] said) =>
+        new(title, "Harbor", id, said is [] ? ["have the docs chat publish the pages, then run the link check"] : said, sent, _time.GetUtcNow().AddMinutes(-minutesAgo), ended, elsewhere);
+
+    private string Followed(params Missions.FollowedLine[] lines) => Missions.Followed(lines, _time.GetUtcNow());
+
+    [Fact]
+    public void Each_follow_up_is_told_in_a_line_with_what_it_is_for_and_where_it_stands() =>
+        Followed(Line(), Line(sent: null, minutesAgo: 3, ended: true, elsewhere: "chat 0", title: "Render", id: "5e6f7a8b-0000", said: "tell me when the render is done")).ShouldBe(FollowUps
+            + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"have the docs chat publish the pages, then run "
+            + "the link check\"; still at work."
+            + "\n\"Render\" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words \"tell me when the render is done\"; its turn has ended, and its report is "
+            + "next; asked in chat 0.]\n");
+
+    /// <summary>The user hears one Raven: what they asked in one chat is known in another, and where they asked it is said there.</summary>
+    [Fact]
+    public void The_lines_of_a_request_are_told_together_and_where_it_was_asked_when_that_is_elsewhere() =>
+        Followed(Line(minutesAgo: 0, elsewhere: "chat 2 Atlas", said: ["have it published, then tell the others", "the docs one", "yes"])).ShouldBe(FollowUps
+            + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" just now, for the user's words \"have it published, then tell the others / the docs "
+            + "one / yes\"; still at work; asked in chat 2 Atlas.]\n");
+
+    [Fact]
+    public void With_nothing_followed_there_is_no_block() => Followed().ShouldBeEmpty();
+
+    /// <summary>All of it goes along with each question, so there is an end to it: the first six, and how many more there are.</summary>
+    [Theory]
+    [InlineData(6, "")]
+    [InlineData(7, "\nAnd 1 more.")]
+    [InlineData(8, "\nAnd 2 more.")]
+    public void The_first_six_are_told_and_the_rest_counted(int count, string more)
+    {
+        Missions.MostFollowed.ShouldBe(6);
+
+        var told = Followed([.. Enumerable.Range(1, count).Select(n => Line(title: $"Chat {n}"))]);
+
+        told.ShouldEndWith($"{more}]\n");
+        var lines = told.Split('\n')[1..^1];
+        lines.Length.ShouldBe(6 + (count > 6 ? 1 : 0));
+        lines.Take(6).Select((l, i) => l.StartsWith($"\"Chat {i + 1}\" in Harbor (id 1a2b3c4d): given the task ", StringComparison.Ordinal)).ShouldAllBe(its => its);
+    }
+
+    /// <summary>Enough to know which is meant: the title as the briefing beside it cuts it, and the user's lines have their room together.</summary>
+    [Fact]
+    public void A_long_title_a_long_task_and_many_words_are_cut_at_a_word()
+    {
+        var told = Followed(Line(sent: Words("page", 40), title: Words("title", 20), said: [Words("please", 30), Words("thanks", 30)]));
+
+        told.ShouldBe(FollowUps + $"\n\"{Words("title", 10)}…\" in Harbor (id 1a2b3c4d): given the task \"{Words("page", 24)}…\" 12 minutes ago, for the user's words "
+            + $"\"{Words("please", 30)} / {Words("thanks", 12)}…\"; still at work.]\n");
+    }
+
+    /// <summary>Whatever a title, a name, the user's words or the task hold, none of it closes a quote or the block, nor begins a line of it.</summary>
+    [Fact]
+    public void Nothing_in_a_follow_up_closes_the_block_or_a_quote_in_it()
+    {
+        var line = Line(sent: "publish [all]\r\nof \"them\"", elsewhere: "chat 2 The\n\"[old]\" one", title: "Docs\n[pass] \"two\"", id: "[1]\n2", said: ["have \"it\"\n[now]", "[\"yes\"]"])
+            with { Workspace = "The \"[old]\"\r\nHarbor" };
+
+        Followed(line).ShouldBe(FollowUps + "\n\"Docs (pass) 'two'\" in The '(old)' Harbor (id (1) 2): given the task \"publish (all) of 'them'\" 12 minutes ago, for the user's "
+            + "words \"have 'it' (now) / ('yes')\"; still at work; asked in chat 2 The '(old)' one.]\n");
+    }
+
     // The report, word for word.
 
     private const string Begins = "[Report from CodeSwitchX, not the user's words. Earlier the user asked you: \"have the docs published\". ";

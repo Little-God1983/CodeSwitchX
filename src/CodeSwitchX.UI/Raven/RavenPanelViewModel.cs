@@ -5059,17 +5059,29 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What the brain of <paramref name="chat"/> is given before everything else, with a question as with the report of a mission (#489): the user's
-    /// notes, which are their standing word (#490), then what goes on now, the briefing (#487).
+    /// notes, which are their standing word (#490), then what goes on now, the briefing (#487), and what Raven follows (#503).
     /// </summary>
     /// <param name="chat">The chat that is asked in.</param>
     /// <param name="chats">As for <see cref="WithToldNews"/>.</param>
-    private string InFront(RavenChat chat, IConductorBrain brain, IReadOnlyList<YardChat>? chats)
+    /// <param name="reported">The mission whose report it goes in front of: that says all there is to say of it. Null for a question.</param>
+    private string InFront(RavenChat chat, IConductorBrain brain, IReadOnlyList<YardChat>? chats, Missions.Mission? reported = null)
     {
         var now = _time.GetUtcNow();
         return NotesFor(chat) + (!IsOverview(brain) ? BriefingOf(chat.WorkspaceId, chats, now)
             : BriefedFrom is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now)
-            : Overview(chats));
+            : Overview(chats)) + FollowUpsFor(chat, chats, reported, now);
     }
+
+    /// <summary>
+    /// What Raven follows for the user, for the brain of <paramref name="chat"/> (<see cref="Missions.Followed"/>, #503): all of it, whichever Raven chat it was asked
+    /// for in, as the user hears one Raven. Each chat by the title the Yard shows, as the briefing has it: one Raven has just started is called something else soon
+    /// after it was noted. "" without a ledger, as nothing is followed then.
+    /// </summary>
+    /// <param name="reported">As for <see cref="InFront"/>.</param>
+    private string FollowUpsFor(RavenChat chat, IReadOnlyList<YardChat>? chats, Missions.Mission? reported, DateTimeOffset now) => BriefedFrom is null ? "" :
+        Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
+            chats?.FirstOrDefault(c => c.Id == m.SessionId)?.Title ?? m.Title, m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Ended: m.Due is not null,
+            m.AskedIn == chat ? null : m.AskedIn == YardChat ? "chat 0" : $"chat {m.AskedIn.Number} {m.AskedIn.Name}"))], now);
 
     /// <summary>The windows with their Raven chats, as a briefing names them.</summary>
     private List<Briefing.Window> BriefedWindows() =>
@@ -6885,7 +6897,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             asked = true;
             chat = Chats.Contains(mission.Chat) ? mission.Chat : YardChat; // now: its window may have left the list since
             var now = _time.GetUtcNow();
-            var report = InFront(mission.AskedIn, mission.Brain, chats) + Missions.Report(mission, ended, now);
+            var report = InFront(mission.AskedIn, mission.Brain, chats, reported: mission) + Missions.Report(mission, ended, now);
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
                 mission.SessionId, mission.Workspace, mission.Step, (now - ended.At).TotalSeconds);
             if (!mission.OnlyWritten)

@@ -130,7 +130,10 @@ internal static class Briefing
             .OrderBy(a => a.Entry.At)];
 
     /// <summary>The chat's title as a briefing tells it, without the quotes: on one line, and as much of it as says what is meant.</summary>
-    internal static string TitleOf(YardChat chat) => Cut(chat.Title, MostTitle);
+    internal static string TitleOf(YardChat chat) => TitleOf(chat.Title);
+
+    /// <inheritdoc cref="TitleOf(YardChat)"/>
+    internal static string TitleOf(string title) => Cut(title, MostTitle);
 
     /// <summary>
     /// The briefing around its lines. Each is put on one line with no square bracket in it, whatever a title, a name or an entry holds, so none
@@ -350,8 +353,8 @@ internal static class Briefing
     /// <summary>The text in quotes, with none inside them that would end them early.</summary>
     private static string Quoted(string text) => $"\"{text.Replace('"', '\'')}\"";
 
-    /// <summary>The start of a chat's id, which the tools take for the chat.</summary>
-    private static string Short(string id) => id[..Math.Min(8, id.Length)];
+    /// <summary>The start of a chat's id, which the tools take for the chat. The follow-ups name theirs by it too (<see cref="Missions.Followed"/>, #503).</summary>
+    internal static string Short(string id) => id[..Math.Min(8, id.Length)];
 
     private static string Sentence(string text) => text[^1] is '.' or '!' or '?' or '…' ? text : text + ".";
 
