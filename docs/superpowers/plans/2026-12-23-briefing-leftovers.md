@@ -254,3 +254,49 @@ the stored last use and `Briefing` (old and new `ByState` gave the same words fo
   merged in. Two rules still have no test: the Open mic grace handed on to a card that comes meanwhile, and that "next
   question" does not wait for the Yard where there is no ledger.
 
+## Review round 2, and a change of design (the planner, 2026-12-23)
+
+**Part 4 of the issue** was taken out of it on the owner's word ("remove"); no ticket was filed for it. The pull request
+closes #499.
+
+**What round 2 found.** Verdict: not yet. Nothing wrong in `whats_new`, `Briefing`, the stored last use or the merge.
+Three Medium and four Low findings, all of one kind: how long the line the app says for "next question" counts as what
+the user answers (a report in its usual words, a catch-up, "needs you" news or a card that is only shown asks after it;
+an order given just before takes the user to another chat; "Raven, stop." over the line opens the follow-up it should
+close; and more). Round 1 had found two Medium and six Low of the same kind. The reviewer's fixes are in
+`fixes\all-with-tests.diff` of its scratch folder. **They are not taken:** three batches of one kind say that the
+design is what is wrong, not its details.
+
+**Decision 16, in place of decision 15 and of round 1's 2.1, 2.2 and 2.3 a, e and f: the brain says the line.**
+
+With no card open, "next question" said, typed or by hotkey no longer has the app say a line that names a chat:
+
+- no chat that can be told something asked at its turn's end, or there is no ledger to go by, or the Yard was not read
+  in time: "No questions are waiting.", written and said by the app as before;
+- otherwise **the words go to the brain of the Raven chat the user is in, as any question of theirs** ("Next question."
+  for the hotkey, as if typed). The brain calls `next_question`, as its prompt has it, and says what the tool returns:
+  the same three lines as decided in 3. The user's answer then goes to the brain that said the line, in its own
+  conversation, like the answer to anything a brain asks.
+
+So nothing has to be told to a brain afterwards and nothing has to be forgotten: `RememberNext`, `ForgetNext`,
+`HeardReport.IsNext` and all that was there only for them go, with their tests, and with them the follow-up the app's
+line opened in Open mic (the brain's answer opens the usual one) and what round 1 added for 2.1, 2.3 a, e and f. What a
+question to a brain does already holds for it: it is written as the user's words, muted it is answered in writing, in
+Open mic its answer opens the follow-up when it was said and not when it was typed or by key, "Stop." and "Chat two."
+after it are for the brain as after any question it asks, and a report, a card or news that comes after is told to the
+brain with the user's next words as ever.
+
+**Measured before it was decided** (the tool's way, which is what every way is now): real brains, three cases, four
+runs each. The brain called `next_question`, said the line, and on "Yes." told the chat the line named, in 12 of 12
+runs: a chat of its own window, a chat of another window (it looks the send name up first), and in chat 0 the oldest
+of two that asked. The cases stay in the rig (`d08`, `d09`, `d10`).
+
+**What stays as built:** decisions 1 to 14; the tool's way and its line (`NextQuestionForBrainAsync`, `AskedLine`,
+only chats with a send name); the read of the Yard before the app decides between its plain line and the brain, with
+what round 1 looked at there (a user who moved on or spoke again gets nothing; a card that came is gone to; a mic that
+is held defers it); round 1's 2.3 b, c and d where they are about the plain line or the tool's line; `whats_new`; the
+list; the stored last use; the rig answering the two tools as the app does (round 2's finding 9).
+
+**The price:** an answer that names a chat takes a turn of the brain, some seconds, where the app's own line was there
+at once. "No questions are waiting." is as quick as it was.
+
