@@ -6783,8 +6783,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             // Where it asked the user something, if it did: "shall I close it then?", and their yes is for what they asked at first. They may have heard it in
-            // another chat than it is written in: its brain hears that yes, and is told what they heard when it did not say it itself.
-            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : toldIn == CurrentChat && IsQuestion(answer.LastOrDefault()) ? toldIn : null;
+            // another chat than it is written in: its brain hears that yes, and is told what they heard when it did not say it itself. Not what the voice left
+            // out, past the sentences it speaks of a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
+            spoken.Complete(); // so it is known whether anything is left out
+            var reached = answer.LastOrDefault() is { } last && ((IsOpen && IsShown(last)) || !(spoken.IsCut || spoken.IsStopped));
+            var asksIn = EndsOnAQuestion(chat, mission.Brain, before) ? chat : toldIn == CurrentChat && reached && IsQuestion(answer.LastOrDefault()) ? toldIn : null;
             if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;

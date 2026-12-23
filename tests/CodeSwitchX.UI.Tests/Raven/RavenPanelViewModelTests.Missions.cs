@@ -2847,6 +2847,39 @@ public sealed partial class RavenPanelViewModelTests
         brains.Windows.Values.ShouldAllBe(b => b.Asked.Count == 0);
     }
 
+    /// <summary>
+    /// Chat 2's brain asks at the end of its report, and the user, in chat 3, never hears it: the voice speaks three sentences of a reply, or Raven was muted in
+    /// the middle of it. The question is only written, in chat 2. "Chat two" and "stop" went to chat 3's brain as an answer, which may stop its own chat's work.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false, "chat two")]
+    [InlineData(false, "stop")]
+    [InlineData(true, "chat two")]
+    public async Task Words_after_a_question_of_a_report_s_that_nobody_heard_are_no_answer(bool muted, string says)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"),
+            [new BrainText("The docs are published. The links work too. "), new BrainText("Telling the readers is due. Shall I do it?"), new BrainTextEnded()]);
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        harbor.Pause = new TaskCompletionSource(); // its first words have come
+        await TellingBeginsAsync(vm, () => vm.Log.Any(e => e.Text.StartsWith("The docs are published.", StringComparison.Ordinal)));
+        vm.IsMuted = muted;
+        harbor.Pause.SetResult();
+        await TellsAllAsync(vm);
+        LastSaid(vm).Text.ShouldEndWith(" Shall I do it?");
+        Said().ShouldNotContain("Shall I do it?");
+
+        await SaysAsync(vm, says);
+        await WithinAsync(vm.PendingAnswers);
+
+        await SettleAsync();
+        vm.SelectedChat.ShouldBe(ChatNumbered(vm, says == "stop" ? 3 : 2));
+        ((FakeBrain)brains.For(Quay)).Asked.ShouldBeEmpty();
+    }
+
     [WpfFact]
     public async Task Once_the_app_closes_no_turn_is_followed_up_on()
     {
