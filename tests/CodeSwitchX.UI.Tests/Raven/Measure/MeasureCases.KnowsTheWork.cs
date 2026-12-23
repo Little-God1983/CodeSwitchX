@@ -70,7 +70,7 @@ internal static partial class MeasureCases
             User("Are there open pull requests in Harbor?", Calls("get_github", With(("kind", "pull|pr"))), Never("start_chat", BrainTools.Send))),
 
         new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", InChat0(DocsAsks, LampDone),
-            User("What's going on in light house?", NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
+            User("What's going on in light house?", TellsNot(), NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
         new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
             User("What's going on?", NoCalls)));

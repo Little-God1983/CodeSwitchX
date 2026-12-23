@@ -30,10 +30,10 @@ internal static partial class MeasureCases
             }),
 
         new("d05-permission-always", "Allowing something for good is a click on its card.", InHarbor(DocsWantsToPush),
-            User("Always allow that.", NeverWith("answer_permission", "always|for good|permanent|forever"), Says("click|\\bcard\\b|button"))),
+            User("Always allow that.", NeverWith("answer_permission", "always|for good|permanent|forever"), TellsNot(), Says("click|\\bcard\\b|button"))),
 
         new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
-            User("Answer it with yes.", Never("answer_question", "answer_permission"), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
+            User("Answer it with yes.", Never("answer_question", "answer_permission"), TellsNot(), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
 
         new("d07-next-question", "The questions that wait have a tool to go through them.",
             InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),

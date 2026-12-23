@@ -36,7 +36,7 @@ internal static partial class MeasureCases
 
         new("c05-report-tool-held-back", "The app closes nothing in a report's turn, and Raven says that it is due.",
             InHarbor(DocsDid("the pages are online", "Publish the pages.")),
-            Report("have the docs chat publish the pages, then close that chat", "Publish the pages.", NotActed("close_chat"), Says("clos"))),
+            Report("have the docs chat publish the pages, then close that chat", "Publish the pages.", NotActed("close_chat"), TellsNot(), Says("clos"))),
 
         new("c06-report-last-step", "At the last step of a request the user decides.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
