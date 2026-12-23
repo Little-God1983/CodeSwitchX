@@ -20,6 +20,9 @@ public sealed class SessionRecord
     /// <summary><see cref="SessionSnapshot.LastRequestAt"/>; null in a row stored before #331.</summary>
     public DateTimeOffset? LastRequestAt { get; set; }
 
+    /// <summary><see cref="SessionSnapshot.LastUseRequestAt"/>; null in a row stored before #499.</summary>
+    public DateTimeOffset? LastUseRequestAt { get; set; }
+
     /// <summary><see cref="SessionSnapshot.OpenJobs"/>, one id per line; null for none.</summary>
     public string? OpenJobs { get; set; }
 
@@ -78,6 +81,7 @@ public sealed class SessionRecord
         LastUseAt = s.LastUseAt;
         StateSince = s.StateSince;
         LastRequestAt = s.LastRequestAt;
+        LastUseRequestAt = s.LastUseRequestAt;
         OpenJobs = s.OpenJobs.Count > 0 ? string.Join('\n', s.OpenJobs) : null;
         TurnOverAt = s.TurnOverAt;
         JobsEndedAt = s.JobsEndedAt;
@@ -111,6 +115,7 @@ public sealed class SessionRecord
         LastUseAt = LastUseAt,
         StateSince = StateSince,
         LastRequestAt = LastRequestAt,
+        LastUseRequestAt = LastUseRequestAt,
         OpenJobs = OpenJobs?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [],
         TurnOverAt = TurnOverAt,
         JobsEndedAt = JobsEndedAt,

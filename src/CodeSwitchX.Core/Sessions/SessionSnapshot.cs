@@ -26,14 +26,15 @@ public sealed record SessionSnapshot
 
     /// <summary>
     /// When the chat last sent a request that was a use of it (#487), so none of a keep-alive ping (#386), as the lines of its transcript
-    /// read in this run told. A turn no hook told of, as the app was closed, is known by it. Null while none was read. Not persisted.
+    /// told when they were first read. A turn no hook told of is known by it alone, after a restart too: one taken while the app was
+    /// closed, or one that a background command's end or a Monitor event began, which the chat only replies to. Null while none was
+    /// read, and in a chat stored before #499 until its next. Persisted.
     /// </summary>
     /// <remarks>
-    /// <see cref="LastRequestAt"/> cannot stand for it: the cache counts from a ping's request too, and once that time comes back from
-    /// the store nothing says whose it was. So what is stored counts for no use, and that has a price: a turn taken wholly while the
-    /// app was closed is known until the app closes again. At the start after that it is forgotten, unless the chat was used in
-    /// between, and the chat is told by what is known of the turn before it. The same holds for a turn no hook told of while the app
-    /// ran (a background command's end or a Monitor event that the chat only replies to): it is forgotten at the next start already.
+    /// <see cref="LastRequestAt"/> cannot stand for it: the cache counts from a ping's request too, and nothing says of that time whose
+    /// it was. That a turn is a ping's (<see cref="KeepAliveTurn"/>) is not persisted, and that has a price: when the app closes in the
+    /// seconds of a ping's turn, before that request's lines are read, the next start takes them for a use, once. The chat is then told
+    /// as one used since, with what its last turn came to not known, until its next turn ends.
     /// </remarks>
     public DateTimeOffset? LastUseRequestAt { get; init; }
 

@@ -194,6 +194,33 @@ public class DatabaseInitializerTests : IAsyncLifetime
             }, ignoreOrder: true);
     }
 
+    /// <summary>
+    /// #499: the last request that was a use is stored from the upgrade on. Of a chat stored before it is not known: its last request can have been a keep-alive
+    /// ping's, and nothing in the database says so.
+    /// </summary>
+    [Fact]
+    public async Task An_upgrade_leaves_the_stored_chats_without_a_last_request_that_was_a_use_and_keeps_the_next()
+    {
+        await MigrateToAsync("20261222083704_ChatLedger");
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+        long T(DateTimeOffset at) => at.UtcTicks;
+        await ExecuteAsync($"""
+            INSERT INTO "Sessions" ("Id", "Title", "TitleLocked", "State", "StartedAt", "LastEventAt", "StateSince", "Inferred", "AwaitingToolResult", "WaitingTurnEnded",
+                                    "ContextInput", "ContextOutput", "ContextCacheWrite", "ContextCacheRead", "ContextCacheWrite1h", "LastUseAt", "LastRequestAt") VALUES
+              ('used', 't', 0, 'Idle', 0, {T(now)}, 0, 0, 0, 0, 0, 0, 0, 0, 0, {T(now.AddMinutes(-60))}, {T(now.AddMinutes(-5))});
+            """);
+
+        await InitializeWithinTenSecondsAsync();
+
+        var store = _db.Get<ISessionStore>();
+        var chat = (await store.GetActiveSinceAsync(DateTimeOffset.MinValue, ct)).ShouldHaveSingleItem().ToSnapshot();
+        (chat.LastUseAt, chat.LastRequestAt, chat.LastUseRequestAt).ShouldBe((now.AddMinutes(-60), now.AddMinutes(-5), null));
+
+        await store.UpsertAsync([SessionRecord.FromSnapshot(chat with { LastUseRequestAt = now })], ct);
+        (await store.GetActiveSinceAsync(DateTimeOffset.MinValue, ct)).ShouldHaveSingleItem().ToSnapshot().LastUseRequestAt.ShouldBe(now);
+    }
+
     [Fact]
     public async Task An_upgrade_marks_the_cursors_stored_before_titles_were_as_having_found_a_prompt_title()
     {

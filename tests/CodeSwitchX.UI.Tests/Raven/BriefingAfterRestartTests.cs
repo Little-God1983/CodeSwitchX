@@ -194,4 +194,49 @@ public sealed class BriefingAfterRestartTests : IDisposable
             + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
             + "\nNothing going on in chat 2 Harbor.]\n");
     }
+
+    /// <summary>
+    /// #499: the transcript's new lines are read once, at the first start after that turn. What they told was forgotten as the app closed again, and from the next
+    /// start on the chat was told by the turn before: as asking what the user had answered.
+    /// </summary>
+    [Fact]
+    public async Task A_turn_taken_while_the_app_was_closed_is_still_known_of_after_the_next_restarts()
+    {
+        await StartAsync();
+        Turn(_lighthouse, "aaaaaaaa", "Fix the header");
+        var entry = Entry(_lighthouse, "aaaaaaaa", "Fix the header", "the header no longer jumps", "it asks whether to merge it");
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(20));
+        Reads("aaaaaaaa", request: _time.GetUtcNow().AddMinutes(-5));
+        const string told = BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in chat 2 Harbor.]\n";
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
+        (await BriefAsync(entry)).ShouldBe(told.Replace("5 minutes", "7 minutes"));
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
+        (await BriefAsync(entry)).ShouldBe(told.Replace("5 minutes", "9 minutes"));
+    }
+
+    /// <summary>
+    /// #499: the other turn no hook tells of: Claude Code starts one itself on a background command's end, and the chat only replies in it. The app runs all the
+    /// while and reads its request; the entry is of the turn that began the command.
+    /// </summary>
+    [Fact]
+    public async Task A_turn_a_background_command_s_end_began_is_still_known_of_after_a_restart()
+    {
+        await StartAsync();
+        Turn(_lighthouse, "aaaaaaaa", "Run the tests in the background");
+        var entry = Entry(_lighthouse, "aaaaaaaa", "Run the tests in the background", "the tests run", "it asks whether to merge when they pass");
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Reads("aaaaaaaa", request: _time.GetUtcNow());
+        const string told = BriefingTests.EveryWindow
+            + "\nChat 1, Lighthouse: \"Run the tests in the background\" (id aaaaaaaa) is idle, last used just now; what its last turn came to is not known."
+            + "\nNothing going on in chat 2 Harbor.]\n";
+        (await BriefAsync(entry)).ShouldBe(told);
+
+        await RestartAsync(closedFor: TimeSpan.FromMinutes(1));
+
+        (await BriefAsync(entry)).ShouldBe(told.Replace("just now", "1 minute ago"));
+    }
 }

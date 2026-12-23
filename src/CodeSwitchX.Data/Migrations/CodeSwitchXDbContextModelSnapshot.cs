@@ -188,6 +188,9 @@ namespace CodeSwitchX.Data.Migrations
                     b.Property<long?>("LastUseAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("LastUseRequestAt")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Model")
                         .HasColumnType("TEXT");
 

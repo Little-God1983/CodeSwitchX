@@ -158,6 +158,25 @@ public class SessionStoreTests : IAsyncLifetime
         (await _store.GetActiveSinceAsync(_now.AddHours(-1), ct)).ShouldHaveSingleItem().LastRequestAt.ShouldBe(_now);
     }
 
+    /// <summary>#499: a turn no hook told of is known by it alone, and was forgotten at the next start.</summary>
+    [Fact]
+    public async Task Upsert_keeps_the_later_last_request_that_was_a_use_when_the_chat_comes_back_as_a_fresh_snapshot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        async Task<DateTimeOffset?> StoredAsync() => (await _store.GetActiveSinceAsync(_now.AddHours(-1), ct)).ShouldHaveSingleItem().ToSnapshot().LastUseRequestAt;
+        await _store.UpsertAsync([SessionRecord.FromSnapshot(Snapshot("s1", SessionState.Idle, _now.AddMinutes(-30)) with { LastUseRequestAt = _now.AddMinutes(-30) })], ct);
+        (await StoredAsync()).ShouldBe(_now.AddMinutes(-30));
+
+        await _store.UpsertAsync([SessionRecord.FromSnapshot(FreshStart("s1", title: null) with { State = SessionState.Idle })], ct);
+        (await StoredAsync()).ShouldBe(_now.AddMinutes(-30), "a reload is no use");
+
+        await _store.UpsertAsync([SessionRecord.FromSnapshot(FreshStart("s1", title: null) with { LastUseRequestAt = _now.AddMinutes(-40) })], ct);
+        (await StoredAsync()).ShouldBe(_now.AddMinutes(-30), "lines read late move nothing back");
+
+        await _store.UpsertAsync([SessionRecord.FromSnapshot(FreshStart("s1", title: null) with { LastUseRequestAt = _now })], ct);
+        (await StoredAsync()).ShouldBe(_now);
+    }
+
     [Fact]
     public async Task Events_append_query_newest_first_and_prune()
     {
