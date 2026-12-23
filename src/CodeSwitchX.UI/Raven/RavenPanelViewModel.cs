@@ -2408,7 +2408,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         tookOffer = false;
         // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489). So does the first half of one split by a pause.
-        var before = goesOnFrom?.Lines ?? (_brainAsked && _exchange.Chat == chat ? _exchange.Lines : []);
+        var (before, ofReport) = goesOnFrom is not null ? (goesOnFrom.Lines, goesOnFrom.OfReport)
+            : _brainAsked && _exchange.Chat == chat ? (_exchange.Lines, _exchange.OfReport) : ([], []);
         _brainAsked = false; // these words answer it, whatever they are
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
@@ -2446,7 +2447,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         var earlier = goesOnFrom is null ? "" : $"[After a pause the user goes on from what they asked just before: \"{goesOnFrom.Text}\"]\n";
-        return AskBrain(text, ended, chat, aloud, earlier, asked: asked, openMic: openMic, before: before);
+        return AskBrain(text, ended, chat, aloud, earlier, asked: asked, openMic: openMic, before: before, ofReport: ofReport);
     }
 
     /// <summary>The words go to the brain as the next question, after any not sent yet (UI thread).</summary>
@@ -2456,24 +2457,27 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="entries">The log entries of a question asked again, which stay its own.</param>
     /// <param name="aloud">The words were said, not typed: answered aloud while muted (#242).</param>
     /// <param name="before">The user's lines of the exchange these words go on with (<see cref="Question.Before"/>).</param>
+    /// <param name="ofReport">Those of <paramref name="before"/> that are of other work (<see cref="Question.OfReport"/>).</param>
     private Question AskBrain(string text, DateTimeOffset ended, RavenChat chat, bool aloud, string earlier = "", RavenLogEntry? asked = null,
-        IReadOnlyList<RavenLogEntry>? entries = null, bool openMic = false, IReadOnlyList<string>? before = null)
+        IReadOnlyList<RavenLogEntry>? entries = null, bool openMic = false, IReadOnlyList<string>? before = null, IReadOnlyList<string>? ofReport = null)
     {
         var takenEarlier = "";
         var takenText = "";
         List<string> takenBefore = [];
+        List<string> takenOfReport = [];
         List<RavenLogEntry> takenEntries = [.. entries ?? []];
         List<Question> own = [];
         foreach (var waiting in Unsent())
         {
             waiting.Merged = true;
+            takenOfReport.AddRange(waiting.OfReport);
             if (BrainOf(waiting.Chat) != BrainOf(chat))
             {
                 // Its own chat's brain answers it, in its chat, before these words: another chat's brain would act on its
                 // own window, so "stop it" said in chat 3 would stop a chat in the window the user is in now.
                 var again = new Question(waiting.Text, waiting.Chat, waiting.Earlier)
                 {
-                    OpenMic = waiting.OpenMic, Aloud = waiting.Aloud, Mutes = waiting.Mutes, Before = waiting.Before,
+                    OpenMic = waiting.OpenMic, Aloud = waiting.Aloud, Mutes = waiting.Mutes, Before = waiting.Before, OfReport = waiting.OfReport,
                 };
                 again.Entries.AddRange(waiting.Entries);
                 own.Add(again);
@@ -2505,7 +2509,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         var question = new Question(takenText + text, chat, Carried(chat) + takenEarlier + earlier)
         {
-            OpenMic = openMic, Aloud = aloud, Mutes = _mutes, Before = [.. takenBefore, .. before ?? []],
+            OpenMic = openMic, Aloud = aloud, Mutes = _mutes, Before = [.. takenBefore, .. before ?? []], OfReport = [.. takenOfReport, .. ofReport ?? []],
         };
         question.Entries.AddRange(takenEntries);
         if (asked is not null)
@@ -2825,10 +2829,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// What the user says later of work that is followed for them (change_follow_up, #503): "forget the second step", "and when that is done, run the tests too". Their own
     /// words, those of the question that is being answered in the Raven chat <paramref name="askedIn"/> names, are added to each follow-up of that chat, whichever Raven chat
     /// it was asked for in, and its report repeats them. The brain gives no text for it: the report presents what is added as the user's, and a further step is taken on it.
-    /// Or, dropped, that chat is followed no longer, and what its turn comes to is told as any chat's news. Returns what the brain is told of it now. UI thread.
+    /// Or, dropped, that chat is followed no longer, and what its turn comes to is told as any chat's news. Returns what the brain is told of it now, once the Yard is read, as
+    /// it names the chats as the follow-ups in front of the question do. Started on the UI thread.
     /// </summary>
     /// <param name="chat">The chat that is followed; null for the one there is.</param>
-    public string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)
+    public async Task<string> ChangeFollowUpAsync(string? askedIn, YardChat? chat, bool drop) =>
+        ChangeFollowUp(askedIn, chat, drop, BriefedFrom is null ? null : await ChatsNowAsync());
+
+    /// <inheritdoc cref="ChangeFollowUpAsync"/>
+    /// <param name="chats">As for <see cref="IsGone"/>.</param>
+    private string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop, IReadOnlyList<YardChat>? chats)
     {
         var open = BriefedFrom is null ? [] : _missions.Open;
         if (open.Count == 0)
@@ -2839,22 +2849,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         List<Missions.Mission> its = [.. open.Where(m => chat is null || m.SessionId == chat.Id)];
         if (its is not [var first, ..])
         {
-            return NotFollowedLine(chat!.Title);
+            return NotFollowedLine(Briefing.TitleOf(chat!));
         }
 
         if (its.DistinctBy(m => m.SessionId).ToList() is { Count: > 1 } several)
         {
-            return SeveralFollowedLine(several.Select(m => (m.Title, m.SessionId)));
+            return SeveralFollowedLine(several.Select(m => (Briefing.TitleOf(TitleNow(m, chats)), m.SessionId)));
         }
 
-        var title = chat?.Title ?? first.Title;
+        var title = chat?.Title ?? TitleNow(first, chats);
         var question = QuestionAskedIn(askedIn);
         if (drop)
         {
             _missions.Forget(m => m.SessionId == first.SessionId);
             NoteFollowUp($"No longer following the \"{title}\" chat.", question?.Chat ?? first.Chat, question);
             ScheduleNews(); // a turn that was passed over for its report is news again
-            return FollowedNoLongerLine(title);
+            return FollowedNoLongerLine(Briefing.TitleOf(title));
         }
 
         if (question is null)
@@ -2865,11 +2875,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var mutedSince = question.Mutes != _mutes; // then it is only written, as whatever was asked for before a mute (Missions.Mission.OnlyWritten)
         foreach (var mission in its)
         {
-            _missions.Add(mission, question.Lines, aloud: question.Aloud && !mutedSince, onlyWritten: mutedSince);
+            _missions.Add(mission, question.Own, aloud: question.Aloud && !mutedSince, onlyWritten: mutedSince);
         }
 
         NoteFollowUp($"The \"{title}\" chat is followed with what you said now.", question.Chat, question);
-        return FollowUpNotedLine(title);
+        return FollowUpNotedLine(Briefing.TitleOf(title));
     }
 
     // What change_follow_up answers: the measuring of the prompts (#502) gives its brains the same.
@@ -3086,6 +3096,18 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// </summary>
         public IReadOnlyList<string> Lines => [.. Before.Take(1), .. Before.Skip(1).TakeLast(Missions.MostLines - 2), Text];
 
+        /// <summary>
+        /// Those of <see cref="Before"/> that began the exchange with a report: what the user had said for the work it told of, and asked them something about (#503). A step that is
+        /// taken now goes on with that request, and has them; what is said of another follow-up has nothing to do with it (<see cref="Own"/>).
+        /// </summary>
+        public IReadOnlyList<string> OfReport { get; init; } = [];
+
+        /// <summary>
+        /// What the user says with it of something that is followed (<see cref="ChangeFollowUp"/>): its words, and those of the same exchange before it. "Yes, and leave the wick of
+        /// the lamp alone" answers the report on the docs, and what they had asked of the docs stood in the lamp's report then, with a step of its own.
+        /// </summary>
+        public IReadOnlyList<string> Own => [.. Lines.SkipLast(1).Except(OfReport), Text];
+
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;
 
@@ -3216,7 +3238,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _brainAsked = !floor.IsCancellationRequested && EndsOnAQuestion(question.Chat, question.Brain, before);
             if (_brainAsked)
             {
-                _exchange = (question.Chat, question.Lines);
+                _exchange = (question.Chat, question.Lines, question.OfReport);
             }
         }
         finally
@@ -4362,7 +4384,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             // Their own turns end at once; their words go again, with the news of the yes.
             waiting.Merged = true;
-            AskBrain(waiting.Text, ended, waiting.Chat, waiting.Aloud, waiting.Earlier, entries: waiting.Entries, openMic: waiting.OpenMic, before: waiting.Before);
+            AskBrain(waiting.Text, ended, waiting.Chat, waiting.Aloud, waiting.Earlier, entries: waiting.Entries, openMic: waiting.OpenMic, before: waiting.Before,
+                ofReport: waiting.OfReport);
         }
         else
         {
@@ -6845,10 +6868,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private bool _brainAsked;
 
     /// <summary>
-    /// The exchange that was said in, while <see cref="_brainAsked"/>: where the user is to answer it, and what they had said in it. What they say next there
-    /// goes on with it (#489). UI thread.
+    /// The exchange that was said in, while <see cref="_brainAsked"/>: where the user is to answer it, and what they had said in it, or for the work a report told of
+    /// (<see cref="Question.OfReport"/>). What they say next there goes on with it (#489). UI thread.
     /// </summary>
-    private (RavenChat? Chat, IReadOnlyList<string> Lines) _exchange = (null, []);
+    private (RavenChat? Chat, IReadOnlyList<string> Lines, IReadOnlyList<string> OfReport) _exchange = (null, [], []);
 
     /// <summary>
     /// What Raven says on a switch: "Chat 3, ContentAutomatorX.", "Chat 0, the Yard.", "Activity is shown.". None of them
@@ -7194,7 +7217,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;
-                _exchange = (asksIn, mission.UserLines);
+                _exchange = (asksIn, mission.UserLines, mission.UserLines);
             }
         }
         catch (Exception ex)

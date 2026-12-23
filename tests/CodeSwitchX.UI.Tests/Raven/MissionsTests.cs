@@ -92,6 +92,34 @@ public sealed class MissionsTests
         watch.UserLines.ShouldBe([.. both, "tell me when it is done"]);
         others.UserLines.ShouldBe(["have the docs looked at"]);
         first.UserLines.Count.ShouldBe(2, "it has its own again, should the call of the one after it have failed");
+        _missions.Note(Mission("tell them now") with { UserLines = ["have it published, and then tell the others", "now"] })
+            .UserLines.ShouldBe(["the docs one", "and check the links", "tell me when it is done", "have it published, and then tell the others", "now"], "said again, it stands where it was said last");
+    }
+
+    /// <summary>
+    /// Two tasks of one brain are told in one report, of the one that was given last or of the other. "Forget the readers" was said of the second: in front of the request that
+    /// names them, it called nothing off.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_the_user_said_for_two_that_are_told_together_is_in_the_order_they_said_it(bool ofTheFirst)
+    {
+        var first = _missions.Note(Mission(wasWorking: true) with { UserLines = ["have the docs published"] });
+        _missions.Offer(Ends("mend the header"));
+        var second = _missions.Note(Mission("check the links", wasWorking: true) with { UserLines = ["have the links checked, then the readers told"] });
+        _missions.Release(first);
+        foreach (var mission in _missions.Open)
+        {
+            _missions.Add(mission, ["forget the readers"], aloud: true, onlyWritten: false);
+        }
+
+        _missions.Offer(Ends());
+        var told = ofTheFirst ? first : second;
+        _missions.TakeIn(told, begunSince: false);
+
+        _missions.Open.ShouldHaveSingleItem().ShouldBeSameAs(told);
+        told.UserLines.ShouldBe(["have the docs published", "have the links checked, then the readers told", "forget the readers"]);
     }
 
     /// <summary>The user asks for more while what came of the first waits for the floor: they are told of both.</summary>
@@ -726,16 +754,49 @@ public sealed class MissionsTests
         mission.UserLines.ShouldBe(["publish them, then check the links", "the docs one", "no, check them", "forget the links"]);
     }
 
-    /// <summary>What was wanted is the first of them, and what holds now the last: of many, one in between is left out, as of a long exchange.</summary>
+    /// <summary>A line said again brings what was said with it: "the docs one" says which links are to be forgotten, and stands behind that.</summary>
     [Fact]
-    public void Of_many_lines_the_first_and_the_last_three_stay()
+    public void A_line_the_user_says_again_stands_where_they_said_it_last_with_its_exchange()
     {
-        Missions.MostLines.ShouldBe(4);
-        var mission = _missions.Note(Mission() with { UserLines = ["publish them", "one", "two", "three"] });
+        var mission = _missions.Note(Mission() with { UserLines = ["publish them, then check the links"] });
+        foreach (var said in new[] { "forget the links", "no, check them" })
+        {
+            _missions.Add(mission, [said], aloud: true, onlyWritten: false);
+        }
 
-        _missions.Add(mission, ["four", "five"], aloud: true, onlyWritten: false);
+        _missions.Add(mission, ["forget the links", "the docs one"], aloud: true, onlyWritten: false);
 
-        mission.UserLines.ShouldBe(["publish them", "three", "four", "five"]);
+        mission.UserLines.ShouldBe(["publish them, then check the links", "no, check them", "forget the links", "the docs one"]);
+    }
+
+    /// <summary>
+    /// Each of them may be the one that holds: "don't push after all" went with the third line after it, and the report named the push again. The report has an end to how much it
+    /// repeats, and cuts the longest first.
+    /// </summary>
+    [Fact]
+    public void However_much_the_user_says_later_none_of_it_is_left_out()
+    {
+        string[] later = ["don't push after all", "and tell me how long it took", "it should mention the pictures", "and tell the others", "in English"];
+        var mission = _missions.Note(Mission() with { UserLines = ["publish them, then push"] });
+
+        foreach (var said in later)
+        {
+            _missions.Add(mission, [said], aloud: true, onlyWritten: false);
+        }
+
+        mission.UserLines.ShouldBe(["publish them, then push", .. later]);
+    }
+
+    /// <summary>The steps of a request are counted without a word of the user's in between: here is one, and the step it names may be taken.</summary>
+    [Fact]
+    public void What_the_user_says_later_begins_the_count_of_the_steps_anew()
+    {
+        var mission = _missions.Note(Mission() with { Step = Missions.MostSteps });
+        mission.IsLastStep.ShouldBeTrue();
+
+        _missions.Add(mission, ["and when that is done, run the tests too"], aloud: true, onlyWritten: false);
+
+        (mission.Step, mission.IsLastStep).ShouldBe((1, false));
     }
 
     /// <summary>What comes of it answers what they said last: said aloud it is said, typed it is said only while Raven speaks, and said before a mute it is only written.</summary>

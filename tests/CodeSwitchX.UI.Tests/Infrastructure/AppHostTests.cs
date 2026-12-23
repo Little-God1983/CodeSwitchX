@@ -372,7 +372,7 @@ public class AppHostTests
             panel.SetWorkspaces([(record.WorkspaceId, 1, "Harbor")]);
             await panel.RestoreFollowUpsAsync();
 
-            panel.ChangeFollowUp(null, null, drop: true).ShouldStartWith("No longer followed: the Docs pass chat.");
+            (await panel.ChangeFollowUpAsync(null, null, drop: true)).ShouldStartWith("No longer followed: the Docs pass chat.");
             await next.Services.GetRequiredService<FollowUpsFile>().FlushAsync(); // the panel's own: what it saved is written before the folder goes
         }
         finally

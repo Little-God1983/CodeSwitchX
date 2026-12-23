@@ -816,10 +816,10 @@ public sealed class RavenActionsTests
 
         public List<(string? AskedIn, YardChat? Chat, bool Drop)> FollowUpsChanged { get; } = [];
 
-        public string ChangeFollowUp(string? askedIn, YardChat? chat, bool drop)
+        public Task<string> ChangeFollowUpAsync(string? askedIn, YardChat? chat, bool drop)
         {
             FollowUpsChanged.Add((askedIn, chat, drop));
-            return $"Noted for the {chat?.Title ?? "one"} chat.";
+            return Task.FromResult($"Noted for the {chat?.Title ?? "one"} chat.");
         }
 
         public Task<string> WhatsNewAsync(string? askedIn, int? number) =>

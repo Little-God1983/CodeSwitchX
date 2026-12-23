@@ -113,25 +113,25 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         /// </summary>
         internal void Join(Mission other)
         {
-            UserLines = [.. UserLines.Union(other.UserLines)]; // in this order, and none twice
+            var isLater = other.NotedAt >= NotedAt;
+            UserLines = isLater ? InOrder(UserLines, other.UserLines) : InOrder(other.UserLines, UserLines);
             Step = Math.Max(Step, other.Step);
             Restored |= other.Restored;
-            if (other.NotedAt >= NotedAt)
+            if (isLater)
             {
                 (Aloud, OnlyWritten) = (other.Aloud, other.OnlyWritten);
             }
         }
 
         /// <summary>
-        /// The user says more of it while it is followed (<see cref="Missions.Add"/>): after what they said before, as the later holds. A line they have said before and say
-        /// again counts as said now: "forget the links", "no, check them", and "forget the links" once more. Of many the first, which is the request, and the last stay, as
-        /// of an exchange (<see cref="MostLines"/>).
+        /// The user says more of it while it is followed (<see cref="Missions.Add"/>): after what they said before, as the later holds. None of it is left out, however much it
+        /// gets: "don't push after all" gone with three lines after it, the report named the push again. It is a word of theirs, so the steps are counted from here on.
         /// </summary>
-        /// <param name="lines">The last of them is what they say now, and those before it the exchange it is said in.</param>
+        /// <param name="lines">What they say now, and before it what they said in the same exchange.</param>
         internal void Hear(IReadOnlyList<string> lines, bool aloud, bool onlyWritten)
         {
-            List<string> said = [.. UserLines.Union(lines).Where(l => l != lines[^1]), lines[^1]];
-            UserLines = said.Count <= MostLines ? said : [said[0], .. said.TakeLast(MostLines - 1)];
+            UserLines = InOrder(UserLines, lines);
+            Step = 1;
             (Aloud, OnlyWritten) = (aloud, onlyWritten);
         }
 
@@ -253,7 +253,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         if (open >= 0)
         {
             mission.Replaced = _missions[open];
-            mission.UserLines = [.. mission.Replaced.UserLines.Union(mission.UserLines)]; // in this order, and none twice
+            mission.UserLines = InOrder(mission.Replaced.UserLines, mission.UserLines);
             _missions.RemoveAt(open);
         }
 
@@ -261,6 +261,12 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         changed?.Invoke();
         return mission;
     }
+
+    /// <summary>
+    /// What the user said, and what they said after it: in the order it was said, and none of it twice. A line they said again stands where they said it last, among what was said
+    /// with it: "forget the links", "no, check them", and "forget the links" once more. What stands last holds.
+    /// </summary>
+    private static IReadOnlyList<string> InOrder(IReadOnlyList<string> before, IReadOnlyList<string> after) => [.. before.Except(after), .. after];
 
     /// <summary>
     /// The user says something later of what the mission is for (#503): "forget the second step", "and when that is done, run the tests too". Its report repeats that too, and

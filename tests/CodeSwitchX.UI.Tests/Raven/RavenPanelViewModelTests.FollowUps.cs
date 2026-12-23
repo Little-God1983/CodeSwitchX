@@ -110,8 +110,10 @@ public sealed partial class RavenPanelViewModelTests
         FollowUpsIn(harbor.Asked[2]).ShouldContain("\n\"Docs pass\" in Harbor (id docs): ", customMessage: "it is off the Yard: by the name it was noted with, until its report comes due");
     }
 
-    /// <summary>What change_follow_up answers the brain that calls it, in the order of the calls.</summary>
-    private readonly List<string> _changes = [];
+    /// <summary>What change_follow_up answers the brain that calls it, in the order of the calls. The Yard here is read at once, so each is done before the turn goes on.</summary>
+    private readonly List<Task<string>> _changes = [];
+
+    private async Task<string[]> ChangesAsync() => await Task.WhenAll(_changes);
 
     /// <summary>The chat as the Yard shows it now, as the tool that is given its id finds it.</summary>
     private async Task<YardChat> OnTheYardAsync(string id) => (await _yard.ChatsAsync(CancellationToken.None)).Single(c => c.Id == id);
@@ -122,7 +124,7 @@ public sealed partial class RavenPanelViewModelTests
     private IEnumerable<BrainEvent> ChangesFollowUp(RavenPanelViewModel vm, YardChat? chat, bool drop = false, Guid? by = null)
     {
         yield return new BrainToolCall("c", "change_follow_up", "{}");
-        _changes.Add(vm.ChangeFollowUp(YardMcp.ChatKey(by, overview: by is null), chat, drop));
+        _changes.Add(vm.ChangeFollowUpAsync(YardMcp.ChatKey(by, overview: by is null), chat, drop));
         yield return new BrainToolResult("c", false);
         yield return new BrainText("Noted.");
     }
@@ -144,7 +146,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await AsksInAsync(vm, 2, "forget the readers");
 
-        _changes.ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
+        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
         vm.Shown.TakeLast(4).Select(e => (e.Kind, e.Text)).ShouldBe([
             (RavenLogKind.You, "forget the readers"),
             (RavenLogKind.Action, "change_follow_up"),
@@ -159,6 +161,125 @@ public sealed partial class RavenPanelViewModelTests
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"forget the readers\".");
         report.ShouldContain("\"forget the readers\". " + MissionsTests.LaterHolds, customMessage: "it is not taken for a step that is due");
+    }
+
+    /// <summary>
+    /// The request has had its three steps, and the user names one more while the last is at it: that is a word of theirs in between, and its report may take the step. It said to take
+    /// none, and to let the user decide, who had just done so.
+    /// </summary>
+    [WpfFact]
+    public async Task A_step_the_user_names_at_the_last_one_is_taken_when_that_is_done()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var (questions, reports) = (0, 0);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? reports++ switch { 0 => Gives("crane", "log the cranes"), 1 => Gives("lamp", "light the lamp"), _ => Says("Done.") }
+            : questions++ == 0 ? Gives("docs", "publish the pages") : ChangesFollowUp(vm, null, by: Harbor);
+        await AsksInAsync(vm, 2, "publish the pages, then log the cranes, then light the lamp");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+        await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
+        await TellsAllAsync(vm);
+
+        await AsksInAsync(vm, 2, "and when that is done, run the tests too");
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        var last = Reports(harbor)[^1];
+        UserSaid(last).ShouldEndWith("\"and when that is done, run the tests too\".");
+        last.ShouldEndWith("the lamp is lit. " + TellsAndSteps);
+    }
+
+    /// <summary>
+    /// The user answers what a report on the docs asked, and with it calls off a step of the lamp's. What they had asked of the docs is no part of that: in the lamp's report it stood
+    /// as if said of the lamp, with a step that had long been taken. The task that goes out for their yes is of the docs' request, and has it.
+    /// </summary>
+    [WpfFact]
+    public async Task What_the_user_had_asked_of_other_work_is_not_added_with_the_answer_to_its_report()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var lamp = await OnTheYardAsync("lamp");
+        var (questions, reports) = (0, 0);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? reports++ == 0 ? Says("The pages are online. Shall I have the readers told?") : Says("Done.")
+            : questions++ switch
+            {
+                0 => Gives("lamp", "light the lamp"),
+                1 => Gives("docs", "publish the pages"),
+                2 => Says("In English?"),
+                _ => [.. Gives("crane", "tell the readers"), .. ChangesFollowUp(vm, lamp, by: Harbor)],
+            };
+        await AsksInAsync(vm, 2, "have the lamp lit, and then the wick cut");
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        await AsksInAsync(vm, 2, "yes, and leave the wick alone");
+        await AsksInAsync(vm, 2, "in English");
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+        await EndsAskedAsync(ledger, "crane", "tell the readers", "the readers know");
+        await TellsAllAsync(vm);
+
+        Reports(harbor)[1..].Select(UserSaid).ShouldBe([
+            "Earlier the user said to you, in this order: \"have the lamp lit, and then the wick cut\"; \"yes, and leave the wick alone\"; \"in English\".",
+            $"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"yes, and leave the wick alone\"; \"in English\".",
+        ]);
+    }
+
+    /// <summary>So it is where the user goes on before the brain has that answer: both go to it as one question, which answers the report as the first of them did.</summary>
+    [WpfFact]
+    public async Task Words_that_had_to_wait_are_still_known_to_answer_the_report_on_other_work()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var lamp = await OnTheYardAsync("lamp");
+        var questions = 0;
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("The pages are online. Shall I have the readers told?")
+            : questions++ switch { 0 => Gives("lamp", "light the lamp"), 1 => Gives("docs", "publish the pages"), _ => ChangesFollowUp(vm, lamp, by: Harbor) };
+        await AsksInAsync(vm, 2, "have the lamp lit, and then the wick cut");
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        harbor.BeforeSent = new TaskCompletionSource();
+        var asked = harbor.Asked.Count;
+        Type(vm, "no, leave them");
+        await Until(() => harbor.Asked.Count > asked);
+        Type(vm, "and leave the wick alone");
+        harbor.BeforeSent.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor)[^1]).ShouldBe(
+            "Earlier the user said to you, in this order: \"have the lamp lit, and then the wick cut\"; \"no, leave them and leave the wick alone\".");
+    }
+
+    /// <summary>
+    /// The chats have other titles by now than as they were given their tasks: the follow-ups in front of the question name them by these, and so does what the tool answers. Two names
+    /// for one chat, and a brain took them for two.
+    /// </summary>
+    [WpfFact]
+    public async Task What_the_tool_answers_names_the_chats_as_the_follow_ups_do()
+    {
+        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("lamp", "light the lamp")], ChangesFollowUp(vm, null, by: Harbor));
+        await AsksInAsync(vm, 2, "have the docs published and the lamp lit");
+        _yard.Titled("docs", "Pages online");
+        _yard.Titled("lamp", string.Join(' ', Enumerable.Repeat("light", 20)));
+
+        await AsksInAsync(vm, 2, "forget the second step");
+        FollowUpsIn(harbor.Asked[^1]).ShouldContain("\n\"Pages online\" in Harbor (id docs): ");
+        var cut = string.Join(' ', Enumerable.Repeat("light", 10)) + "…";
+        FollowUpsIn(harbor.Asked[^1]).ShouldContain($"\n\"{cut}\" in Lighthouse (id lamp): ");
+        (await ChangesAsync()).ShouldHaveSingleItem().ShouldBe($"Several chats are followed: Pages online (id docs); {cut} (id lamp). Call this again with the id of the one the user means, or ask them.");
+        _yard.Gone("lamp");
+        (await vm.ChangeFollowUpAsync(null, await OnTheYardAsync("docs"), drop: true)).ShouldStartWith("No longer followed: the Pages online chat.");
+        Notes(vm)[^1].Text.ShouldBe("No longer following the \"Pages online\" chat.");
     }
 
     /// <summary>
@@ -184,7 +305,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        _changes.ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
+        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now."]);
         UserSaid(Reports(lighthouse).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"have the docs published\"; \"forget a step of the docs\"; \"the last\".");
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"and the links checked\"; \"forget a step of the docs\"; \"the last\".");
         Notes(vm).ShouldContain((ChatNumbered(vm, 3), "The \"Docs pass\" chat is followed with what you said now."), "where the user said it");
@@ -207,7 +328,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        _changes.ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
+        (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following the \"Docs pass\" chat."));
         Reports(lighthouse).Concat(Reports(harbor)).ShouldBeEmpty();
         Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
@@ -248,7 +369,7 @@ public sealed partial class RavenPanelViewModelTests
             ChangesFollowUp(vm, null, by: Harbor), ChangesFollowUp(vm, null, drop: true, by: Harbor), ChangesFollowUp(vm, crane, by: Harbor));
         await AsksInAsync(vm, 2, "forget the second step");
         await AsksInAsync(vm, 2, "never mind the crane");
-        _changes.ShouldBe([nothing, nothing]);
+        (await ChangesAsync()).ShouldBe([nothing, nothing]);
         await AsksInAsync(vm, 2, "have the docs published and the lamp lit");
         _changes.Clear();
 
@@ -257,7 +378,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "forget the crane");
 
         const string which = "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.";
-        _changes.ShouldBe([which, which, "The Crane log chat is not followed."]);
+        (await ChangesAsync()).ShouldBe([which, which, "The Crane log chat is not followed."]);
         Notes(vm).ShouldNotContain(n => n.Text.Contains("what you said now") || n.Text.StartsWith("No longer"));
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
@@ -277,14 +398,14 @@ public sealed partial class RavenPanelViewModelTests
         var docs = await OnTheYardAsync("docs");
         const string nothing = "Nothing was noted: no question of the user's is being answered here.";
 
-        vm.ChangeFollowUp(YardMcp.ChatKey(Harbor, overview: false), docs, drop: false).ShouldBe(nothing);
-        vm.ChangeFollowUp(YardMcp.OverviewChat, null, drop: false).ShouldBe(nothing);
-        vm.ChangeFollowUp(null, docs, drop: false).ShouldBe(nothing);
+        (await vm.ChangeFollowUpAsync(YardMcp.ChatKey(Harbor, overview: false), docs, drop: false)).ShouldBe(nothing);
+        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: false)).ShouldBe(nothing);
+        (await vm.ChangeFollowUpAsync(null, docs, drop: false)).ShouldBe(nothing);
         Notes(vm).Count.ShouldBe(1);
 
-        vm.ChangeFollowUp(null, docs, drop: true).ShouldStartWith("No longer followed: the Docs pass chat.");
+        (await vm.ChangeFollowUpAsync(null, docs, drop: true)).ShouldStartWith("No longer followed: the Docs pass chat.");
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following the \"Docs pass\" chat."));
-        vm.ChangeFollowUp(null, docs, drop: true).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(null, docs, drop: true)).ShouldBe("Nothing is followed now.");
     }
 
     /// <summary>
@@ -328,6 +449,6 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 1, "what are you waiting for?");
 
         FollowUpsIn(_brain.Asked.ShouldHaveSingleItem()).ShouldBeEmpty();
-        vm.ChangeFollowUp(YardMcp.OverviewChat, null, drop: true).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now.");
     }
 }

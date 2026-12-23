@@ -110,6 +110,27 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         (await SavedAsync()).ShouldBeEmpty("it is told");
     }
 
+    /// <summary>
+    /// A step the user names after the restart, of what was followed before it: it is in the report, which lets them decide all the same. What the chat did as the app was closed is
+    /// no better known for it.
+    /// </summary>
+    [WpfFact]
+    public async Task A_step_named_after_a_restart_is_in_the_report_and_not_taken()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(ChangesFollowUp(vm, null, by: Harbor));
+        Is("docs", SessionState.Working);
+
+        await AsksInAsync(vm, 2, "and when that is done, run the tests too");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        var report = Reports(harbor).ShouldHaveSingleItem();
+        UserSaid(report).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"and when that is done, run the tests too\".");
+        report.ShouldEndWith(MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);
+    }
+
     /// <summary>The user says yes in one word, and from there on the request is as any: it goes on from what they asked before the restart, and a step after that is taken.</summary>
     [WpfFact]
     public async Task The_yes_to_a_report_after_a_restart_goes_on_with_the_request_as_ever()
@@ -699,7 +720,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         await WithinAsync(vm.RestoreFollowUpsAsync());
 
-        vm.ChangeFollowUp(YardMcp.OverviewChat, null, drop: true).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now.");
         (await SavedAsync()).ShouldBe(["docs"]);
     }
 }

@@ -93,7 +93,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
 
-    /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUp"/>, #503).</summary>
+    /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>
     public Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct)
     {
         var followed = yard.FollowedIn(scenario.In).Select(f => (f.Title, f.SessionId)).Distinct().ToList();
