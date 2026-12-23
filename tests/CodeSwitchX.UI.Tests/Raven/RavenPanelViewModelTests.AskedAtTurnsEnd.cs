@@ -160,7 +160,7 @@ public sealed partial class RavenPanelViewModelTests
         (await NextLineAsync(vm, byTool, () => _time.Advance(TimeSpan.FromSeconds(2)))).ShouldBe("No questions are waiting.");
     }
 
-    /// <summary>One brain for every chat is briefed from no ledger, and "next question" goes by what the brain can know of too.</summary>
+    /// <summary>One brain for every chat is given no briefing from the ledger (#487), and "next question" says no more than it did.</summary>
     [WpfTheory]
     [InlineData(true)]
     [InlineData(false)]
@@ -401,7 +401,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     private const string NothingNew = "Nothing new: no news the user has not read, and no card waits.";
-    private const string Asked = "\nAsked at the end of a turn and not answered since (the user's answer is told to the chat):";
+    private const string AskedSince = "\nAsked at the end of a turn and not answered since (the user's answer is told to the chat):";
     private const string DocsAsked = "\n- Harbor, chat \"Docs pass\" (chat id docs): it asks whether to publish them";
     private const string LampAsked = "\n- Lighthouse, chat \"Lamp timer\" (chat id lamp): it needs the new bulbs";
 
@@ -410,9 +410,9 @@ public sealed partial class RavenPanelViewModelTests
     /// the chats asked. Of a window named, what is asked there; chat 0 is no window.
     /// </summary>
     [WpfTheory]
-    [InlineData(null, NothingNew + Asked + DocsAsked + LampAsked)]
-    [InlineData(1, "Nothing new in chat 1: no news there the user has not read, and no card waits there." + Asked + LampAsked)]
-    [InlineData(2, "Nothing new in chat 2: no news there the user has not read, and no card waits there." + Asked + DocsAsked)]
+    [InlineData(null, NothingNew + AskedSince + DocsAsked + LampAsked)]
+    [InlineData(1, "Nothing new in chat 1: no news there the user has not read, and no card waits there." + AskedSince + LampAsked)]
+    [InlineData(2, "Nothing new in chat 2: no news there the user has not read, and no card waits there." + AskedSince + DocsAsked)]
     [InlineData(3, "Nothing new in chat 3: no news there the user has not read, and no card waits there.")]
     [InlineData(0, "Nothing new in chat 0: no news there the user has not read, and no card waits there.")]
     public async Task Whats_new_lists_what_chats_asked_at_the_end_of_their_turns_the_oldest_first(int? number, string said)
@@ -438,7 +438,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe(
-            "New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished: the pages are rewritten; it asks whether to publish them" + Asked + LampAsked);
+            "New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished: the pages are rewritten; it asks whether to publish them" + AskedSince + LampAsked);
     }
 
     /// <summary>The news is of the turn before, and does not have what the later one asked, whose own news is still to come.</summary>
@@ -453,7 +453,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromMinutes(1));
         await EndsWithAsync(ledger, "docs", "the pages are checked | it asks whether to publish them");
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished" + Asked + DocsAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished" + AskedSince + DocsAsked);
     }
 
     [WpfFact]
@@ -464,14 +464,17 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
 
         (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("Waiting for the user (\"next question\" goes through them, oldest first):\n"
-            + "- chat 3: Quay, chat \"Crane log\" asks for a permission" + Asked + DocsAsked);
+            + "- chat 3: Quay, chat \"Crane log\" asks for a permission" + AskedSince + DocsAsked);
     }
 
-    /// <summary>It is no news, which is read once it is told: the chat waits until it is told something.</summary>
+    /// <summary>
+    /// It is no news, which is read once it is told: the chat waits until it is told something. When that turn has ended too, its entry is in the making for some
+    /// seconds, and until then the ledger has the one that asked.
+    /// </summary>
     [WpfFact]
     public async Task Whats_new_lists_what_a_chat_asked_until_it_works_again()
     {
-        var (vm, _, _) = await DocsAskVmAsync();
+        var (vm, _, ledger) = await DocsAskVmAsync();
         List<Task<string>> given = [];
         _brain.Answer = _ => Tells();
         IEnumerable<BrainEvent> Tells()
@@ -483,10 +486,15 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 0, "What's new?");
         await SettleVoiceAsync();
         await AsksInAsync(vm, 0, "And now?");
-        _yard.Now("docs", SessionState.Working);
+        Changes("docs", SessionState.Idle, SessionState.Working);
+        await AsksInAsync(vm, 0, "And now?");
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        TurnEnds("docs", SessionState.Idle);
         await AsksInAsync(vm, 0, "And now?");
 
-        (await Task.WhenAll(given).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe([NothingNew + Asked + DocsAsked, NothingNew + Asked + DocsAsked, NothingNew]);
+        (await Task.WhenAll(given).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe([NothingNew + AskedSince + DocsAsked, NothingNew + AskedSince + DocsAsked, NothingNew, NothingNew]);
+        ledger.Of("docs")!.Ask.ShouldBe("it asks whether to publish them");
     }
 
     /// <summary>A report has told of the turn (#489), so it is not new. What it asked is not answered by that.</summary>
@@ -500,7 +508,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "rewrite the pages", "the pages are rewritten | it asks whether to publish them");
         await TellsAllAsync(vm);
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), null)).ShouldBe(NothingNew + Asked + DocsAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), null)).ShouldBe(NothingNew + AskedSince + DocsAsked);
     }
 
     /// <summary>Whether what the ledger has still stands only the Yard says.</summary>
