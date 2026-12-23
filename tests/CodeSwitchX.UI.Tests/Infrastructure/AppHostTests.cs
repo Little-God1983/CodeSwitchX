@@ -227,6 +227,45 @@ public class AppHostTests
         }
     }
 
+    /// <summary>
+    /// #503: the ledger takes the engine's word on a chat as an optional parameter too. Without it no chat is known to it, and what ended while the app was closed is never told to who
+    /// waits for it. From the chat the engine restored and its transcript to the entry, as the app puts them together.
+    /// </summary>
+    [Fact]
+    public async Task The_app_s_ledger_catches_up_with_a_chat_the_engine_knows()
+    {
+        var root = Directory.CreateTempSubdirectory("csx-ledger-").FullName;
+        try
+        {
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+            using var host = LedgerHost(new AppPaths(Path.Combine(root, "app")), new ClaudeCodePaths(Path.Combine(root, "home")), time,
+                new FakeBrain { Answer = _ => [new BrainText("1. the pages are online")] });
+            var transcript = Path.Combine(root, "a.jsonl");
+            File.WriteAllLines(transcript, [
+                """{"type":"user","timestamp":"2026-12-23T11:40:00Z","message":{"role":"user","content":"Publish the pages"}}""",
+                """{"type":"assistant","timestamp":"2026-12-23T11:45:00Z","message":{"role":"assistant","content":[{"type":"text","text":"They are online."}]}}"""]);
+            var workspace = Guid.NewGuid();
+            host.Services.GetRequiredService<SessionEngine>().Restore([
+                ChatNewsTests.Chat("a", SessionState.Idle, time.GetUtcNow().AddMinutes(-30)) with { WorkspaceId = workspace, TranscriptPath = transcript }]);
+
+            var ledger = host.Services.GetRequiredService<IChatLedger>();
+            var making = ledger.CatchUpAsync("a", time.GetUtcNow().AddMinutes(-30), TestContext.Current.CancellationToken);
+            for (var deadline = DateTime.UtcNow.AddSeconds(5); !making.IsCompleted;)
+            {
+                DateTime.UtcNow.ShouldBeLessThan(deadline, "the entry was never made");
+                time.Advance(TimeSpan.FromMilliseconds(50));
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            }
+
+            (await making).ShouldBe(new ChatLedgerEntry("a", workspace, LedgerKind.Finished, new DateTimeOffset(2026, 12, 23, 11, 45, 0, TimeSpan.Zero), "Publish the pages",
+                "the pages are online", null));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>The app with a chat ledger on the test's clock and teller, which saves nothing and reads Claude Code's files where the test has them.</summary>
     private static IHost LedgerHost(AppPaths paths, ClaudeCodePaths claude, TimeProvider time, IConductorBrain teller)
     {

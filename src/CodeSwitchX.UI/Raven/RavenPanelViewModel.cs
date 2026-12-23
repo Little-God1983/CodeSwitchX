@@ -206,6 +206,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private bool _followUpsRestored;
 
     /// <summary>
+    /// How long after the start a chat that is followed again is left to tell of itself (#503): a hook of one that works has spoken by then, and the engine has put right what it had
+    /// only stored of the others.
+    /// </summary>
+    public static readonly TimeSpan RestoreSettle = TimeSpan.FromSeconds(20);
+
+    /// <summary>Cancelled as the app closes: nothing is caught up with any more. Not disposed: what is under way may still ask for its token.</summary>
+    private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>
     /// Chat 0 is the overview: it has a brain of its own, briefed on every window from the ledger, or without one given each
     /// window's chat by its summary. Otherwise it is told what every chat is.
     /// </summary>
@@ -537,6 +546,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>The app closes: no turn's end is followed up on any more (#489).</summary>
     public void Dispose()
     {
+        _closing.Cancel();
         if (BriefedFrom is not null)
         {
             BriefedFrom.Changed -= OnLedgerChanged;
@@ -603,6 +613,73 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             {
                 ScheduleNews();
             }
+        }
+
+        if (restored.Count > 0)
+        {
+            PendingAfterRestart = CatchUpAfterRestartAsync(ledger);
+        }
+    }
+
+    /// <summary>The look for what ended while the app was closed (<see cref="CatchUpAfterRestartAsync"/>), from the start on until it is over; never faults.</summary>
+    internal Task PendingAfterRestart { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The turns that ended while the app was closed (#503): no hook told of them, so the ledger has nothing of them, and what is followed again would wait for them in vain. The
+    /// ledger is asked for those of the chats that are followed, and of no other: it takes a real model to word one, and a start is not to ask that for every chat there is. A chat
+    /// that is in a turn is left to its hooks, and one that has left the Yard is followed no longer. Never faults.
+    /// </summary>
+    private async Task CatchUpAfterRestartAsync(IChatLedger ledger)
+    {
+        try
+        {
+            await Task.Delay(RestoreSettle, _time, _closing.Token);
+            var chats = await ChatsNowAsync();
+            bool Waits(Missions.Mission mission) => mission is { Restored: true, Due: null };
+            _missions.Forget(m => Waits(m) && IsGone(m, chats));
+            // Side by side: the ledger words several turns in one question.
+            await Task.WhenAll(_missions.Open.Where(Waits).GroupBy(m => m.SessionId).Where(its => !IsInTurn(chats, its.Key)).Select(its => CatchUpWithAsync([.. its], ledger)));
+        }
+        catch (OperationCanceledException) when (_closing.IsCancellationRequested)
+        {
+            // The app closes: the next start catches up.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Catching up with the chats Raven follows failed: what ended while the app was closed is not told");
+        }
+
+        static bool IsInTurn(IReadOnlyList<YardChat>? chats, string id) => chats?.FirstOrDefault(c => c.Id == id) is { } chat
+            && (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting);
+    }
+
+    /// <summary>
+    /// Has the ledger look for a turn of the one chat these are of that it knows nothing of. Later than all it does know, that is: a turn that was not the task's may have been seen
+    /// before the app was closed, and the task's own ended after that.
+    /// </summary>
+    private async Task CatchUpWithAsync(IReadOnlyList<Missions.Mission> its, IChatLedger ledger)
+    {
+        var chat = its[0].SessionId;
+        var after = its.Min(m => m.NotedAt);
+        if (ledger.Of(chat)?.At is { } known && known > after)
+        {
+            after = known;
+        }
+
+        foreach (var mission in its)
+        {
+            mission.EndedUnseen = true; // before the ledger is asked: no report of that turn goes without it
+        }
+
+        var ended = await ledger.CatchUpAsync(chat, after, _closing.Token);
+        if (ended is not null && _missions.Offer(ended) is not null)
+        {
+            ScheduleNews(); // it is announced too (OnLedgerChanged), before this or after it
+        }
+
+        foreach (var mission in its.Where(m => ended is null || m.Due != ended))
+        {
+            mission.EndedUnseen = false; // nothing had ended, or not what it waits for: its turn's end is still to be seen
         }
     }
 

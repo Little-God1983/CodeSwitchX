@@ -52,6 +52,15 @@ public interface IChatLedger
     /// </summary>
     Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct);
 
+    /// <summary>
+    /// The entry of the chat's last turn, made from its transcript for a turn whose end no hook told of, as the app was closed then (#503); returned once it is made, which is as
+    /// any: kept, saved and announced. A turn that ended so counts as finished, at the time of its last words: whether its work ran to its end nothing says. Null when nothing was
+    /// made: the ledger has an entry of the chat that ended after <paramref name="after"/>, or one in the making; the chat is not known, is on no workspace, is no chat yet or is in
+    /// a turn, whose end a hook tells of; or its transcript has no words from after that. Never throws but for cancellation.
+    /// </summary>
+    /// <param name="after">What the chat said until then is known, or of no interest.</param>
+    Task<ChatLedgerEntry?> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct);
+
     /// <summary>An entry was made, or loaded at the start. Raised on any thread.</summary>
     event Action<ChatLedgerEntry>? Changed;
 }

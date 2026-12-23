@@ -22,6 +22,9 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here. Null for a prompt with no words.</summary>
     private readonly Dictionary<string, string?> _askedOf = [];
 
+    /// <summary>When a chat said the last words in its transcript, by that, for a test that goes by it; no time stands with those of one not in here.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _saidAt = [];
+
     /// <summary>What the ledger of <see cref="BriefedVmAsync"/> saves its entries in.</summary>
     private readonly FakeLedgerStore _ledgerStore = new();
 
@@ -44,8 +47,9 @@ public sealed partial class RavenPanelViewModelTests
             _yard.Show("crane", "Quay", "Crane log");
         }
 
-        var ledger = new ChatLedger(_bus, _ledgerTeller, _ledgerStore, _time, path => new LastTurn(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null),
-            stopped ?? (_ => false), NullLogger<ChatLedger>.Instance);
+        LastTurn LastTurnIn(string? path) => new(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null, _saidAt.TryGetValue(path!, out var at) ? at : null);
+        SessionSnapshot? SessionOf(string id) => _yard.Find(id) is { } chat ? ChatNewsTests.Chat(id, chat.State, chat.StateSince) with { WorkspaceId = chat.WorkspaceId } : null;
+        var ledger = new ChatLedger(_bus, _ledgerTeller, _ledgerStore, _time, LastTurnIn, stopped ?? (_ => false), NullLogger<ChatLedger>.Instance, sessionOf: SessionOf);
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var brains = new FakeChatBrains(_brain);
         _brain.Answer = _ => [new BrainText("Yard answer.")];

@@ -25,6 +25,8 @@ public partial class YardViewModelTests
 
         public Task<ChatLedgerEntry?> EntryAsync(string sessionId, DateTimeOffset turnEndedAt, CancellationToken ct) => Task.FromResult(Of(sessionId));
 
+        public Task<ChatLedgerEntry?> CatchUpAsync(string sessionId, DateTimeOffset after, CancellationToken ct) => Task.FromResult<ChatLedgerEntry?>(null);
+
         public event Action<ChatLedgerEntry>? Changed;
 
         public void Put(ChatLedgerEntry entry, bool announce = true)

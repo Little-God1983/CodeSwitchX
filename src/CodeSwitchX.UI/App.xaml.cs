@@ -384,11 +384,11 @@ public partial class App : Application
             sp.GetRequiredService<ChatAsks>().Explains));
         // What every chat's last turn came to (#486), made as the turn ends and kept: the news, the catch-up and the tiles tell it. What a
         // brain of Raven's had a chat do counts as the user's, what another chat did not (#487). The user's notes for everything say how it is
-        // to be worded, where one is about that (#498).
+        // to be worded, where one is about that (#498). A chat Raven follows is caught up with after a restart of the app, by the engine's word on it (#503).
         services.AddSingleton<IChatLedger>(sp => new ChatLedger(sp.GetRequiredService<IEventBus>(), sp.GetRequiredKeyedService<IConductorBrain>(ChatLedger.BrainKey),
             sp.GetRequiredService<IChatLedgerStore>(), sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path),
             sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven,
-            sp.GetRequiredService<IRavenNotes>()));
+            sp.GetRequiredService<IRavenNotes>(), sp.GetRequiredService<SessionEngine>().Get));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();

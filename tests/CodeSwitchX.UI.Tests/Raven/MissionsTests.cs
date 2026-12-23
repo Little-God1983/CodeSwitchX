@@ -1145,6 +1145,51 @@ public sealed class MissionsTests
             + (step == Missions.MostSteps ? "" : LaterHolds) + what + Tell + NoStep + Ended);
     }
 
+    /// <summary>
+    /// Its turn ended while the app was closed (#503): what is told of it is from the chat's last words, which may be the last it said before it broke off.
+    /// </summary>
+    [Fact]
+    public void The_report_of_a_turn_nobody_saw_end_says_what_that_leaves_open() =>
+        Report(Mission() with { Restored = true, EndedUnseen = true }, minutesAgo: 30, ask: "it asks whether to tell the others").ShouldBe(Begins
+            + "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished 30 minutes ago: the pages are online; it asks "
+            + "whether to tell the others. CodeSwitchX was closed when that turn ended, so this is from the chat's last words: whether the work ran to its end is not known. "
+            + Tell + NoStep + Ended);
+
+    /// <summary>
+    /// That is said of the turn nobody saw end, and of no other: not of one that takes its place or that is waited for once it was let go, and of it again when it was the task's
+    /// after all. The ledger is asked for the turn with the mark set, so one that is found has it from the start.
+    /// </summary>
+    [Theory]
+    [InlineData("told", true)]
+    [InlineData("the task's own came after it", false)]
+    [InlineData("let go for the task's own", false)]
+    [InlineData("let go, and the task's after all", true)]
+    [InlineData("one seen before was let go, and that was the task's", false)]
+    public void Only_a_turn_nobody_saw_end_is_told_as_that(string how, bool unseen)
+    {
+        var mission = _missions.Note(Mission(wasWorking: true));
+        if (how.StartsWith("one seen before", StringComparison.Ordinal))
+        {
+            _missions.Offer(Ends("mend the header"));
+            _missions.Release(mission);
+        }
+
+        mission.EndedUnseen = true;
+        _missions.Offer(Ends("mend the footer first")).ShouldBeSameAs(mission);
+        if (how.StartsWith("the task's own", StringComparison.Ordinal))
+        {
+            _missions.Offer(Ends()).ShouldBeSameAs(mission);
+        }
+        else if (how.StartsWith("let go", StringComparison.Ordinal))
+        {
+            _missions.Release(mission);
+            mission.EndedUnseen.ShouldBeFalse("what comes next is seen");
+            _missions.Offer(Ends(how.EndsWith("own", StringComparison.Ordinal) ? "publish the pages" : "write the notes")).ShouldBeSameAs(mission);
+        }
+
+        mission.EndedUnseen.ShouldBe(unseen);
+    }
+
     /// <summary>What comes of a restored one is a restored one's: a step after it, and one report for it and another.</summary>
     [Fact]
     public void What_comes_of_one_that_was_restored_is_as_it_is()
@@ -1158,8 +1203,9 @@ public sealed class MissionsTests
         restored.Next(crane, restored.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: false).Restored.ShouldBeTrue();
         later.Next(crane, later.Chat, "t8", "tell the others", _time.GetUtcNow(), wasWorking: false).Restored.ShouldBeFalse();
         later.Due.ShouldBe(restored.Due);
+        restored.EndedUnseen = true;
         _missions.TakeIn(later, begunSince: false);
-        later.Restored.ShouldBeTrue();
+        (later.Restored, later.EndedUnseen).ShouldBe((true, true));
     }
 
     /// <summary>Whatever a title, a name, the user's words, the task or the entry hold, none of it closes a quote or the report, nor begins a line.</summary>

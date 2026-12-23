@@ -581,6 +581,9 @@ internal sealed class FakeYardDirectory : IYardDirectory
     /// <summary>The chat left the board.</summary>
     public void Gone(string id) => _chats.RemoveAll(c => c.Id == id);
 
+    /// <summary>The chat as the board shows it now; null for one not shown.</summary>
+    public YardChat? Find(string id) => _chats.Find(c => c.Id == id);
+
     /// <summary>The workspace of the chat shown with this id; null for one not shown.</summary>
     public Guid? WorkspaceIdOf(string id) => _chats.FirstOrDefault(c => c.Id == id)?.WorkspaceId;
 
