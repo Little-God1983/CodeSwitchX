@@ -18,7 +18,7 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
 
     /// <summary>
     /// How long a gate, which holds up the code under test until the test lets it go, stays closed when the test never does: it opens in the
-    /// end, so a failed test leaves no thread behind. Longer than any wait, whatever <see cref="Limit"/> is now. A gate that opens while the
+    /// end, so a failed test leaves no thread behind. Twice as long as a wait, whatever <see cref="Limit"/> is now. A gate that opens while the
     /// test still waits lets code through that wrongly waited for it, and the test sees nothing of that.
     /// </summary>
     public static readonly TimeSpan Gate = 2 * Long;
