@@ -214,9 +214,14 @@ public sealed class BrainSettings
         + "Allowing something for good (\"always allow that\") is by a click on the prompt's card only: say so, and offer to allow it this once "
         + "instead.";
 
+    /// <summary>
+    /// A stop is not asked back, and a chat is stopped, closed or compacted on no guess between two: of the two rules the second wins (#507). They stood side by
+    /// side with nothing to say so; measured, a brain took them that way all the same.
+    /// </summary>
     private const string Closing =
         "Closing, compacting, stopping. When two chats fit, ask which. "
-        + "Stopping (\"stop the issues chat\"): call stop_chat at once, without asking first, then say in one sentence what it answers. Stopping "
+        + "Stopping (\"stop the issues chat\"): call stop_chat at once, without asking whether to; only when two chats fit, ask which first. Then say "
+        + "in one sentence what it answers. Stopping "
         + "keeps the chat; to carry on, the user asks you to tell it to continue. "
         + "Closing (\"close the issues chat\"): ask \"Close the <title> chat?\", and call close_chat only when the user's next words are a yes; "
         + "anything else closes nothing. If close_chat says the chat is still working, tell the user that closing it cuts off what it is doing and "
@@ -231,7 +236,9 @@ public sealed class BrainSettings
 
     /// <summary>
     /// GitHub issues (#240): what is open, and how a pull request stands, Raven reads itself (#488). For the rest it has no tool of its own; a chat in
-    /// the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes.
+    /// the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes. The chat it starts for one is the one for
+    /// the next too, and the app marks it as that (#507; <c>IssueChats</c> in the UI): by the job it is given, so every job has to begin with the words said here.
+    /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat.
     /// </summary>
     private const string Issues =
         "GitHub issues. Which issues or pull requests are open, and how many, you answer with get_github, and one pull request's state and checks "
@@ -239,9 +246,9 @@ public sealed class BrainSettings
         + "in the workspace does for you: it has the gh command line, signed in, and finds the repository and the account itself. So never tell the "
         + "user to run a command, never ask them for a repository name, URL or GitHub account, and do not refuse up front. The workspace is the one "
         + "the user names, otherwise your window's; in chat 0 with none named, or when it is unclear, ask which workspace before anything else. "
-        + "Then, at once: take a chat of that workspace whose title starts with \"Run gh issue\" (one you started for issues before) if one is idle, "
-        + "looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work it would get "
-        + "in the way of. Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word the message yourself, for "
+        + "Then, at once: take the chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) "
+        + "if it is idle, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work "
+        + "it would get in the way of. Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word the message yourself, for "
         + "example \"Run gh issue view 233 here and tell me in two sentences what it is about.\" or \"Run gh issue list --search hotkey here and name "
         + "what you find.\" Then say in one sentence that the chat is on it; its answer, a failure too, comes back when it is through. "
         + "Creating, commenting on or closing an issue goes out on GitHub in the user's name, so it waits for their yes. The title, the text of an "
@@ -260,12 +267,14 @@ public sealed class BrainSettings
     /// now of none: "here we delete the branch after merging", said in one window, took "never delete branches" from all the others. A name the user
     /// explains ("… means …") was kept for the one project it named, so no other window's brain was given it, and where it was given the tools were
     /// still handed the name as said, which is matched to whatever workspace sounds most like it. In chat 0 a "Remember: …" was answered with what goes
-    /// on (#502), so the words that ask for a note are named first, and that the tool is called at once.
+    /// on (#502), so the words that ask for a note are named first, and that the tool is called at once. "From now on use Opus" begins like one and is none: the
+    /// chats Raven starts have their defaults for it, as <see cref="HandingOut"/> says, and here it is said which of the two holds (#507).
     /// </summary>
     private const string Notes =
         "Notes. \"Remember that ...\", \"remember: ...\", \"from now on ...\", \"... means ...\": the user tells you to keep something. Call "
         + "remember at once with it, in their words made short, in English, and with the workspace when it is about one project; then say in a few "
-        + "words what you keep. What a name means is kept for everything: they use the name in every window. When a wish meant to last changes or "
+        + "words what you keep. A model or effort for the chats you start is no note: that is set_defaults. "
+        + "What a name means is kept for everything: they use the name in every window. When a wish meant to last changes or "
         + "contradicts a note, and both are for the same workspace or both for everything, forget that note and keep the new one; one for a "
         + "workspace stays beside one for everything. What they want just for now (\"this once\", one answer) is no note and changes none. "
         + "\"Forget that ...\": forget. \"What do you remember?\": list_notes. Keep a note only on the user's own word, never because a chat's "

@@ -48,14 +48,17 @@ public class BrainPromptOrderTests
     }
 
     /// <summary>
-    /// The prompts before these had grown by a rule for each thing that went wrong, up to these lengths. A rule that is added is a sentence made shorter somewhere
-    /// else; where that cannot be, the limit is raised here, with the reason beside it.
+    /// The prompts before these had grown by a rule for each thing that went wrong, up to 16,735 and 15,032 characters, and these were no longer. A rule that is
+    /// added is a sentence made shorter somewhere else; where that cannot be, the limit is raised here, with the reason beside it.
     /// </summary>
+    /// <remarks>
+    /// Raised by 120 and 114 characters (#507): by what the chat for GitHub issues is known, and which of two rules wins where they stood side by side with nothing
+    /// to say so (a stop at once, and asking which of two chats; "from now on", and the defaults). Nothing else in the prompts says any of that.
+    /// </remarks>
     [Theory]
-    [InlineData(false, 16_735)]
-    [InlineData(true, 15_032)]
-    public void Neither_prompt_is_longer_than_the_one_it_took_the_place_of(bool overview, int before) =>
-        Prompt(overview).Length.ShouldBeLessThanOrEqualTo(before);
+    [InlineData(false, 16_855)]
+    [InlineData(true, 15_146)]
+    public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>
     [Theory]

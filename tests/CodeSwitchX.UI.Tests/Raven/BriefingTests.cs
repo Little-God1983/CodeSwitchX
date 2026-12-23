@@ -1,3 +1,4 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
@@ -837,6 +838,16 @@ public sealed class BriefingTests
             + "\"Old issue\" (id 00000005, for GitHub issues) is idle, last used 50 minutes ago; what its last turn came to is not known.]\n";
         ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, " + harbor);
         Briefing.ForWindow(Harbor, [Harbor], _chats, _entries, Now).ShouldBe(ThisWindow + "\n" + harbor);
+    }
+
+    /// <summary>A brain takes the chat its prompt names the mark of: called otherwise here, the prompt would send it to a chat it never finds.</summary>
+    [Fact]
+    public void Both_prompts_name_that_mark_as_the_briefing_has_it()
+    {
+        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
+        {
+            prompt.ShouldContain($" the briefing or list_chats marks \"{Briefing.IssuesMark}\" ");
+        }
     }
 
     /// <summary>
