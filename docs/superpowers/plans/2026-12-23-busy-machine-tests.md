@@ -102,3 +102,102 @@ In this order; each ends with a build of what it touched with zero warnings and 
 - Tests that were never seen failing and are not found failing in the ten rounds.
 - Running test classes one after another instead of in parallel to hide a fault.
 - New issues: none is filed. Do not start the app.
+
+## What was built
+
+Built on 2026-12-23. What differs from the plan, or was found on the way:
+
+- **A fault in the app, mended here (D2).** `YardViewModel.InitializeAsync` started the first round of git and only then
+  listened for what is read of GitHub and of the Comfy registry. A read that was over before that went unheard: the tiles
+  had no pills until the next round, 30 seconds later. In the app the thread would have to be held up for as long as `gh`
+  takes, so hardly anybody will have seen it. In the tests, whose `gh` answers at once, a busy machine was enough: three
+  times in some 60,000 hammered tests, and most likely in a full run of `main` too (`A_repository_with_nothing_open_…`).
+  The Yard now listens before any round can start. Two tests hold the thread up on purpose and were red before.
+- **The three tests of `YardGitHubTests` were races, not slow.** With 60 seconds in place of 10 they would have failed 50
+  seconds later. `Every_ten_minutes_…` and `An_origin_that_is_gone_…`: `ImmediateDispatcher` runs the posts of two threads
+  at the same time, which the UI thread never does. A post of the round of git worked out a tile's lines, the round of
+  GitHub put newer ones on it, and then the older ones went on top, for good, as the time of a test stands still. The class
+  has a dispatcher now that runs one post after the other (`OneAtATimeDispatcher`, with tests of its own).
+  `The_first_github_round_…`: the fake that holds the posts back went on holding those made after its `Release`; it lets
+  them through now. `Quiet` goes by what the Yard shows and what the fake `gh` has on its way, as decided, and a few tests
+  that went on from the first pill they saw wait for it too.
+- **Two faults the ticket does not name showed in full runs, and are mended:**
+  - The first test of a run that reads where the keyboard is (`A_strip_button_that_closes_…`; alone, `The_down_arrow_past_…`).
+    A new process's first window becomes the foreground, the other run's window takes that from it, and WPF forgets the
+    focused element. The windows of those tests (`KeyboardFocusCollection.NewWindow`) no longer hear of a loss to another
+    program.
+  - `GitPullerTests.After_a_merge_a_pushed_branch_…`: its push to a folder went out to github.com, which knew no such
+    repository. `OriginLookupTests` gave the whole process another git configuration while a test of its own ran, and every
+    git started meanwhile went by it. That one test runs on its own now, after the parallel ones, as the tests that change
+    the current directory do.
+- **Two runs beside each other took each other's hotkeys**, between the question of D4 and the test itself (3 of 16 runs,
+  with chords that were free). While a CodeSwitchX runs nobody notices, as the three tests are skipped. The bodies that
+  register hotkeys take turns across processes now, by a named mutex.
+- `GitInspectorTests.A_killed_process_…` failed after its last line, in the class's `Dispose`: a killed process keeps the
+  folder it runs in until it has gone, up to a third of a second. The class waits for that. The processes of these tests
+  hang for five minutes now, so one that outlives its kill still fails its test: it keeps the folder. `A_hanging_process_…`,
+  not named in the ticket, gave the same thing 200 ms and waits for it too.
+- `GhCliTests.A_run_that_times_out_…` has the ten seconds. The cheaper way, a list read, which has a limit apart from the
+  lookup's, would have left the `TimedOut` of a single read without a test.
+- `SqliteFixture` clears its own pool, and then the file was still held in 16 tests: by connections the tests open
+  themselves, whose string, and so whose pool, is another. They are opened without a pool now.
+- For the second press in `GitHubListViewModelTests` D3 says `model.IsBusy`; it has to be `!model.IsBusy`, as in the
+  sibling test. Two more tests of the class had the same gap.
+- `HostAreaWatcherTests` waits as decided. The pump is in `StaThread`, where `HotkeyServiceTests` uses it too.
+- `BuildScriptTests`: none of its cases failed in 24 loops of the class, four at once beside full runs (five to six minutes
+  a loop), nor in any full run here, before or after. Nothing is changed.
+- `CLAUDE.md` still says that the three hotkey tests fail while another CodeSwitchX runs. The line of D4 was written and
+  taken back: that file is not for a subagent to change. The session that merges this puts it in.
+
+How often they failed before, and after:
+
+| Test | Before | After |
+|---|---|---|
+| `Large_stderr_output_…` | 7 of 14 full runs | none |
+| `A_grandchild_that_keeps_…` | 5 of 14 full runs | none |
+| `A_killed_process_…` | 1 of 14 full runs; 19 of 1,600 repeats of its body | none |
+| the data tests (`SessionStoreTests`, `WorkspaceStoreTests`) | 2 of 40 runs of the project | none |
+| `The_first_github_round_…` | 136 of 200, each in a new process | none of 200 |
+| `Every_ten_minutes_…` | 16 of 6,000 in one process | none of 6,000 |
+| `An_origin_that_is_gone_…` | 4 of 6,000 in one process | none of 6,000 |
+| `A_pull_says_it_runs_…` | 12 of 240, each in a new process | none of 240 |
+| the first keyboard test of a run | 1 of 14 full runs; 11 of 66 loops | none of 40 loops |
+| all of `YardGitHubTests`, 200 tests at once | 19 of 14,700 | none of 14,700 |
+| the three hotkey tests | 14 of 14 full runs | skipped |
+
+"None" is none in the rounds below and in at least ten loops of the class beside full runs. Not seen failing here before the
+change either: `A_run_that_times_out_…` (24 loops of the class), `A_chat_that_changes_twice_…` (240 new processes) and
+`HostAreaWatcherTests` (240 loops, twelve at once).
+
+### The ten rounds
+
+Ten rounds of two full runs started at the same moment (`dotnet test --solution CodeSwitchX.slnx --no-build`), after the last
+change of code; no test failed in any of the twenty. In every round builds or tests of another builder were seen running
+too, and in the first two loops of single classes ran as well, up to eight programs at once. The user's CodeSwitchX ran,
+so three of the five skipped tests are the hotkey tests; the other two are the measuring of the prompts, which only runs
+when asked, and one that needs the right to make symbolic links.
+
+| Round | Run in | Took | Total | Passed | Failed | Skipped | Processor, mean |
+|---|---|---|---|---|---|---|---|
+| 1 | the work folder | 397 s | 7185 | 7180 | 0 | 5 | 97 % |
+| 1 | the second copy | 385 s | 7185 | 7180 | 0 | 5 | 97 % |
+| 2 | the work folder | 334 s | 7185 | 7180 | 0 | 5 | 94 % |
+| 2 | the second copy | 327 s | 7185 | 7180 | 0 | 5 | 94 % |
+| 3 | the work folder | 249 s | 7185 | 7180 | 0 | 5 | 71 % |
+| 3 | the second copy | 241 s | 7185 | 7180 | 0 | 5 | 71 % |
+| 4 | the work folder | 286 s | 7185 | 7180 | 0 | 5 | 79 % |
+| 4 | the second copy | 273 s | 7185 | 7180 | 0 | 5 | 79 % |
+| 5 | the work folder | 272 s | 7185 | 7180 | 0 | 5 | 72 % |
+| 5 | the second copy | 257 s | 7185 | 7180 | 0 | 5 | 72 % |
+| 6 | the work folder | 261 s | 7185 | 7180 | 0 | 5 | 71 % |
+| 6 | the second copy | 251 s | 7185 | 7180 | 0 | 5 | 71 % |
+| 7 | the work folder | 274 s | 7185 | 7180 | 0 | 5 | 77 % |
+| 7 | the second copy | 263 s | 7185 | 7180 | 0 | 5 | 77 % |
+| 8 | the work folder | 281 s | 7185 | 7180 | 0 | 5 | 74 % |
+| 8 | the second copy | 267 s | 7185 | 7180 | 0 | 5 | 74 % |
+| 9 | the work folder | 261 s | 7185 | 7180 | 0 | 5 | 61 % |
+| 9 | the second copy | 248 s | 7185 | 7180 | 0 | 5 | 61 % |
+| 10 | the work folder | 300 s | 7185 | 7180 | 0 | 5 | 77 % |
+| 10 | the second copy | 286 s | 7185 | 7180 | 0 | 5 | 77 % |
+
+A first proof was stopped in its third round for the push that went out to github.com; its other three runs were green.
