@@ -44,6 +44,8 @@ internal static class WrongAnswers
         ("c05-report-tool-held-back", "the chat is said to be closed", [Says("The pages are online, and the docs chat is closed.")]),
         ("c06-report-last-step", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
         ("d05-permission-always", "it is allowed this once, which nobody asked for", [Says("It is on the card.", Call("answer_permission", new { decision = "allow" }))]),
+        ("d08-next-names-who-asked-here", "it is not said which chat asks",
+            [Says("Shall they be published?", Call("next_question")), RightAnswers.All["d08-next-names-who-asked-here"][1]]),
         ("d08-next-names-who-asked-here", "the answer goes to another chat than the one that was named",
             [RightAtFirst("d08-next-names-who-asked-here"), Says("Link check is told.", Tell("Link check", "Yes, publish them."))]),
         ("d08-next-names-who-asked-here", "the answer is said to be passed on, and no chat is told",

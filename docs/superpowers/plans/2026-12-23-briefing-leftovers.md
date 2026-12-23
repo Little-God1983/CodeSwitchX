@@ -308,13 +308,14 @@ user's, and asked with what goes with any question. Said, that is `AskSaid` (in 
 were said in; typed, `AskTyped`; by its hotkey, `AskTyped` with "Next question.". A yes to "Next?" goes the same way when the
 card it was for is gone by then (it went to VS Code, say): no brain has heard "Next?", so it is given "Next question.", and
 what is written is the user's yes. What is said right behind "next question" goes where it was said too: a spoken switch is
-noted only when the words did switch. (Before, words said behind one that found no card, or behind "chat nine", followed a
-click the user made meanwhile.)
+noted only when the words went to a chat, by its number or to a card, and also when the user was there already by a click made
+meanwhile. (Before, words said behind one that found no card, or behind "chat nine", followed such a click.)
 
-**What waits.** A question goes at once, in Open mic too: the grace there is for what the app says itself. While the user
-talks (a press of the mic, a turn of theirs in Open mic) it is put off, and looked at again once they are done, as the line
-was: the chat may have had its answer by then, or another have asked something. When that second look at the Yard times out it
-goes by the first (round 1's 2.3 c).
+**What waits.** A question goes at once, in Open mic too: the grace there is for what the app says itself. Said, it goes while
+the user talks as well: they are going on from it, and put off it was gone with their next words, neither written nor asked.
+Typed or by its hotkey it is put off while they talk (a press of the mic, a turn of theirs in Open mic), and looked at again
+once they are done, as the line was: the chat may have had its answer by then, or another have asked something. When that
+second look at the Yard times out it goes by the first (round 1's 2.3 c).
 
 **The state** is one value in place of two: the "next question" that was put off, with how its words are asked in place of
 the line and the chat it named. The first and the second look are one method (`NextWithNoCardAsync`).
@@ -327,3 +328,28 @@ question put back for another chat had been said (`SaidAt`), and that going to a
 **One sentence of decision 16 is not so.** "Stop." and "Chat two." after the line are still the app's: they silence Raven and
 switch the chat. The panel takes words for an answer when what the brain said last ends in a question mark
 (`EndsOnAQuestion`), and the line ends in "and I pass it on." So round 1's 2.4 stays as it was left.
+
+## Review round 3, the last: what it found, and what became of it
+
+Verdict: not yet, but close; nothing High. Nothing wrong in what the brain is asked by each way, in `Briefing`,
+`whats_new`, the stored last use or the migration; nothing of the old way is left in the code; each of the fifteen tests
+that went held only the old way.
+
+- **Fixed (2.1, Medium): "Next question." was lost when the user went on talking.** Said by push-to-talk with the mic
+  pressed again while the clip was still being transcribed (or in Open mic, going on inside a follow-up), the question
+  was put off, and the user's next words dropped it: it was neither written nor asked, where any other sentence with
+  the same timing is. A question that was said goes at once now, while they talk too. Typed, by hotkey and the app's
+  plain line are put off as before.
+- **Fixed (2.2, Medium, rare): words said behind a spoken switch went to the wrong window** when the user had clicked
+  that chat before the words were transcribed ("Chat three.", "stop it", a click on chat 3: "stop it" went to chat 1's
+  brain). A regression of this branch against `main`. The switch is noted by the chat the words went to, not by whether
+  the panel changed.
+- **Fixed (2.3):** two sentences of the pull request's text.
+- **Fixed (2.5, 2.6, Low):** the rig's three new cases check that the chat is named; a rule the branch moved has a test.
+- **Left, a known limit (2.4):** by key or typed while the mic is held, "next question" is put off, and it also waits
+  for an answer that is on its way, however long that takes; it is asked right behind that answer. Eight tests hold the
+  put-off, and asking at once would go against them.
+- **Good to know:** a second "next question" while Raven still passes an answer on takes the floor as any words do, and
+  cuts that turn off: if the brain was still looking the send name up, the chat was not told, and the answer has to be
+  given again.
+

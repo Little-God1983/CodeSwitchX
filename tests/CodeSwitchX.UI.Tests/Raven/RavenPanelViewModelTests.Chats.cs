@@ -1012,6 +1012,32 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldHaveSingleItem().ShouldStartWith("[The user is in chat 3, ContentAutomatorX");
     }
 
+    /// <summary>
+    /// "Chat three" and "stop it", and a click on chat 3 before Raven has heard either: the user is there already as it hears the first, and what they said behind it is for there all the
+    /// same. In the chat both were said in, the brain of another window would have stopped its own chat. Behind "chat nine", which there is not, it is for where it was said.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("chat three", 3)]
+    [InlineData("chat nine", 1)]
+    public async Task A_question_said_right_after_a_spoken_switch_goes_there_when_the_user_clicked_that_chat_meanwhile_too(string words, int chat)
+    {
+        var first = new TaskCompletionSource<WhisperTranscript>();
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(first.Task, Task.FromResult(Transcript("stop it", TimeSpan.FromSeconds(2))));
+        var (vm, _) = await ChatsVmAsync();
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        var said = await QueueClipsAsync(vm, 2);
+        vm.SelectedChat = ChatNumbered(vm, 3); // a click
+
+        first.SetResult(Transcript(words, TimeSpan.FromSeconds(2)));
+        await WithinAsync(Task.WhenAll(said));
+        await WithinAsync(vm.PendingAnswers);
+
+        await SettleAsync();
+        vm.Log.Single(e => e.Kind == RavenLogKind.You).Chat.Number.ShouldBe(chat);
+        _brain.Asked.ShouldHaveSingleItem().ShouldStartWith($"[The user is in chat {chat}, ");
+    }
+
     /// <summary>Raven just asked something: "chat three" may be the answer, so it goes to the brain (which can still switch).</summary>
     [WpfFact]
     public async Task Chat_three_right_after_raven_asks_something_answers_the_brain()

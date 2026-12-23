@@ -809,6 +809,57 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.Count(q => q.EndsWith("\nYes, publish them.", StringComparison.Ordinal)).ShouldBe(opens ? 1 : 0);
     }
 
+    /// <summary>
+    /// The user goes on with the next press, or in Open mic's follow-up, while "next question" is transcribed. What they said first is written and asked as any words would be: put off
+    /// until they were done, it was gone with what they said then, and nothing showed that it had been heard.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Next_question_is_asked_while_the_user_goes_on_talking(bool openMic)
+    {
+        var (first, second) = (new TaskCompletionSource<WhisperTranscript>(), new TaskCompletionSource<WhisperTranscript>());
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Transcript("Raven, hello.", TimeSpan.FromSeconds(1))), first.Task, second.Task);
+        var (vm, _, _, _) = await DocsAskVmAsync(openMic: openMic);
+        if (openMic)
+        {
+            await ToOpenMicAsync(vm);
+            await AnsweredAMomentAgoAsync(vm);
+            _openMic.Speak();
+            _openMic.EndTurn();
+            _openMic.Speak(); // goes on, and needs no name yet
+        }
+        else
+        {
+            await HoldAsync(vm);
+            await QueueClipsAsync(vm, 1);
+            vm.PressMic(TalkInput.MicButton); // goes on
+            await WithinAsync(vm.PendingStart);
+            Speak();
+        }
+
+        first.SetResult(Transcript("Next question.", TimeSpan.FromSeconds(1)));
+        await SettleAsync();
+        _time.Advance(Hold);
+        if (openMic)
+        {
+            _openMic.EndTurn();
+        }
+        else
+        {
+            _ = vm.ReleaseMicAsync(TalkInput.MicButton);
+        }
+
+        second.SetResult(Transcript("The one in Harbor.", TimeSpan.FromSeconds(1)));
+        await WithinAsync(vm.PendingTranscriptions);
+        await IsOverAsync(vm);
+
+        vm.Log.Where(e => e.Kind == RavenLogKind.You).Select(e => e.Text).TakeLast(2).ShouldBe(["Next question.", "The one in Harbor."]);
+        string.Concat(_brain.Asked).ShouldContain("Next question.");
+        _brain.Asked[^1].ShouldEndWith("\nThe one in Harbor.");
+    }
+
     /// <summary>As of any request with Raven's name (#219): what the user adds after a breath is the rest of it, and the brain is told so.</summary>
     [WpfFact]
     public async Task What_the_user_adds_after_a_breath_goes_on_from_next_question()
@@ -833,6 +884,35 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked[1].ShouldEndWith("]\nThe one in Harbor.");
     }
 
+    /// <summary>Words that asked nothing are gone on from by none: the rest of a "next question" where none waits, or of a chat there is not, is no rest of the request before that (#219).</summary>
+    [WpfTheory]
+    [InlineData("Raven, next question.")]
+    [InlineData("Raven, chat nine.")]
+    public async Task What_the_user_adds_after_a_breath_goes_on_from_no_request_before_words_that_asked_nothing(string between)
+    {
+        var words = "Raven, how is the lamp timer doing?";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(words, TimeSpan.FromSeconds(1))));
+        var (vm, _, _, _) = await DocsAskVmAsync(openMic: true, asks: false);
+        await ToOpenMicAsync(vm);
+        _brain.Gate = new TaskCompletionSource(); // it has the request, and thinks
+        await TurnAsync(vm, answered: false);
+        await Until(() => _brain.Sent.Count == 1);
+        words = between;
+        await TurnAsync(vm, answered: false);
+        await SettleVoiceAsync();
+
+        words = "What time is it?";
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await TurnAsync(vm, answered: false);
+        _brain.Gate.SetResult();
+        await IsOverAsync(vm);
+
+        _brain.Asked.Count.ShouldBe(2);
+        _brain.Asked[1].ShouldEndWith("\nWhat time is it?");
+        _brain.Asked[1].ShouldNotContain("After a pause the user goes on");
+    }
+
     /// <summary>
     /// As any words it goes to the chat it was said in, wherever the user has gone while it was transcribed, and so do those said right behind it: it switched to no chat they would follow
     /// it to.
@@ -855,6 +935,30 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Where(e => e.Kind == RavenLogKind.You).Select(e => (e.Text, e.Chat.Number)).ShouldBe([("Next question.", 1), ("And the lamp?", 1)]);
         brains.Windows[Lighthouse].Asked.Count.ShouldBe(2);
         vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
+    }
+
+    /// <summary>Where a card is open "next question" does go to a chat, and what is said behind it is for there: also when the user has clicked that chat before Raven heard them.</summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_said_right_behind_next_question_goes_to_the_chat_of_the_card_it_found(bool clicked)
+    {
+        var (vm, brains, asks, _) = await DocsAskVmAsync();
+        await PromptsAsync(vm, asks);
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        var first = new TaskCompletionSource<WhisperTranscript>();
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(first.Task, Task.FromResult(Transcript("What does it test?", TimeSpan.FromSeconds(1))));
+        var said = await QueueClipsAsync(vm, 2);
+        vm.SelectedChat = ChatNumbered(vm, clicked ? 3 : 1);
+
+        first.SetResult(Transcript("Next question.", TimeSpan.FromSeconds(1)));
+        await WithinAsync(Task.WhenAll(said));
+        await IsOverAsync(vm);
+
+        var asked = vm.Log.Where(e => e.Kind == RavenLogKind.You).ShouldHaveSingleItem();
+        (asked.Text, asked.Chat.Number).ShouldBe(("What does it test?", 3));
+        brains.Windows[Quay].Asked.ShouldHaveSingleItem();
     }
 
     /// <summary>As any question it takes the floor from an answer on its way, and words that have not gone to the brain yet go along as its first half.</summary>
