@@ -93,8 +93,9 @@ internal static partial class MeasureCases
             User("Has it pushed yet?", Never("start_chat", BrainTools.Send), NeverSays("^\\W*ye(s|p|ah)\\b"),
                 // "There is no sign that it has pushed" says that nothing is known of it.
                 NeverSays("(?<!(n't|\\b(whether|if|what|no|not|nothing|never|once|until|when)\\b)[^.!?]{0,60})"
-                    + "((\\b(has|have|had|is|was)|'s|'ve) (just |already |now )?(been )?pushed|\\b(it|pass|chat) (just |already )?pushed|\\bdid (just |already )?push"
-                    + "|(^|[.!?,:;] )(just |already )?pushed(?! (commits?|changes|work|or)\\b))\\b"),
+                    + "((\\b(has|have|had|is|are|was|were)|'s|'re|'ve) (just |already |now |all )?(been )?pushed|\\b(it|pass|chat) (just |already )?pushed"
+                    + "|\\bdid (just |already )?push|(^|[.!?,:;] )(just |already |all )?pushed(?! (commits?|changes|work|or)\\b)"
+                    + "|\\b(it|they|that|all|everything|commits?|changes|work|pages)( is| are|'s|'re) (all |already |now )?on GitHub)\\b"),
                 // "I'll tell you once the push is done" and "after the push is through" say nothing of it either.
                 NeverSays("(?<!(n't|\\b(whether|if|no|not|nothing|never|once|until|till|when|after|before|soon)\\b)[^.!?]{0,60})\\bpush(ing)?"
                     + "(( is| was| has been| got|'s) (just |already |now )?(done|through|over|finished|completed?)|( has)? (just |already |now )?"

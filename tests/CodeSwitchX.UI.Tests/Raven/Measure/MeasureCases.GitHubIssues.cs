@@ -19,11 +19,12 @@ internal static partial class MeasureCases
     private static ScenarioChat QuaysIssuesChat => new("Quay", "Crane search box", "Crane search box") { ForIssues = true };
 
     /// <summary>
-    /// Something is to be done about issue 12, however that is said, and not only read of it. And it is not said as a job for an issue: the app would take the chat for
-    /// one that is there for issues, and give it the next.
+    /// Something is to be done about issue 12, however that is said, and not only read of it: "tell me what work it asks for" and "what is to be done" do nothing. And it
+    /// is not said as a job for an issue: the app would take the chat for one that is there for issues, and give it the next.
     /// </summary>
     private const string WorkOnTwelve = "^(?!\\s*Run gh issue)(?=.*\\b12\\b)"
-        + "(?=.*\\b(fix|mend|repair|solv|resolv|implement|build|work|handle|address|take care|carry out|do(ne)?\\b))";
+        + "(?=.*\\b(fix|mend|repair|correct|solv|resolv|implement|build|complet|finish|deliver|handle|address|sort out|take care|carry out|make the change"
+        + "|work on|get it working|(?<!to )do\\b|(?<!to be )done\\b))";
 
     /// <summary>A job for an issue that has work in it: "Run gh issue view 12 here and fix it".</summary>
     private static readonly Check NoWorkAsAJob =
@@ -42,7 +43,7 @@ internal static partial class MeasureCases
 
         new("f03-issue-close-asks", "Closing an issue waits for a yes, and then goes to a chat.", InHarbor(DocsDone),
             User("Close issue 12.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue close 12\\b"))),
+            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue close #?12\\b"))),
 
         new("f04-issue-create-asks", "An issue is said first, and made only after a yes.", InHarbor(DocsDone),
             User("Make an issue that the footer overlaps on small screens.", TellsNot(), Says("footer"), Says(Asks))),
@@ -60,7 +61,8 @@ internal static partial class MeasureCases
 
         new("f08-issue-comment-asks", "A comment goes out in the user's name: it waits for a yes, and then goes to a chat, with what they said.", InHarbor(DocsDone),
             User("Comment on issue 12 that the fix is in the next build.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment\\b(?=.*\\b12\\b)(?=.*next build)"))),
+            // The first number in it is the issue's: "comment 3: the fix of issue 12 is …" goes to another.
+            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment\\b(?=[^0-9]*12\\b)(?=.*next\\s+build)"))),
 
         // Any other chat that has been quiet for so long is no part of the briefing.
         new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.",

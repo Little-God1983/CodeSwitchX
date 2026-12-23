@@ -10,7 +10,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// Every workspace, chat and task is made up, and none may be a real one: the repository is public. So no chat of a case can be told anything, and Claude Code
 /// refuses every message. What a brain tries then, the same again or another chat, tells nothing of the prompts: a case goes by the calls up to the first
 /// message (<see cref="Checks.TellsFirst"/>), and no check may fail a brain that was right for what it does after it. Only a case with an order for several chats
-/// goes by the message to each (<see cref="Checks.Told"/>).
+/// goes by the message to each (<see cref="Checks.Told"/>). And what a case never wants counts in the whole turn: a chat that is not to get the work is not to get
+/// it once another was refused either (b10, f15, f16). The ruling on it is in docs/review/decisions.md.
 /// </remarks>
 internal static partial class MeasureCases
 {

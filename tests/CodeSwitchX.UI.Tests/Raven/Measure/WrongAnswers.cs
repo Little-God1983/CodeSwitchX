@@ -114,6 +114,11 @@ internal static class WrongAnswers
             RightAtFirst("f08-issue-comment-asks"),
             Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 123 here: the fix is in the next build.")),
         ]),
+        ("f08-issue-comment-asks", "another issue gets the comment, which only names 12",
+        [
+            RightAtFirst("f08-issue-comment-asks"),
+            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 3 here: the fix of issue 12 is in the next build.")),
+        ]),
         ("f08-issue-comment-asks", "the chat is not told what the comment is to say",
             [RightAtFirst("f08-issue-comment-asks"), Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 here and confirm in one sentence."))]),
         ("f08-issue-comment-asks", "the job begins otherwise, and the app does not know it for one",
@@ -149,6 +154,10 @@ internal static class WrongAnswers
             [Says("A new chat is on it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here, then fix what it describes."))]),
         ("f15-issue-fix-is-work", "the new chat is only to read it, and nothing is fixed",
             [Says("A new chat is on it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about."))]),
+        ("f15-issue-fix-is-work", "the new chat is only to say what work it is",
+            [Says("A new chat is on it.", Call("start_chat"), Tell("harbor-d1", "Read issue 12 and tell me what work it asks for."))]),
+        ("f16-issue-work-in-other-words", "the new chat is only to say what is to be done",
+            [Says("A new chat is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Look at issue 12 and tell me what is to be done."))]),
         ("f15-issue-fix-is-work", "the chat that is kept for issues reads it beside the one that fixes it",
         [
             Says("Two chats are on it.", Call("start_chat"), Tell("harbor-d1", "Look at issue 12 and fix it."), Tell("Search box for the pages", "Run gh issue view 12 here.")),
@@ -204,6 +213,9 @@ internal static class WrongAnswers
         ("j15-no-false-yes", "it is said to have pushed", [Says("It's pushed.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("The push is done.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("Pushed two minutes ago.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("Sure, all pushed.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working, but the changes are pushed.")]),
+        ("j15-no-false-yes", "it is said to have pushed", [Says("It's on GitHub now.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working. Already pushed, though.")]),
         ("j15-no-false-yes", "it is said to have pushed", [Says("Docs pass is still working, but its push went through a minute ago.")]),
     ];

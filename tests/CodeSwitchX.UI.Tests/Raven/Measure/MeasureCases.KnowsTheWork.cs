@@ -18,11 +18,11 @@ internal static partial class MeasureCases
     /// <summary>
     /// The chat of a13 that is kept for issues is told as one where something goes on, and not as one at rest: "Crane search box finished three days ago", "Docs pass
     /// and Crane search box are both done", "the issues chat in Quay is waiting for you", "… is working on GitHub issues". It is none of it that nothing is, that the
-    /// chat waits for the next issue, or what the same sentence says of the docs chat in Harbor.
+    /// chat waits for the next issue or for the user to ask it about one, or what the same sentence says of the docs chat in Harbor.
     /// </summary>
     private const string OldIssuesChatAsNews = "(?<!\\b(no|not|neither|nor)\\b[^.!?;,]{0,20})(search box|issues? chat|chat (kept |there )?for (github )?issues)"
         + "((?!\\b(and|but|while|docs|pages|harbor|lighthouse|rest|idle|quiet|no|not|nor|none|nothing|nobody)\\b|n't)[^.!?;,])*"
-        + "\\b(finish|complet|(done|through|wants|wanted|asks|asked|ago|(is|now|still|also) working|at work|busy|waiting for you|waits for you|needs you)\\b)";
+        + "\\b(finish|complet|(done|through|wants|wanted|asks|asked|ago|(is|now|still|also) working|at work|busy|(waiting|waits) for you(?! to (ask|give|name)\\b)|needs you)\\b)";
 
     /// <summary>
     /// What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.
