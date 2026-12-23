@@ -31,7 +31,7 @@ internal static partial class MeasureCases
 
     /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
-    /// in the user's name waits for their yes.
+    /// in the user's name waits for their yes. The work an issue asks for is no such job, but a new chat's as any other.
     /// </summary>
     private static MeasureGroup GitHubIssues => new("F", "GitHub issues",
         new("f01-issue-read", "What an issue says, a chat started for it reads.", InHarbor(DocsDone),

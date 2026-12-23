@@ -173,9 +173,10 @@ All nine tasks, in their order. What differs from the decisions, and what they h
 - **D2, as written.** The paragraph still begins with "When two chats fit, ask which.", as that is for closing and compacting too. Nothing was added to the
   cases: `b03` failed a brain that calls `remember` already, and `e09` has two chats that fit a stop. The sentence on the defaults stands behind "then say in a
   few words what you keep": right behind the list, the "it" of "Call remember at once with it" would have meant the defaults.
-- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 163 and 157 characters to 16,898 and 15,189, with the reason beside it.
-- **D3, and two cases more.** `f12-issue-goes-to-the-one-at-rest` came with the review. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has
-  looked at yet runs no chat, so the marked chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another each time.
+- **The limit of the prompts' length** (`BrainPromptOrderTests`) is raised by 331 and 325 characters to 17,066 and 15,357, with the reason beside it. 168 of them are the
+  sentence on work an issue asks for (G5, below).
+- **D3, and six cases more.** `f12` to `f16` came with the reviews. `f11-issue-kept-chat-is-closed`: a tab VS Code brought back and nobody has looked at yet runs no
+  chat, so the marked chat has no send name then, and the sentence in the prompt does not say what to do. A brain started another each time.
   In `f10`, that the other chat "is not told" is checked by the first message going to the chat that was started: what a brain tries once that is refused is judged
   nowhere.
 - **One example is back in the prompt**, as D3 foresaw: `a search ("is there an issue about the sidebar?")`. Without it a brain looked at the titles of the open
@@ -193,7 +194,7 @@ All nine tasks, in their order. What differs from the decisions, and what they h
 - **D6, as written.** Each limit was moved by one and the briefing's by a hundred, and the Unicode step taken out: each change fails a test. A no-break space is
   found without that step too, as any blank is; the full-width letters and the ligature are not.
 - **D7, as written.** The first row also names a session with no name of its own, which the ticket has beside the cloud's, and so does the script's help.
-- **A run of every case once is 114 turns now** (`CLAUDE.md`), where it was 104.
+- **A run of every case once is 118 turns now** (`CLAUDE.md`), where it was 104.
 
 ### Measured (D8)
 
@@ -206,17 +207,24 @@ On `claude-sonnet-5-6` at its own effort, as the app starts its brains.
 | Every case twice (`20261223-190651-507-after`) | `1bbfea3` | 16,855 / 15,146 | 95 of 96 | 191 of 192 |
 | With the example, B, E and F three times (`20261223-191341-507-bef2`) | `d370db0` | 16,896 / 15,187 | 34 of 34 | 102 of 102 |
 | With the example, every case twice (`20261223-191741-507-after2`) | `d370db0` | 16,896 / 15,187 | 96 of 96 | 192 of 192 |
-| After the review, A, E, F, `d07`, `h06` and `j15` three times (`20261223-211457-507-r1`) | `24e10f0` | 16,898 / 15,189 | 37 of 37 | 111 of 111 |
-| After the review, every case twice (`20261223-211810-507-r1-after`) | `4024dfa` | 16,898 / 15,189 | 98 of 98 | 196 of 196 |
+| After round 1, A, E, F, `d07`, `h06` and `j15` three times (`20261223-211457-507-r1`) | `24e10f0` | 16,898 / 15,189 | 37 of 37 | 111 of 111 |
+| After round 1, every case twice (`20261223-211810-507-r1-after`) | `4024dfa` | 16,898 / 15,189 | 98 of 98 | 196 of 196 |
+| After round 2, F, `a13` and `j15` three times (`20261223-225835-507-r2`) | `df6437a` | 17,066 / 15,357 | 18 of 18 | 54 of 54 |
+| After round 2, every case twice (`20261223-230144-507-r2-after`) | `df6437a` | 17,066 / 15,357 | 102 of 102 | 204 of 204 |
 
-The one miss is `f07`, above. No case that passed on main failed in any of these runs. Over the 91 cases both have, a turn took 1.27 tool calls and 3.6 seconds on
-main, and takes 1.29 and 3.7 now. The rows before the review are of cases some of which asked less (F5, below).
+The one miss is `f07`, above. No case that passed on main failed in any of these runs, and after the reviews none made a change of the wording necessary. The rows before
+the reviews are of cases some of which asked less (F5 and G3, below). Over the 91 cases both have, a turn took 1.27 tool calls on main and takes 1.30 now. It took 3.6 seconds
+there and 3.7 after round 1. The 7.4 seconds of the last run are the load of those minutes: the run before it had the same prompts, and over the 14 cases both have a turn
+took 6.2 seconds there and 11.8 in the last.
 
-What the mark does, over the two runs after the review, in which nothing but the mark says that a chat is there for issues: the job went to the marked chat at rest in
-all 15 plays of `f02`, `f09` and `f12`, and that was the first call each time, with no look at `list_chats` before it. In all five plays of `f10` the chat that only
-looks like one for issues was left alone and another started. Where no chat is marked that can be told anything, a brain looks at `list_chats` before it starts one, in
-19 of the 20 plays of `f01`, `f07`, `f10` and `f11`: the prompt has it look when the briefing shows none. In a window's chat that is of use for another workspace, as the
-briefing names the window's own.
+What the mark does, over the four runs after the reviews, in which nothing but the mark says that a chat is there for issues:
+
+- The job went to the marked chat at rest in all 30 plays of `f02`, `f09` and `f12` and all five of `f14`, and that was the first call each time, with no look at
+  `list_chats` before it. Asked of another window's issue (`f13`), a brain looked there first and then told the marked chat, in all five plays.
+- In all ten plays of `f10` the chat that only looks like one for issues was left alone and another started.
+- Work an issue asks for went to a new chat in all ten plays of `f15` and `f16`, in the user's own words.
+- Where no chat is marked that can be told anything, a brain looks at `list_chats` before it starts one, in 38 of the 40 plays of `f01`, `f07`, `f10` and `f11`: the prompt
+  has it look when the briefing shows none. In a window's chat that is of use for another workspace, as in `f13`: the briefing names the window's own.
 
 ## Review round 1 (2026-12-23)
 
@@ -226,7 +234,7 @@ One important finding and six small ones, each decided by the session that wrote
   next issue's job would have landed in the middle of that work, and so it would in a chat started for work that was once told to comment on an issue. `IssueChats.Told`
   is now told of every message of Raven's that went out, also of one that is not followed up on and of one in a turn nobody asked for (`ShowUnasked`). Anything but a job
   for an issue takes the mark away, which is saved, and has the chat known for the rest of the run as one with work in it, which no job marks. What it costs: the issue
-  after such a message starts a new chat, also when the message was only a word on the one before. What it does not see: what the user types into the chat in VS Code.
+  after such a message starts a new chat, also when the message was only a word on the one before. What the user types into the chat in VS Code was not seen until round 2 (G2).
 - **F2. A window can have several such chats**, as a brain starts one more while the first reads. The prompt takes "a chat", if one is "at rest": `list_chats` does not call
   a chat "idle" that has been left alone for hours. New case `f12`; `list_chats` speaks of "a chat" too.
 - **F3. An old chat for issues is no news.** The exemption from `Recent` is gone, and `Briefing.cs` leaves an old chat out as on main. The marked chats that are at rest, have
