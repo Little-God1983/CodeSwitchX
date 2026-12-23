@@ -423,10 +423,10 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// The user has heard that a chat asks something, has not answered it yet, and asks what is new. Nothing is, and no card waits: that nothing
-    /// waits for them was said beside a briefing which held the question.
+    /// waits for them was said beside a briefing which held the question. It is listed (#499).
     /// </summary>
     [WpfFact]
-    public async Task Whats_new_with_nothing_new_leaves_what_a_chat_still_asks_to_the_briefing()
+    public async Task Whats_new_with_nothing_new_lists_what_a_chat_still_asks()
     {
         var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
         vm.SelectedChat = ChatNumbered(vm, 2);
@@ -436,11 +436,11 @@ public sealed partial class RavenPanelViewModelTests
         await SettleVoiceAsync();
         await WithinAsync(vm.PendingHeardCheck);
         _time.Advance(TimeSpan.FromMinutes(10));
-        List<string> given = [];
+        List<Task<string>> given = [];
         _brain.Answer = _ => Tells();
         IEnumerable<BrainEvent> Tells()
         {
-            given.Add(vm.WhatsNewForBrain(YardMcp.OverviewChat, null));
+            given.Add(vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null));
             yield return new BrainText("Nothing new, but Docs pass still asks whether to publish the pages.");
         }
 
@@ -448,8 +448,9 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("(id docs) finished 10 minutes ago, it was asked: \"do docs.jsonl\": the pages are rewritten; "
             + "it asks whether to publish them.");
-        given.ShouldHaveSingleItem().ShouldBe(
-            "Nothing new: no news the user has not read, and no card waits. What chats asked at the end of their turns is in the briefing.");
+        (await given.ShouldHaveSingleItem().WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("Nothing new: no news the user has not read, and no card waits.\n"
+            + "Asked at the end of a turn and not answered since (the user's answer is told to the chat):\n"
+            + "- Harbor, chat \"Docs pass\" (chat id docs): it asks whether to publish them");
     }
 
     /// <summary>One brain for every chat has no overview to give: it is told what it was told before there were briefings.</summary>

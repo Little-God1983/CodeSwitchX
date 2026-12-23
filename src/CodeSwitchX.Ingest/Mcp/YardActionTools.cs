@@ -238,7 +238,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     [McpServerTool(Name = "whats_new", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("What is new for the user (\"what's new?\", \"anything new?\", \"what happened?\", \"catch me up\", \"any news?\"): "
         + "the news they have not read yet in every window's Raven chat (a chat finished, failed or needs them), muted chats too, "
-        + "the chat you are in first; and the questions and prompts waiting for them. Name a chat or window for its news only. "
+        + "the chat you are in first; and the questions and prompts waiting for them, and what chats asked at the end of their turns "
+        + "and nobody has answered. Name a chat or window for its news only. "
         + "Tell it briefly in your own voice, the most pressing first, and name every chat it lists: what it gives counts as read "
         + "once your answer is heard.")]
     public async Task<string> WhatsNew(

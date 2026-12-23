@@ -1,3 +1,4 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
@@ -8,7 +9,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 
 /// <summary>
 /// #499: a chat that ended its turn on a question has no card, and waits for the user all the same. "Next question" with no card open says which chats those
-/// are. Which count is <see cref="BriefingTests"/>'s.
+/// are, and whats_new lists them. Which count is <see cref="BriefingTests"/>'s.
 /// </summary>
 public sealed partial class RavenPanelViewModelTests
 {
@@ -165,11 +166,9 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(false)]
     public async Task Next_question_with_no_ledger_to_go_by_says_that_none_waits(bool byTool)
     {
-        Outcomes(("a", "the tests pass | it asks whether to merge"));
         var (vm, ledger) = await LedgerVmAsync();
-        Changes("a", SessionState.Working, SessionState.Idle);
+        await EndsWithAsync((ChatLedger)ledger, "a", "the tests pass | it asks whether to merge"); // chat 2's
         await GraceAsync(vm);
-        ledger.Of("a")!.Ask.ShouldBe("it asks whether to merge");
 
         (await NextLineAsync(vm, byTool)).ShouldBe("No questions are waiting.");
     }
@@ -399,5 +398,134 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.OffersNext.ShouldBeFalse();
         vm.Log.ShouldNotContain(e => e.Text.EndsWith("Next?", StringComparison.Ordinal));
+    }
+
+    private const string NothingNew = "Nothing new: no news the user has not read, and no card waits.";
+    private const string Asked = "\nAsked at the end of a turn and not answered since (the user's answer is told to the chat):";
+    private const string DocsAsked = "\n- Harbor, chat \"Docs pass\" (chat id docs): it asks whether to publish them";
+    private const string LampAsked = "\n- Lighthouse, chat \"Lamp timer\" (chat id lamp): it needs the new bulbs";
+
+    /// <summary>
+    /// Asked in Quay's chat, whose briefing says of the other windows only that something waits there: the answer said that nothing is new, and that the briefing had what
+    /// the chats asked. Of a window named, what is asked there; chat 0 is no window.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(null, NothingNew + Asked + DocsAsked + LampAsked)]
+    [InlineData(1, "Nothing new in chat 1: no news there the user has not read, and no card waits there." + Asked + LampAsked)]
+    [InlineData(2, "Nothing new in chat 2: no news there the user has not read, and no card waits there." + Asked + DocsAsked)]
+    [InlineData(3, "Nothing new in chat 3: no news there the user has not read, and no card waits there.")]
+    [InlineData(0, "Nothing new in chat 0: no news there the user has not read, and no card waits there.")]
+    public async Task Whats_new_lists_what_chats_asked_at_the_end_of_their_turns_the_oldest_first(int? number, string said)
+    {
+        var (vm, _, ledger) = await DocsAskVmAsync();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
+        await EndsWithAsync(ledger, "crane", "the cranes are logged");
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), number)).ShouldBe(said);
+    }
+
+    /// <summary>The line of the news has what the chat asks; what another asked, whose news is read, comes after it.</summary>
+    [WpfFact]
+    public async Task Whats_new_does_not_list_a_chat_again_whose_turn_is_among_its_news()
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
+        await GraceAsync(vm);
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe(
+            "New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished: the pages are rewritten; it asks whether to publish them" + Asked + LampAsked);
+    }
+
+    /// <summary>The news is of the turn before, and does not have what the later one asked, whose own news is still to come.</summary>
+    [WpfFact]
+    public async Task Whats_new_lists_what_a_chat_asked_after_the_turn_its_news_is_of()
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
+        vm.SelectedChat = ChatNumbered(vm, 1);
+        await EndsWithAsync(ledger, "docs", "the pages are rewritten");
+        await GraceAsync(vm);
+        Changes("docs", SessionState.Idle, SessionState.Working);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "docs", "the pages are checked | it asks whether to publish them");
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished" + Asked + DocsAsked);
+    }
+
+    [WpfFact]
+    public async Task Whats_new_lists_what_chats_asked_after_the_cards_that_wait()
+    {
+        var (vm, asks, _) = await DocsAskVmAsync();
+        _ = asks.HoldAsync(PermittingIn("crane", "p1"), CancellationToken.None);
+        await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("Waiting for the user (\"next question\" goes through them, oldest first):\n"
+            + "- chat 3: Quay, chat \"Crane log\" asks for a permission" + Asked + DocsAsked);
+    }
+
+    /// <summary>It is no news, which is read once it is told: the chat waits until it is told something.</summary>
+    [WpfFact]
+    public async Task Whats_new_lists_what_a_chat_asked_until_it_works_again()
+    {
+        var (vm, _, _) = await DocsAskVmAsync();
+        List<Task<string>> given = [];
+        _brain.Answer = _ => Tells();
+        IEnumerable<BrainEvent> Tells()
+        {
+            given.Add(vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null));
+            yield return new BrainText("Docs pass asks whether to publish the pages.");
+        }
+
+        await AsksInAsync(vm, 0, "What's new?");
+        await SettleVoiceAsync();
+        await AsksInAsync(vm, 0, "And now?");
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 0, "And now?");
+
+        (await Task.WhenAll(given).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe([NothingNew + Asked + DocsAsked, NothingNew + Asked + DocsAsked, NothingNew]);
+    }
+
+    /// <summary>A report has told of the turn (#489), so it is not new. What it asked is not answered by that.</summary>
+    [WpfFact]
+    public async Task Whats_new_lists_what_a_chat_asked_when_a_report_has_told_of_its_turn()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync();
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "rewrite the pages"), Says("The pages are rewritten. It asks whether to publish them."));
+        await AsksInAsync(vm, 2, "have the pages rewritten");
+        vm.SelectedChat = ChatNumbered(vm, 3);
+        await EndsAskedAsync(ledger, "docs", "rewrite the pages", "the pages are rewritten | it asks whether to publish them");
+        await TellsAllAsync(vm);
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), null)).ShouldBe(NothingNew + Asked + DocsAsked);
+    }
+
+    /// <summary>Whether what the ledger has still stands only the Yard says.</summary>
+    [WpfFact]
+    public async Task Whats_new_with_the_Yard_not_read_in_time_lists_nothing_asked()
+    {
+        var (vm, _, _) = await DocsAskVmAsync();
+        _yard.Gate = new TaskCompletionSource(); // never answers
+
+        var asking = vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null);
+        _time.Advance(TimeSpan.FromSeconds(2));
+
+        (await asking.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(NothingNew);
+    }
+
+    /// <summary>One brain for every chat is given what it was before there were briefings, and the Yard is not looked at for it.</summary>
+    [WpfFact]
+    public async Task Whats_new_with_no_ledger_to_go_by_lists_nothing_asked()
+    {
+        var (vm, ledger) = await LedgerVmAsync();
+        await EndsWithAsync((ChatLedger)ledger, "a", "the tests pass | it asks whether to merge"); // chat 2's
+        await GraceAsync(vm);
+        _yard.Gate = new TaskCompletionSource(); // never answers
+
+        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(
+            "New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
     }
 }

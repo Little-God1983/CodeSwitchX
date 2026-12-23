@@ -61,7 +61,8 @@ public interface IRavenShell
 
     /// <summary>
     /// The news not read yet in every window's Raven chat, the chat of <paramref name="askedFrom"/> first, or only chat
-    /// <paramref name="number"/>'s, and what waits for the user (#243); counted read once the answer telling it is heard.
+    /// <paramref name="number"/>'s, and what waits for the user (#243), with what chats asked at the end of their turns (#499);
+    /// the news is counted read once the answer telling it is heard.
     /// </summary>
     /// <remarks>News still held back for the pause or a busy floor is told too (#256). Started on the UI thread.</remarks>
     Task<string> WhatsNewAsync(string? askedIn, int? number);

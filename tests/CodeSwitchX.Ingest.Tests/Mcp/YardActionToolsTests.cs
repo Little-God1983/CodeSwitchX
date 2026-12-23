@@ -266,6 +266,12 @@ public sealed class YardActionToolsTests
         DescriptionOf(nameof(YardActionTools.NextQuestion)).ShouldEndWith("its window's Raven chat is shown, and its card is read out there once you are done. With no card waiting, it "
             + "says which chats asked something at the end of their turn: their answer is told to the chat. Returns what you say: say only that.");
 
+    /// <summary>#499: they are no news and have no card, and are in what it returns.</summary>
+    [Fact]
+    public void Whats_new_tells_the_brain_that_it_lists_what_chats_asked() =>
+        DescriptionOf(nameof(YardActionTools.WhatsNew)).ShouldContain("and the questions and prompts waiting for them, and what chats asked at the end of their turns and nobody has "
+            + "answered. Name a chat or window for its news only.");
+
     [Fact]
     public async Task Switch_chat_opens_the_window_only_when_asked_and_activity_never()
     {

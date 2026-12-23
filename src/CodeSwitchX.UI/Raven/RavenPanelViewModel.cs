@@ -4673,7 +4673,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// whats_new (<see cref="WhatsNewForBrain"/>), news still held back included (#256): the news waiting for the pause or a
     /// busy floor is written as its cards first, unsaid, as the answer of the chat that asks tells it and is how the user
     /// hears it. Only when that chat's question is on its way: with no answer to tell it, it stays for Raven's own digest;
-    /// and only chat <paramref name="number"/>'s, when given. Started on the UI thread.
+    /// and only chat <paramref name="number"/>'s, when given. Then the Yard is read, for what chats asked at the end of their
+    /// turns (#499), where there is a ledger that tells it. Started on the UI thread.
     /// </summary>
     /// <remarks>
     /// The brains are told the lines as a telling tells them, the asking one too: should its answer never come (the call
@@ -4699,7 +4700,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             UpdateState();
         }
 
-        return WhatsNewForBrain(askedIn, number);
+        return WhatsNewForBrain(askedIn, number, BriefedFrom is null ? null : await ChatsNowAsync());
     }
 
     /// <summary>The question on its way asked in the chat <paramref name="key"/> names (<see cref="YardMcp.ChatKey"/>): its brain's turn; null for none.</summary>
@@ -4963,7 +4964,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// One line of news as the brain that acts is told it: the facts only, never what the chat said or asked; with the
     /// chat's id, so "which one?" and "open it" name that chat (#275).
     /// </summary>
-    private static string Fact(ChatNewsLine line) => $"{line.Workspace}, chat \"{line.Title}\" (chat id {line.SessionId}): {line.What}";
+    private static string Fact(ChatNewsLine line) => $"{WithId(line.Workspace, line.Title, line.SessionId)}: {line.What}";
+
+    /// <summary>The chat as whats_new's lines and the news facts begin: "Harbor, chat "Docs pass" (chat id …)".</summary>
+    private static string WithId(string workspace, string title, string id) => $"{workspace}, chat \"{title}\" (chat id {id})";
 
     /// <summary>
     /// The line's fact as whats_new gives it (#487): with what came of that turn and what it asks, when the ledger has it. Of a
@@ -6992,23 +6996,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         .. entries.Where(e => e.Kind == RavenLogKind.Warning && !e.IsHeard).Select(e => (e, (IReadOnlyList<ChatNewsLine>?)null)),
     ];
 
-    /// <summary>What whats_new says when nothing is new and no card waits (#243).</summary>
-    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits." + AsksAreInTheBriefing;
-
-    /// <summary>
-    /// Goes with every "nothing new" (#487): whats_new knows of news and cards. A chat that ended its turn on a question has no card, and once its
-    /// news is read no news either, but it waits for the user all the same; that nothing does was said beside a briefing which held the question.
-    /// </summary>
-    private const string AsksAreInTheBriefing = " What chats asked at the end of their turns is in the briefing.";
+    /// <summary>What whats_new says when nothing is new and no card waits (#243); what chats asked at the end of their turns comes after it (#499).</summary>
+    internal const string NothingNewLine = "Nothing new: no news the user has not read, and no card waits.";
 
     /// <summary>
     /// "What's new?" asked of the brain (whats_new, #243): the news lines not read yet in every window's chat, muted ones too,
     /// the chat of the window it was asked from first; only chat <paramref name="number"/>'s when given. Then the cards that wait
-    /// for the user. The facts, and of a turn that ended what came of it, as the briefing says it (#487); never what a chat said:
+    /// for the user, and the chats that asked something at the end of their turns (<see cref="AskedSince"/>). The facts, and of a
+    /// turn that ended what came of it, as the briefing says it (#487); never what a chat said:
     /// the brain acts. The lines count as read once the answer that tells them is heard to its end, or at once when it is only
     /// written. A line whose turn a report has told of (#489) is not new, though it stays unread on the card of a chat the user is not in. UI thread.
     /// </summary>
-    public string WhatsNewForBrain(string? askedIn, int? number)
+    /// <param name="yard">The chats the Yard shows; null when it was not read, or not in time: what chats asked is not listed then.</param>
+    public string WhatsNewForBrain(string? askedIn, int? number, IReadOnlyList<YardChat>? yard = null)
     {
         var from = ChatOfBrain(askedIn) ?? YardChat;
         var chats = Chats.Where(c => !c.IsActivity && (number is null || c.Number == number))
@@ -7054,9 +7054,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         if (text.Length == 0)
         {
-            return number is { } only
-                ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there.{AsksAreInTheBriefing}"
-                : NothingNewLine;
+            text.Append(number is { } only ? $"Nothing new in chat {only}: no news there the user has not read, and no card waits there." : NothingNewLine).Append('\n');
+        }
+
+        var asking = AskedSince(yard, number, told.SelectMany(t => t.Lines ?? []));
+        if (asking.Count > 0)
+        {
+            text.Append("Asked at the end of a turn and not answered since (the user's answer is told to the chat):\n");
+            foreach (var (chat, entry) in asking)
+            {
+                text.Append($"- {WithId(chat.Workspace, chat.Title, chat.Id)}: {entry.Ask}\n");
+            }
         }
 
         // Counted read with the answer of the brain that asked: told in another brain's turn, it would be read unheard.
@@ -7067,6 +7075,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         return text.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// The chats that asked something at the end of their turn, for whats_new (#499), the one that has waited longest first; only those of chat
+    /// <paramref name="number"/>'s window when given. Such a chat has no card, and once its news is read no news either, but it waits for the user all the
+    /// same. It is no news itself: nothing of it is read by being told, and it is there until the chat is told something or works again.
+    /// </summary>
+    /// <param name="yard">As for <see cref="WhatsNewForBrain"/>.</param>
+    /// <param name="news">The lines the same answer has: a chat whose turn is among them is left out, as its line says what it asks (<see cref="FactWithOutcome"/>).</param>
+    private List<(YardChat Chat, ChatLedgerEntry Entry)> AskedSince(IReadOnlyList<YardChat>? yard, int? number, IEnumerable<ChatNewsLine> news)
+    {
+        if (yard is null || BriefedFrom is not { } ledger)
+        {
+            return [];
+        }
+
+        var told = news.Select(l => (l.SessionId, l.At)).ToHashSet();
+        return [.. Briefing.AskedAtTurnsEnd(yard, EntriesNow(ledger))
+            .Where(a => (number is null || ChatOf(a.Chat.WorkspaceId).Number == number) && !told.Contains((a.Entry.SessionId, a.Entry.At)))];
     }
 
     /// <summary>
