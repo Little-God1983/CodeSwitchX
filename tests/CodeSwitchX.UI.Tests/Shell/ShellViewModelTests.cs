@@ -736,6 +736,34 @@ public class ShellViewModelTests
             .ShouldBe("Nothing was noted: no question of the user's is being answered here.");
     }
 
+    /// <summary>
+    /// #503: what Raven followed as the app was last closed is followed again once each window has its Raven chat. Before that there is nobody to tell of it, and it was dropped,
+    /// and gone from the file with that.
+    /// </summary>
+    [Fact]
+    public async Task What_Raven_followed_before_the_app_was_closed_is_followed_again_once_the_windows_are_there()
+    {
+        var folder = Directory.CreateTempSubdirectory("csx-shell-").FullName;
+        try
+        {
+            var app = _h.App.Id; // the same in every harness
+            var followUps = new FollowUpsFile(Path.Combine(folder, "follow-ups.json"));
+            followUps.Save([new FollowUpRecord("t1", "docs", app, "Docs pass", "App", app, app, ["publish them"], "Publish the pages.", _h.Time.GetUtcNow(), 1, true, false, false, null, null)]);
+            await followUps.FlushAsync();
+            var h = new ShellTestHarness(ledger: Substitute.For<CodeSwitchX.Core.Yard.IChatLedger>(), followUps: followUps) { App = { Number = 2 } };
+
+            await h.Shell.InitializeAsync(CancellationToken.None);
+
+            h.Shell.Raven.ChangeFollowUp(null, null, drop: true).ShouldStartWith("No longer followed: the Docs pass chat.");
+            await followUps.FlushAsync();
+            followUps.Load().ShouldBeEmpty("it is saved as it changes");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>#503: so is what the user says later of it. This panel has no ledger, and follows nothing.</summary>
     [Fact]
     public void A_follow_up_is_changed_by_the_panel() =>

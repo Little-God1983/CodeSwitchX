@@ -308,6 +308,40 @@ public class AppHostTests
         given.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// #503: the panel takes the file of what it follows as an optional parameter, and without it, or without its registration, a restart of the app would silently lose what the
+    /// user asked to hear of. In Raven's folder, where the brains' conversations and the notes are.
+    /// </summary>
+    [Fact]
+    public async Task What_Raven_follows_is_kept_in_its_folder_and_followed_again_by_the_next_start()
+    {
+        var paths = TempPaths();
+        try
+        {
+            var record = new FollowUpRecord("t1", "docs", Guid.NewGuid(), "Docs pass", "Harbor", null, null, ["publish them"], "Publish the pages.", TimeProvider.System.GetUtcNow(), 1,
+                Aloud: true, OnlyWritten: false, WasWorking: false, LetGo: null, Replaced: null);
+            using (var host = Builder(paths).Build())
+            {
+                var file = host.Services.GetRequiredService<FollowUpsFile>();
+                file.Save([record]);
+                await file.FlushAsync();
+            }
+
+            File.ReadAllText(Path.Combine(paths.RavenDirectory, "follow-ups.json")).ShouldContain("Publish the pages.");
+            using var next = Builder(paths).Build();
+            var panel = next.Services.GetRequiredService<RavenPanelViewModel>();
+            panel.SetWorkspaces([(record.WorkspaceId, 1, "Harbor")]);
+            await panel.RestoreFollowUpsAsync();
+
+            panel.ChangeFollowUp(null, null, drop: true).ShouldStartWith("No longer followed: the Docs pass chat.");
+            await next.Services.GetRequiredService<FollowUpsFile>().FlushAsync(); // the panel's own: what it saved is written before the folder goes
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
     [Fact]
     public void What_Raven_is_told_to_remember_is_kept_in_its_folder()
     {

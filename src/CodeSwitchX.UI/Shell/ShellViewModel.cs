@@ -163,6 +163,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         ShowTraffic();
         // The mode is stored as the user chose it: a fall back to push to talk after a failure is not their choice.
         Raven.PreferredMicMode = Enum.TryParse<MicMode>(Settings.RavenMicMode, out var mode) && Enum.IsDefined(mode) ? mode : MicMode.PushToTalk;
+        // Now that the tiles have given each window its Raven chat, and Raven is as muted as the user left it: what it followed before the app was closed (#503).
+        await Raven.RestoreFollowUpsAsync();
         Raven.ChatRequested += (_, line) => OpenNewsChat(line);
         // As the brain opens a workspace: the window comes forward, from behind VS Code or minimised. A click on a window's
         // chat in Raven's list or on the strip comes here too (#311), and a click on chat 0 goes back to the Yard.

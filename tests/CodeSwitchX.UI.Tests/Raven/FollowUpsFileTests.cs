@@ -1,0 +1,192 @@
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging;
+
+namespace CodeSwitchX.UI.Tests.Raven;
+
+/// <summary>#503: what Raven follows, in the file that outlives a restart of the app. What is made of it there: <see cref="MissionsTests"/>.</summary>
+public sealed class FollowUpsFileTests : IDisposable
+{
+    private static readonly Guid Harbor = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly DateTimeOffset Noted = new(2026, 12, 23, 14, 3, 5, 120, TimeSpan.FromHours(1));
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-follow-ups-" + Guid.NewGuid().ToString("N"));
+    private readonly ListLogger<FollowUpsFile> _log = new();
+    private readonly FollowUpsFile _file;
+
+    public FollowUpsFileTests() => _file = new FollowUpsFile(InFile, _log);
+
+    private string InFile => Path.Combine(_root, "raven", "follow-ups.json");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+
+    /// <summary>A task given to the docs chat, asked for in Harbor's Raven chat.</summary>
+    private static FollowUpRecord Record(string task = "publish the pages", FollowUpRecord? replaced = null, ChatLedgerEntry? letGo = null) =>
+        new("t1", "docs", Harbor, "Docs pass", "Harbor", AskedIn: Harbor, WrittenIn: Harbor, ["have the docs published"], task, Noted, Step: 1, Aloud: true, OnlyWritten: false,
+            WasWorking: true, letGo, replaced);
+
+    /// <summary>What the next start of the app finds.</summary>
+    private IReadOnlyList<FollowUpRecord> Next() => new FollowUpsFile(InFile, _log).Load();
+
+    [Fact]
+    public async Task What_is_saved_is_what_the_next_start_finds()
+    {
+        var letGo = new ChatLedgerEntry("docs", Harbor, LedgerKind.Failed, Noted.AddMinutes(4), "mend the header", "the upload stopped", "it asks for \"the\" key");
+        var first = Record("write the pages") with { CallId = "t0", UserLines = ["schreib die Übersicht", "die \"neue\""] };
+        IReadOnlyList<FollowUpRecord> followed =
+        [
+            Record(replaced: Record("and check them", replaced: first), letGo: letGo),
+            new(null, "render", Guid.NewGuid(), "Render [2]", "Quay", AskedIn: null, WrittenIn: Harbor, ["tell me when it is done"], Sent: null, Noted.AddHours(1), Step: 3, Aloud: false,
+                OnlyWritten: true, WasWorking: false, LetGo: null, Replaced: null),
+        ];
+
+        _file.Save(followed);
+        await _file.FlushAsync();
+
+        var found = Next();
+        found.Select(AsText).ShouldBe(followed.Select(AsText));
+        found[0].LetGo.ShouldBe(letGo);
+        found[0].Replaced!.Replaced!.UserLines.ShouldBe(["schreib die Übersicht", "die \"neue\""]);
+        _log.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>All of it, with what it took the place of: a record by itself compares its lines by the list they are in.</summary>
+    private static string AsText(FollowUpRecord record) => $"{record with { UserLines = null!, Replaced = null }} {string.Join('|', record.UserLines)}"
+        + (record.Replaced is { } replaced ? $" in place of {AsText(replaced)}" : "");
+
+    [Fact]
+    public async Task With_nothing_followed_any_more_the_next_start_finds_nothing()
+    {
+        _file.Save([Record()]);
+        _file.Save([]);
+        await _file.FlushAsync();
+
+        File.Exists(InFile).ShouldBeTrue();
+        Next().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Before_anything_was_followed_there_is_no_file_and_nothing_to_say()
+    {
+        _file.Load().ShouldBeEmpty();
+
+        Directory.Exists(_root).ShouldBeFalse();
+        _log.Entries.ShouldBeEmpty();
+        _file.FlushAsync().IsCompleted.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("""[{"SessionId":"docs","Title":""")]
+    [InlineData("""[{"SessionId":7}]""")]
+    [InlineData("""{"docs":"publish the pages"}""")]
+    [InlineData("")]
+    public async Task From_a_damaged_file_nothing_is_followed_and_the_log_says_so(string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(InFile)!);
+        File.WriteAllText(InFile, text);
+
+        _file.Load().ShouldBeEmpty();
+
+        var said = _log.Entries.ShouldHaveSingleItem();
+        (said.Level, said.Message).ShouldBe((LogLevel.Warning, $"What Raven followed before could not be read from {InFile}: it follows none of it any more"));
+        _file.Save([Record()]);
+        await _file.FlushAsync();
+        Next().ShouldHaveSingleItem().Sent.ShouldBe("publish the pages", "it is written over with what is followed now");
+    }
+
+    /// <summary>One another program holds cannot be read either: the app starts without what is in it.</summary>
+    [Fact]
+    public async Task From_a_file_that_is_held_nothing_is_followed_and_the_log_says_so()
+    {
+        _file.Save([Record()]);
+        await _file.FlushAsync();
+        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Next().ShouldBeEmpty();
+        }
+
+        _log.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        Next().ShouldHaveSingleItem();
+    }
+
+    /// <summary>A file changed by hand may lack anything. Without its chat, or what the user said for it, nothing can be followed; the rest of the file still is.</summary>
+    [Fact]
+    public async Task One_that_lacks_what_it_is_followed_by_is_left_out_and_the_others_are_not()
+    {
+        _file.Save([Record(), Record() with { SessionId = null! }, Record() with { UserLines = [] }, Record() with { UserLines = ["a", null!] }, Record() with { Title = null! },
+            Record(replaced: Record() with { Workspace = null! }), null!, Record("and check the links")]);
+        await _file.FlushAsync();
+
+        Next().Select(r => r.Sent).ShouldBe(["publish the pages", "and check the links"]);
+    }
+
+    /// <summary>
+    /// The UI thread saves with every change and waits for no file, however long another program holds it: of what is saved meanwhile only the last is written, as each has all
+    /// that is followed. What waits for the file is told once it is.
+    /// </summary>
+    [Fact]
+    public async Task Saving_waits_for_no_file_and_the_latest_wins()
+    {
+        _file.Save([Record("one")]);
+        await _file.FlushAsync();
+        Task written;
+        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            foreach (var task in new[] { "two", "three", "four" })
+            {
+                _file.Save([Record(task)]);
+            }
+
+            written = _file.FlushAsync();
+            written.IsCompleted.ShouldBeFalse("the file is held");
+        }
+
+        await written;
+
+        Next().ShouldHaveSingleItem().Sent.ShouldBe("four");
+        _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
+    }
+
+    /// <summary>Nothing of it reaches whoever saves or waits; it is tried again as it changes.</summary>
+    [Fact]
+    public async Task A_file_that_cannot_be_written_is_said_in_the_log_and_tried_again_with_the_next_change()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "raven"), "a file where the folder is to be");
+
+        _file.Save([Record()]);
+        await _file.FlushAsync();
+        _log.Entries.ShouldHaveSingleItem().Message.ShouldStartWith($"What Raven follows could not be saved to {InFile}: ");
+        File.Delete(Path.Combine(_root, "raven"));
+        _file.Save([Record("and check the links")]);
+        await _file.FlushAsync();
+
+        Next().ShouldHaveSingleItem().Sent.ShouldBe("and check the links");
+    }
+
+    /// <summary>Each thing the user has a chat do while it is at one turn takes the place of the one before, which is kept inside it (<see cref="Missions.Note"/>).</summary>
+    [Fact]
+    public async Task One_that_took_the_place_of_very_many_is_saved_too()
+    {
+        var followed = Enumerable.Range(1, 200).Aggregate(Record("0"), (before, n) => Record($"{n}", replaced: before));
+
+        _file.Save([followed]);
+        await _file.FlushAsync();
+
+        _log.Entries.ShouldBeEmpty();
+        var depth = 0;
+        for (var at = Next().ShouldHaveSingleItem(); at.Replaced is { } replaced; at = replaced)
+        {
+            depth++;
+        }
+
+        depth.ShouldBe(200);
+    }
+}

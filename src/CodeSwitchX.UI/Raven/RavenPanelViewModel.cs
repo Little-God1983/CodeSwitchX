@@ -196,6 +196,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private readonly Missions _missions;
 
+    /// <summary>What Raven followed as the app was last closed, and where what it follows now is saved (#503). Null keeps it in memory only.</summary>
+    private readonly FollowUpsFile? _followUps;
+
+    /// <summary>
+    /// What the last run left is followed again (<see cref="RestoreFollowUpsAsync"/>): what is followed is saved as it changes from then on. Before that a change would write
+    /// over the file with less than it has. UI thread.
+    /// </summary>
+    private bool _followUpsRestored;
+
     /// <summary>
     /// Chat 0 is the overview: it has a brain of its own, briefed on every window from the ledger, or without one given each
     /// window's chat by its summary. Otherwise it is told what every chat is.
@@ -406,16 +415,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="yard">Names the chat that asks, as the Yard shows it.</param>
     /// <param name="ledger">What came of each chat's last turn (#486); null has the teller sum the turns up as they are told.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null sends no notes with the questions.</param>
+    /// <param name="followUps">Where what Raven follows for the user is saved (#503); null forgets it as the app closes.</param>
     public RavenPanelViewModel(IMicrophoneCatalog catalog, IMicrophoneRecorder recorder, IWhisperTranscriber dictation,
         IWhisperModelStore models, IDictationVocabularyProvider vocabulary, IConductorBrain brain, IReplyVoice voice, ITextToSpeech speech,
         IUiDispatcher dispatcher, TimeProvider time, ILogger<RavenPanelViewModel> logger, ChatNews? news = null,
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatBrains? brains = null, [FromKeyedServices(SummarizerKey)] IConductorBrain? summarizer = null, IChatSounds? sounds = null, SoundPicks? picks = null,
-        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null)
+        SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
+        FollowUpsFile? followUps = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
+        _followUps = followUps;
         _catalog = catalog;
         _recorder = recorder;
         _dictation = dictation;
@@ -431,7 +443,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _dispatcher = dispatcher;
         _time = time;
         _logger = logger;
-        _missions = new Missions(time);
+        _missions = new Missions(time, SaveFollowUps);
         _gesture = new PushToTalkGesture(time);
         _sounds = sounds;
         _picks = picks ?? new SoundPicks();
@@ -539,6 +551,60 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             ScheduleNews();
         }
     });
+
+    /// <summary>What is followed has changed: it is saved (<see cref="_followUpsRestored"/>, #503). UI thread, which waits for no file.</summary>
+    private void SaveFollowUps()
+    {
+        if (_followUpsRestored)
+        {
+            _followUps?.Save(_missions.Records());
+        }
+    }
+
+    /// <summary>
+    /// Raven follows again what it followed as the app was last closed (#503): a restart comes with every stable build, and what the user had asked to hear of was gone without
+    /// a word. The shell has it done once the windows are listed, as each is of a window's Raven chat, whose brain is to tell of it. A turn that has ended since, as far as the
+    /// ledger has it, is told as soon as the floor is free. Nothing without a ledger, as nothing is followed then. Never faults.
+    /// </summary>
+    public async Task RestoreFollowUpsAsync()
+    {
+        if (BriefedFrom is not { } ledger || _followUps is not { } file)
+        {
+            return;
+        }
+
+        var records = await Task.Run(file.Load);
+        await OnUiAsync(() =>
+        {
+            try
+            {
+                FollowAgain(records, ledger);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Following again what Raven followed before the app was closed failed");
+            }
+        });
+    }
+
+    private void FollowAgain(IReadOnlyList<FollowUpRecord> records, IChatLedger ledger)
+    {
+        _followUpsRestored = true;
+        var restored = _missions.Restore(records, window => window is null ? YardChat : Chats.FirstOrDefault(c => c.WorkspaceId == window), BrainOf);
+        if (records.Count > 0)
+        {
+            _logger.LogInformation("Raven follows {Count} of {Before} chats again, which it followed as the app was closed", restored.Count, records.Count);
+        }
+
+        // One whose turn ended before that, and was not reported yet: the ledger has read its entries already, or it announces them (OnLedgerChanged).
+        foreach (var chat in restored.Select(m => m.SessionId).Distinct())
+        {
+            if (ledger.Of(chat) is { } entry && _missions.Offer(entry) is not null)
+            {
+                ScheduleNews();
+            }
+        }
+    }
 
     /// <summary>How many chats' questions wait for an answer here: the collapsed rail shows it.</summary>
     [ObservableProperty]
@@ -2760,7 +2826,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         question.Chat = to;
         foreach (var mission in question.HandedOut)
         {
-            mission.Chat = to; // what comes of it is told where its answer is (#489)
+            _missions.MoveTo(mission, to); // what comes of it is told where its answer is (#489)
         }
 
         UpdateState(); // the work goes on there now (#182)
@@ -3194,8 +3260,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
                         if (call.Tool == SendTool && (question is not null || mission is not null))
                         {
-                            // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489).
-                            var followed = BriefedFrom is not null && mission is not { IsLastStep: true };
+                            // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489). The report of one from before a
+                            // restart asks for no step, so one that is taken all the same is not of the user's request (#503).
+                            var followed = BriefedFrom is not null && mission is not ({ IsLastStep: true } or { Restored: true });
                             var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? SentText(call.Input, "message") : null,
                                 brain, question, mission, chat, question?.Mutes ?? _mutes);
                             handout.Look = FollowMessageAsync(handout);

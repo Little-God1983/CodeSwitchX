@@ -9,8 +9,12 @@ namespace CodeSwitchX.UI.Raven;
 /// turn has ended, as the chat ledger has it (#486), the mission is due, and the brain that handed it out is told what came of it
 /// (<see cref="Report"/>). Used on the UI thread only.
 /// </summary>
-/// <remarks>Kept in memory: one that waits as the app closes is lost, and its chat's news is told as ever.</remarks>
-internal sealed class Missions(TimeProvider time)
+/// <remarks>
+/// Kept in memory, and saved as it changes (<see cref="Records"/>, <see cref="FollowUpsFile"/>, #503): one that waits as the app closes is followed again by the next start
+/// (<see cref="Restore"/>). Not one whose brain had its report by then, whether a word of that had come or not.
+/// </remarks>
+/// <param name="changed">Told whenever something is changed that <see cref="Records"/> has, once it is; nobody is, without it.</param>
+internal sealed class Missions(TimeProvider time, Action? changed = null)
 {
     /// <summary>The most steps a request of the user's takes without a word of theirs in between, the one they asked for first included.</summary>
     internal const int MostSteps = 3;
@@ -180,6 +184,56 @@ internal sealed class Missions(TimeProvider time)
             {
                 AskedIn = AskedIn, OnlyWritten = OnlyWritten, Restored = Restored,
             };
+
+        /// <summary>The mission as it is saved (#503).</summary>
+        internal FollowUpRecord ToRecord() => new(CallId, SessionId, WorkspaceId, Title, Workspace, AskedIn.WorkspaceId, Chat.WorkspaceId, UserLines, Sent, NotedAt, Step, Aloud,
+            OnlyWritten, WasWorking, LetGo, Replaced?.ToRecord());
+
+        /// <summary>The mission that was saved so, to be followed again; null when the Raven chat it was asked in is gone, and its brain with it.</summary>
+        /// <param name="chatOf">As for <see cref="Missions.Restore"/>.</param>
+        /// <param name="brainOf">As for <see cref="Missions.Restore"/>.</param>
+        internal static Mission? Of(FollowUpRecord record, Func<Guid?, RavenChat?> chatOf, Func<RavenChat, IConductorBrain> brainOf) => chatOf(record.AskedIn) is not { } askedIn ? null
+            : new Mission(record.CallId, record.SessionId, record.WorkspaceId, record.Title, record.Workspace, brainOf(askedIn), chatOf(record.WrittenIn) ?? askedIn,
+                record.UserLines, record.Sent, record.NotedAt, record.Step, record.Aloud, record.WasWorking)
+            {
+                AskedIn = askedIn, OnlyWritten = record.OnlyWritten, LetGo = record.LetGo, Restored = true,
+                Replaced = record.Replaced is { } replaced ? Of(replaced, chatOf, brainOf) : null,
+            };
+    }
+
+    /// <summary>What is followed now, to be saved (#503). Not what a brain has the report of: asked with it again after a restart, it would tell the user twice.</summary>
+    internal IReadOnlyList<FollowUpRecord> Records() => [.. _missions.Select(m => m.ToRecord())];
+
+    /// <summary>
+    /// Follows again what was followed as the app was last closed (#503), each for the brain of the Raven chat it was asked in, and in front of what was noted since. Left out is
+    /// what nobody waits for any more: one that has waited long enough (<see cref="KeptFor"/>), and one whose Raven chat is gone, or the window of its chat. So is one whose brain
+    /// has given that chat something since the start: the user has heard of that, and one turn answers both.
+    /// </summary>
+    /// <param name="chatOf">The Raven chat of a window, chat 0 for null; null for a window that is gone.</param>
+    /// <param name="brainOf">Whose brain is asked in a Raven chat.</param>
+    /// <returns>Those that are followed again.</returns>
+    internal IReadOnlyList<Mission> Restore(IReadOnlyList<FollowUpRecord> records, Func<Guid?, RavenChat?> chatOf, Func<RavenChat, IConductorBrain> brainOf)
+    {
+        var now = time.GetUtcNow();
+        List<Mission> restored =
+        [
+            .. records.Where(r => now - r.NotedAt <= KeptFor && chatOf(r.WorkspaceId) is not null).Select(r => Mission.Of(r, chatOf, brainOf)).OfType<Mission>()
+                .Where(m => !_missions.Exists(open => open.SessionId == m.SessionId && open.Brain == m.Brain)),
+        ];
+        _missions.InsertRange(0, restored);
+        if (records.Count > 0 || _missions.Count > 0)
+        {
+            changed?.Invoke(); // what was left out is not in the file any more, and what was noted since the start is
+        }
+
+        return restored;
+    }
+
+    /// <summary>The answer that handed the mission out goes on in another Raven chat, and what comes of it is written there (<see cref="Mission.Chat"/>).</summary>
+    internal void MoveTo(Mission mission, RavenChat chat)
+    {
+        mission.Chat = chat;
+        changed?.Invoke();
     }
 
     /// <summary>
@@ -198,6 +252,7 @@ internal sealed class Missions(TimeProvider time)
         }
 
         _missions.Add(mission);
+        changed?.Invoke();
         return mission;
     }
 
@@ -206,7 +261,11 @@ internal sealed class Missions(TimeProvider time)
     /// is said, or only written, as what they said last is answered.
     /// </summary>
     /// <param name="lines">As for <see cref="Mission.Hear"/>.</param>
-    internal void Add(Mission mission, IReadOnlyList<string> lines, bool aloud, bool onlyWritten) => mission.Hear(lines, aloud, onlyWritten);
+    internal void Add(Mission mission, IReadOnlyList<string> lines, bool aloud, bool onlyWritten)
+    {
+        mission.Hear(lines, aloud, onlyWritten);
+        changed?.Invoke();
+    }
 
     /// <summary>The call that was to send the task failed: nothing was handed out, and what its mission had replaced is followed again.</summary>
     internal void Drop(string callId)
@@ -222,6 +281,8 @@ internal sealed class Missions(TimeProvider time)
                 _missions.RemoveAt(i);
             }
         }
+
+        changed?.Invoke();
     }
 
     /// <summary>The mission, or the one it replaced, without the one the call was for; null for none left.</summary>
@@ -304,7 +365,11 @@ internal sealed class Missions(TimeProvider time)
     /// The chat has begun a turn of the task's own, or so it seems: the one the mission was due with is let go, to be the chat's news as any turn nobody
     /// follows, and the mission waits for the entry of the chat's next one (<see cref="EndOf"/>).
     /// </summary>
-    internal void Release(Mission mission) => (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
+    internal void Release(Mission mission)
+    {
+        (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
+        changed?.Invoke();
+    }
 
     /// <summary>
     /// The mission is about to be told, and any other of its brain that the same turn ended goes with it: two tasks may have gone into one turn, and a brain is
@@ -389,7 +454,13 @@ internal sealed class Missions(TimeProvider time)
     /// Forgets the missions there is nobody left to tell of, or nothing: their Raven chat is gone, or their chat. And those the user wants to hear of no more (#503). What one
     /// took the place of goes with it.
     /// </summary>
-    internal void Forget(Func<Mission, bool> gone) => _missions.RemoveAll(m => gone(m));
+    internal void Forget(Func<Mission, bool> gone)
+    {
+        if (_missions.RemoveAll(m => gone(m)) > 0)
+        {
+            changed?.Invoke();
+        }
+    }
 
     /// <summary>Raven was muted: what comes of all that was asked for before is only written (<see cref="Mission.OnlyWritten"/>).</summary>
     internal void Quiet()
@@ -398,12 +469,20 @@ internal sealed class Missions(TimeProvider time)
         {
             mission.Quiet();
         }
+
+        if (_missions.Count > 0)
+        {
+            changed?.Invoke();
+        }
     }
 
     private void Remove(Mission mission)
     {
-        _missions.RemoveAll(m => ReferenceEquals(m, mission));
         _reporting.RemoveAll(m => ReferenceEquals(m, mission));
+        if (_missions.RemoveAll(m => ReferenceEquals(m, mission)) > 0)
+        {
+            changed?.Invoke();
+        }
     }
 
     /// <summary>A turn is known by its chat and when it ended, as its news is.</summary>
@@ -412,8 +491,11 @@ internal sealed class Missions(TimeProvider time)
     private void Prune()
     {
         var now = time.GetUtcNow();
-        _missions.RemoveAll(m => now - m.NotedAt > KeptFor);
         _told.RemoveWhere(t => now - t.At > ToldKnownFor);
+        if (_missions.RemoveAll(m => now - m.NotedAt > KeptFor) > 0)
+        {
+            changed?.Invoke();
+        }
     }
 
     /// <summary>
