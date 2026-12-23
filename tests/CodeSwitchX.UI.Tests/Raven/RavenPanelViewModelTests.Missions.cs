@@ -1484,20 +1484,20 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// Claude Code's refs are 6 to 12 hex digits in square brackets after a blank, and only such an ending is cut off a send name (#503). A chat is told things by its
+    /// Claude Code's refs are 6 to 12 hex digits in square brackets, in small letters, and only such an ending is cut off a send name (#503). A chat is told things by its
     /// title more often than not, and a title may end in brackets of its own.
     /// </summary>
     [WpfTheory]
     [InlineData("docs-1a", "docs-1a")]
     [InlineData("docs-1a [3fa9c1]", "docs-1a")]
-    [InlineData("docs-1a [3FA9c1d2]", "docs-1a")]
-    [InlineData("docs-1a [3fa9c1d2e4f5]", "docs-1a")]
+    [InlineData("docs-1a[3fa9c1d2]", "docs-1a")]
+    [InlineData(" docs-1a  [3fa9c1d2e4f5] ", "docs-1a")]
+    [InlineData("Paint the bar [FF8800]", "Paint the bar [FF8800]")]
     [InlineData("Fix the parser [2]", "Fix the parser [2]")]
     [InlineData("Fix the parser [2] [3fa9c1]", "Fix the parser [2]")]
     [InlineData("Fix the parser [3fa9c]", "Fix the parser [3fa9c]")]
     [InlineData("Fix the parser [3fa9c1d2e4f50]", "Fix the parser [3fa9c1d2e4f50]")]
     [InlineData("Fix the parser [draft1]", "Fix the parser [draft1]")]
-    [InlineData("Fix the parser[3fa9c1]", "Fix the parser[3fa9c1]")]
     [InlineData("[3fa9c1]", "[3fa9c1]")]
     public void Only_a_ref_of_Claude_Code_s_is_cut_off_the_name_a_message_goes_to(string to, string name) =>
         RavenPanelViewModel.SentTo(JsonSerializer.Serialize(new { to, message = "publish the pages" })).ShouldBe(name);
@@ -1512,26 +1512,28 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// #503: with every ending in brackets taken for a ref, such a chat was looked for by half its name and not found: it got its task, and the user never heard what came
-    /// of it. Nor is a chat followed that is called by that half.
+    /// of it. Nor is a chat followed that is called by that half. A title may end just like a ref too, with a date or a commit: Claude Code looks for the whole name first.
     /// </summary>
-    [WpfFact]
-    public async Task A_chat_whose_title_ends_in_square_brackets_is_followed_like_any_other()
+    [WpfTheory]
+    [InlineData("Fix the parser [2]", "Fix the parser (2)")]
+    [InlineData("Fix the parser [20261223]", "Fix the parser (20261223)")]
+    public async Task A_chat_whose_title_ends_in_square_brackets_is_followed_like_any_other(string title, string told)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         _yard.Show("half", "Harbor", "Fix the parser", "Fix the parser");
-        _yard.Show("parser", "Harbor", "Fix the parser [2]", "Fix the parser [2]");
+        _yard.Show("parser", "Harbor", title, title);
         var harbor = (FakeBrain)brains.For(Harbor);
         harbor.Answer = Answers([
-            new BrainToolCall("s", "SendMessage", JsonSerializer.Serialize(new { to = "Fix the parser [2]", message = "add the tests" })),
+            new BrainToolCall("s", "SendMessage", JsonSerializer.Serialize(new { to = title, message = "add the tests" })),
             new BrainToolResult("s", Failed: false),
         ], Says("The tests are in."));
 
         await AsksInAsync(vm, 2, "have the parser chat add the tests");
-        Following(vm).ShouldHaveSingleItem().Text.ShouldBe("Following the \"Fix the parser [2]\" chat: you are told what comes of it.");
+        Following(vm).ShouldHaveSingleItem().Text.ShouldBe($"Following the \"{title}\" chat: you are told what comes of it.");
         await EndsAskedAsync(ledger, "parser", "add the tests", "the tests are in");
         await TellsAllAsync(vm);
 
-        Reports(harbor).ShouldHaveSingleItem().ShouldContain("You gave the chat \"Fix the parser (2)\" in Harbor this task: \"add the tests\".");
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain($"You gave the chat \"{told}\" in Harbor this task: \"add the tests\".");
         LastSaid(vm).Text.ShouldBe("The tests are in.");
     }
 

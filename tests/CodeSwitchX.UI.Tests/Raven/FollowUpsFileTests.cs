@@ -154,6 +154,32 @@ public sealed class FollowUpsFileTests : IDisposable
         _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
     }
 
+    /// <summary>What is saved as the writer is at the one before is written after that: with nobody to take it up, it waited for the next change, and the app closed before one.</summary>
+    [Fact]
+    public async Task What_is_saved_during_a_write_is_written_after_it()
+    {
+        _file.Save([Record("one")]);
+        await _file.FlushAsync();
+        Task written;
+        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            _file.Save([Record("two")]);
+            var limit = DateTime.UtcNow.AddSeconds(30);
+            while (!File.Exists(InFile + ".tmp")) // the writer has taken that, and tries to put it in place
+            {
+                DateTime.UtcNow.ShouldBeLessThan(limit, "nothing was ever written");
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+
+            _file.Save([Record("three")]);
+            written = _file.FlushAsync();
+        }
+
+        await written;
+
+        Next().ShouldHaveSingleItem().Sent.ShouldBe("three");
+    }
+
     /// <summary>Nothing of it reaches whoever saves or waits; it is tried again as it changes.</summary>
     [Fact]
     public async Task A_file_that_cannot_be_written_is_said_in_the_log_and_tried_again_with_the_next_change()
@@ -163,12 +189,36 @@ public sealed class FollowUpsFileTests : IDisposable
 
         _file.Save([Record()]);
         await _file.FlushAsync();
-        _log.Entries.ShouldHaveSingleItem().Message.ShouldStartWith($"What Raven follows could not be saved to {InFile}: ");
+        _log.Entries.Select(e => e.Message).ShouldAllBe(m => m.StartsWith($"What Raven follows could not be saved to {InFile}: "));
+        _log.Entries.ShouldNotBeEmpty();
         File.Delete(Path.Combine(_root, "raven"));
         _file.Save([Record("and check the links")]);
         await _file.FlushAsync();
 
         Next().ShouldHaveSingleItem().Sent.ShouldBe("and check the links");
+    }
+
+    /// <summary>
+    /// The last change of the day could not be written, as another program held the file: what was reported is still in it. The app closes hours later, and tries once more; without that,
+    /// the next start had it followed and told again.
+    /// </summary>
+    [Fact]
+    public async Task What_could_not_be_written_is_tried_again_as_the_app_closes()
+    {
+        _file.Save([Record()]);
+        await _file.FlushAsync();
+        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            _file.Save([]);
+            await _file.FlushAsync(); // it gives up on it after half a second
+            Next().ShouldHaveSingleItem();
+        }
+
+        _log.Entries.ShouldNotBeEmpty();
+        await _file.FlushAsync();
+
+        Next().ShouldBeEmpty();
+        _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
     }
 
     /// <summary>Each thing the user has a chat do while it is at one turn takes the place of the one before, which is kept inside it (<see cref="Missions.Note"/>).</summary>

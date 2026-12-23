@@ -29,7 +29,7 @@ public sealed class FollowUpsFile(string file, ILogger<FollowUpsFile>? logger = 
 
     private readonly Lock _gate = new();
 
-    /// <summary>What is still to be written: the latest only, as each has all that is followed. Null for nothing. Under the lock.</summary>
+    /// <summary>What is still to be written, or could not be: the latest only, as each has all that is followed. Null for nothing. Under the lock.</summary>
     private IReadOnlyList<FollowUpRecord>? _next;
 
     /// <summary>The writer, until it finds nothing more to write. Under the lock.</summary>
@@ -66,20 +66,30 @@ public sealed class FollowUpsFile(string file, ILogger<FollowUpsFile>? logger = 
         lock (_gate)
         {
             _next = records;
-            if (!_isWriting)
-            {
-                _isWriting = true;
-                _writing = Task.Run(WriteAll);
-            }
+            Begin();
         }
     }
 
-    /// <summary>Completes once all that was saved before is written, or has failed to be: the app waits for it as it closes. Never faults.</summary>
+    /// <summary>
+    /// Completes once all that was saved before is written, or has failed to be: the app waits for it as it closes. What failed before is tried once more: left at that, the next
+    /// start followed what had been reported long since. Never faults.
+    /// </summary>
     public Task FlushAsync()
     {
         lock (_gate)
         {
+            Begin();
             return _writing;
+        }
+    }
+
+    /// <summary>The writer begins, where there is something to write and it is not at it. Under the lock.</summary>
+    private void Begin()
+    {
+        if (_next is not null && !_isWriting)
+        {
+            _isWriting = true;
+            _writing = Task.Run(WriteAll);
         }
     }
 
@@ -99,21 +109,36 @@ public sealed class FollowUpsFile(string file, ILogger<FollowUpsFile>? logger = 
                 (records, _next) = (next, null);
             }
 
-            Write(records);
+            if (Write(records))
+            {
+                continue;
+            }
+
+            lock (_gate)
+            {
+                if (_next is null) // what was saved since has all of this, and is tried now
+                {
+                    (_next, _isWriting) = (records, false);
+                    return;
+                }
+            }
         }
     }
 
-    private void Write(IReadOnlyList<FollowUpRecord> records)
+    /// <returns>Whether it is in the file.</returns>
+    private bool Write(IReadOnlyList<FollowUpRecord> records)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             AtomicFile.Replace(file, JsonSerializer.Serialize(records, Nested), ".tmp");
+            return true;
         }
         catch (Exception ex)
         {
-            // Followed all the same until the app closes, and tried again as it changes.
+            // Followed all the same until the app closes, and tried again as it changes and as the app closes.
             logger?.LogWarning(ex, "What Raven follows could not be saved to {File}: until it can be, a restart of the app loses it", file);
+            return false;
         }
     }
 }

@@ -2605,12 +2605,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>What a turn of Raven's tells a chat with SendMessage, from the call until it has come back.</summary>
     /// <param name="To">The chat's send name (<see cref="YardChat.SendName"/>); null for a call that names none.</param>
+    /// <param name="Named">The name as the call has it, with a ref where it has one (<see cref="SentTo"/>).</param>
     /// <param name="Told">What the chat is told, when that is to be followed up on (#489); null when it is not.</param>
     /// <param name="Question">The question the turn answers; null in the turn a mission's report started.</param>
     /// <param name="Reported">The mission whose report started the turn, which this is the next step of; null in a question's turn.</param>
     /// <param name="Chat">The Raven chat the report's answer is written in; of a question's the question says it (<see cref="Question.Chat"/>).</param>
     /// <param name="Mutes">How often Raven had been muted as the question was asked, or as the report's turn told the chat (<see cref="_mutes"/>).</param>
-    private sealed record Handout(string CallId, string? To, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat,
+    private sealed record Handout(string CallId, string? To, string? Named, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat,
         int Mutes)
     {
         /// <summary>The Raven chat whose brain hands it out.</summary>
@@ -2735,9 +2736,20 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The chat the message goes to, as the Yard shows it now; null for none.</summary>
-    private async Task<YardChat?> ChatToldAsync(Handout handout) =>
-        _yard is null || handout.To is not { } name ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == name);
+    /// <summary>
+    /// The chat the message goes to, as the Yard shows it now; null for none. By the whole name first, as Claude Code looks it up: a title may end like a ref, "Release notes
+    /// [20261223]", and the message goes to that chat and to none called by the half of it.
+    /// </summary>
+    private async Task<YardChat?> ChatToldAsync(Handout handout)
+    {
+        if (_yard is null || handout.To is not { } name)
+        {
+            return null;
+        }
+
+        var chats = await _yard.ChatsAsync(CancellationToken.None);
+        return chats.FirstOrDefault(c => c.SendName == handout.Named) ?? chats.FirstOrDefault(c => c.SendName == name);
+    }
 
     /// <summary>What the chat was told is followed up on, for the user's question or as the next step of the mission whose report the turn answers.</summary>
     /// <param name="at">When the chat was told; now for null.</param>
@@ -2785,13 +2797,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out. Only such a ref is no part of the name
     /// (<see cref="WithRef"/>).
     /// </summary>
-    internal static string? SentTo(string input) => SentText(input, "to") is { } to ? WithRef.Match(to) is { Success: true } named ? named.Groups[1].Value : to : null;
+    internal static string? SentTo(string input) => SentText(input, "to") is { } to ? WithRef.Match(to.Trim()) is { Success: true } named ? named.Groups[1].Value : to : null;
 
     /// <summary>
-    /// A send name with a ref of Claude Code's: 6 to 12 hex digits in square brackets, after a blank. Any other ending in brackets is part of the name, which is the
-    /// chat's title more often than not: "Fix the parser [2]" cut off there was no chat's, and it was given its task and not followed (#503).
+    /// A send name with a ref of Claude Code's, by its own pattern (read in 2.1.316, and in the newest there is, 2.1.357): 6 to 12 hex digits in small letters, in square brackets.
+    /// Any other ending in brackets is part of the name, which is the chat's title more often than not: "Fix the parser [2]" cut off there was no chat's, and it was given its
+    /// task and not followed (#503).
     /// </summary>
-    private static readonly System.Text.RegularExpressions.Regex WithRef = new(@"^(.+) \[[0-9a-fA-F]{6,12}\]$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex WithRef = new(@"^(.*\S)\s*\[([0-9a-f]{6,12})\]$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>A text a SendMessage call is given: the name it goes to ("to"), what the chat is told ("message"); null for input without it.</summary>
     private static string? SentText(string input, string field)
@@ -3409,8 +3422,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489). The report of one from before a
                             // restart asks for no step, so one that is taken all the same is not of the user's request (#503).
                             var followed = BriefedFrom is not null && mission is not ({ IsLastStep: true } or { Restored: true });
-                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), followed ? SentText(call.Input, "message") : null,
-                                brain, question, mission, chat, question?.Mutes ?? _mutes);
+                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), SentText(call.Input, "to"),
+                                followed ? SentText(call.Input, "message") : null, brain, question, mission, chat, question?.Mutes ?? _mutes);
                             handout.Look = FollowMessageAsync(handout);
                         }
 
