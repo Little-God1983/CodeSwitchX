@@ -30,8 +30,8 @@ gets a ruling in `docs/review/decisions.md`, with the reason.
 ## Decisions
 
 Each is decided. Where the code does not fit one, stop and report: do not improvise. They stand here as they were made. The review of the pull request changed parts of
-D1, D3 and D4: what takes the mark away, which of several chats is taken, how an old one is told, where the marks are loaded, and what some cases check. That is under
-"Review round 1", at the end.
+D1, D3 and D4: what takes the mark away, which of several chats is taken, how an old one is told, where the marks are loaded, what is no job for an issue, and what some
+cases check. That is under "Review round 1" and "Review round 2", at the end.
 
 **D1. The app marks the chat Raven uses for GitHub issues, and tells the brains.** When a brain's `SendMessage` was sent (not failed), its message begins
 with "Run gh issue" (after leading blanks, any case), and the chat it went to was started by Raven (`YardChat.Voice`), that chat's id is marked "for
@@ -242,3 +242,29 @@ One important finding and six small ones, each decided by the session that wrote
 - **F6. The rulings on the measuring are true as they stand.** The script's help names the session without a name. The row on what a case goes by is worded as it is after F5.
   "The push is done." fails `j15`; none of the 28 answers earlier runs have to that case does.
 - **F7. The marks are loaded in `ShellViewModel.InitializeAsync`**, and a test of the shell fails without it.
+
+## Review round 2 (2026-12-23)
+
+"Ready to merge", with six small findings and some notes, each decided by the session that wrote the plan. All are built.
+
+- **G1. A turn nobody asked for takes a mark away and never gives one.** No word of the user's leads to a message there, and the one chat a job could mark is one Raven
+  started and has told nothing, where the user has most likely typed work of their own. That Claude Code refused such a message is not known in that turn (a refusal is no
+  error to it), so the mark goes by one that never went out too. That stays, and is said at `ToldUnaskedAsync`.
+- **G2. What the user types into the chat in VS Code takes the mark away too**, by the ledger's entry of that turn (`OnLedgerChanged`): one that was asked something that is
+  no job for an issue. The ledger also announces the entries it has saved as the app starts, which can be before the marks are read. So `IssueChats.LoadAsync` leaves out a
+  chat that is known by then to have work in it, and saves the marks without it. That a job is told before the marks are read cannot be, as it takes a question of the
+  user's, and the shell reads them before its window shows: the test that claimed to hold that order did not, and is about the one that can be. What is still not seen: an
+  answer the user gives on the chat's card, what another chat writes to it, and what is typed into it while the app is closed.
+- **G3. Four checks are closer.** `f03` and `f08` take 12 for the whole number, and `f08` a comment "on issue 12" as well. `j15` fails "Pushed two minutes ago.", and `a13` an
+  issues chat that is said to wait for the user or to be at work. Each has a right and a wrong answer.
+- **G4. Two cases in which the briefing does not simply name the one marked chat.** `f13`: asked in Lighthouse of an issue in Harbor, whose chat for issues only `list_chats`
+  has, as "quiet for a long time". `f14`: in chat 0, with one in Harbor and one in Quay.
+- **G5. Work on an issue is work, and no job for one.** The prompt has a sentence on it ("look at issue 12 and fix it"). Without it a brain could give that to the chat that
+  is kept for issues, or word it "Run gh issue view 12 here and fix it", by which the app keeps the chat that got it. `f15` asks in the words of the prompt's own example, so
+  `f16` asks in others, and in chat 0.
+- **G6. Of several chats with one send name a job marks none, and anything else takes the mark from each**: which of them a message reached only Claude Code knows.
+- **The row on what a case goes by** (`docs/review/decisions.md`) says that a few calls go by their place too: `b03` (the defaults before the chat), `b13` (the look before the
+  message) and `d04` (the allow last of all).
+- **Left so:** the line "Kept for GitHub issues" leaves out a chat whose last turn asked something, while such a chat, told above with its mark, still fits the prompt's "at
+  rest". The next job for an issue does no harm there. And the line has no limit of its own: with ten windows of five such chats each it still fits (measured by the
+  reviewer).
