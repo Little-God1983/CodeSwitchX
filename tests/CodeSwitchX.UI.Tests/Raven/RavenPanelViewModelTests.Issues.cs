@@ -8,8 +8,8 @@ using NSubstitute;
 namespace CodeSwitchX.UI.Tests.Raven;
 
 /// <summary>
-/// #507: a chat Raven started is the one it keeps for GitHub issues once it was given a job for one, so the next issue finds it. How a job is known, and how the
-/// marks are kept: <see cref="IssueChatsTests"/>. What a brain is told of a marked chat: <see cref="BriefingTests"/>.
+/// #507: a chat Raven started is one it keeps for GitHub issues once it was given a job for one, so the next issue finds it, and as long as it is told nothing else.
+/// How a job is known, and how the marks are kept: <see cref="IssueChatsTests"/>. What a brain is told of a marked chat: <see cref="BriefingTests"/>.
 /// </summary>
 public sealed partial class RavenPanelViewModelTests
 {
@@ -34,6 +34,62 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, askedIn, "What is issue 12 about?");
 
         KeptForIssues().ShouldBe(["docs"]);
+    }
+
+    /// <summary>
+    /// Two sentences of one talk: "What is issue 12 about?", and then "have it fix that", which goes to the same chat. From there on the chat has work in it, and the
+    /// next issue's job landed in the middle of it. A message that was refused changes nothing.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_chat_that_read_an_issue_and_is_told_to_fix_it_is_kept_for_issues_no_more(bool refused)
+    {
+        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        _yard.StartedByRaven("docs");
+        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(Gives("docs", IssueJob), Gives("docs", "Fix that, and run the tests.", failed: refused));
+
+        await AsksInAsync(vm, 2, "What is issue 12 about?");
+        KeptForIssues().ShouldBe(["docs"]);
+        await AsksInAsync(vm, 2, "Have it fix that.");
+
+        KeptForIssues().ShouldBe(refused ? ["docs"] : []);
+    }
+
+    /// <summary>
+    /// And the other way round: a chat Raven started to mend the footer was the one for every issue from then on, once it had been told to comment on one. The Yard
+    /// shows such a chat only after its first prompt has reached it, here to a panel that follows nothing up: it is looked for all the same.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_chat_that_was_started_for_work_is_not_kept_for_issues_by_a_job_for_one(bool followed)
+    {
+        FakeBrain brain;
+        RavenPanelViewModel vm;
+        if (followed)
+        {
+            (vm, var brains, _) = await MissionsVmAsync(muted: true);
+            brain = (FakeBrain)brains.For(Harbor);
+        }
+        else
+        {
+            (vm, brain) = (await FollowsNothingVmAsync(), _brain);
+        }
+
+        brain.Answer = AnswersEach(StartsAChatFor("Mend the footer."), [
+            new BrainToolCall("s2", "SendMessage", JsonSerializer.Serialize(new { to = "harbor-9z", message = "Run gh issue comment 12 here." })),
+            new BrainToolResult("s2", Failed: false),
+        ]);
+        await AsksInAsync(vm, followed ? 2 : 0, "Mend the footer in Harbor.");
+        await PassesAsync(RavenPanelViewModel.StartedLook);
+        _yard.Show("pier", "Harbor", "Mend the footer.", "harbor-9z");
+        _yard.StartedByRaven("pier");
+        await PassesAsync(RavenPanelViewModel.StartedLook);
+
+        await AsksInAsync(vm, followed ? 2 : 0, "Have it comment on issue 12 that it is mended.");
+
+        KeptForIssues().ShouldBeEmpty();
     }
 
     /// <summary>
@@ -142,10 +198,20 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(true)]
     public async Task A_job_that_is_not_followed_up_on_marks_its_chat_too(bool justStarted)
     {
+        void ShowTheNewChat()
+        {
+            _yard.Show("pier", "Harbor", IssueJob, "harbor-9z");
+            _yard.StartedByRaven("pier");
+        }
+
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
-        _yard.StartedByRaven("docs");
+        if (!justStarted)
+        {
+            ShowTheNewChat();
+        }
+
         ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"),
-            justStarted ? StartsAChatFor(IssueJob) : Gives("docs", IssueJob));
+            StartsAChatFor(IssueJob));
         await AsksInAsync(vm, 2, "have the docs published, the cranes logged, the lamp lit, and then tell me what issue 12 is about");
         foreach (var (id, task) in new[] { ("docs", "publish the pages"), ("crane", "log the cranes"), ("lamp", "light the lamp") })
         {
@@ -157,24 +223,71 @@ public sealed partial class RavenPanelViewModelTests
         if (justStarted)
         {
             KeptForIssues().ShouldBeEmpty("no chat of that name is there yet");
-            _yard.Show("pier", "Harbor", IssueJob, "harbor-9z");
-            _yard.StartedByRaven("pier");
+            ShowTheNewChat();
             await PassesAsync(RavenPanelViewModel.StartedLook);
         }
 
-        KeptForIssues().ShouldBe([justStarted ? "pier" : "docs"]);
+        KeptForIssues().ShouldBe(["pier"]);
         Following(vm).Count.ShouldBe(3, "the three steps before it, and not this one");
     }
 
-    /// <summary>A panel without a ledger follows nothing up at all: what a chat is kept for has nothing to do with that.</summary>
+    /// <summary>The same at the last step: the message that makes a work chat of it is not followed up on, and counts all the same.</summary>
+    [WpfFact]
+    public async Task Work_that_is_not_followed_up_on_takes_the_mark_away_too()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.StartedByRaven("docs");
+        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", IssueJob), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"), Gives("docs", "Fix it."));
+        await AsksInAsync(vm, 2, "tell me what issue 12 is about, have the cranes logged, the lamp lit, and then the issue fixed");
+        foreach (var (id, task) in new[] { ("docs", IssueJob), ("crane", "log the cranes"), ("lamp", "light the lamp") })
+        {
+            KeptForIssues().ShouldBe(["docs"]);
+            await EndsAskedAsync(ledger, id, task, "it is done");
+            await TellsAllAsync(vm);
+        }
+
+        KeptForIssues().ShouldBeEmpty();
+        Following(vm).Count.ShouldBe(3, "the three steps before it, and not this one");
+    }
+
+    /// <summary>
+    /// A chat has written to Raven, whose brain answers it in a turn nobody asked for (#181): "yes, fix it" puts work into the chat that read the issue there too.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Yes, fix it.", false, false)]
+    [InlineData("Yes, fix it.", true, true)]
+    [InlineData("Run gh issue comment 12 here.", false, true)]
+    public async Task What_a_chat_is_told_in_a_turn_nobody_asked_for_counts_too(string message, bool refused, bool kept)
+    {
+        _yard.Show("docs", "Harbor", "Docs pass", "docs-1a");
+        _yard.StartedByRaven("docs");
+        var unasked = new UnaskedTurns();
+        await FollowsNothingVmAsync(unasked);
+        _issueChats.Told("docs", issueJob: true, startedByRaven: true);
+
+        var call = new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message }));
+        unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, refused)], null));
+        await SettleAsync();
+
+        KeptForIssues().ShouldBe(kept ? ["docs"] : []);
+    }
+
+    /// <summary>A panel with no ledger and one brain for every chat: it follows nothing up.</summary>
+    private async Task<RavenPanelViewModel> FollowsNothingVmAsync(UnaskedTurns? unasked = null)
+    {
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
+            NullLogger<RavenPanelViewModel>.Instance, yard: _yard, unasked: unasked, issueChats: _issueChats);
+        await WithinAsync(vm.RefreshMicrophonesAsync());
+        return vm;
+    }
+
+    /// <summary>What a chat is kept for has nothing to do with whether what it does is followed up on.</summary>
     [WpfFact]
     public async Task A_panel_that_follows_nothing_marks_the_chat_all_the_same()
     {
         _yard.Show("docs", "Harbor", "Docs pass", "docs-1a");
         _yard.StartedByRaven("docs");
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, yard: _yard, issueChats: _issueChats);
-        await WithinAsync(vm.RefreshMicrophonesAsync());
+        var vm = await FollowsNothingVmAsync();
         _brain.Answer = _ => Gives("docs", IssueJob);
 
         await AsksInAsync(vm, 0, "What is issue 12 about?");

@@ -211,7 +211,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>What the user told Raven to remember (#490): it goes along with every question (<see cref="NotesFor"/>). Null for none.</summary>
     private readonly IRavenNotes? _notes;
 
-    /// <summary>The chats Raven keeps for GitHub issues (#507): one is marked as a job for an issue has gone to it (<see cref="HandedOutAsync"/>). Null marks none.</summary>
+    /// <summary>The chats Raven keeps for GitHub issues (#507): told of each message that has gone out to a chat (<see cref="HandedOutAsync"/>). Null keeps none.</summary>
     private readonly IssueChats? _issueChats;
 
     /// <summary>
@@ -409,7 +409,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="yard">Names the chat that asks, as the Yard shows it.</param>
     /// <param name="ledger">What came of each chat's last turn (#486); null has the teller sum the turns up as they are told.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null sends no notes with the questions.</param>
-    /// <param name="issueChats">Where a chat is marked that Raven keeps for GitHub issues (#507); null marks none.</param>
+    /// <param name="issueChats">Which chats Raven keeps for GitHub issues (#507), by what it tells them; null keeps none.</param>
     public RavenPanelViewModel(IMicrophoneCatalog catalog, IMicrophoneRecorder recorder, IWhisperTranscriber dictation,
         IWhisperModelStore models, IDictationVocabularyProvider vocabulary, IConductorBrain brain, IReplyVoice voice, ITextToSpeech speech,
         IUiDispatcher dispatcher, TimeProvider time, ILogger<RavenPanelViewModel> logger, ChatNews? news = null,
@@ -2481,8 +2481,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// Never faults. UI thread.
     /// </summary>
     /// <remarks>
-    /// Told a job for a GitHub issue, a chat Raven started is the one it keeps for them from now on (#507), so one that is not followed is looked for as well then.
-    /// Not a chat of the user's: a job sent there by mistake would have every one after it sent there too.
+    /// Whatever a chat is told says what it is there for: the issues, or work that no job for an issue may land in (<see cref="IssueChats.Told"/>, #507). So the chat
+    /// is looked for as well where what it was told is not followed up on.
     /// </remarks>
     private async Task HandedOutAsync(Handout handout, bool failed)
     {
@@ -2496,14 +2496,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         try
         {
             await handout.Look;
-            if (handout is { To: not null, Told: not null, Mission: null } or { To: not null, IsIssueJob: true, Receiver: null })
+            if (handout is { To: not null, Told: not null, Mission: null } || (_issueChats is not null && handout is { To: not null, Receiver: null }))
             {
                 await FollowStartedAsync(handout, back);
             }
 
-            if (handout is { IsIssueJob: true, Receiver: { Voice: true } its })
+            if (handout.Receiver is { } receiver)
             {
-                _issueChats?.Mark(its.Id);
+                _issueChats?.Told(receiver.Id, handout.IsIssueJob, receiver.Voice);
             }
 
             if (handout.Mission is { } mission)
@@ -2565,8 +2565,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The chat the message goes to, as the Yard shows it now, which is kept with the handout; null for none.</summary>
-    private async Task<YardChat?> ChatToldAsync(Handout handout) =>
-        handout.Receiver = _yard is null || handout.To is not { } name ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == name);
+    private async Task<YardChat?> ChatToldAsync(Handout handout) => handout.Receiver = await ChatCalledAsync(handout.To);
+
+    /// <summary>The chat with this send name, as the Yard shows it now; null for none.</summary>
+    private async Task<YardChat?> ChatCalledAsync(string? sendName) =>
+        _yard is null || sendName is null ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.SendName == sendName);
 
     /// <summary>What the chat was told is followed up on, for the user's question or as the next step of the mission whose report the turn answers.</summary>
     /// <param name="at">When the chat was told; now for null.</param>
@@ -6453,6 +6456,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             var card = AddEntry(RavenLogKind.Action, call.Tool, chat);
             card.Detail = ActionDetail(call.Input);
             card.Failed = failed;
+            if (call.Tool == SendTool && !failed)
+            {
+                _ = ToldUnaskedAsync(call);
+            }
         }
 
         if (turn.Text.Length > 0)
@@ -6463,6 +6470,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (turn.Failure is { } failure)
         {
             AddEntry(RavenLogKind.Warning, $"Raven could not answer a message from another chat: {failure}.", chat);
+        }
+    }
+
+    /// <summary>
+    /// A chat was told something in a turn nobody asked for. Nothing is followed up on there, but the message says what the chat is for, as any other does
+    /// (<see cref="HandedOutAsync"/>, #507). It is on the Yard already: in such a turn Raven can start none. Never faults. UI thread.
+    /// </summary>
+    private async Task ToldUnaskedAsync(BrainToolCall call)
+    {
+        try
+        {
+            if (_issueChats is not null && await ChatCalledAsync(SentTo(call.Input)) is { } chat)
+            {
+                _issueChats.Told(chat.Id, IssueChats.IsJob(SentText(call.Input, "message")), chat.Voice);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "Could not tell which chat Raven's message went to");
         }
     }
 

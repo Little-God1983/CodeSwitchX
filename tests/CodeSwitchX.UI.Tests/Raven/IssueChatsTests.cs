@@ -8,7 +8,10 @@ using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
-/// <summary>#507: the chats Raven keeps for GitHub issues, known by a mark of the app's that outlives it. Which chat is marked: <see cref="RavenPanelViewModelTests"/>.</summary>
+/// <summary>
+/// #507: the chats Raven keeps for GitHub issues, and for nothing else, known by a mark of the app's that outlives it. Which messages the panel tells of:
+/// <see cref="RavenPanelViewModelTests"/>.
+/// </summary>
 public sealed class IssueChatsTests
 {
     private readonly ISettingsStore _store = Substitute.For<ISettingsStore>();
@@ -19,6 +22,12 @@ public sealed class IssueChatsTests
     private IssueChats Create() => new(_store, _log);
 
     private void Stored(params string[]? marked) => _store.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(marked);
+
+    /// <summary>A job for an issue has gone out to a chat that Raven started in this run.</summary>
+    private static void Job(IssueChats issues, string id) => issues.Told(id, issueJob: true, startedByRaven: true);
+
+    /// <summary>Something else has gone out to a chat: work, or a word on the issue it has read.</summary>
+    private static void Work(IssueChats issues, string id) => issues.Told(id, issueJob: false, startedByRaven: true);
 
     /// <summary>Every list that is saved, in order; the first save waits for <paramref name="first"/> when one is given.</summary>
     private List<string[]> Saves(Task? first = null)
@@ -36,13 +45,13 @@ public sealed class IssueChatsTests
     }
 
     [Fact]
-    public async Task A_chat_is_one_for_issues_once_it_is_marked_and_is_saved_as_that()
+    public async Task A_chat_Raven_started_is_one_for_issues_once_it_was_given_a_job_and_is_saved_as_that()
     {
         var saves = Saves();
         var issues = Create();
         issues.Has("s1").ShouldBeFalse();
 
-        issues.Mark("s1");
+        Job(issues, "s1");
 
         issues.Has("s1").ShouldBeTrue();
         issues.Has("S1").ShouldBeTrue("an id is the same in either case, as everywhere in the app");
@@ -62,22 +71,109 @@ public sealed class IssueChatsTests
         await issues.LoadAsync(Ct);
 
         (issues.Has("s1"), issues.Has("s2"), issues.Has("s3")).ShouldBe((true, true, false));
-        issues.Mark("s3");
+        Job(issues, "s3");
         await issues.PendingSave;
         saves.ShouldHaveSingleItem().ShouldBe(["s1", "s2", "s3"], "those before are kept with it");
     }
 
-    /// <summary>Every job marks the chat it goes to: only the first is worth a write.</summary>
-    [Fact]
-    public async Task A_chat_marked_again_stays_as_it_is_and_is_not_saved_again()
+    /// <summary>Every job says so of the chat it goes to: only the first is worth a write. After a restart nobody knows any more that Raven started the chat.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_chat_that_is_given_another_job_stays_as_it_is_and_is_not_saved_again(bool startedByRaven)
     {
         Stored("s1");
         var saves = Saves();
         var issues = Create();
         await issues.LoadAsync(Ct);
 
-        issues.Mark("s1");
-        issues.Mark("S1");
+        issues.Told("s1", issueJob: true, startedByRaven);
+        issues.Told("S1", issueJob: true, startedByRaven);
+
+        await issues.PendingSave;
+        saves.ShouldBeEmpty();
+        issues.Has("s1").ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// "What is issue 12 about?", "have it fix that": from then on the chat has work in it, and the next issue's job would land in the middle of it. Also of one from
+    /// an earlier run.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_chat_that_is_told_anything_else_is_one_for_issues_no_more_and_that_is_saved(bool fromAnEarlierRun)
+    {
+        Stored(fromAnEarlierRun ? ["s1", "s2"] : ["s2"]);
+        var saves = Saves();
+        var issues = Create();
+        await issues.LoadAsync(Ct);
+        if (!fromAnEarlierRun)
+        {
+            Job(issues, "s1");
+        }
+
+        issues.Told("S1", issueJob: false, startedByRaven: !fromAnEarlierRun);
+
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((false, true));
+        await issues.PendingSave;
+        saves[^1].ShouldBe(["s2"]);
+    }
+
+    /// <summary>
+    /// A chat with work in it stays one, whatever it is given after that: "Run gh issue comment 12" to the chat that mends the footer made it the chat for every issue
+    /// from then on. In the run that starts a chat this is remembered, and in a later one nobody knows that Raven started it.
+    /// </summary>
+    [Theory]
+    [InlineData("work first")]
+    [InlineData("work in between")]
+    public async Task A_chat_that_was_told_anything_else_is_not_marked_by_a_job(string order)
+    {
+        var saves = Saves();
+        var issues = Create();
+        if (order == "work in between")
+        {
+            Job(issues, "s1");
+        }
+
+        Work(issues, "s1");
+        await issues.PendingSave;
+        var before = saves.Count;
+
+        Job(issues, "s1");
+        Job(issues, "S1");
+
+        issues.Has("s1").ShouldBeFalse();
+        await issues.PendingSave;
+        saves.Count.ShouldBe(before, "nothing has changed by them");
+        Job(issues, "s2");
+        issues.Has("s2").ShouldBeTrue("another chat's work is not this one's");
+    }
+
+    /// <summary>Told so by mistake, one of the user's own chats would get every job after this one as well.</summary>
+    [Fact]
+    public async Task A_chat_Raven_did_not_start_is_not_marked_by_a_job()
+    {
+        var saves = Saves();
+        var issues = Create();
+
+        issues.Told("s1", issueJob: true, startedByRaven: false);
+
+        issues.Has("s1").ShouldBeFalse();
+        await issues.PendingSave;
+        saves.ShouldBeEmpty();
+    }
+
+    /// <summary>Most messages go to chats that never were for issues: nothing is written for them.</summary>
+    [Fact]
+    public async Task Work_for_a_chat_that_is_not_marked_saves_nothing()
+    {
+        Stored("s1");
+        var saves = Saves();
+        var issues = Create();
+        await issues.LoadAsync(Ct);
+
+        Work(issues, "s2");
 
         await issues.PendingSave;
         saves.ShouldBeEmpty();
@@ -95,29 +191,30 @@ public sealed class IssueChatsTests
         await issues.LoadAsync(Ct);
         hundred.ShouldAllBe(id => issues.Has(id));
 
-        issues.Mark("one more");
+        Job(issues, "one more");
 
         (issues.Has("s1"), issues.Has("s2"), issues.Has("s100"), issues.Has("one more")).ShouldBe((false, true, true, true));
         await issues.PendingSave;
         saves.ShouldHaveSingleItem().ShouldBe([.. hundred[1..], "one more"]);
     }
 
-    /// <summary>A chat marked before the saved ones were read, or as they are, is not lost to them, and is the newest.</summary>
+    /// <summary>What a chat was told before the saved ones were read, or as they are, is not lost to them: marked, it is the newest; told something else, it is none.</summary>
     [Fact]
-    public async Task What_was_marked_before_the_saved_ones_are_read_stays()
+    public async Task What_was_told_before_the_saved_ones_are_read_stays()
     {
-        Stored([.. Enumerable.Range(1, 100).Select(n => $"s{n}")]);
+        Stored([.. Enumerable.Range(1, 101).Select(n => $"s{n}")]);
         var saves = Saves();
         var issues = Create();
-        issues.Mark("early");
-        issues.Mark("s2");
+        Job(issues, "early");
+        Job(issues, "s2");
+        Work(issues, "s4");
 
         await issues.LoadAsync(Ct);
 
-        (issues.Has("early"), issues.Has("s2"), issues.Has("s1"), issues.Has("s3")).ShouldBe((true, true, false, true));
-        issues.Mark("late");
+        (issues.Has("early"), issues.Has("s2"), issues.Has("s4"), issues.Has("s1"), issues.Has("s3")).ShouldBe((true, true, false, false, true));
+        Job(issues, "late");
         await issues.PendingSave;
-        saves[^1].ShouldBe([.. Enumerable.Range(4, 97).Select(n => $"s{n}"), "early", "s2", "late"], "the oldest first, and none twice");
+        saves[^1].ShouldBe([.. Enumerable.Range(5, 97).Select(n => $"s{n}"), "early", "s2", "late"], "the oldest first, and none twice");
     }
 
     [Fact]
@@ -145,7 +242,7 @@ public sealed class IssueChatsTests
         var entry = _log.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Warning);
         entry.Message.ShouldStartWith("The chats kept for GitHub issues could not be read");
-        issues.Mark("s1");
+        Job(issues, "s1");
         issues.Has("s1").ShouldBeTrue();
     }
 
@@ -155,7 +252,7 @@ public sealed class IssueChatsTests
         _store.SetAsync(SettingKeys.RavenIssueChats, Arg.Any<string[]>(), Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new IOException("disk full"));
         var issues = Create();
 
-        Should.NotThrow(() => issues.Mark("s1"));
+        Should.NotThrow(() => Job(issues, "s1"));
         await issues.PendingSave;
 
         issues.Has("s1").ShouldBeTrue();
@@ -170,8 +267,8 @@ public sealed class IssueChatsTests
         var saves = Saves(first.Task);
         var issues = Create();
 
-        issues.Mark("s1");
-        issues.Mark("s2");
+        Job(issues, "s1");
+        Job(issues, "s2");
         SpinWait.SpinUntil(() => { lock (saves) { return saves.Count > 0; } }, TimeSpan.FromSeconds(30)).ShouldBeTrue();
         await Task.Delay(50, Ct);
         lock (saves)

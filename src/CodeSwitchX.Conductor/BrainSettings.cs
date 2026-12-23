@@ -237,7 +237,8 @@ public sealed class BrainSettings
     /// <summary>
     /// GitHub issues (#240): what is open, and how a pull request stands, Raven reads itself (#488). For the rest it has no tool of its own; a chat in
     /// the workspace has gh, signed in, and does it. What goes out on GitHub in the user's name waits for their yes. The chat it starts for one is the one for
-    /// the next too, and the app marks it as that (#507; <c>IssueChats</c> in the UI): by the job it is given, so every job has to begin with the words said here.
+    /// the next too, and the app marks it as that (#507; <c>IssueChats</c> in the UI): by the job it is given, so every job has to begin with the words said here, and
+    /// until it is given anything else.
     /// Before, a brain looked for a title that begins so, which hardly any such chat has for long, and each question on an issue started a chat. A search has an
     /// example, as the question for one sounds like one on what is open: with none, a brain looked through the titles of the open ones in one run of five, and
     /// then asked whether a chat should search (#507).
