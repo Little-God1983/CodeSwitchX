@@ -168,7 +168,7 @@ public sealed class YardToolsTests
     [Fact]
     public void The_description_of_list_chats_says_what_that_mark_is() =>
         typeof(YardTools).GetMethod(nameof(YardTools.ListChats))!.GetCustomAttribute<DescriptionAttribute>().ShouldNotBeNull().Description
-            .ShouldContain(" cannot be told anything from here. for_issues marks the chat Raven keeps for GitHub issues in its workspace. asks is the question ");
+            .ShouldContain(" cannot be told anything from here. for_issues marks a chat Raven keeps for GitHub issues in its workspace. asks is the question ");
 
     [Fact]
     public async Task A_workspace_name_that_matches_nothing_is_refused()

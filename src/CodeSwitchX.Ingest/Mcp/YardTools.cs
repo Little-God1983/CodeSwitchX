@@ -51,7 +51,7 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
         + "and how full its context is. \"needs you\" means the chat is stopped on the user: a question to answer or something "
         + "to allow. \"idle\" means its turn is over and it waits for a new prompt; it is not in needs_me. send_to is the name "
         + "SendMessage takes to tell the chat something; a chat without one is not open in a VS Code tab (closed, or run in a "
-        + "terminal) and cannot be told anything from here. for_issues marks the chat Raven keeps for GitHub issues in its "
+        + "terminal) and cannot be told anything from here. for_issues marks a chat Raven keeps for GitHub issues in its "
         + "workspace. asks is the question the chat waits on in Raven's panel, with its "
         + "options: answer_question answers it; or the permission it asks there (\"permission to run a command: …\", with its ask "
         + "id): answer_permission denies it on the user's word, or proposes an allow that only the user's next yes, checked by the "
@@ -206,7 +206,7 @@ public sealed record WorkspaceView(int Number, string Name, string Track, IReadO
 public sealed record WorkspaceMatchView(string MatchedName, double Score, WorkspaceView Workspace);
 
 /// <param name="StartedByRaven">Raven started it (start_chat) while CodeSwitchX ran.</param>
-/// <param name="ForIssues">Raven keeps it for GitHub issues (<see cref="YardChat.ForIssues"/>, #507): the next job for one goes to it.</param>
+/// <param name="ForIssues">Raven keeps it for GitHub issues (<see cref="YardChat.ForIssues"/>, #507): the next job for one goes to such a chat.</param>
 /// <param name="SendTo">
 /// The name SendMessage takes to tell this chat something; null for a chat not open in a VS Code tab (closed, or run in a
 /// terminal).
