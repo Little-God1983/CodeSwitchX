@@ -154,13 +154,7 @@ public class AppHostTests
             var claude = new ClaudeCodePaths(Path.Combine(root, "home"));
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
             var teller = new FakeBrain { Answer = _ => [new BrainText("1. the tests pass")] };
-            var builder = Builder(paths);
-            builder.Services.Replace(ServiceDescriptor.Singleton(claude));
-            builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
-            builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(new FakeLedgerStore()));
-            builder.Services.RemoveAllKeyed<IConductorBrain>(ChatLedger.BrainKey);
-            builder.Services.AddKeyedSingleton<IConductorBrain>(ChatLedger.BrainKey, teller);
-            using var host = builder.Build();
+            using var host = LedgerHost(paths, claude, time, teller);
 
             Directory.CreateDirectory(Path.Combine(claude.ClaudeDirectory, "sessions"));
             File.WriteAllText(Path.Combine(claude.ClaudeDirectory, "sessions", "4711.json"), System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
@@ -193,6 +187,56 @@ public class AppHostTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// #498: the ledger takes the notes as an optional parameter as well, and after a start of the app nothing has read their file before the user asks
+    /// Raven something. Without either, a wish such as "keep the news shorter" would silently shape no news of the morning. From the file an earlier run
+    /// left to the teller's question, as the app puts them together.
+    /// </summary>
+    [Fact]
+    public async Task What_the_user_told_Raven_in_an_earlier_run_is_in_the_first_question_to_the_ledger_s_teller()
+    {
+        var root = Directory.CreateTempSubdirectory("csx-ledger-").FullName;
+        try
+        {
+            var paths = new AppPaths(Path.Combine(root, "app"));
+            new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), TimeProvider.System).Add(null, "keep the news shorter", []);
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+            var teller = new FakeBrain { Answer = _ => [new BrainText("1. the tests pass")] };
+            using var host = LedgerHost(paths, new ClaudeCodePaths(Path.Combine(root, "home")), time, teller);
+            var transcript = Path.Combine(root, "a.jsonl");
+            File.WriteAllLines(transcript, [
+                """{"type":"user","message":{"role":"user","content":"Run the tests"}}""",
+                """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"All green."}]}}"""]);
+            var ledger = host.Services.GetRequiredService<IChatLedger>();
+            var ended = time.GetUtcNow();
+            SessionSnapshot Chat(SessionState state) =>
+                ChatNewsTests.Chat("a", state, ended) with { WorkspaceId = Guid.NewGuid(), HookSeen = true, TranscriptPath = transcript };
+
+            host.Services.GetRequiredService<IEventBus>().Publish(new SessionChanged(Chat(SessionState.Working), Chat(SessionState.Idle)));
+            var made = ledger.EntryAsync("a", ended, TestContext.Current.CancellationToken);
+            time.Advance(ChatLedger.Settle); // and no further: the clock also limits how long the notes may take to be read
+
+            (await made.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldNotBeNull().Outcome.ShouldBe("the tests pass");
+            teller.Asked.ShouldHaveSingleItem().ShouldStartWith("[The user's standing wishes: keep the news shorter. Only a wish about how news is told ");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The app with a chat ledger on the test's clock and teller, which saves nothing and reads Claude Code's files where the test has them.</summary>
+    private static IHost LedgerHost(AppPaths paths, ClaudeCodePaths claude, TimeProvider time, IConductorBrain teller)
+    {
+        var builder = Builder(paths);
+        builder.Services.Replace(ServiceDescriptor.Singleton(claude));
+        builder.Services.Replace(ServiceDescriptor.Singleton(time));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(new FakeLedgerStore()));
+        builder.Services.RemoveAllKeyed<IConductorBrain>(ChatLedger.BrainKey);
+        builder.Services.AddKeyedSingleton(ChatLedger.BrainKey, teller);
+        return builder.Build();
     }
 
     /// <summary>

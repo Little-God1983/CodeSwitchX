@@ -380,10 +380,12 @@ public partial class App : Application
             sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path), sp.GetRequiredService<TurnStops>().StoppedLately,
             sp.GetRequiredService<ChatAsks>().Explains));
         // What every chat's last turn came to (#486), made as the turn ends and kept: the news, the catch-up and the tiles tell it. What a
-        // brain of Raven's had a chat do counts as the user's, what another chat did not (#487).
+        // brain of Raven's had a chat do counts as the user's, what another chat did not (#487). The user's notes for everything say how it is
+        // to be worded, where one is about that (#498).
         services.AddSingleton<IChatLedger>(sp => new ChatLedger(sp.GetRequiredService<IEventBus>(), sp.GetRequiredKeyedService<IConductorBrain>(ChatLedger.BrainKey),
             sp.GetRequiredService<IChatLedgerStore>(), sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path),
-            sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven));
+            sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven,
+            sp.GetRequiredService<IRavenNotes>()));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();

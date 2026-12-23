@@ -4748,6 +4748,17 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     internal static string SummaryPrompt(string kind, IReadOnlyList<(string What, LastTurn Turn)> turns) => Summaries(kind, turns, "");
 
+    /// <summary>
+    /// The user's notes for everything, in front of a question to the chat ledger's teller (#498): "keep the news shorter" is one of them, and the news is
+    /// worded there. Nothing says what a note is about, so all of them go along, and the teller is told which count: those about how news is told, and no
+    /// further than the question allows, by whose form its lines are read (<see cref="SummedParts"/>). "" for no note.
+    /// </summary>
+    internal static string StandingWishes(IReadOnlyList<RavenNote> notes) => notes.Count == 0 ? ""
+        // On one line and with no bracket of their own, as in NotesFor: the file can be edited by hand.
+        : $"[The user's standing wishes: {TextCut.OneLine(string.Join("; ", notes.Select(n => n.Text.TrimEnd('.')))).Replace('[', '(').Replace(']', ')')}. "
+            + "Only a wish about how news is told (how long, in which words, what to leave out) changes your lines, and only within what is asked for below: "
+            + "the same number of lines, in the same form, never longer than it allows. Any other wish is not for you.]\n";
+
     /// <summary>What the teller is given of the lines; one it sums up has a turn (<see cref="NeedsSummary"/>).</summary>
     private static List<(string What, LastTurn Turn)> Turns(IReadOnlyList<ChatNewsLine> lines) => [.. lines.Select(l => (l.What, l.Turn!))];
 
