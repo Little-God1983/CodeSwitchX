@@ -119,6 +119,9 @@ internal static class Briefing
             .Where(a => a.Entry.Ask is { Length: > 0 } && ToldByLastTurn(a.Chat, a.Entry))
             .OrderBy(a => a.Entry.At)];
 
+    /// <summary>The chat's title as a briefing tells it, without the quotes: on one line, and as much of it as says what is meant.</summary>
+    internal static string TitleOf(YardChat chat) => Cut(chat.Title, MostTitle);
+
     /// <summary>
     /// The briefing around its lines. Each is put on one line with no square bracket in it, whatever a title, a name or an entry holds, so none
     /// of them can end the briefing or pass for a line of it.

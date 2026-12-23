@@ -92,7 +92,8 @@ public interface IYardActions
 
     /// <summary>
     /// Takes the user to the oldest question or permission prompt waiting in any window (#230): its window's Raven chat is
-    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it.
+    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
+    /// chats asked something at the end of their turn, or that no questions are waiting (#499).
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that is
     /// no Raven chat. Muted, the card is read out only when that brain answers words said aloud (#254).</param>

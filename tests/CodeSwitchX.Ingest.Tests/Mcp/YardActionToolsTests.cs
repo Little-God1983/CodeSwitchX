@@ -254,6 +254,18 @@ public sealed class YardActionToolsTests
         _actions.NextQuestionFrom.ShouldBeNull("not chat 0: no brain of the user's");
     }
 
+    private static string DescriptionOf(string tool) =>
+        typeof(YardActionTools).GetMethod(tool)!.GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>().ShouldHaveSingleItem().Description;
+
+    /// <summary>
+    /// #499: with no card open it names a chat that has none, so the brain is told what the user's answer to that is: words for the chat, and nothing answer_question
+    /// could find a card for.
+    /// </summary>
+    [Fact]
+    public void Next_question_tells_the_brain_what_it_says_with_no_card_waiting() =>
+        DescriptionOf(nameof(YardActionTools.NextQuestion)).ShouldEndWith("its window's Raven chat is shown, and its card is read out there once you are done. With no card waiting, it "
+            + "says which chats asked something at the end of their turn: their answer is told to the chat. Returns what you say: say only that.");
+
     [Fact]
     public async Task Switch_chat_opens_the_window_only_when_asked_and_activity_never()
     {

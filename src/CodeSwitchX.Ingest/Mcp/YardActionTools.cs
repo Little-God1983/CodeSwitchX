@@ -229,7 +229,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     [McpServerTool(Name = "next_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Takes the user to the oldest question or permission prompt waiting in any window (\"next question\", \"go through my "
         + "questions\", \"what's next\", \"the next one\"): its window's Raven chat is shown, and its card is read out there once you "
-        + "are done. Returns what you say: say only that.")]
+        + "are done. With no card waiting, it says which chats asked something at the end of their turn: their answer is told to the "
+        + "chat. Returns what you say: say only that.")]
     public Task<string> NextQuestion(CancellationToken cancellationToken = default) =>
         Act(() => actions.NextQuestionAsync(scope?.Key, cancellationToken));
 

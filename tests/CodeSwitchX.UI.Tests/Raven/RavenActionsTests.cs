@@ -795,15 +795,15 @@ public sealed class RavenActionsTests
 
         public void WriteSummary(string? askedIn, string text, bool late) => Summaries.Add((askedIn, text, late));
 
-        /// <summary>What the panel says of the next question; null when none waits.</summary>
-        public string? Next { get; set; }
+        /// <summary>What the panel says of the next question, once it does.</summary>
+        public TaskCompletionSource<string> Next { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public string? NextFrom { get; private set; }
 
-        public string? NextQuestion(string? askedIn)
+        public Task<string> NextQuestionAsync(string? askedIn)
         {
             NextFrom = askedIn;
-            return Next;
+            return Next.Task;
         }
 
         public List<(string? AskedIn, YardChat Chat)> Watched { get; } = [];
@@ -1073,16 +1073,29 @@ public sealed class RavenActionsTests
             "Summary of \"Fix the upload\" in Diffusion-Full:\nAsked: Fix the retry.\nDone: Changed Upload.cs.\nNow: Idle.\nWaiting: nothing", false));
     }
 
-    /// <summary>#230: the panel shows the chat of the oldest card; with none waiting, Raven says so.</summary>
+    /// <summary>#230: the panel shows the chat of the oldest card. With none waiting it reads the Yard for who asked something else (#499), which is waited for.</summary>
     [Fact]
-    public async Task Next_question_says_what_the_panel_says_or_that_none_waits()
+    public async Task Next_question_says_what_the_panel_says_once_it_does()
     {
-        _shell.Next = "Chat 4, Diffusion-Full. Its question is read out next.";
-        (await _actions.NextQuestionAsync(Diffusion.Id.ToString(), Ct)).ShouldBe("Chat 4, Diffusion-Full. Its question is read out next.");
+        var asking = _actions.NextQuestionAsync(Diffusion.Id.ToString(), Ct);
         _shell.NextFrom.ShouldBe(Diffusion.Id.ToString(), "the brain that asks: muted, only its own turn's words said aloud read the card (#254)");
+        asking.IsCompleted.ShouldBeFalse();
 
-        _shell.Next = null;
-        (await _actions.NextQuestionAsync(null, Ct)).ShouldBe("No questions are waiting.");
+        _shell.Next.SetResult("Chat 4, Diffusion-Full. Its question is read out next.");
+
+        (await asking).ShouldBe("Chat 4, Diffusion-Full. Its question is read out next.");
+    }
+
+    /// <summary>A tool call must fail, not hang, when the window is stuck.</summary>
+    [Fact]
+    public async Task Next_question_fails_when_the_panel_does_not_say_in_time()
+    {
+        var asking = _actions.NextQuestionAsync(null, Ct);
+
+        _time.Advance(RavenActions.UiTimeout);
+
+        (await Task.WhenAny(asking, Task.Delay(TimeSpan.FromSeconds(5), Ct))).ShouldBe(asking);
+        await Should.ThrowAsync<TimeoutException>(() => asking);
     }
 
     /// <summary>#489: the panel notes it, for the Raven chat whose brain asks, and says what comes of that.</summary>
