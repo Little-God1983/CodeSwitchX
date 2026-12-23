@@ -34,6 +34,12 @@ Load it before writing C#/XAML here.
   `tests/<P>.Tests/bin/Debug/net10.0-windows/<P>.Tests.exe`.
 - **After every change: build, and run the affected tests, before reporting back.** Warnings are errors here
   (see below), so a green build means zero warnings.
+- Raven's prompts are measured, not felt (#502): `scripts/measure-raven.ps1` has a real headless Claude Code play made-up
+  cases (`tests/CodeSwitchX.UI.Tests/Raven/Measure/MeasureCases*.cs`) with the prompts the code has, on the app's own
+  tools, and prints a score. It uses the plan's limit, 98 turns for every case once, so run it only when asked:
+  `.\scripts\measure-raven.ps1 -Runs 2 -Label baseline`; the result is a file in `artifacts/raven-measure`, which a run
+  after a change takes as `-Compare`. No other test run starts it.
+  A change to the prompts (`BrainSettings.cs` in Conductor) is measured with it before and after: ask for both runs.
 
 ### Building on a new machine
 

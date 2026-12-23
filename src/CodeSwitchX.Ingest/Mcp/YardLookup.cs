@@ -9,6 +9,9 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// </summary>
 internal static class YardLookup
 {
+    /// <summary>What stands between a folder and its workspace, in the tools' answers too: "docs in Harbor".</summary>
+    private const string PlainIn = " in ";
+
     /// <summary>The window of the Raven chat the call comes from; null in chat 0, the Yard. One gone from the Yard is an error that says so.</summary>
     public static async Task<YardWorkspace?> WindowAsync(IYardDirectory yard, ChatScope? scope, CancellationToken ct) => scope?.WorkspaceId is { } id
         ? (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id)
@@ -45,34 +48,96 @@ internal static class YardLookup
 
         // "Lighthouse in Marina" is what the tools call a repository on a tile with several, in their answers and in the question "which one?": given
         // back as the workspace, it is the folder and then the workspace.
-        const string PlaceIn = " in ";
-        var at = name.LastIndexOf(PlaceIn, StringComparison.OrdinalIgnoreCase);
-        var its = at > 0 ? name[(at + PlaceIn.Length)..].Trim() : null;
-        var folder = at > 0 && !folderApart ? name[..at].Trim() : null;
+        var places = SaidAsPlace(name);
 
-        // It is that before anything else when what follows the "in" is one workspace's full name: a long name makes up most of such a place, which as a
-        // whole looked like that name alone. "docs in LighthouseKeeper" was the workspace, without a word about docs, and a folder that two have was
-        // asked back each time (review of #490). Its name, not its number: "all in one" is no folder of the first. Not when something is called like the
-        // whole in full, "in" and all.
-        if (its is not null && !Best(workspaces, name).Any(InFull)
-            && Best(workspaces.Select(w => w with { Number = 0 }), its).Where(IsOwnInFull).ToList() is [var called])
+        // It is that before anything else when what follows the "in" is one workspace's full name, also after an article: a long name makes up most of such a
+        // place, which as a whole looked like that name alone. "docs in LighthouseKeeper" was the workspace, without a word about docs, and a folder that two
+        // have was asked back each time (review of #490); "docs in the LighthouseKeeper" still was (#498). Not when the "in" is a part of another name.
+        foreach (var said in places)
         {
-            return (workspaces.First(w => w.Id == called.Workspace.Id), folder);
+            // An article that workspaces have in their own name belongs to it.
+            var its = CalledInFull(said.Its).Count == 0 ? WithoutArticle(said.Its) ?? said.Its : said.Its;
+            if (CalledInFull(its) is [var called] && !IsInAName(said, its, called.Workspace))
+            {
+                return (workspaces.First(w => w.Id == called.Workspace.Id), folderApart ? null : said.Folder);
+            }
         }
 
+        // Else the whole is one name, a workspace's or a folder's, maybe misheard ("tied in port"). A workspace found by it is meant without a folder.
         if (Place(workspaces, name, folderApart) is { } place)
         {
             return place;
         }
 
-        if (its is null)
+        // Else it is the folder and then the workspace all the same, said in any way that finds one: by a part of its name, or its number.
+        foreach (var said in places)
         {
-            throw NoneFits(name);
+            if (Place(workspaces, said.Its, folderApart: true) is { } found)
+            {
+                return (found.Workspace, folderApart ? null : said.Folder);
+            }
         }
 
-        var (workspace, _) = Place(workspaces, its, folderApart: true) ?? throw NoneFits(its);
-        return (workspace, folder);
+        throw NoneFits(places is [var first, ..] ? first.Its : name);
+
+        // The "in" belongs to something's full name, and does not stand between a folder and a workspace: "boats in the marina" and "boats im marina" are the
+        // workspace Boats in Marina. Behind other words too, as in "the Boats in the Harbor" and "docs im Haus im Wald": these were found before an article
+        // and an "im" counted, and are found still (#498). A plain "docs in Harbor" counted then as well, and is taken as it was: for a name only when all of
+        // it is one.
+        bool IsInAName(SaidPlace said, string its, YardWorkspace workspace)
+        {
+            if (said.In == PlainIn && its == said.Its)
+            {
+                return IsCalled(name);
+            }
+
+            var words = said.Folder.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return Enumerable.Range(0, words.Length).Select(first => string.Join(' ', words[first..]))
+                .Any(start => IsCalled(start + said.In + said.Its) || IsCalled(start + PlainIn + its))
+                // Nor when the whole found only others, by a part of their name or with a little word said otherwise ("Haus in dem Wald" is Haus im Wald), and the
+                // workspace has no folder like the one said. Where it found this one as well, which is said by its full name, it is this one: a repository can be on
+                // another one's tile too, and asked back which is meant, the user could only say the name again. What follows an "in" that stands before this one is
+                // looked at like the whole: "docs in Hans im Wald" is a folder of Haus im Wald.
+                || (Fitting(workspace, said.Folder).Count == 0 && places.Where(p => p.Folder.Length < said.Folder.Length).Select(p => p.Its).Prepend(name)
+                    .Any(whole => Best(workspaces, whole) is { Count: > 0 } found && found.All(m => m.Workspace.Id != workspace.Id)));
+        }
+
+        // A workspace or a folder has this for its full name.
+        bool IsCalled(string whole) => Best(workspaces, whole).Any(InFull);
+
+        // The workspaces with this for their own full name. Not for their number: "all in one" is no folder of the first.
+        List<WorkspaceMatch> CalledInFull(string workspace) => [.. Best(workspaces.Select(w => w with { Number = 0 }), workspace).Where(IsOwnInFull)];
     }
+
+    /// <summary>A name said as a place, "docs in the Harbor".</summary>
+    /// <param name="Folder">What stands before the "in".</param>
+    /// <param name="In">The "in", with a space on either side; in German it can have the article in it, "im" (in dem).</param>
+    /// <param name="Its">What follows it: the workspace, as it is said.</param>
+    private sealed record SaidPlace(string Folder, string In, string Its);
+
+    /// <summary>
+    /// The ways to take a name for a place, at its last "in" and at its last "im"; none for a name with neither. The "in" comes first, as the "im" may be
+    /// a part of the workspace's own name: "docs in Haus im Wald".
+    /// </summary>
+    private static List<SaidPlace> SaidAsPlace(string name)
+    {
+        List<SaidPlace> places = [];
+        foreach (var word in (string[])[PlainIn, " im "])
+        {
+            var at = name.LastIndexOf(word, StringComparison.OrdinalIgnoreCase);
+            if (at > 0)
+            {
+                places.Add(new SaidPlace(name[..at].Trim(), word, name[(at + word.Length)..].Trim()));
+            }
+        }
+
+        return places;
+    }
+
+    /// <summary>A name without the article it is said with, in either of the user's two languages; null when none stands in front of it.</summary>
+    private static string? WithoutArticle(string name) =>
+        name.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [var first, var rest]
+            && first.ToLowerInvariant() is "the" or "a" or "an" or "der" or "die" or "das" or "dem" or "den" ? rest : null;
 
     /// <summary>The one place a name as a whole means; null when none fits, and more than one equally good is a question back.</summary>
     private static (YardWorkspace Workspace, string? Folder)? Place(IReadOnlyList<YardWorkspace> workspaces, string name, bool folderApart)

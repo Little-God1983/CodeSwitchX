@@ -309,7 +309,8 @@ public partial class App : Application
         // The app's own settings by voice (#126): the tools read and change them as the Settings page does.
         services.AddSingleton<IAppSettings>(sp => new AppSettings(() => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<ChatSettings>()));
-        // What the user told Raven to remember (#490): the tools keep and forget it, and the panel sends it along with every question.
+        // What the user told Raven to remember (#490): the tools keep and forget it, the panel sends it along with every question, and the chat ledger
+        // those for everything with each turn its teller words (#498).
         services.AddSingleton<IRavenNotes>(sp => new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<RavenNotesFile>>()));
         // The tiles show the chat tabs open in VS Code (#164), read from what VS Code restores its windows from.
@@ -380,10 +381,12 @@ public partial class App : Application
             sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path), sp.GetRequiredService<TurnStops>().StoppedLately,
             sp.GetRequiredService<ChatAsks>().Explains));
         // What every chat's last turn came to (#486), made as the turn ends and kept: the news, the catch-up and the tiles tell it. What a
-        // brain of Raven's had a chat do counts as the user's, what another chat did not (#487).
+        // brain of Raven's had a chat do counts as the user's, what another chat did not (#487). The user's notes for everything say how it is
+        // to be worded, where one is about that (#498).
         services.AddSingleton<IChatLedger>(sp => new ChatLedger(sp.GetRequiredService<IEventBus>(), sp.GetRequiredKeyedService<IConductorBrain>(ChatLedger.BrainKey),
             sp.GetRequiredService<IChatLedgerStore>(), sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path),
-            sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven));
+            sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven,
+            sp.GetRequiredService<IRavenNotes>()));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();
