@@ -6739,8 +6739,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (mission.IsInDoubt && (making.Any(e => e.SessionId == ended.SessionId && e.At > ended.At)
-                || (chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended))))
+            var begunSince = making.Any(e => e.SessionId == ended.SessionId && e.At > ended.At)
+                || (chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended));
+            if (mission.IsInDoubt && begunSince)
             {
                 _missions.Release(mission);
                 _logger.LogInformation("Chat {Id} in {Workspace} has begun a turn since the one that was to be reported: that may be the task's own, and is waited for",
@@ -6748,6 +6749,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            _missions.TakeIn(mission, begunSince);
             asked = true;
             chat = Chats.Contains(mission.Chat) ? mission.Chat : YardChat; // now: its window may have left the list since
             var now = _time.GetUtcNow();

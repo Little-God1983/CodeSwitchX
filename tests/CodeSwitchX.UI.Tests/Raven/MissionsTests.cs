@@ -332,6 +332,26 @@ public sealed class MissionsTests
         second.IsInDoubt.ShouldBeTrue("its own message may have begun a turn after that one");
     }
 
+    /// <summary>Two tasks of one brain that one turn ended, and one of another's: as the first is told the second goes with it, and the other brain is told by itself.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mission_that_is_told_takes_in_those_of_its_brain_that_the_same_turn_ended(bool begunSince)
+    {
+        var first = _missions.Note(Mission("publish the pages", wasWorking: true) with { UserLines = ["have the docs published", "the new ones"] });
+        var others = _missions.Note(Mission("publish the pages", wasWorking: true, by: new FakeBrain()));
+        _missions.Offer(Ends("mend the header first"));
+        var second = _missions.Note(Mission("and check the links", wasWorking: true) with { UserLines = ["the new ones", "and the links checked"] });
+        var both = Ends("publish the pages");
+        _missions.Offer(both).ShouldBeSameAs(first);
+
+        _missions.TakeIn(first, begunSince);
+
+        _missions.IsDue(second).ShouldBe(begunSince, "it may have begun a turn after that one");
+        first.UserLines.ShouldBe(["have the docs published", "the new ones", .. begunSince ? [] : new[] { "and the links checked" }]);
+        (_missions.IsDue(first), _missions.IsDue(others), _missions.Tells(both)).ShouldBe((true, true, true));
+    }
+
     /// <summary>
     /// "Have the docs published and the links checked", sent as two messages in one go: the chat is at rest for both, the first begins the turn, and the
     /// second comes into it. Its end is the end of both.

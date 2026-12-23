@@ -1870,6 +1870,44 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// The second task was given while the first waited to be told, with the turn before its own. It came into the first one's own turn, whose end is the end of
+    /// both: one report, for what the user said for each. Or it came too late for that one as well, and began one of its own: then each is told with its own.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_tasks_of_one_brain_are_told_in_one_report_when_one_turn_answered_both(bool oneTurn)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), Gives("docs", "and check the links"));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, ThenTheReaders);
+        vm.PressMic(TalkInput.MicButton); // the user talks on
+        await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
+        IsInAnotherTurn("docs"); // the first task's own
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await AsksInAsync(vm, 2, "and the links checked");
+        await TellsAllAsync(vm);
+        Reports(harbor).ShouldBeEmpty();
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the build is broken");
+        if (!oneTurn)
+        {
+            IsInAnotherTurn("docs"); // the second one's
+        }
+
+        await TellsAllAsync(vm);
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("it finished just now: the build is broken.");
+        await EndsAskedAsync(ledger, "docs", "and check the links", "the links work");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).Select(UserSaid).ShouldBe(oneTurn
+            ? [$"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"and the links checked\"."]
+            : [$"Earlier the user asked you: \"{ThenTheReaders}\".", "Earlier the user asked you: \"and the links checked\"."]);
+    }
+
+    /// <summary>
     /// The user goes on to something else as the message is on its way: the turn is cut off before the call has come back, and the message with it, most
     /// likely. Followed, the chat's next end, of whatever it was at, was told as what came of the task. The Yard may be slow to say which chat it was.
     /// </summary>

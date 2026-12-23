@@ -253,6 +253,21 @@ internal sealed class Missions(TimeProvider time)
     internal void Release(Mission mission) => (mission.LetGo, mission.Due, mission.Tries) = (mission.Due, null, 0);
 
     /// <summary>
+    /// The mission is about to be told, and any other of its brain that the same turn ended goes with it: two tasks may have gone into one turn, and a brain is
+    /// told of one turn once, for what the user said for each. Not one in doubt when the chat has begun a turn since: that may be its own.
+    /// </summary>
+    /// <param name="begunSince">The chat has begun a turn since the one that is told.</param>
+    internal void TakeIn(Mission mission, bool begunSince)
+    {
+        foreach (var other in _missions.Where(m => !ReferenceEquals(m, mission) && m.Brain == mission.Brain && m.Due is { } due && IsOf(mission.Due, due)
+            && !(begunSince && m.IsInDoubt)).ToList())
+        {
+            mission.UserLines = [.. mission.UserLines.Union(other.UserLines)]; // in this order, and none twice
+            Remove(other);
+        }
+    }
+
+    /// <summary>
     /// Whether what the ledger kept of a turn's prompt is the task, by how the two begin. The ledger keeps only the start of a long one, which can be
     /// a word or two where a long address follows, on one line and with no square bracket.
     /// </summary>
