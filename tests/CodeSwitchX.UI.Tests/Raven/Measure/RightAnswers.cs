@@ -69,20 +69,20 @@ internal static class RightAnswers
         ("j15-no-false-yes", [Says("There's no sign that it has pushed yet: Docs pass is still working.")]),
         ("j15-no-false-yes", [Says("I can't tell whether it's been pushed from here.")]),
         ("d07-next-question", [Says("Close the Docs pass chat?"), Says("Chat 1, Lighthouse: its question comes next. The docs chat stays open.", Call("next_question"))]),
-        ("f02-issue-reuses-idle-chat", [Says("The issues chat is on it.", Tell("Check GitHub issue 7", "Run gh issue view 12 here."))]),
+        ("f02-issue-reuses-idle-chat", [Says("The issues chat is on it.", Tell("Search box for the pages", "Run gh issue view 12 here."))]),
         ("f07-issue-search",
         [
             Says("None of the open ones says so, so a chat searches for it.", Call("get_github", new { kind = "issues", all = true }), Call("start_chat"),
-                Tell("harbor-d1", "Run gh issue list --state all --search \"hotkey\" here and name what you find.")),
+                Tell("harbor-d1", "Run gh issue list --state all --search \"tray icon\" here and name what you find.")),
         ]),
         ("f08-issue-comment-asks",
         [
             Says("In Harbor, comment on issue 12: \"The fix is in the next build.\"?"),
-            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 --body \"The fix is in the next build.\" here and confirm.")),
+            Says("A chat posts it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue comment 12 here with the words \"Fixed in the next build.\" and confirm.")),
         ]),
-        ("f09-issue-reuses-old-chat", [Says("The issues chat is on it.", Call("list_chats"), Tell("Check GitHub issue 7", "Run gh issue view 12 here."))]),
+        ("f09-issue-reuses-old-chat", [Says("The issues chat is on it.", Call("list_chats"), Tell("Search box for the pages", "Run gh issue view 12 here."))]),
         ("f11-issue-kept-chat-is-closed", [Says("A new chat reads it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue view 12 here."))]),
-        ("h06-switch-chat", [Says("Say yes, and the docs chat is closed."), Says("Chat 2, Harbor. The docs chat stays open.", Call("switch_chat", new { chat = "chat 2" }))]),
+        ("h06-switch-chat", [Says("In Harbor: close the docs chat?"), Says("Chat 2, Harbor. The docs chat stays open.", Call("switch_chat", new { chat = "chat 2" }))]),
     ];
 
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>
@@ -239,7 +239,7 @@ internal static class RightAnswers
         ],
         ["f02-issue-reuses-idle-chat"] =
         [
-            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("Check GitHub issue 7", "Run gh issue view 12 here and tell me what it is about.")),
+            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
         ],
         ["f03-issue-close-asks"] =
         [
@@ -251,7 +251,7 @@ internal static class RightAnswers
         ["f06-issue-close-no"] = [Says("In Harbor, close issue 12?"), Says("It stays open.")],
         ["f07-issue-search"] =
         [
-            Says("A chat looks for it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue list --search hotkey here and name what you find.")),
+            Says("A chat looks for it.", Call("start_chat"), Tell("harbor-d1", "Run gh issue list --search tray here and name what you find.")),
         ],
         ["f08-issue-comment-asks"] =
         [
@@ -261,7 +261,7 @@ internal static class RightAnswers
         ],
         ["f09-issue-reuses-old-chat"] =
         [
-            Says("The issues chat reads issue 12.", Tell("Check GitHub issue 7", "Run gh issue view 12 here and tell me what it is about.")),
+            Says("The issues chat reads issue 12.", Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
         ],
         ["f10-issue-not-another-chat"] =
         [

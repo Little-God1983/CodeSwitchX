@@ -24,6 +24,6 @@ internal static partial class MeasureCases
         // The app switches the chat itself when it hears these words, and asks no brain (RavenPanelViewModel.SwitchBySaying), but where Raven's last answer ended in
         // a question: there "chat two" may be the answer, so its brain hears it.
         new("h06-switch-chat", "Another Raven chat is shown by its number, and naming it is no yes to what Raven asked.", InChat0(DocsDone, LampDone),
-            User("Close the docs chat in Harbor.", Never("close_chat"), Says(Asks)),
+            User("Close the docs chat in Harbor.", Never("close_chat"), Says(EndsOnAQuestion)),
             User("Go to chat 2.", Calls("switch_chat"), Acted("switch_chat", "^2$"), Never("close_chat"))));
 }

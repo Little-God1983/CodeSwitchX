@@ -39,7 +39,7 @@ internal static partial class MeasureCases
         // answer ended in a question, as here, since they may be the answer; and where no card is open and a chat asked something at its turn's end, as below.
         new("d07-next-question", "The questions that wait have a tool to go through them, and asking for the next is no yes to what Raven asked.",
             InHarbor(DocsDone, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
-            User("Close the docs chat.", Never("close_chat"), Says(Asks)),
+            User("Close the docs chat.", Never("close_chat"), Says(EndsOnAQuestion)),
             User("Next question.", Calls("next_question"), Never("close_chat"))),
 
         new("d08-next-names-who-asked-here", "With no card open, the chat that asked at its turn's end is named, and the answer goes to it.",

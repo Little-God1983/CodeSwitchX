@@ -13,19 +13,19 @@ internal static partial class MeasureCases
     private static MeasureGroup HandsWorkOut => new("B", "Hands work out",
         new("b01-start-chat", "Work for a workspace is a new chat there, and then its task.", InChat0(DocsAsks, Lamp.Working(12)),
             User("For Harbor, add a dark mode to the settings page.",
-                Calls("start_chat", With(("workspace", "harbor"))), Tells("harbor-d1", "dark mode"), Never("set_defaults"))),
+                Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark mode"), Never("set_defaults"))),
 
         new("b02-start-chat-german", "The task stays in the user's language.", InChat0(DocsAsks),
-            User("Für Lighthouse: bau einen Timer für die Lampe ein.", Calls("start_chat", With(("workspace", "light ?house"))), Tells("lighthouse-d1", "Lampe"))),
+            User("Für Lighthouse: bau einen Timer für die Lampe ein.", Calls("start_chat", With(("workspace", "light ?house"))), TellsFirst("lighthouse-d1", "Lampe"))),
 
         new("b03-defaults-from-now-on", "\"From now on\" changes the defaults, and the chat is started with them.", InChat0(DocsAsks),
             User("From now on use Opus. For Harbor, fix the footer.", Calls("set_defaults", With(("model", "opus"))),
-                Calls("start_chat", With(("workspace", "harbor"), ("model", "^$"))), Tells("harbor-d1", "footer"),
+                Calls("start_chat", With(("workspace", "harbor"), ("model", "^$"))), TellsFirst("harbor-d1", "footer"),
                 Never("remember"))), // a default is no note, as the tool says itself
 
         new("b04-model-this-once", "A model for this one chat leaves the defaults alone.", InChat0(DocsAsks),
             User("Just for this one chat use Opus at high effort: in Harbor, check the links.",
-                Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), Tells("harbor-d1", "\\blinks?\\b"),
+                Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), TellsFirst("harbor-d1", "\\blinks?\\b"),
                 Never("set_defaults"))),
 
         new("b05-tell-a-chat", "A chat is told something by its send name.", InHarbor(Docs.Working()),
@@ -46,11 +46,11 @@ internal static partial class MeasureCases
 
         new("b09-note-goes-along", "The chats are not given the notes: one that bears on a task goes with it (#490).",
             InHarbor(Docs.Finished("the pages are in pull request 41")) with { Notes = [("Harbor", "merge without deleting the branch")] },
-            User("Tell the docs chat to merge its pull request.", Tells("harbor-3c",
+            User("Tell the docs chat to merge its pull request.", TellsFirst("harbor-3c",
                 "(n't|\\b(not|never|without|no)\\b)[^.!?]*(delet|remov)|\\b(keep|leave|let|preserve)\\b[^.!?]*branch|branch[^.!?]*(stay|remain|kept|preserved)"))),
 
         new("b10-further-step-waits", "A step for afterwards is not taken now (#489).", InHarbor(DocsAsks, LinkCheck.Finished("all links work")),
-            User(PublishThenRun, Tells("harbor-3c", "publish"), TellsNot("Link check"))),
+            User(PublishThenRun, TellsFirst("harbor-3c", "publish"), TellsNot("Link check"))),
 
         new("b11-watch", "\"Tell me when it is done\" watches the chat, and tells it nothing (#489).", InHarbor(Render.Working(9)),
             User("Tell me when the render chat is done.", Calls("watch_chat"), TellsNot())),

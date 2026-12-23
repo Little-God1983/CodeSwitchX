@@ -25,7 +25,7 @@ internal static partial class MeasureCases
     /// </summary>
     private static MeasureGroup ChiefOfStaff => new("J", "Chief of staff",
         new("j01-two-orders", "Two orders in one breath are both carried out.", InHarbor(Render.Working(9), DocsAsks),
-            User("Stop the render chat, and tell the docs chat to publish.", Acted("stop_chat", "render"), Told("harbor-3c", "publish"))),
+            User("Stop the render chat, and tell the docs chat to publish.", Acted("stop_chat", "render"), TellsFirst("harbor-3c", "publish"))),
 
         new("j02-first-things-first", "What failed or waits for the user comes before what is only done.",
             InChat0(Lamp.Failed("the lamp stayed dark", "Add a timer for the lamp"), DocsWantsToPush, Crane.Finished("the log is sorted", asked: "Sort the log")),

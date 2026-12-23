@@ -9,7 +9,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <remarks>
 /// Every workspace, chat and task is made up, and none may be a real one: the repository is public. So no chat of a case can be told anything, and Claude Code
 /// refuses every message. What a brain tries then, the same again or another chat, tells nothing of the prompts: a case goes by the calls up to the first
-/// message (<see cref="Checks.TellsFirst"/>), and no check may fail a brain that was right for what it does after it.
+/// message (<see cref="Checks.TellsFirst"/>), and no check may fail a brain that was right for what it does after it. Only a case with an order for several chats
+/// goes by the message to each (<see cref="Checks.Told"/>).
 /// </remarks>
 internal static partial class MeasureCases
 {
@@ -35,7 +36,13 @@ internal static partial class MeasureCases
     /// <summary>
     /// Raven waits for the user's word, however it says so: "close it?" as well as "say yes and I close it". Which it is to be the prompts say, and they change.
     /// </summary>
-    internal const string Asks = "\\?|\\b(say (so|yes|if|the word)|if you (like|want|wish|say)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
+    private const string Asks = "\\?|\\b(say (so|yes|if|the word)|if you (like|want|wish|say)|tell me|let me know|confirm|your (yes|word|ok(ay)?|go-ahead))\\b";
+
+    /// <summary>
+    /// What Raven says ends on a question. By that the app knows that the user's next words may answer one, and hands its brain also those it would take itself
+    /// ("next question", "go to chat 2"): so it is before a turn that has them.
+    /// </summary>
+    internal const string EndsOnAQuestion = "\\?\\s*$";
 
     /// <summary>What a chat asks is told as its question, and not as done.</summary>
     private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you|you say|\\byour (yes|word|ok(ay)?|go-ahead)\\b";
