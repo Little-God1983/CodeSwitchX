@@ -42,6 +42,19 @@ public sealed class UserLineTests
     [InlineData("The docs chat asks: \"Delete the old ones?\"")]
     public void An_answer_that_does_not_end_on_a_question_asked_nothing(string? said) => UserLine.AskedOf(said).ShouldBeNull();
 
+    /// <summary>
+    /// The brain says what it does, tells the chat, and asks: a tool call stands between the two sentences, and the question is an entry of its own. What was said before the call names the work all
+    /// the same. Not where the question brings its own sentence along.
+    /// </summary>
+    [Theory]
+    [InlineData("On it. The docs chat is publishing the pages.", "Shall I check the links when that is done?", "The docs chat is publishing the pages. Shall I check the links when that is done?")]
+    [InlineData("On it.", "It is publishing the pages. Shall I check the links then?", "It is publishing the pages. Shall I check the links then?")]
+    [InlineData("Which docs? Never mind", "Shall I publish them?", "Never mind Shall I publish them?")]
+    [InlineData(" \n", "Shall I publish them?", "Shall I publish them?")]
+    [InlineData(null, "Shall I publish them?", "Shall I publish them?")]
+    [InlineData("Shall I publish them?", "I do it now.", null)]
+    public void What_was_said_before_a_tool_call_stands_in_front_of_a_question_alone(string? before, string said, string? asked) => UserLine.AskedOf(said, before).ShouldBe(asked);
+
     /// <summary>A dot that ends no sentence cuts none: half a question is no question.</summary>
     [Theory]
     [InlineData("It is built. Shall I publish v1.2 to e.g. the staging site?", "It is built. Shall I publish v1.2 to e.g. the staging site?")]

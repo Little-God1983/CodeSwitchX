@@ -3391,7 +3391,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="brain">Whose answer it is.</param>
     /// <param name="before">The last entry before the turn; null for none.</param>
     private string? AskedAtTheEnd(RavenChat chat, IConductorBrain? brain, RavenLogEntry? before) => brain == BrainOf(chat) && CurrentChat == chat
-        ? UserLine.AskedOf(Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).LastOrDefault(e => e.Kind == RavenLogKind.Raven && e.Chat == chat)?.Text) : null;
+        ? AskedWith([.. Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).Where(e => e.Kind == RavenLogKind.Raven && e.Chat == chat)]) : null;
+
+    /// <summary>What Raven asked with the last of what it wrote in a turn; null for nothing.</summary>
+    /// <param name="written">Its entries of the turn, in their order: a tool call in between begins a new one.</param>
+    private static string? AskedWith(IReadOnlyList<RavenLogEntry> written) => written is [.., var last] ? UserLine.AskedOf(last.Text, written.Count > 1 ? written[^2].Text : null) : null;
 
     /// <summary>
     /// The follow-up (#217) runs from when the answer was heard to its end, or at once when it was only written, muted or
@@ -7363,7 +7367,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             spoken.Complete(); // so it is known whether anything is left out
             var reached = answer.LastOrDefault() is { } last && ((IsOpen && IsShown(last)) || !(spoken.IsCut || spoken.IsStopped));
             var asksHere = AskedAtTheEnd(chat, mission.Brain, before);
-            var asks = asksHere ?? (toldIn is not null && toldIn == CurrentChat && reached ? UserLine.AskedOf(answer.LastOrDefault()?.Text) : null);
+            var asks = asksHere ?? (toldIn is not null && toldIn == CurrentChat && reached ? AskedWith(answer) : null);
             if (!floor.IsCancellationRequested && asks is not null)
             {
                 _brainAsked = true;

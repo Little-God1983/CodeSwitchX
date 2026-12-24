@@ -363,6 +363,48 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// The brain says what it is about, does it, and then asks, and the call stands between the two (#511): the sentence in front of the question is the one before the call, in an answer as in a
+    /// report. A report is heard in the chat it is written in, or in another one.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("answer")]
+    [InlineData("report")]
+    [InlineData("report heard elsewhere")]
+    public async Task A_question_after_a_tool_call_goes_along_with_what_was_said_before_it(string askedIn)
+    {
+        const string asked = "The lamp chat is still at it. Shall I have the wick cut when that is done?";
+        BrainEvent[] asks = [new BrainText("One moment. The lamp chat is still at it."), new BrainToolCall("l", "list_chats", "{}"), new BrainToolResult("l", false),
+            new BrainText("Shall I have the wick cut when that is done?")];
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: askedIn != "report heard elsewhere");
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var here = askedIn == "report heard elsewhere" ? 3 : 2;
+        var questions = 0;
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? askedIn != "answer" && Reports(harbor).Count == 1 ? asks : Says("Done.")
+            : questions++ switch
+            {
+                0 => Gives("lamp", "light the lamp"),
+                1 => askedIn == "answer" ? asks : Gives("docs", "publish the pages"),
+                _ => ChangesFollowUp(vm, "lamp", by: Harbor),
+            };
+        ((FakeBrain)brains.For(Quay)).Answer = AnswersEach(ChangesFollowUp(vm, "lamp", by: Quay));
+        await AsksInAsync(vm, 2, "have the lamp lit");
+        await AsksInAsync(vm, 2, "see to the docs");
+        if (askedIn != "answer")
+        {
+            vm.SelectedChat = ChatNumbered(vm, here);
+            await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+            await TellsAllAsync(vm);
+        }
+
+        await AsksInAsync(vm, here, "Yes, please.");
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor)[^1]).ShouldBe(askedIn == "answer" ? Answered(["have the lamp lit", "see to the docs", "Yes, please."], null, null, asked)
+            : Answered(["have the lamp lit", "Yes, please."], null, asked));
+    }
+
+    /// <summary>
     /// Raven asked, and what the user says next is no answer to it: they had gone to another chat, or the answer after it asked nothing. What they say then stands in the report by itself.
     /// </summary>
     [WpfTheory]
