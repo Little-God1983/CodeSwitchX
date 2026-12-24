@@ -380,8 +380,8 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// The brain is through with the first half before the second is heard, and has asked something (#511): the user was talking on by then, and heard none of it. The rest of the request goes on
-    /// from its first half, and stands after no question.
+    /// The brain is quick: it has answered the first half with a question before the user goes on (#511). What they say then is the rest of their request, as the brain is told, and is not told as
+    /// said after that question.
     /// </summary>
     [WpfFact]
     public async Task The_rest_of_a_request_split_by_a_pause_is_not_told_as_said_after_what_Raven_asked_in_between()
@@ -395,6 +395,7 @@ public sealed partial class RavenPanelViewModelTests
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
         await TurnAsync(vm);
+        await SettleVoiceAsync(); // said while Raven still talks, the rest would need its name
         LastSaid(vm).Text.ShouldEndWith("Shall I have them published?");
 
         said = "Have them published with the new names.";
