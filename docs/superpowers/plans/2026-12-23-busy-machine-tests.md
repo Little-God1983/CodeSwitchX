@@ -281,7 +281,8 @@ before:
   them, and that test releases them beside itself. Twelve of twelve runs of the class with that fault end by themselves, with
   the same 70 of 123 tests failed. What a post that waited throws is kept and fails its test in the end. The ten-minute test
   asks the dispatcher whether git is read in a post, where it went by the thread's number before. On healthy code none of
-  116,000 hammered runs of the class's tests failed, nor any of 324 loops in processes of their own.
+  116,000 hammered runs of the class's tests failed, nor any of 324 loops in processes of their own. (Round 3 found one that
+  does fail, 2 times in 240,000: L1 below.)
 - **K4. A test that hung instead of failing.** `While_a_refresh_runs_…` awaited the second press with no limit, beside a
   gate it opens only afterwards. It has the limit now, and so has every other await beside a gate in the classes this branch
   changed: with that one 11 in `YardGitHubTests`, 22 in the panel's tests (two of them in helpers many tests use), and all
@@ -305,3 +306,66 @@ those of the ten rounds.
 | 1 | the second copy | 347 s | 7437 | 7432 | 0 | 5 | 52 % |
 | 2 | the work folder | 344 s | 7437 | 7432 | 0 | 5 | 51 % |
 | 2 | the second copy | 334 s | 7437 | 7432 | 0 | 5 | 51 % |
+
+## Review round 3
+
+A third review read what round 2 had changed (`7605146..62fac37`): the dispatcher, `Patience`, the turns at the hotkeys,
+`CurrentGitHubRefresh`, the limits on the awaits and the one test of `GhCliTests`. Its verdict: ready once L1 is fixed. The
+planner applied its four patches and added one test; the faults were tried in a throwaway copy by the reviewer.
+
+- **L1. The new check for a post that threw could turn a healthy run red.** The class's `Dispose` closed the Yard on the
+  test's own thread, beside a post. A post that followed the open panel then found the panel gone, threw, and `Failure`, new
+  in round 2, failed the test: 2 times in 240,000 hammered runs, and 16 of 600 new processes with pauses put into the
+  dispatcher. Before round 2 such a throw ended in the app's own catch and nobody saw it. The Yard is closed in a post now,
+  as the app closes it on the UI thread: none of 600 with the same pauses, none of 240,000 without.
+- **L2. The look could answer a moment before its own turn was over.** A post the test made right after `Quiet` then waited,
+  and had not run when `Post` returned. Older than round 2 and never seen without pauses put in (6 of 40,000 with 10 ms in a
+  tenth of the turns, none of some 190,000 without). The dispatcher says whether it is busy (`IsBusy`), and `Quiet` waits for
+  that after the look: none of 24,000 under a stronger mix of pauses that gave 62 before.
+- **L3. Two awaits beside a gate still had no limit**, both `InitializeAsync` with `gh` hanging. With an app whose start
+  waits for GitHub both tests hung for good; they fail after 61 and 11 seconds now.
+- **L4. The dispatcher's own tests missed two breaks of its rules**, of eleven tried: that it looks free between the end of
+  a poster's turn and the start of the thread that runs those that waited, and that a post that throws on its poster hands
+  nothing over. One more test and one more check hold them; a third test holds `IsBusy`.
+- **L5, as it is:** `Failure` sees only some of the posts that throw. One that throws on its poster ends in the app's own
+  catch, as with `ImmediateDispatcher`, and one that had waited is missed when it runs after `Dispose` has looked. Tests of
+  what such a post was to do are red then all the same. Keeping every throw would be a wider net, and none was measured.
+
+Found sound: 1,078,460 posts from 3, 6 and 24 threads, none beside another, lost, twice or out of order; every give-up goes
+through the one path that shortens the waits after it; three pairs of a broken run beside a healthy one with no failure in
+the healthy one; all 127 awaits that got a limit in round 2, none of which changes what its test proves.
+
+### A fault of the database library, found in the full runs after it
+
+One of three full runs after those fixes failed `WorkspaceStoreTests.Tracks_added_at_once_each_get_an_order_of_their_own`
+with "SQLite Error 1" as a transaction began. Alone under load the test failed 12 times in 1,680 runs, with "cannot start a
+transaction within a transaction" or, as a connection went back to its pool, "unable to delete/modify collation sequence
+due to active statements". A copy of the test that noted which connection each of the twelve adds was on showed the cause in
+every failed run: two adds, each with a context and a connection object of its own, on one and the same handle of SQLite;
+the one failed in the millisecond in which the other got the write lock.
+
+That is a fault of Microsoft.Data.Sqlite 10.0.12, known as dotnet/efcore#39008, "SQLite pool activation can lend the same
+connection to two live owners": the pool marks a connection as in use before it notes its owner, and one who opens in
+between takes it for leaked and hands it out once more. Read in the compiled library too: 10.0.12 has the two statements in
+that order, 10.0.13, 10.0.15 and 10.0.16 the other way round. So it is not only a test's matter: two parts of the app that
+open the database at the same moment can end up on one connection.
+
+`Microsoft.Data.Sqlite`, `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.EntityFrameworkCore.Design` are at 10.0.13
+now, the first version with the fix and the one two other packages of Microsoft's are at here already, and the EF tool with
+them; `Directory.Packages.props` says why not below. 10.0.16, the newest, would pull further packages along and is for an
+update of its own. With 10.0.13 the test failed none of 1,680 runs, with two full runs going beside them most of the time.
+
+### The runs after it
+
+| Run | Total | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| after the four patches, by itself | 7439 | 7433 | 1 | 5 |
+| again | 7439 | 7434 | 0 | 5 |
+| again | 7439 | 7433 | 1 | 5 |
+| with 10.0.13, beside twelve loops of the track test | 7439 | 7434 | 0 | 5 |
+| again, as the one before | 7439 | 7434 | 0 | 5 |
+
+The failure in the third row is the track test. **The one in the first row is not explained:**
+`ChatRowXamlTests.Without_an_entry_the_tooltip_is_the_state_alone`, which this branch does not touch, failed in half a
+second, and its message was not kept. It failed none of 360 runs alone, six loops at a time, nor in any other full run
+before or since.
