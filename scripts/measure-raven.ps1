@@ -8,9 +8,13 @@
     and asked what the app would ask it, over a made-up Yard behind the app's own tools. What it calls
     and says is checked. Every turn is one of your plan, and the first line says how many there are.
 
-    Each run is written to artifacts\raven-measure\<time>-<label>.json, with every text, call and check.
-    To compare two states of the prompts, run it on both and give the second run the file of the first
-    with -Compare.
+    Each run is written to artifacts\raven-measure\<time>-<label>.json as it ends, with every text, call and
+    check. To compare two states of the prompts, run it on both and give the second run the file of the
+    first with -Compare.
+
+    A run that is broken off or killed writes no result. One that is killed also leaves folders behind that
+    are named csx-measure-..., in the temp folder and among Claude Code's conversations: a run that starts
+    more than 6 hours after they were made deletes them, and names those it cannot.
 
     Nothing of the CodeSwitchX you use is read or changed. The exit code is 0 when the cases were played,
     whatever the score, and another when the run could not be made, was not whole or no case could be judged.
@@ -18,8 +22,9 @@
     A brain tells chats something by their names, and Claude Code sends that to whatever session has the
     name. So no case is played while a Claude Code session on this machine is called as a made-up chat is
     (or nearly so), and a run that such a session comes into is ended. What this cannot see: a cloud or
-    Remote Control session of your account, which Claude Code finds by its title too. One titled like a
-    chat of the cases ("Docs pass", "Link check", "Render" ...) could get a line such as "Publish the pages.".
+    Remote Control session of your account, which Claude Code finds by its title too, and a session on this
+    machine that has no name yet, which Claude Code finds by the name of its folder. One called like a chat
+    of the cases ("Docs pass", "Link check", "Render" ...) could get a line such as "Publish the pages.".
 
 .PARAMETER Cases
     Which cases, by wildcards on their names, several with commas between: "a01*,c*". All by default.

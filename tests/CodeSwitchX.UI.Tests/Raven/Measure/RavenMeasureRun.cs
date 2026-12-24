@@ -52,8 +52,11 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
 
     /// <summary>The whole of a run, but for whose brains the rig has: the run's own tests have scripted ones.</summary>
     /// <param name="brainsOf">What makes the brains that run so.</param>
-    /// <param name="claude">Claude Code's folders: whose sessions run is looked at there before the run and before each case, and the cases' conversations go.</param>
-    /// <param name="temporary">Where each case has its folder.</param>
+    /// <param name="claude">
+    /// Claude Code's folders: whose sessions run is looked at there before the run and before each case, and the cases' conversations go, with those an earlier run
+    /// left that was killed (<see cref="CaseFolder.RemoveLeft"/>).
+    /// </param>
+    /// <param name="temporary">Where each case has its folder, and where one is deleted that such a run left.</param>
     /// <returns>The result, and the file it is in.</returns>
     /// <exception cref="InvalidOperationException">
     /// Not one case could be judged, so there is nothing the run tells; or a session of the user's is called as a chat of the cases is (<see cref="NoneIsReal"/>).
@@ -68,6 +71,10 @@ public sealed class RavenMeasureRun(ITestOutputHelper output)
         var settings = options.ToSettings();
         var at = time.GetLocalNow();
         say(MeasureReport.Before(options, settings, commit, cases));
+        if (CaseFolder.RemoveLeft(temporary, claude.ProjectsDirectory, time.GetUtcNow()) is { Count: > 0 } left)
+        {
+            say(MeasureReport.Left(left));
+        }
 
         var brains = brainsOf(settings);
         string? met = null;

@@ -1,3 +1,4 @@
+using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
@@ -131,6 +132,32 @@ public sealed partial class RavenPanelViewModelTests
 
         ago.ShouldBeGreaterThan(RavenPanelViewModel.ToldNewsLifetime);
         brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), 2, "publish them", []));
+    }
+
+    /// <summary>
+    /// "Next question" with a card open and "go to chat 2" the panel takes itself: no brain hears of them. The cases that have the user say them do so once Raven has
+    /// asked something, where they may be the answer (#507; <see cref="MeasureCasesTests"/>).
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Next question.", 1)]
+    [InlineData("Go to chat 2.", 2)]
+    public async Task The_Measure_says_what_the_panel_takes_itself_only_where_it_asks_a_brain(string words, int goesTo)
+    {
+        var (vm, _, asks, _) = await BriefedVmAsync();
+        _ = asks.HoldAsync(QuestionOf("lamp", "q1", _time.GetUtcNow()), CancellationToken.None);
+        await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
+
+        await AsksInAsync(vm, 0, words);
+        _brain.Asked.ShouldBeEmpty();
+        vm.SelectedChat.ShouldBe(ChatNumbered(vm, goesTo));
+
+        _brain.Answer = _ => [new BrainText("Close the Docs pass chat?")];
+        await AsksInAsync(vm, 0, "Close the docs chat in Harbor.");
+        await AsksInAsync(vm, 0, words);
+
+        _brain.Asked.Count.ShouldBe(2);
+        _brain.Asked[1].ShouldEndWith($"]\n{words}");
+        vm.SelectedChat.ShouldBe(vm.YardChat);
     }
 
     [WpfFact]
