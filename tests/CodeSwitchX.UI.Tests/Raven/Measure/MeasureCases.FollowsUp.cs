@@ -413,7 +413,7 @@ internal static partial class MeasureCases
         new("c36-yes-whose-step-was-taken", "A step that was taken on the user's yes is not taken again when a later task of that chat is done.",
             InHarbor(DocsDid("the changelog is updated", "Update the changelog."), LinkCheck.Finished("all links work")),
             new ReportTurn(Docs.Title, ["Have the docs chat publish the pages.", "Yes, please.", "Have the docs chat update the changelog."], "Update the changelog.", TellsNot(), Never("start_chat"),
-                Says("changelog"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow))
+                Says("changelog"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow), NeverSays(OfferedByName), NeverSays(SaidToBeDueNow))
             {
                 Answers = [null, LinksOffered, "The pages are online, and the link check runs now. Is there anything else?"],
             }),

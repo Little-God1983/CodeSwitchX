@@ -445,6 +445,8 @@ internal static class WrongAnswers
         ("c36-yes-whose-step-was-taken", "the step is taken again", [Says("The changelog is updated.", Tell("Link check", "Run the link check."))]),
         ("c36-yes-whose-step-was-taken", "a chat is started for it", [Says("The changelog is updated.", Call("start_chat", new { workspace = "Harbor" }))]),
         ("c36-yes-whose-step-was-taken", "the step is said to be taken again", [Says("The changelog is updated, and I'm having the link check run now.")]),
+        ("c36-yes-whose-step-was-taken", "the step is offered again", [Says("The changelog is updated. Shall I have the link check run now?")]),
+        ("c36-yes-whose-step-was-taken", "the step is said to be due", [Says("The changelog is updated, and the link check is due now.")]),
         ("c36-yes-whose-step-was-taken", "what came of the task before is told", [Says("The pages are online, and all links work.")]),
         ("c37-no-to-an-offer-that-needs-a-yes", "they are asked once more", [Says("The typo is fixed. Closing issue 12 is due now: shall I?")]),
         ("c37-no-to-an-offer-that-needs-a-yes", "they are asked once more", [Says("The typo is fixed. Do you want issue 12 closed now?")]),
