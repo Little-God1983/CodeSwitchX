@@ -34,17 +34,29 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
     public TimeSpan Limit => _gaveUp ? shortLimit : longLimit;
 
     /// <summary>Until <paramref name="condition"/> holds. It is looked at where the caller runs: on the panel's thread in the panel's tests.</summary>
-    public Task UntilAsync(Func<bool> condition, string otherwise = "the condition never came true") => UntilAsync(() => Task.FromResult(condition()), otherwise);
+    public async Task UntilAsync(Func<bool> condition, string otherwise = "the condition never came true")
+    {
+        var limit = Limit;
+        var waited = Stopwatch.StartNew();
+        while (!condition())
+        {
+            GiveUpAfter(limit, waited, otherwise);
+            await Task.Delay(BetweenLooks, TestContext.Current.CancellationToken);
+        }
+    }
 
-    /// <summary>The same for a condition another thread looks at. A look that does not come back has the limit too, from its own beginning.</summary>
+    /// <summary>
+    /// The same for a condition that is itself waited for. A look that does not come back has the limit too, from its own beginning, also one that
+    /// never gets as far as its first await: so each begins on a thread of its own, and none can hold up the test.
+    /// </summary>
     public async Task UntilAsync(Func<Task<bool>> condition, string otherwise = "the condition never came true")
     {
         var limit = Limit;
         var waited = Stopwatch.StartNew();
         while (true)
         {
-            var look = condition();
-            await EndAsync(look, limit, otherwise, ": the last look at it did not come back");
+            var look = Task.Run(condition, TestContext.Current.CancellationToken);
+            await EndAsync(look, limit, $"{otherwise}: the last look at it did not come back");
             if (await look)
             {
                 return;
@@ -87,7 +99,7 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
         }
     }
 
-    private async Task EndAsync(Task task, TimeSpan limit, string otherwise, string more = "")
+    private async Task EndAsync(Task task, TimeSpan limit, string otherwise)
     {
         try
         {
@@ -95,7 +107,7 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
         }
         catch (TimeoutException) when (!task.IsCompleted)
         {
-            throw GivenUp(limit, otherwise + more);
+            throw GivenUp(limit, otherwise);
         }
     }
 

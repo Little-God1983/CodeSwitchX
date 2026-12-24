@@ -40,24 +40,27 @@ public class PatienceTests
     }
 
     /// <summary>What a wait says as it gives up on something that never comes.</summary>
-    private static async Task<string> SaysAsItGivesUpAsync(Patience patience, string way)
+    private static Task<string> SaysAsItGivesUpAsync(Patience patience, string way)
     {
         var ct = TestContext.Current.CancellationToken;
-        var wait = way switch
+        return SaysAsync(way switch
         {
             "until a condition holds" => patience.UntilAsync(() => false, "it never came"),
             "until an awaited condition holds" => patience.UntilAsync(async () => await Task.FromResult(false), "it never came"),
-            "until a look at a condition comes back" => patience.UntilAsync(() => new TaskCompletionSource<bool>().Task, "it never came"),
             "until a condition holds, on this thread" => Task.Run(() => patience.Until(() => false, () => Thread.Sleep(1), "it never came"), ct),
             "for a blocked thread" => Task.Run(() => patience.Within(_ => false, "it never came"), ct),
             "for a task" => patience.WithinAsync(new TaskCompletionSource().Task),
             "for a task's result" => patience.WithinAsync(new TaskCompletionSource<int>().Task),
             "for a task with two waits in it" => patience.WithinAsync(new TaskCompletionSource().Task, waits: 2),
             _ => throw new ArgumentOutOfRangeException(nameof(way), way, null),
-        };
+        });
+    }
+
+    private static async Task<string> SaysAsync(Task wait)
+    {
         try
         {
-            await wait.WaitAsync(Patience.Long, ct); // by the wrong limit it would wait for an hour
+            await wait.WaitAsync(Patience.Long, TestContext.Current.CancellationToken); // by the wrong limit it would wait for an hour
             return "it did not give up";
         }
         catch (ShouldAssertException gaveUp)
@@ -69,7 +72,6 @@ public class PatienceTests
     [Theory]
     [InlineData("until a condition holds")]
     [InlineData("until an awaited condition holds")]
-    [InlineData("until a look at a condition comes back")]
     [InlineData("until a condition holds, on this thread")]
     [InlineData("for a blocked thread")]
     [InlineData("for a task")]
@@ -86,7 +88,6 @@ public class PatienceTests
     [Theory]
     [InlineData("until a condition holds")]
     [InlineData("until an awaited condition holds")]
-    [InlineData("until a look at a condition comes back")]
     [InlineData("until a condition holds, on this thread")]
     [InlineData("for a blocked thread")]
     [InlineData("for a task")]
@@ -97,6 +98,21 @@ public class PatienceTests
         await SaysAsItGivesUpAsync(patience, "for a blocked thread");
 
         (await SaysAsItGivesUpAsync(patience, way)).ShouldEndWith(" (waited 0.02 s: a wait before it in this run had given up, so the rest are short)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_look_that_does_not_come_back_is_given_up_as_well_also_one_that_blocks_the_thread_it_begins_on(bool blocks)
+    {
+        var patience = new Patience(longLimit: Soon, shortLimit: Never);
+        using var goOn = new ManualResetEventSlim();
+        Func<Task<bool>> look = blocks ? () => Task.FromResult(goOn.Wait(Patience.Gate)) : () => new TaskCompletionSource<bool>().Task;
+
+        (await SaysAsync(patience.UntilAsync(look, "it never came"))).ShouldBe("it never came: the last look at it did not come back (waited 0.02 s)");
+
+        patience.Limit.ShouldBe(Never);
+        goOn.Set();
     }
 
     [Fact]
