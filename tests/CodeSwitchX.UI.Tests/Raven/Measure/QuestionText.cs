@@ -41,7 +41,7 @@ internal static class QuestionText
         return InFront(known, chat) + Missions.Report(mission, ended, known.Now);
     }
 
-    /// <summary>What the user said, each line with what Raven had asked that it answers: a case has the two side by side (<see cref="ReportTurn.Answers"/>).</summary>
+    /// <summary>What the user said, each line with what Raven had asked right before it: a case has the two side by side (<see cref="ReportTurn.Answers"/>).</summary>
     public static IReadOnlyList<UserLine> LinesOf(IReadOnlyList<string> said, IReadOnlyList<string?> answers) =>
         [.. said.Select((line, at) => new UserLine(line, answers.ElementAtOrDefault(at)))];
 

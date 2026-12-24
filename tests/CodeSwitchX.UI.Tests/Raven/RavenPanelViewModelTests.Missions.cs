@@ -25,7 +25,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>How a report ends while the request has a step left.</summary>
     private const string TellsAndSteps = MissionsTests.Tell + MissionsTests.NextStep + MissionsTests.Ended;
 
-    /// <summary>The same where one of the user's lines answers a question of Raven's (#511).</summary>
+    /// <summary>The same where Raven had asked something right before one of the user's lines (#511).</summary>
     private const string TellsAndStepsOrYes = MissionsTests.Tell + MissionsTests.NextStepOrYes + MissionsTests.Ended;
 
     /// <summary>As <see cref="BriefedVmAsync"/>, with news and a note, and each chat in a tab: SendMessage reaches it as "docs-1a".</summary>
@@ -377,6 +377,34 @@ public sealed partial class RavenPanelViewModelTests
 
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(before is null ? InThisOrder(firstHalf, "Use the new names.")
             : Answered([before, firstHalf, "Use the new names."], null, "The docs chat or the pier chat?"), "the second half answers nothing itself");
+    }
+
+    /// <summary>
+    /// The brain is through with the first half before the second is heard, and has asked something (#511): the user was talking on by then, and heard none of it. The rest of the request goes on
+    /// from its first half, and stands after no question.
+    /// </summary>
+    [WpfFact]
+    public async Task The_rest_of_a_request_split_by_a_pause_is_not_told_as_said_after_what_Raven_asked_in_between()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true, openMic: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says("They are not online yet. Shall I have them published?"), Gives("docs", "publish the pages with the new names"));
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await ToOpenMicAsync(vm);
+        var said = "Raven, about the pages.";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
+        await TurnAsync(vm);
+        LastSaid(vm).Text.ShouldEndWith("Shall I have them published?");
+
+        said = "Have them published with the new names.";
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+        await TurnAsync(vm);
+        harbor.Asked[^1].ShouldContain("[After a pause the user goes on from what they asked just before: \"About the pages.\"]");
+        await EndsAskedAsync(ledger, "docs", "publish the pages with the new names", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("About the pages.", said));
     }
 
     /// <summary>The user goes to chat 3 in the pause, and what they say there is no rest of what they said in chat 2: its brain is told of no first half, nor is the report.</summary>

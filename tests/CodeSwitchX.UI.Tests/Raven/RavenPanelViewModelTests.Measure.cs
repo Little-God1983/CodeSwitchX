@@ -251,7 +251,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, new ReportTurn("Docs pass", said, "publish the pages") { Answers = answers }, harbor));
-        harbor.Reported[0].ShouldContain($"\"Yes, please.\" (their answer to your question: \"{LinksThen}\")");
+        harbor.Reported[0].ShouldContain($"\"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\")");
     }
 
     /// <summary>A watch hands no task out, and a request on its last step leaves no room for another: both are said in the report.</summary>

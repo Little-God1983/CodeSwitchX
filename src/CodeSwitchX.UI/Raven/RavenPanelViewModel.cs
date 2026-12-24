@@ -2431,7 +2431,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // What the brain asked these words answer belongs with them: "the docs one" alone is no request (#489). So does the first half of one split by a pause.
         var answered = goesOnFrom is null && _brainAsked && _exchange.Chat == chat;
         var before = goesOnFrom?.After ?? (answered ? _exchange.Lines : []);
-        var answers = answered ? _exchange.Asked : null; // the rest of a request a pause split answers nothing: it goes on with that (#511)
+        var answers = answered ? _exchange.Asked : null; // the rest of a request a pause split goes on with that, and not from what Raven asked in between (#511)
         _brainAsked = false; // these words answer it, whatever they are
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
@@ -2479,7 +2479,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="entries">The log entries of a question asked again, which stay its own.</param>
     /// <param name="aloud">The words were said, not typed: answered aloud while muted (#242).</param>
     /// <param name="before">The user's lines of the exchange these words go on with (<see cref="Question.Before"/>).</param>
-    /// <param name="answers">What Raven had asked that these words answer (<see cref="Question.Answers"/>).</param>
+    /// <param name="answers">What Raven had asked right before these words (<see cref="Question.Answers"/>).</param>
     private Question AskBrain(string text, DateTimeOffset ended, RavenChat chat, bool aloud, string earlier = "", RavenLogEntry? asked = null,
         IReadOnlyList<RavenLogEntry>? entries = null, bool openMic = false, IReadOnlyList<ExchangeLine>? before = null,
         string? answers = null)
@@ -2509,7 +2509,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 takenEarlier += waiting.Earlier;
                 takenText += waiting.Text + "\n";
                 takenBefore.AddRange(waiting.Before);
-                takenAnswers ??= waiting.Answers; // the words of the two are one line, which begins with the answer
+                takenAnswers ??= waiting.Answers; // the words of the two are one line, which begins with what was said right after it
                 takenEntries.AddRange(waiting.Entries);
                 openMic |= waiting.OpenMic; // said in Open mic, its answer opens the follow-up as this one's (#219)
                 aloud &= waiting.Aloud; // a half typed: answered in writing while muted, quiet wins
@@ -3190,7 +3190,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// </summary>
         public IReadOnlyList<ExchangeLine> Before { get; init; } = [];
 
-        /// <summary>What Raven had asked that it answers (<see cref="UserLine.Answers"/>, #511); null for one that answers nothing.</summary>
+        /// <summary>What Raven had asked right before it (<see cref="UserLine.Answers"/>, #511); null where it had asked nothing.</summary>
         public string? Answers { get; init; }
 
         /// <summary>
@@ -7018,7 +7018,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The exchange that was said in, while <see cref="_brainAsked"/>: where the user is to answer it, and what they had said in it, or for the work a report told of; and what was asked.
-    /// What they say next there goes on with it (#489), and answers that (#511). UI thread.
+    /// What they say next there goes on with it (#489), and is said right after that (#511). UI thread.
     /// </summary>
     private (RavenChat? Chat, IReadOnlyList<ExchangeLine> Lines, string? Asked) _exchange = (null, [], null);
 

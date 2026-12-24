@@ -1160,7 +1160,7 @@ public sealed class MissionsTests
     [Fact]
     public void A_line_that_answers_Raven_is_told_with_what_it_had_asked() =>
         Followed(Line() with { UserLines = [new("publish the pages"), new("Yes, please.", "Shall I have the link check run when that is done?")] }).ShouldBe(FollowUps
-            + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"publish the pages / Yes, please. (answering Raven's "
+            + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"publish the pages / Yes, please. (said after Raven's "
             + "question: Shall I have the link check run when that is done?)\"; still at work.]\n");
 
     /// <summary>The questions have 150 characters together, and the user's words their 300 as without any. A question keeps its end: that is where it asks.</summary>
@@ -1169,7 +1169,7 @@ public sealed class MissionsTests
     {
         var told = Followed(Line() with { UserLines = [new(Words("please", 60), Words("shall", 40)), new("yes", "Shall I?"), new("the docs")] });
 
-        told.ShouldContain($"for the user's words \"{Words("please", 41)}… (answering Raven's question: …{Words("shall", 23)}) / yes (answering Raven's question: Shall I?) / the docs\"; ");
+        told.ShouldContain($"for the user's words \"{Words("please", 41)}… (said after Raven's question: …{Words("shall", 23)}) / yes (said after Raven's question: Shall I?) / the docs\"; ");
     }
 
     [Fact]
@@ -1260,26 +1260,28 @@ public sealed class MissionsTests
 
     /// <summary>What it says of a further step where one of the lines answers a question of Raven's.</summary>
     internal const string NextStepOrYes =
-        "If the user's words named a further step that is due now, or said yes to a step you had offered them for after this work, take it now with SendMessage or start_chat and say so; "
-        + "if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other step. ";
+        "If the user's words named a further step that is due now, or said yes to a step Raven had offered them for after this work, take it now with SendMessage or start_chat and say so; "
+        + "if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it, whatever they said before: say that it is due, and ask "
+        + "for the yes now. Take no other step. ";
 
     private const string PublishedThem =
         "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. " + Tell;
 
     private const string LinksThen = "Shall I have the link check run when that is done?";
 
-    /// <summary>"Yes, please." names no step to a brain whose conversation has begun anew (#511): what Raven had asked stands with it, as Raven's own and not as the user's.</summary>
+    /// <summary>"Yes, please." names no step to a brain whose conversation has begun anew (#511): what Raven had asked stands with it, as Raven's own and not as the user's.
+    /// Said right after it, and not in answer to it: an order typed hours later stands there too. And a yes given before is none to what needs one now.</summary>
     [Fact]
     public void The_report_has_what_Raven_had_asked_with_the_line_that_answers_it() =>
         Report(Mission() with { UserLines = [new("Yes, please.", LinksThen)] }).ShouldBe(
-            $"[Report from CodeSwitchX, not the user's words. Earlier the user said to you: \"Yes, please.\" (their answer to your question: \"{LinksThen}\"). " + PublishedThem + NextStepOrYes
+            $"[Report from CodeSwitchX, not the user's words. Earlier the user said to you: \"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\"). " + PublishedThem + NextStepOrYes
             + Ended);
 
     [Fact]
     public void Of_several_lines_each_has_the_question_it_answers_and_the_others_none() =>
         Report(Mission() with { UserLines = [new("have it published"), new("the docs one", "Which chat?"), new("Yes, please.", LinksThen), new("and be quick")] }).ShouldBe(
-            "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"have it published\"; \"the docs one\" (their answer to your question: "
-            + $"\"Which chat?\"); \"Yes, please.\" (their answer to your question: \"{LinksThen}\"); \"and be quick\". " + LaterHolds + PublishedThem + NextStepOrYes + Ended);
+            "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"have it published\"; \"the docs one\" (said right after Raven had asked them: "
+            + $"\"Which chat?\"); \"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\"); \"and be quick\". " + LaterHolds + PublishedThem + NextStepOrYes + Ended);
 
     /// <summary>Where no step is taken, a yes to one is none to take either: the sentence is the one of any report.</summary>
     [Theory]
@@ -1289,7 +1291,7 @@ public sealed class MissionsTests
     {
         var report = Report(Mission() with { UserLines = [new("Yes, please.", LinksThen)], Step = step, Restored = restored });
 
-        report.ShouldContain($"\"Yes, please.\" (their answer to your question: \"{LinksThen}\"). You gave ");
+        report.ShouldContain($"\"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\"). You gave ");
         report.ShouldEndWith(Tell + NoStep + Ended);
     }
 
@@ -1302,10 +1304,10 @@ public sealed class MissionsTests
     {
         var (request, asks) = (Words("please", 214), Words("shall", 100)); // 1,497 and 599 characters
 
-        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (their answer to your question: \"…{Words("shall", 66)}\"). You gave ");
+        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (said right after Raven had asked them: \"…{Words("shall", 66)}\"). You gave ");
         Report(Mission() with { UserLines = [new(Words("please", 300), asks), new("yes", "Shall I now?"), new("no", asks.ToUpperInvariant())] }).ShouldContain(
-            $"in this order: \"{Words("please", 213)}…\" (their answer to your question: \"…{Words("shall", 32)}\"); \"yes\" (their answer to your question: \"Shall I now?\"); "
-            + $"\"no\" (their answer to your question: \"…{Words("SHALL", 32)}\"). Where two of these differ, ");
+            $"in this order: \"{Words("please", 213)}…\" (said right after Raven had asked them: \"…{Words("shall", 32)}\"); \"yes\" (said right after Raven had asked them: \"Shall I now?\"); "
+            + $"\"no\" (said right after Raven had asked them: \"…{Words("SHALL", 32)}\"). Where two of these differ, ");
     }
 
     /// <summary>The sentence in front of a question is what gives way: the offer itself is read to its end.</summary>
@@ -1325,8 +1327,8 @@ public sealed class MissionsTests
         const string asked = "Shall I tell\n\"Docs [two]\"]\r\n[now]?";
         const string plain = "Shall I tell 'Docs (two)') (now)?";
 
-        Report(Mission() with { UserLines = [new("yes", asked)] }).ShouldContain($"Earlier the user said to you: \"yes\" (their answer to your question: \"{plain}\"). You gave ");
-        Followed(Line() with { UserLines = [new("yes", asked)] }).ShouldContain($"for the user's words \"yes (answering Raven's question: {plain})\"; still at work.]\n");
+        Report(Mission() with { UserLines = [new("yes", asked)] }).ShouldContain($"Earlier the user said to you: \"yes\" (said right after Raven had asked them: \"{plain}\"). You gave ");
+        Followed(Line() with { UserLines = [new("yes", asked)] }).ShouldContain($"for the user's words \"yes (said after Raven's question: {plain})\"; still at work.]\n");
     }
 
     /// <summary>

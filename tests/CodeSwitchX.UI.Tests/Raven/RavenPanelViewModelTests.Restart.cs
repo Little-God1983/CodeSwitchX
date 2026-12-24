@@ -128,7 +128,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        FollowUpsIn(harbor.Asked[0]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (answering Raven's question: {LinksThen})\"; ");
+        FollowUpsIn(harbor.Asked[0]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (said after Raven's question: {LinksThen})\"; ");
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe(Answered(["have the pages published", "Yes, please."], null, LinksThen));
         report.ShouldEndWith(MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);

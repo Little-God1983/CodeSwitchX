@@ -4,11 +4,12 @@ using LittleGod.Speech.Speaking;
 namespace CodeSwitchX.UI.Raven;
 
 /// <summary>
-/// Something the user said for work that is followed (<see cref="Missions.Mission.UserLines"/>), and what Raven had asked that it answers (#511). "Yes, please." says nothing by itself: a
-/// brain whose conversation has begun anew since could not tell to what, and the step was not taken. The two are one: the same yes to another question is another line.
+/// Something the user said for work that is followed (<see cref="Missions.Mission.UserLines"/>), and what Raven had asked right before it (#511). "Yes, please." says nothing by itself: a
+/// brain whose conversation has begun anew since could not tell to what, and the step was not taken. The two are one: the same yes after another question is another line. Whether the
+/// words answer the question the app cannot tell: they may be an order of their own.
 /// </summary>
 /// <param name="Text">What the user said.</param>
-/// <param name="Answers">Raven's question, in its own words (<see cref="AskedOf"/>); null for a line that answers none.</param>
+/// <param name="Answers">What Raven had asked right before, in its own words (<see cref="AskedOf"/>); null where it had asked nothing.</param>
 internal sealed record UserLine(string Text, string? Answers = null)
 {
     /// <summary>

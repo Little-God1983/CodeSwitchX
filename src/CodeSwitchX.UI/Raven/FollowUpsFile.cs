@@ -15,8 +15,8 @@ namespace CodeSwitchX.UI.Raven;
 /// <param name="LetGo">As <see cref="Missions.Mission.LetGo"/>.</param>
 /// <param name="Replaced">The one it took the place of, as <see cref="Missions.Mission.Replaced"/>.</param>
 /// <param name="Answers">
-/// What Raven had asked that the user's lines answer (<see cref="UserLine.Answers"/>, #511): one for each of <paramref name="UserLines"/>, null for a line that answers nothing; null when
-/// none does. Beside the lines and not in them, so a file of the version before is read as it is, and that version reads this one's: gone back to, it loses the questions alone.
+/// What Raven had asked right before the user's lines (<see cref="UserLine.Answers"/>, #511): one for each of <paramref name="UserLines"/>, null for a line it had asked nothing before; null
+/// when it had before none. Beside the lines and not in them, so a file of the version before is read as it is, and that version reads this one's: gone back to, it loses the questions alone.
 /// </param>
 internal sealed record FollowUpRecord(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace, Guid? AskedIn, Guid? WrittenIn,
     IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool OnlyWritten, bool WasWorking, ChatLedgerEntry? LetGo,

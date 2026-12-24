@@ -146,7 +146,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    /// <summary>With what is said now, which is noted as answering nothing: the panel would note what Raven had asked in the turn before (#511), and no case has what is said then noted yet.</summary>
+    /// <summary>With what is said now, which is noted with no question of Raven's: the panel would note what Raven had asked in the turn before (#511), and no case has what is said then noted yet.</summary>
     private IReadOnlyList<UserLine> WithSaying(IReadOnlyList<UserLine> said) => [.. said.Where(l => l != new UserLine(Saying)), new UserLine(Saying)];
 
     /// <summary>All the chats there have been on it, those closed since too: the id of each, and the name it is told something by.</summary>

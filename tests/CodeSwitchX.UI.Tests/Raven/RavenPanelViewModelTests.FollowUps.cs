@@ -356,10 +356,10 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        FollowUpsIn(harbor.Asked[2]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (answering Raven's question: {LinksThen})\"; ");
+        FollowUpsIn(harbor.Asked[2]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (said after Raven's question: {LinksThen})\"; ");
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe(Answered(["have the pages published", "Yes, please."], null, LinksThen));
-        report.ShouldContain("a further step that is due now, or said yes to a step you had offered them for after this work, take it now with SendMessage or start_chat");
+        report.ShouldContain("a further step that is due now, or said yes to a step Raven had offered them for after this work, take it now with SendMessage or start_chat");
     }
 
     /// <summary>
@@ -435,10 +435,10 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What the report says of what the user said, each of these in its order.</summary>
     private static string InThisOrder(params IEnumerable<string> said) => Answered([.. said]);
 
-    /// <summary>The same with what Raven had asked, where they answered that (#511).</summary>
-    /// <param name="questions">For each of what they said in its order, the question it answers or null; the rest answer nothing.</param>
+    /// <summary>The same with what Raven had asked right before a line of theirs (#511).</summary>
+    /// <param name="questions">For each of what they said in its order, the question right before it or null; the rest have none.</param>
     private static string Answered(string[] said, params string?[] questions) => "Earlier the user said to you, in this order: "
-        + string.Join("; ", said.Select((s, at) => $"\"{s}\"" + (questions.ElementAtOrDefault(at) is { } question ? $" (their answer to your question: \"{question}\")" : ""))) + ".";
+        + string.Join("; ", said.Select((s, at) => $"\"{s}\"" + (questions.ElementAtOrDefault(at) is { } question ? $" (said right after Raven had asked them: \"{question}\")" : ""))) + ".";
 
     /// <summary>
     /// A long talk, as each answer of Raven's ends on a question: the second thing said calls a step of the first off. With the first line and the last ones kept alone, "forget the links" was

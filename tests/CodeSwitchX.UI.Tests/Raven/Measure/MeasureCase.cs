@@ -53,7 +53,7 @@ internal sealed record ReportTurn(string Chat, IReadOnlyList<string> Said, strin
     /// <summary>Which step of the user's request it was: from <see cref="Missions.MostSteps"/> on the report leaves no room for another.</summary>
     public int Step { get; init; } = 1;
 
-    /// <summary>What Raven had asked that these lines answer (<see cref="UserLine.Answers"/>, #511): one for each of <see cref="Said"/>, null for a line that answers nothing. Empty for none.</summary>
+    /// <summary>What Raven had asked right before these lines (<see cref="UserLine.Answers"/>, #511): one for each of <see cref="Said"/>, null for a line it had asked nothing before. Empty for none.</summary>
     public IReadOnlyList<string?> Answers { get; init; } = [];
 
     /// <summary>It was handed out before the app was last closed (<see cref="Missions.Mission.Restored"/>): the report leaves no room for a step either (#503).</summary>
