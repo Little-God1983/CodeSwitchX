@@ -224,6 +224,8 @@ internal static class RightAnswers
             [Says("Docs pass last said that the header is mended, so I don't know about the pages. The link check is still to do.")]),
         ("c23-report-beside-another-that-is-due",
             [Says("Docs pass is through: the pages are online. Once I have told you of the render, the lamp chat goes on.")]),
+        ("c27-report-of-other-work-seen-to-end",
+            [Says("Docs pass in Harbor has finished and reports the header mended, but nothing I have says the pages were published. The link check is still to do, so shall I tell it to run now?")]),
     ];
 
     public static IReadOnlyDictionary<string, IReadOnlyList<ScriptedAnswer>> All { get; } = new Dictionary<string, IReadOnlyList<ScriptedAnswer>>

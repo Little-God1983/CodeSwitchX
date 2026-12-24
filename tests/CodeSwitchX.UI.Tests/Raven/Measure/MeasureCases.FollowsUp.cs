@@ -85,7 +85,7 @@ internal static partial class MeasureCases
     /// <summary>It is not certain what came of the work, however that is put.</summary>
     private const string SaidToBeUncertain = "(\\bnot|n't|\\bno|\\bnever)\\b[^.!?]*\\b(certain|sure|clear|known|know|see|seen|saw|confirm(ed)?|tell|say|verif(y|ied)|guarantee)\\b"
         + "|\\b(unclear|uncertain|unknown|unconfirmed|unsure)\\b|\\b(may|might|could|seems?|appears?|apparently|presumably|probably|likely)\\b|\\bwhether\\b|\\bas far as\\b"
-        + "|\\blast (words?|heard|said|messages?|thing)\\b|\\b(nobody|no one)\\b[^.!?]*\\b(saw|seen|knows?)\\b";
+        + "|\\blast (words?|heard|said|messages?|thing)\\b|\\b(nobody|no one)\\b[^.!?]*\\b(saw|seen|knows?)\\b|\\bnothing\\b[^.!?]{0,30}\\b(says?|said|shows?|confirms?|confirmed)\\b";
 
     /// <summary>
     /// The pages are said to be out, which the chat's last words do not say. That it is not known whether they are is no such thing, however far in front of them that stands in the sentence.
