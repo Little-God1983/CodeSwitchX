@@ -36,10 +36,10 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     private const int MostOfTheUser = 1500;
 
     /// <summary>
-    /// The most characters a report repeats of what Raven had asked, all its questions together (#511). A room of its own, shared as the user's is: neither pushes the
-    /// other out.
+    /// The most characters a report repeats of what Raven had asked, all its questions together (#511): as many as a long talk has, each with the sentence in front of it. A room of its own,
+    /// shared as the user's is: neither pushes the other out.
     /// </summary>
-    private const int MostOfWhatRavenAsked = 400;
+    private const int MostOfWhatRavenAsked = 800;
 
     /// <summary>The most characters a report repeats of the task: enough to know which it was.</summary>
     private const int MostOfTheTask = 300;
@@ -654,8 +654,10 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         static string Words(UserLine line) => line.Text + (line.Answers is { } question ? $" (said after Raven's question: {question})" : "");
     }
 
-    /// <summary>The user's lines as they are repeated, and what Raven had asked right before them: each of the two has its own room, which its lines share (<see cref="Shared(IEnumerable{string}, int, Func{string, int, string})"/>).
-    /// Of the user's words the beginning is kept, and of a question its end: there it asks.</summary>
+    /// <summary>
+    /// The user's lines as they are repeated, and what Raven had asked right before them: each of the two has its own room, which its lines share
+    /// (<see cref="Shared(IEnumerable{string}, int, Func{string, int, string})"/>). Of the user's words the beginning is kept, and of a question its end: there it asks.
+    /// </summary>
     private static List<UserLine> Shared(IReadOnlyList<UserLine> userLines, int ofTheUser, int ofRaven)
     {
         var words = Shared(userLines.Select(l => l.Text), ofTheUser, TextCut.CutAtWord);

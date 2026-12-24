@@ -1296,18 +1296,18 @@ public sealed class MissionsTests
     }
 
     /// <summary>
-    /// Raven's questions have 400 characters together, and the user's words the 1,500 they have without: neither pushes the other out. Of the questions too it is the longest that gives way,
+    /// Raven's questions have 800 characters together, and the user's words the 1,500 they have without: neither pushes the other out. Of the questions too it is the longest that gives way,
     /// at its beginning: cut like the user's words, it lost what it asks.
     /// </summary>
     [Fact]
     public void What_Raven_had_asked_has_a_room_of_its_own()
     {
-        var (request, asks) = (Words("please", 214), Words("shall", 100)); // 1,497 and 599 characters
+        var (request, asks) = (Words("please", 214), Words("shall", 200)); // 1,497 and 1,199 characters
 
-        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (said right after Raven had asked them: \"…{Words("shall", 66)}\"). You gave ");
+        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (said right after Raven had asked them: \"…{Words("shall", 133)}\"). You gave ");
         Report(Mission() with { UserLines = [new(Words("please", 300), asks), new("yes", "Shall I now?"), new("no", asks.ToUpperInvariant())] }).ShouldContain(
-            $"in this order: \"{Words("please", 213)}…\" (said right after Raven had asked them: \"…{Words("shall", 32)}\"); \"yes\" (said right after Raven had asked them: \"Shall I now?\"); "
-            + $"\"no\" (said right after Raven had asked them: \"…{Words("SHALL", 32)}\"). Where two of these differ, ");
+            $"in this order: \"{Words("please", 213)}…\" (said right after Raven had asked them: \"…{Words("shall", 65)}\"); \"yes\" (said right after Raven had asked them: \"Shall I now?\"); "
+            + $"\"no\" (said right after Raven had asked them: \"…{Words("SHALL", 66)}\"). Where two of these differ, ");
     }
 
     /// <summary>The sentence in front of a question is what gives way: the offer itself is read to its end.</summary>
@@ -1316,7 +1316,7 @@ public sealed class MissionsTests
     {
         const string offer = "Shall I have the link check run when that is done?";
 
-        Report(Mission() with { UserLines = [new("yes", $"{Words("pages", 100)}. {offer}")] }).ShouldContain($" pages. {offer}\"");
+        Report(Mission() with { UserLines = [new("yes", $"{Words("pages", 200)}. {offer}")] }).ShouldContain($" pages. {offer}\"");
         Followed(Line() with { UserLines = [new("yes", $"{Words("pages", 100)}. {offer}")] }).ShouldContain($" pages. {offer})");
     }
 
