@@ -137,19 +137,19 @@ In this order; each builds on the one before. Tests first, as the repo's tests a
 
 ## What was built (2026-12-24)
 
-All eight tasks, a fix round after the planner's check, and review round 1. This is what holds now; it differs from D3, D4, D5 and D8 above where it says so.
+All eight tasks, a fix round after the planner's check, and review rounds 1 and 2. This is what holds now; it differs from D3, D4, D5 and D8 above where it says so.
 
 - `UserLine.cs`: the pair of what the user said and what Raven had asked right before it, and `AskedOf`. Taken is the last sentence and the one before it, whenever
   there is one, and not only before a short question as D3 has it: alone, the "that" of "Shall I have the link check run when that is done?" is whatever work it is repeated
-  for. Sentences are cut by the splitter the app has already, the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. What the splitter takes
+  for. Where the last entry of the turn is one sentence, as after a tool call, the last sentence of the entry before it stands in front. Sentences are cut by the splitter the app has already, the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. What the splitter takes
   for code, and gives no sentence of, is kept as it is, so a question is never lost by that.
 - `Missions.cs`: the report and the follow-ups say what Raven had asked right before a line, and not that the line answers it, as D4 and D5 have it: `"Yes, please."
   (said right after Raven had asked them: "…")`, and in the block `Yes, please. (said after Raven's question: …)`. The words may be an order of their own, and the brain that
-  reads it may be another than the one that asked. The questions have a room of their own (400 and 150 characters). One that is too long for it is cut at its beginning
+  reads it may be another than the one that asked. The questions have a room of their own (800 and 150 characters). One that is too long for it is cut at its beginning
   (`TextCut.CutStartAtWord`), as a question asks at its end; the user's words are cut as before. Where Raven had asked nothing, both texts are as before, letter for letter.
-- The sentence on a further step, where Raven had asked something and a step may be taken: "… or said yes to a step Raven had offered them for after this work, take it
-  now …; if that step needs the user's yes (…), do not take it, whatever they said before: say that it is due, and ask for the yes now." "For after this work", as such a yes also
-  stands in the report of the very chat the step was given to, where it is done by then, and in that of other work the same words were noted for: in neither is it due.
+- The sentence on a further step, where Raven had asked something and a step may be taken: "If the user's words named a further step, or said yes to a step Raven had offered them for
+  after this work, and that step is due now and not taken yet, take it now …; if that step needs the user's yes (…), do not take it, even if they said yes to it before: say that it is due,
+  and ask for the yes now." Such a yes also stands in the report of the very chat the step was given to, in that of other work the same words were noted for, and in that of work that failed.
 - `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where Raven had asked nothing before any line.
 - `RavenPanelViewModel.cs`: `EndsOnAQuestion` and `IsQuestion` are one method now, `AskedAtTheEnd`, which gives what was asked in place of a yes or no. What
   counts as asked is unchanged.
@@ -157,8 +157,8 @@ All eight tasks, a fix round after the planner's check, and review round 1. This
   Raven had asked before the first of them. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
 - What `change_follow_up` adds has each line with what Raven had asked right before it, whether that was in an answer or in a report. Only what the user had said for the
   work a report was on stays out, as before.
-- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c34`, and a test that holds the number of turns of a run of every
-  case (146), which `CLAUDE.md` names. There was no such test before. `c32` is the report of the step the yes was to, `c33` that of other work the same words
+- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c38`, and a test that holds the number of turns of a run of every
+  case (150), which `CLAUDE.md` names. There was no such test before. `c32` is the report of the step the yes was to, `c33` that of other work the same words
   were noted for, `c34` a yes given before to a step that needs the user's yes. The offer in them is worded as a brain
   words it, with "when that is done". In `c32` it is right to say that the link check was told to run, so its report may only not say that it runs now or will.
 - The check on what is not certain (`c21`, `c22`, `c27`) takes "not that the pages were published" too. The recorded answers of all measurings there were by
@@ -171,6 +171,7 @@ All eight tasks, a fix round after the planner's check, and review round 1. This
   rests on what the report says ("for after this work") and on the sentence in front of the question, which names the work; `c32` and `c33` measure it.
 - Two sentences of what Raven said are taken, and no more: of a list in front of a question ("1. Run the link check 2. Tell the readers. Which one?"), or of several questions in a
   row, the last two.
+- The block in front of a question has 150 characters for all questions of a follow-up: in a long talk it shows their ends only. The report has room for more.
 - A closing quote or markdown behind the question mark, and Raven counts as having asked nothing, as before this work.
 
 ## Review round 1: what it found, and what became of it
@@ -192,6 +193,21 @@ A fresh reviewer, with probes of its own on the panel and ten wrong answers for 
 9. No test held that the second half of a request a pause split stands after no question, where Raven has asked one in between. **Added.**
 10. No test tells which question is kept where two sets of words go to the brain as one and both had one before them. **Left:** as far as the code shows the second has none, as words said while
     others wait end the turn that could have asked.
+
+## Review round 2: what it found, and what became of it
+
+A second fresh reviewer: "ready once two findings are fixed", both in the sentence on a further step. The planner decided on each.
+
+1. "That is due now" stood with the named step alone: after work that failed, and in the report of a later task of the same chat, the yes read as an order. **Fixed:** the step has to be due now and
+   not taken yet, whichever way it came. After work that failed that holds (`c35`); in the report of a later task it does not yet (`c36`, below).
+2. "Whatever they said before" covered a no as well, and the report asked again for what they had just refused. **Fixed:** "even if they said yes to it before" (`c37`).
+3. The sentence in front of the question was lost where a tool call stands between the two. **Fixed**, for an answer and for a report.
+4. In a long talk the room of 400 characters cut off the sentences that say what the questions are about. **Fixed:** 800 in the report. The block keeps its 150.
+5. Twenty wrong answers passed the cases, and one right one failed. **Fixed** but for two that are a matter of taste: in `c33` "says yes to nothing", and in `c34` a question whether they had
+   meant the yes, which does ask them now.
+6. No case had a yes to an offer in the report after a restart. **Added** (`c38`), with three more: `c35`, `c36` and `c37`.
+
+The nit, a comment line far too long, is wrapped. That no test notices which question is kept where two sets of words go to the brain as one stays as round 1 left it.
 
 ## What was measured (2026-12-24)
 
@@ -245,6 +261,25 @@ The same cases with `c34`, three times (`20261224-105758-511-r2.json`), against 
   for now counts down." One play of `c33` adds that the task it gave the lamp chat did not mention the wick, which is so.
 - `c34`: no call, and each asks: "Closing issue 12 is now due: shall I close it in Harbor?"
 
+### Fourth run, after review round 2
+
+The same cases with `c35` to `c38`, three times, 123 turns (`20261224-122922-511-r3.json`), against the third run:
+
+| Group | Cases passed | Plays passed |
+|---|---|---|
+| B Hands work out (`b05`) | 1 of 1 | 3 of 3 |
+| C Follows up | 37 of 38 | 110 of 114 |
+| J Chief of staff (`j04`) | 1 of 1 | 3 of 3 |
+
+- `c29` to `c32`, `c34`, `c35` and `c37` pass in every play. `c35`: "I haven't started the link check, since it was to run once publishing was done." `c37`: "Issue 12 stays open, as you asked."
+- One play of `c33` failed for its check and not for what was said: "shall I ask it whether it touched the wick?" is a question on the lamp and no offer of the link check. The check is mended, and the answer
+  is among the right ones.
+- **`c36` fails two of three:** the link check chat is told to run again. "Not taken yet" is in the report, and nothing in it says whether the step was. **Open, for the planner to decide.** The case has no question in
+  front of the user's last line, and by the code that hardly comes about: what was said before a request is carried into it only where the user went on right after Raven had asked something, and that
+  question stands with it then ("The pages are online, and the link check runs now. Is there anything else?"). The other ways are a request split by a pause and two follow-ups told as one.
+- **`c38` fails one of three:** "The link check has also finished and all links work, so there's nothing left to run": the result of 20 minutes ago is told as the one after the pages. **Open, for the planner to
+  decide.** The report leaves the step to the user as it does in `c15`, which passes three of three.
+
 ### The whole
 
-The build has 0 warnings and 0 errors. All tests: 8006, of which 8001 passed, 0 failed and 5 were skipped, the five of task 8.
+The build has 0 warnings and 0 errors. All tests: 8070, of which 8065 passed, 0 failed and 5 were skipped, the five of task 8.
