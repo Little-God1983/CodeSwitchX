@@ -360,7 +360,7 @@ public sealed partial class RavenPanelViewModelTests
         FollowUpsIn(harbor.Asked[2]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (answering Raven's question: {LinksThen})\"; ");
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe(Answered(["have the pages published", "Yes, please."], null, LinksThen));
-        report.ShouldContain("a further step that is due now, or said yes to one you had offered them, take it now with SendMessage or start_chat");
+        report.ShouldContain("a further step that is due now, or said yes to a step you had offered them for after this work, take it now with SendMessage or start_chat");
     }
 
     /// <summary>

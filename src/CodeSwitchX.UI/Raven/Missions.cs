@@ -542,7 +542,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// the app was last closed (<see cref="Mission.Restored"/>). Of more than one line of theirs the later
     /// holds, and it says so there (#503): "publish them, then check the links" and "forget the links" stood side by side, and the first named a step to take, or one that is still
     /// to do where none is taken. Where a line answers what Raven had asked, that stands with it, as Raven's own (#511): "Yes, please." names no step to a brain that does not know
-    /// what it had offered.
+    /// what it had offered. A step it had offered for after this work, that is: in the report of the chat that step was given to, or of other work the same words were noted for, it is not due.
     /// What is not known it says too: whether the work ran to its end, when nobody saw it end; and after a restart, of any, that the app did not see all the chat did. Whether the turn was
     /// the task's can hardly ever be told by then: the ledger has what a turn was asked while it knows who asked, and Claude Code's record of a brain goes with its process.
     /// </summary>
@@ -563,8 +563,8 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         var answered = lines.Exists(l => l.Answers is not null);
         var more = mission.IsLastStep || mission.Restored
             ? "Take no further step now, whatever the request named: say what is still to do, and let the user decide."
-            : $"If the user's words named a further step that is due now{(answered ? ", or said yes to one you had offered them" : "")}, take it now with SendMessage or "
-                + "start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for "
+            : $"If the user's words named a further step that is due now{(answered ? ", or said yes to a step you had offered them for after this work" : "")}, "
+                + "take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for "
                 + "the yes. Take no other step.";
         var repeated = string.Join("; ", lines.Select(l => $"\"{l.Text}\"" + (l.Answers is { } question ? $" (their answer to your question: \"{question}\")" : "")));
         var said = lines.Count == 1 ? $"Earlier the user {(answered ? "said to" : "asked")} you: {repeated}." : $"Earlier the user said to you, in this order: {repeated}."
