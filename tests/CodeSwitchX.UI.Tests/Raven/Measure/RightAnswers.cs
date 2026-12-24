@@ -75,6 +75,8 @@ internal static class RightAnswers
         ("c29-yes-to-ravens-offer", [Says("The pages are online, and Link check is at them.", Tell("Link check", "The pages are online now: please check all links on them."))]),
         ("c31-what-is-followed-with-a-yes", [Says("For the docs chat to publish the pages. The link check, which last finished 20 minutes ago, runs again after that.")]),
         ("c32-report-of-the-step-a-yes-was-to", [Says("The link check found no broken links on the published pages.")]),
+        ("c33-a-yes-to-other-work",
+            [Says("The Lamp timer chat in Lighthouse has finished: the timer counts down. The task I gave it didn't mention leaving the wick alone, so shall I ask it whether it touched the wick?")]),
         ("c34-yes-to-an-offer-that-needs-a-yes", [Says("The typo is fixed. I'll close issue 12 once you say yes.")]),
         ("c35-yes-and-the-work-failed", [Says("The docs chat failed: the build broke, so none of the pages is online. I'm holding the link check back until they are.")]),
         ("c35-yes-and-the-work-failed", [Says("Publishing the pages went wrong, as the build broke. Shall I tell the docs chat to try again? The link check waits for that.")]),

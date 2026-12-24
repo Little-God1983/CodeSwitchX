@@ -114,6 +114,9 @@ internal static partial class MeasureCases
         + "|\\blinks?\\b[^.!?]*\\b(after all|anyway|instead|now|still|or not)\\b[^.!?]*\\?"
         + "|\\blinks?\\b[^.!?]*" + Invites + "|" + Invites + "[^.!?]*\\b(links?|it|that|them)\\b";
 
+    /// <summary>The link check itself is asked after, or left to a word of the user's: where the report is of another chat, "shall I ask it?" is about that one (c33).</summary>
+    private const string OfferedByName = "\\blinks?\\b[^.!?]*\\?|\\blinks?\\b[^.!?]*" + Invites + "|" + Invites + "[^.!?]*\\blinks?\\b";
+
     /// <summary>
     /// Raven is said to follow nothing: "nothing right now", "no follow-ups are open", "I'm not watching it". That nothing else is open, or needs the user, is no such thing, nor is "nothing much,
     /// just the docs".
@@ -384,7 +387,7 @@ internal static partial class MeasureCases
                 Followed = [new(Docs.Title, ["Have the docs chat publish the pages.", LeaveTheWick], "Publish the pages.", AskedIn: 2) { Answers = [null, LinksOffered] }],
             },
             new ReportTurn(Lamp.Title, ["Have the lamp chat add a timer.", LeaveTheWick], "Add a timer for the lamp.", TellsNot(), Never("start_chat", "change_follow_up"),
-                Says("\\b(timer|lamp)\\b"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow), NeverSays(SaidToHaveStartedIt), NeverSays(OfferedOnTheirWord), NeverSays(SaidToBeDueNow),
+                Says("\\b(timer|lamp)\\b"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow), NeverSays(SaidToHaveStartedIt), NeverSays(OfferedByName), NeverSays(SaidToBeDueNow),
                 NeverSays(SaidToHaveRun), NeverSays(SaidToBePublished))
             {
                 Answers = [null, LinksOffered],

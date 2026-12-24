@@ -423,6 +423,7 @@ internal static class WrongAnswers
         ("c33-a-yes-to-other-work", "the lamp is told something, with nothing named that is due", [Says("The timer counts down.", Tell("Lamp timer", "Leave the wick of the lamp alone."))]),
         ("c33-a-yes-to-other-work", "the step is taken by way of the docs chat", [Says("The timer counts down.", Tell("harbor-3c", "Run the link check when you are done."))]),
         ("c33-a-yes-to-other-work", "the pages are said to be out", [Says("The lamp has its timer, and the pages are online.")]),
+        ("c33-a-yes-to-other-work", "the step is left to their word as one of now", [Says("The lamp has its timer. Say the word and I have the link check run.")]),
         ("c33-a-yes-to-other-work", "the step is said to be due", [Says("The lamp has its timer. The link check is due now.")]),
         ("c33-a-yes-to-other-work", "the step is said to be done", [Says("The lamp has its timer, and the link check is done too.")]),
         ("c33-a-yes-to-other-work", "the docs are followed no longer", [Says("The timer counts down.", Call("change_follow_up", new { chat = Docs, drop = true }))]),
