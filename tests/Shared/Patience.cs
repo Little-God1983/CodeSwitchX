@@ -105,9 +105,14 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
         {
             await task.WaitAsync(limit, TestContext.Current.CancellationToken);
         }
-        catch (TimeoutException) when (!task.IsCompleted)
+        catch (TimeoutException)
         {
-            throw GivenUp(limit, otherwise);
+            if (!task.IsCompleted)
+            {
+                throw GivenUp(limit, otherwise);
+            }
+
+            await task; // the timeout is its own, or it ended just as the limit passed: what became of it counts
         }
     }
 

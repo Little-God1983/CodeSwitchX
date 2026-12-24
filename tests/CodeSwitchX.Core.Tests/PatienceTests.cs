@@ -123,6 +123,40 @@ public class PatienceTests
         (await SaysAsItGivesUpAsync(patience, "for a task with two waits in it")).ShouldEndWith(" (waited 0.04 s)");
     }
 
+    /// <summary>Else a wait inside the task that gives up at the same tick would be lost, and what came in its place would say neither how long nor what for.</summary>
+    [Fact]
+    public async Task A_task_that_ends_just_as_its_limit_passes_has_its_own_say()
+    {
+        var patience = new Patience(longLimit: Soon, shortLimit: Never);
+
+        await EndsAsTheLimitPassesAsync(patience, task => task.TrySetResult());
+        var failed = await Should.ThrowAsync<InvalidOperationException>(
+            () => EndsAsTheLimitPassesAsync(patience, task => task.TrySetException(new InvalidOperationException("boom"))));
+
+        failed.Message.ShouldBe("boom");
+        patience.Limit.ShouldBe(Soon, "none gave up");
+    }
+
+    /// <summary>A wait for a task that <paramref name="end"/> ends once the limit has passed, before the wait goes on.</summary>
+    private static Task EndsAsTheLimitPassesAsync(Patience patience, Action<TaskCompletionSource> end)
+    {
+        var task = new TaskCompletionSource();
+        return Task.Run(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new DoesFirst(() => end(task)));
+            return patience.WithinAsync(task.Task);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    private sealed class DoesFirst(Action first) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            first();
+            base.Post(d, state);
+        }
+    }
+
     [Fact]
     public async Task What_comes_in_time_or_fails_by_itself_leaves_the_limit_as_it_was()
     {
