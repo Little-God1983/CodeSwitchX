@@ -12,7 +12,8 @@ public enum LedgerKind
     Stopped,
 
     /// <summary>
-    /// Nobody saw it end, as the app was closed (#503): the entry is of the chat's last words, at the time they were written. Whether its work ran to its end is not known.
+    /// Nobody saw it end, as the app was closed or no hook told of it (#503): the entry is of the chat's last words, at the time they were written. Whether its work ran to its end is not
+    /// known.
     /// </summary>
     Unseen,
 }
@@ -64,7 +65,7 @@ public interface IChatLedger
 
     /// <summary>
     /// The entry of the chat's last turn that ended after that: the one the ledger has or is making, or one it makes now, from the chat's transcript, for a turn whose end no
-    /// hook told of, as the app was closed then (<see cref="LedgerKind.Unseen"/>, #503). Returned once it is made, which is as any: kept, saved and announced. A chat that is in
+    /// hook told of, as the app was closed then or its Stop was lost (<see cref="LedgerKind.Unseen"/>, #503). Returned once it is made, which is as any: kept, saved and announced. A chat that is in
     /// a turn is left to its hooks. There is none of a chat the engine does not know, one on no workspace or one that is no chat yet, nor when its transcript has no words from
     /// after that. Whether a tile shows the chat does not matter. Never throws but for cancellation.
     /// </summary>

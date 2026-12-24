@@ -23,7 +23,7 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>When the chat's turn ended, or it began to wait: by it the chat ledger finds the turn's entry (#486).</summary>
     public DateTimeOffset At { get; init; }
 
-    /// <summary>Nobody saw the turn end, as the app was closed (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
+    /// <summary>Nobody saw the turn end (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
     public bool Unseen { get; init; }
 
     /// <summary>What is said of a chat whose turn nobody saw end (<see cref="Unseen"/>). Not why: that comes to be with the app closed, and with a Stop that was lost while it is open.</summary>

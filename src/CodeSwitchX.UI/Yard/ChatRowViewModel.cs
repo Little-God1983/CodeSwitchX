@@ -279,7 +279,7 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// <summary>
     /// What a chat's last turn came to as its row tells it (#486): "Asked: add a retry to the upload", "Finished 14:05: the retry backs
     /// off and the tests pass", "It asks whether to merge PR 12". The first and the last only when the entry has them, and a turn that
-    /// did not end today with its day ("Finished 21 Dec 14:05."). Of a turn nobody saw end, as the app was closed (#503), only that the
+    /// did not end today with its day ("Finished 21 Dec 14:05."). Of a turn nobody saw end (#503) only that the
     /// chat was "Last heard of 14:05: it is about to publish the pages". Null for no entry.
     /// </summary>
     internal static string? LastTurnTipOf(ChatLedgerEntry? entry, TimeProvider time)
