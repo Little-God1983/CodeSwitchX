@@ -224,9 +224,9 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published\".");
     }
 
-    /// <summary>What was wanted is the first of them, and what Raven asked last is answered by the last: one in between is the one to leave out.</summary>
+    /// <summary>What was wanted is the first of them, and what Raven asked last is answered by the last; and any in between may be the one that holds (#503).</summary>
     [WpfFact]
-    public async Task Of_a_long_exchange_the_first_line_and_the_last_three_are_repeated()
+    public async Task Of_a_long_exchange_every_line_is_repeated()
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
@@ -240,10 +240,10 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"publish them\"; \"no\"; \"the docs one\"; \"now\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("publish them", "all the pages", "no", "the docs one", "now"));
     }
 
-    /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request, and the report knew of no step still to come.</summary>
+    /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request once, and the report knew of no step still to come.</summary>
     [WpfFact]
     public async Task A_request_of_many_steps_is_repeated_however_many_yeses_it_took()
     {
@@ -261,10 +261,7 @@ public sealed partial class RavenPanelViewModelTests
             await TellsAllAsync(vm);
         }
 
-        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([
-            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
-            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
-        ]);
+        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([InThisOrder(request, "yes", "yes", "yes"), InThisOrder(request, "yes", "yes", "yes", "yes")]);
     }
 
     /// <summary>

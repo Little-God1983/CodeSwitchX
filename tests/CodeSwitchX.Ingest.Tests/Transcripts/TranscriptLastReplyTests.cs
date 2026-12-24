@@ -370,7 +370,38 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(null).ShouldBeNull();
         File.WriteAllLines(_path, [Prompt("Fix the retry"), ToolUse, ToolResult]);
         TranscriptLastReply.ReadTurn(_path).ShouldBeNull();
-        File.WriteAllLines(_path, [Prompt("Compare them"), Assistant("| a | b |\\n|---|---|\\n| 1 | 2 |")]);
-        TranscriptLastReply.ReadTurn(_path).ShouldBeNull("a table alone is no prose");
+    }
+
+    /// <summary>A table alone is no prose, so there is nothing to sum up; but the chat has answered, and when, and that is no silence (#503).</summary>
+    [Theory]
+    [InlineData("| a | b |\\n|---|---|\\n| 1 | 2 |")]
+    [InlineData("```\\nhttps://pages/home\\n```")]
+    public void A_reply_without_prose_is_a_turn_without_words(string reply)
+    {
+        File.WriteAllLines(_path, [Prompt("Compare them"), At(Assistant(reply), "2026-05-04T10:00:00.000Z")]);
+
+        var turn = TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull();
+
+        turn.ShouldBe(new LastTurn("Compare them", "", null, new DateTimeOffset(2026, 5, 4, 10, 0, 0, TimeSpan.Zero)));
+        turn.HasWords.ShouldBeFalse();
+        TranscriptLastReply.Read(_path).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Another program holds the file for a moment, a backup or a scanner. That is not the same as a chat that has said nothing (#503): taken for that, one that is followed was given up. The
+    /// last words alone are left out then, as ever.
+    /// </summary>
+    [Fact]
+    public void A_file_that_cannot_be_read_now_is_told_apart_from_a_chat_that_has_said_nothing()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("Fixed.")]);
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Should.Throw<IOException>(() => TranscriptLastReply.ReadTurn(_path));
+            TranscriptLastReply.Read(_path).ShouldBeNull();
+        }
+
+        TranscriptLastReply.ReadTurn(_path).ShouldNotBeNull();
+        TranscriptLastReply.ReadTurn(Path.Combine(_path, "gone", "a.jsonl")).ShouldBeNull("no such file, and none is to come");
     }
 }

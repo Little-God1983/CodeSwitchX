@@ -221,6 +221,28 @@ public sealed class FollowUpsFileTests : IDisposable
         _file.FlushAsync().IsCompleted.ShouldBeTrue("nothing is left to write");
     }
 
+    /// <summary>A write fails, and something newer was saved as the writer was at it: that is what is kept, and not what the write had. The older one has more that is followed than there is.</summary>
+    [Fact]
+    public async Task What_was_saved_during_a_write_that_fails_is_what_is_kept()
+    {
+        _file.Save([Record("one")]);
+        await _file.FlushAsync();
+        using var older = new SlowToWrite(Record("two"));
+        using (new FileStream(InFile, FileMode.Open, FileAccess.Read, FileShare.Read)) // no write gets through while it is held
+        {
+            _file.Save(older);
+            await older.Begun.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            _file.Save([Record("three")]);
+            older.GoOn();
+            await _file.FlushAsync();
+        }
+
+        _log.Entries.Count.ShouldBe(2, "each of the two was tried");
+        await _file.FlushAsync();
+
+        Next().ShouldHaveSingleItem().Sent.ShouldBe("three");
+    }
+
     /// <summary>Each thing the user has a chat do while it is at one turn takes the place of the one before, which is kept inside it (<see cref="Missions.Note"/>).</summary>
     [Fact]
     public async Task One_that_took_the_place_of_very_many_is_saved_too()

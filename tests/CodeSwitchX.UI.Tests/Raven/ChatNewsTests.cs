@@ -15,9 +15,12 @@ public sealed class ChatNewsTests : IDisposable
     private readonly FakeYardDirectory _yard = new();
     private readonly ChatNews _news;
 
+    /// <summary>What a chat's transcript has as its last turn, by its path.</summary>
+    private Func<string?, LastTurn?> _lastTurn = path => path is null ? null : new LastTurn(null, $"said in {path}", null);
+
     public ChatNewsTests()
     {
-        _news = new ChatNews(_bus, _yard, _time, path => path is null ? null : new LastTurn(null, $"said in {path}", null));
+        _news = new ChatNews(_bus, _yard, _time, path => _lastTurn(path));
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         _yard.Show("b", "CodeSwitchX", "Release notes");
         _yard.Show("c", "DiffusionNexus", "Speed up the loader");
@@ -59,6 +62,29 @@ public sealed class ChatNewsTests : IDisposable
     }
 
     private Task<IReadOnlyList<ChatNewsLine>> TakeAsync() => _news.TakeAsync(TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// The chat's reply is a table alone, or another program holds its transcript (#503): that the chat finished is told all the same, with no word of what came of it, and the teller is asked
+    /// nothing about it.
+    /// </summary>
+    [Theory]
+    [InlineData("a table alone")]
+    [InlineData("held")]
+    [InlineData("not to be opened")]
+    public async Task A_chat_whose_last_turn_has_no_words_is_told_without_them(string why)
+    {
+        _lastTurn = _ => why switch
+        {
+            "held" => throw new IOException(why),
+            "not to be opened" => throw new UnauthorizedAccessException(why),
+            _ => new LastTurn("Compare them", "", null, _time.GetUtcNow()),
+        };
+        Change("a", SessionState.Working, SessionState.Idle);
+
+        var line = (await TakeAsync()).ShouldHaveSingleItem();
+
+        (line.What, line.Turn).ShouldBe(("finished", null));
+    }
 
     /// <summary>#386: the app's own ping keeps a chat's cache warm; the user asked the chat nothing.</summary>
     [Fact]

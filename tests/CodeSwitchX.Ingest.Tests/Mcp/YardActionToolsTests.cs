@@ -468,10 +468,14 @@ public sealed class YardActionToolsTests
         _actions.Calls.ShouldBeEmpty();
     }
 
-    /// <summary>#503: "forget the second step", "never mind the tests". The follow-ups in front of the question give the start of the chat's id; whatever the chat does by now, it is that one.</summary>
+    /// <summary>
+    /// #503: "forget the second step", "never mind the tests". The follow-ups in front of the question give the start of the chat's id; whatever the chat does by now, it is that one. One
+    /// that has left the Yard stands among them too: the app is asked for it as the brain gave it.
+    /// </summary>
     [Theory]
     [InlineData("AAAAAAAA", false, "Speech gate")]
     [InlineData(" cccccccc ", true, "Installer icons")]
+    [InlineData(" eeeeeeee ", true, null)]
     [InlineData(null, true, null)]
     [InlineData("  ", false, null)]
     public async Task A_follow_up_is_changed_for_the_Raven_chat_that_asks(string? chat, bool drop, string? title)
@@ -480,15 +484,8 @@ public sealed class YardActionToolsTests
 
         said.ShouldBe(drop ? "It is followed no longer." : "It is noted.", "what the app says of it");
         var changed = _actions.FollowUpChanged.ShouldNotBeNull();
-        (changed.Chat?.Title, changed.Drop, changed.AskedIn).ShouldBe((title, drop, FakeYard.DiffusionId.ToString("D")));
-    }
-
-    [Fact]
-    public async Task A_follow_up_of_a_chat_the_Yard_does_not_show_is_not_changed()
-    {
-        (await Should.ThrowAsync<McpException>(() => Tools.ChangeFollowUp("eeeeeeee", cancellationToken: Ct))).Message.ShouldBe("The Yard shows no chat 'eeeeeeee'.");
-
-        _actions.Calls.ShouldBeEmpty();
+        var given = string.IsNullOrWhiteSpace(chat) ? null : chat.Trim();
+        (changed.Chat, changed.Drop, changed.AskedIn).ShouldBe((title is null ? given : _yard.Chats.Single(c => c.Title == title).Id, drop, FakeYard.DiffusionId.ToString("D")));
     }
 
     /// <summary>

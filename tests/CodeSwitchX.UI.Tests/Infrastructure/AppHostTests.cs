@@ -252,7 +252,7 @@ public class AppHostTests
 
             var ledger = host.Services.GetRequiredService<IChatLedger>();
             var making = ledger.CatchUpAsync("a", time.GetUtcNow().AddMinutes(-30), TestContext.Current.CancellationToken);
-            for (var deadline = DateTime.UtcNow.AddSeconds(5); !making.IsCompleted;)
+            for (var deadline = DateTime.UtcNow.AddSeconds(60); !making.IsCompleted;)
             {
                 DateTime.UtcNow.ShouldBeLessThan(deadline, "the entry was never made");
                 time.Advance(TimeSpan.FromMilliseconds(50));

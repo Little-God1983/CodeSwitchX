@@ -814,12 +814,12 @@ public sealed class RavenActionsTests
             return $"You are told when the {chat.Title} chat's turn ends.";
         }
 
-        public List<(string? AskedIn, YardChat? Chat, bool Drop)> FollowUpsChanged { get; } = [];
+        public List<(string? AskedIn, string? Chat, bool Drop)> FollowUpsChanged { get; } = [];
 
-        public Task<string> ChangeFollowUpAsync(string? askedIn, YardChat? chat, bool drop)
+        public Task<string?> ChangeFollowUpAsync(string? askedIn, string? chat, bool drop)
         {
             FollowUpsChanged.Add((askedIn, chat, drop));
-            return Task.FromResult($"Noted for the {chat?.Title ?? "one"} chat.");
+            return Task.FromResult(chat == "nobody" ? null : $"Noted for the {chat ?? "one"} chat.");
         }
 
         public Task<string> WhatsNewAsync(string? askedIn, int? number) =>
@@ -1121,13 +1121,17 @@ public sealed class RavenActionsTests
     [Fact]
     public async Task A_changed_follow_up_goes_to_the_panel_with_where_it_was_asked()
     {
-        var chat = Chat("new-chat", "Fix the upload") with { State = SessionState.Working };
-
-        (await _actions.ChangeFollowUpAsync(chat, drop: true, Diffusion.Id.ToString(), Ct)).ShouldBe("Noted for the Fix the upload chat.");
+        (await _actions.ChangeFollowUpAsync("new-chat", drop: true, Diffusion.Id.ToString(), Ct)).ShouldBe("Noted for the new-chat chat.");
         (await _actions.ChangeFollowUpAsync(null, drop: false, null, Ct)).ShouldBe("Noted for the one chat.");
 
-        _shell.FollowUpsChanged.ShouldBe([(Diffusion.Id.ToString(), chat, true), (null, null, false)]);
+        _shell.FollowUpsChanged.ShouldBe([(Diffusion.Id.ToString(), "new-chat", true), (null, null, false)]);
     }
+
+    /// <summary>#503: neither the Yard nor the panel knows such a chat. The brain is told so, and says nothing of a note.</summary>
+    [Fact]
+    public async Task A_follow_up_of_a_chat_nobody_knows_is_not_changed() =>
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ChangeFollowUpAsync("nobody", drop: true, null, Ct))).Message
+            .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
 
     [Fact]
     public async Task Whats_new_passes_where_it_was_asked_and_the_chat_named()

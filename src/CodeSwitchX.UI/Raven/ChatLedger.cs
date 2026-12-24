@@ -17,7 +17,7 @@ namespace CodeSwitchX.UI.Raven;
 /// </summary>
 /// <remarks>
 /// One question to the teller at a time, which takes no more anyway; the turns that end close together share it. A turn the teller
-/// has no words for (it failed, or Raven stopped the turn) gets its entry all the same, without an outcome.
+/// has no words for (it failed, or Raven stopped the turn), or that has none itself (its reply is a table alone), gets its entry all the same, without an outcome.
 /// </remarks>
 public sealed class ChatLedger : IChatLedger, IDisposable
 {
@@ -202,7 +202,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Reading the last turn of chat {Id} failed", sessionId);
-            return new CaughtUp(null, NotYet: true); // it may be read the next time
+            return new CaughtUp(null, NotYet: true); // another program holds it: it may be read the next time
         }
 
         // A hook may have spoken as that was read, the chat's first since the app was started: the chat has ended a turn then, or is in one after all, whatever was read.
@@ -408,7 +408,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     private async Task MakeAsync(List<Job> jobs)
     {
         var turns = await Task.WhenAll(jobs.Select(j => j.Turn)).ConfigureAwait(false);
-        var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is not null).ToList();
+        var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is { HasWords: true }).ToList();
         // One nobody saw end is asked about as finished: what its last words come to is the teller's to say, and that its end was not seen is said by whoever tells of the entry.
         var said = worded.Count == 0 ? []
             : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))]).ConfigureAwait(false);

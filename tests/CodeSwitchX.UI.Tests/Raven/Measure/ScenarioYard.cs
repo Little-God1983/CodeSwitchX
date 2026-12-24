@@ -26,9 +26,11 @@ internal sealed class ScenarioYard : IYardDirectory
     private readonly List<FollowUp> _followed = [];
     private int _started;
 
-    /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>).</summary>
-    /// <param name="Id">The chat's.</param>
-    private sealed record FollowUp(string Id, int AskedIn, IReadOnlyList<string> Said, string? Task, DateTimeOffset At, bool Ended);
+    /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
+    private sealed record FollowUp(YardChat Of, int AskedIn, IReadOnlyList<string> Said, string? Task, DateTimeOffset At, bool Ended)
+    {
+        public string Id => Of.Id;
+    }
 
     public ScenarioYard(Scenario scenario, TimeProvider time)
     {
@@ -55,7 +57,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
 
         Cards = cards;
-        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(scenario.Chats.Single(c => c.Title == f.Chat).Id, f.AskedIn, f.Said, f.Task, now.AddMinutes(-f.Ago), f.Ended)));
+        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), f.AskedIn, f.Said, f.Task, now.AddMinutes(-f.Ago), f.Ended)));
     }
 
     /// <summary>The windows on it, in the order of their numbers.</summary>
@@ -89,7 +91,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    /// <summary>What Raven follows now, as the brain of the Raven chat with that number is told of it: as the board shows each chat, and none that is off it.</summary>
+    /// <summary>What Raven follows now, as the brain of the Raven chat with that number is told of it: as the board shows each chat, and one that is off it as that.</summary>
     public IReadOnlyList<Missions.FollowedLine> FollowedIn(int chat)
     {
         lock (_gate)
@@ -97,9 +99,9 @@ internal sealed class ScenarioYard : IYardDirectory
             return
             [
                 .. from followed in _followed
-                   let shown = _chats.Find(c => c.Id == followed.Id)
-                   where shown is not null
-                   select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, followed.Said, followed.Task, followed.At, Missions.StandingOf(followed.Ended, shown),
+                   let shown = _chats.Find(c => c.Id == followed.Id) ?? followed.Of
+                   select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, followed.Said, followed.Task, followed.At,
+                       Missions.StandingOf(followed.Ended, shown.Id, _chats),
                        followed.AskedIn == chat ? null : followed.AskedIn == 0 ? "chat 0" : $"chat {followed.AskedIn} {Windows[followed.AskedIn - 1].Name}"),
             ];
         }
@@ -140,7 +142,7 @@ internal sealed class ScenarioYard : IYardDirectory
                 _followed.Remove(before);
             }
 
-            _followed.Add(new FollowUp(id, askedIn, WithSaying(before?.Said ?? []), Task: null, _time.GetUtcNow(), Ended: false));
+            _followed.Add(new FollowUp(_chats.Single(c => c.Id == id), askedIn, WithSaying(before?.Said ?? []), Task: null, _time.GetUtcNow(), Ended: false));
         }
     }
 

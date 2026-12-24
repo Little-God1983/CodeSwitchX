@@ -495,10 +495,10 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
     // Not read-only: a further step is taken, or not, on what it notes, so only the user's own words may change it (#503).
     [McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a follow-up on the user's word. What they say now about work Raven follows (\"forget the second step\", \"and when it is done, run "
-        + "the tests too\") is added to what they asked; the chat itself is told nothing, and the report then has it. Call it, and say in a few words that "
-        + "it is noted. With drop true the chat is no longer followed (\"stop watching the render\"). The follow-ups stand in front of the question, each "
-        + "with its chat's id.")]
+    [Description("Changes a follow-up on the user's word. What they say now of a step you are to take once that work is done (\"forget the second step\", "
+        + "\"and when it is done, run the tests too\") is added to what they asked. The chat itself is told nothing: what changes its own task goes to it "
+        + "with SendMessage. Call this, and say in a few words that it is noted: the report then has it. With drop true the chat is no longer followed "
+        + "(\"stop watching the render\"). The follow-ups stand in front of the question, each with its chat's id.")]
     public async Task<string> ChangeFollowUp(
         [Description("The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is.")]
         string? chat = null,
@@ -506,8 +506,10 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         CancellationToken cancellationToken = default)
     {
         // What was said goes along by itself, and is no argument: the report gives it back as the user's words, and a brain could put others there.
-        var one = string.IsNullOrWhiteSpace(chat) ? null : On(await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "change_follow_up");
-        return await Act(() => actions.ChangeFollowUpAsync(one, drop, scope?.Key, cancellationToken)).ConfigureAwait(false);
+        // A chat that is off the Yard can be followed still, and the follow-ups name it by its id: the app knows whether it is.
+        var id = string.IsNullOrWhiteSpace(chat) ? null
+            : await ShownAsync(chat, cancellationToken).ConfigureAwait(false) is { } one ? On(one, "change_follow_up").Id : chat.Trim();
+        return await Act(() => actions.ChangeFollowUpAsync(id, drop, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "answer_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -653,7 +655,11 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
     /// <summary>The one chat on the Yard whose id starts so; none or more than one is an error.</summary>
     /// <param name="otherwise">Said after "no chat": what the brain can do instead.</param>
-    private async Task<YardChat> OneChatAsync(string chat, string otherwise, CancellationToken ct)
+    private async Task<YardChat> OneChatAsync(string chat, string otherwise, CancellationToken ct) =>
+        await ShownAsync(chat, ct).ConfigureAwait(false) ?? throw new McpException($"The Yard shows no chat '{chat}'.{otherwise}");
+
+    /// <summary>The one chat on the Yard whose id starts so, null for none; more than one is an error.</summary>
+    private async Task<YardChat?> ShownAsync(string chat, CancellationToken ct)
     {
         var key = chat.Trim();
         var found = key.Length == 0
@@ -662,7 +668,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return found switch
         {
             [var one] => one,
-            [] => throw new McpException($"The Yard shows no chat '{chat}'.{otherwise}"),
+            [] => null,
             _ => throw new McpException($"'{chat}' fits more than one chat. Give more of its id."),
         };
     }

@@ -1077,29 +1077,37 @@ public sealed class MissionsTests
             .ShouldBe(FollowUps
                 + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"have the docs chat publish the pages, then run "
                 + "the link check\"; still at work."
-                + "\n\"Render\" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words \"tell me when the render is done\"; its turn has ended, and its report is "
-                + "next; asked in chat 0.]\n");
+                + "\n\"Render\" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words \"tell me when the render is done\"; its report is next; asked "
+                + "in chat 0.]\n");
 
     /// <summary>
     /// By what the Yard shows of the chat: "still at work" was said of one that had stopped on a card, beside a briefing that said it waits for the user, and of one that had long
-    /// been at rest. Once its turn has ended that is what counts, whatever it does by now.
+    /// been at rest. Once its turn has ended that is what counts, whatever it does by now. One the Yard does not show is told as that: left out, "nothing is followed" was said while its
+    /// report was still to come.
     /// </summary>
     [Theory]
     [InlineData(SessionState.Working, false, false, "still at work")]
     [InlineData(SessionState.Starting, false, false, "still at work")]
     [InlineData(SessionState.Waiting, true, false, "it waits for the user")]
     [InlineData(SessionState.Working, true, false, "it waits for the user")]
-    [InlineData(SessionState.Idle, false, false, "at rest, and no end of its turn was seen")]
-    [InlineData(SessionState.Errored, false, false, "at rest, and no end of its turn was seen")]
-    [InlineData(SessionState.Working, false, true, "its turn has ended, and its report is next")]
-    [InlineData(null, false, false, "whether it is still at work is not known")]
-    [InlineData(null, false, true, "its turn has ended, and its report is next")]
+    [InlineData(SessionState.Idle, false, false, "not at work now, and what came of it is not known yet")]
+    [InlineData(SessionState.Errored, false, false, "not at work now, and what came of it is not known yet")]
+    [InlineData(SessionState.Working, false, true, "its report is next")]
+    [InlineData(null, false, false, "its chat is not on the Yard now")]
+    [InlineData(null, false, true, "its report is next")]
     public void Where_a_followed_chat_stands_is_told_as_the_Yard_shows_it(SessionState? state, bool needsYou, bool ended, string told)
     {
-        var chat = state is { } now ? new YardChat("docs", "Docs pass", Harbor, "Harbor", now, needsYou, _time.GetUtcNow(), "1m", null, null, 0, null, null) : null;
+        YardChat Chat(string id, SessionState now, bool needs) => new(id, "Docs pass", Harbor, "Harbor", now, needs, _time.GetUtcNow(), "1m", null, null, 0, null, null);
+        YardChat[] chats = [Chat("lamp", SessionState.Working, needs: true), .. state is { } its ? [Chat("docs", its, needsYou)] : (YardChat[])[]];
 
-        Followed(Line(stands: Missions.StandingOf(ended, chat))).ShouldEndWith($"then run the link check\"; {told}.]\n");
+        Followed(Line(stands: Missions.StandingOf(ended, "docs", chats))).ShouldEndWith($"then run the link check\"; {told}.]\n");
     }
+
+    [Theory]
+    [InlineData(false, "whether it is still at work is not known")]
+    [InlineData(true, "its report is next")]
+    public void With_the_Yard_not_read_it_is_not_known_where_a_followed_chat_stands(bool ended, string told) =>
+        Followed(Line(stands: Missions.StandingOf(ended, "docs", chats: null))).ShouldEndWith($"then run the link check\"; {told}.]\n");
 
     /// <summary>The user hears one Raven: what they asked in one chat is known in another, and where they asked it is said there.</summary>
     [Fact]
@@ -1267,52 +1275,43 @@ public sealed class MissionsTests
     [InlineData(3)]
     public void The_report_of_one_that_was_restored_lets_the_user_decide_at_any_step(int step)
     {
-        const string what = "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. ";
+        const string what = "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". " + Restarted + "That chat's turn has ended: it finished just now: the pages are online. ";
 
-        Report(Mission() with { Step = step, Restored = true }, asked: "publish the pages").ShouldBe(Begins + what + Tell + NoStep + Ended);
-        Report(Mission() with { Step = step, Restored = true, UserLines = ["publish them, then check the links", "forget the links"] }, asked: "publish the pages").ShouldBe(
+        Report(Mission() with { Step = step, Restored = true }).ShouldBe(Begins + what + Tell + NoStep + Ended);
+        Report(Mission() with { Step = step, Restored = true, UserLines = ["publish them, then check the links", "forget the links"] }).ShouldBe(
             "[Report from CodeSwitchX, not the user's words. Earlier the user said to you, in this order: \"publish them, then check the links\"; \"forget the links\". "
             + LaterHoldsToDo + what + Tell + NoStep + Ended);
     }
 
+    /// <summary>What a report says of any that is followed since before a restart of the app, after what its chat was given.</summary>
+    internal const string Restarted = "CodeSwitchX was restarted in between and did not see all that chat did since: what follows is its last turn as far as the app knows. ";
+
     private const string Unseen = "That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came 30 minutes ago";
     private const string RanToItsEnd = " Whether the work ran to its end is not known.";
-    private const string LaterTurn = " CodeSwitchX was closed in between, so this may be a later turn of that chat than the one for the task.";
 
     /// <summary>
-    /// After a restart (#503) a report says of the turn what is not known. Nobody saw it end: then it is the chat's last words, which may be the last it said before it broke off.
-    /// And it may be a turn the user began in the chat meanwhile, unless it was asked the task. A chat that is only watched was given none.
+    /// After a restart (#503) a report says that the app did not see all the chat did: always, whatever the turn was asked, as it can hardly ever tell then whether that was the task. Said
+    /// where that was not known alone, it stood in the report of the task's own turn too. And where nobody saw the turn end it is the chat's last words, which may be the last it said before
+    /// it broke off.
     /// </summary>
     [Theory]
     [InlineData(LedgerKind.Finished, "publish the pages", "the pages are online", "That chat's turn has ended: it finished 30 minutes ago: the pages are online.")]
-    [InlineData(LedgerKind.Finished, "mend the header", "the header is mended", "That chat's turn has ended: it finished 30 minutes ago: the header is mended." + LaterTurn)]
-    [InlineData(LedgerKind.Failed, null, null, "That chat's turn has ended: it failed 30 minutes ago, and what came of it is not known." + LaterTurn)]
+    [InlineData(LedgerKind.Finished, "mend the header", "the header is mended", "That chat's turn has ended: it finished 30 minutes ago: the header is mended.")]
+    [InlineData(LedgerKind.Failed, null, null, "That chat's turn has ended: it failed 30 minutes ago, and what came of it is not known.")]
     [InlineData(LedgerKind.Unseen, "publish the pages", "the pages are online", Unseen + ": the pages are online." + RanToItsEnd)]
-    [InlineData(LedgerKind.Unseen, "mend the header", "is it mended?", Unseen + ": is it mended?" + RanToItsEnd + LaterTurn)]
-    [InlineData(LedgerKind.Unseen, null, null, Unseen + ", and what they were is not known." + RanToItsEnd + LaterTurn)]
+    [InlineData(LedgerKind.Unseen, "mend the header", "is it mended?", Unseen + ": is it mended?" + RanToItsEnd)]
+    [InlineData(LedgerKind.Unseen, null, null, Unseen + ", and what came of it is not known." + RanToItsEnd)]
+    [InlineData(LedgerKind.Finished, null, "it is done", "That chat's turn has ended: it finished 30 minutes ago: it is done.", true)]
     [InlineData(LedgerKind.Unseen, null, "it is done", Unseen + ": it is done." + RanToItsEnd, true)]
-    public void The_report_after_a_restart_says_what_is_not_known_of_the_turn(LedgerKind kind, string? asked, string? outcome, string said, bool watched = false) =>
+    public void The_report_after_a_restart_says_that_the_app_did_not_see_it_all(LedgerKind kind, string? asked, string? outcome, string said, bool watched = false) =>
         Report(Mission(watched ? null : "publish the pages") with { Restored = true }, minutesAgo: 30, kind, outcome, asked: asked).ShouldBe(Begins
             + (watched ? "You are watching the chat \"Docs pass\" in Harbor for them. " : "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". ")
-            + said + " " + Tell + NoStep + Ended);
+            + Restarted + said + " " + Tell + NoStep + Ended);
 
-    /// <summary>Two messages sent in one go: the chat's turn was asked the first, whose place the second took. That is the turn for both, and nothing about it is open.</summary>
-    [Fact]
-    public void A_turn_that_was_asked_the_task_it_took_the_place_of_is_known_to_be_the_one()
-    {
-        _missions.Note(Mission());
-        _missions.Note(Mission("and check the links"));
-        var (_, restored, _) = Restarts();
-
-        Report(restored.ShouldHaveSingleItem(), asked: "publish the pages").ShouldNotContain(LaterTurn);
-        Report(restored[0], asked: "mend the header").ShouldContain(LaterTurn);
-    }
-
-    /// <summary>With no restart in between, the turn a report is of is known to be the task's as it ends, and nothing is said of one.</summary>
     [Theory]
     [InlineData("mend the header")]
     [InlineData(null)]
-    public void A_report_says_nothing_of_a_restart_there_was_none_of(string? asked) => Report(Mission(), asked: asked).ShouldNotContain("CodeSwitchX was closed");
+    public void A_report_says_nothing_of_a_restart_there_was_none_of(string? asked) => Report(Mission(), asked: asked).ShouldNotContain("CodeSwitchX was");
 
     /// <summary>One report for a restored one and another is a restored one's: it leaves no step to take.</summary>
     [Fact]

@@ -1,3 +1,4 @@
+using System.IO;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -25,8 +26,11 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>Nobody saw the turn end, as the app was closed (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
     public bool Unseen { get; init; }
 
+    /// <summary>What is said of a chat whose turn nobody saw end (<see cref="Unseen"/>).</summary>
+    internal const string LastHeardOf = "was last heard of while CodeSwitchX was closed";
+
     /// <summary>What happened, as the card and Raven say it ("finished", "needs you").</summary>
-    public string What => Unseen ? "was not seen to end" : Kind switch
+    public string What => Unseen ? LastHeardOf : Kind switch
     {
         ChatNewsKind.Finished => "finished",
         ChatNewsKind.NeedsYou => "needs you",
@@ -232,9 +236,22 @@ public sealed class ChatNews : IDisposable
             .ToList();
         var lastTurns = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou
             ? Task.FromResult<LastTurn?>(null)
-            : Task.Run(() => _lastTurn(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
+            : Task.Run(() => WordsOf(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
         return still.Select((t, i) => new ChatNewsLine(t.Id, t.Chat.WorkspaceId, t.Chat.Workspace, t.Chat.Title, t.Slot.Kind, t.Slot.Detail,
             lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At }).ToList();
+    }
+
+    /// <summary>What the chat said last, for the line on it; null when that has no words, or cannot be read now: the line goes without.</summary>
+    private LastTurn? WordsOf(string? transcriptPath)
+    {
+        try
+        {
+            return _lastTurn(transcriptPath) is { HasWords: true } turn ? turn : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

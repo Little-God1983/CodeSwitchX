@@ -391,6 +391,74 @@ public sealed class ChatLedgerTests : IDisposable
         ledger.InTheMaking.ShouldBeEmpty();
         _teller.Asked.ShouldBeEmpty();
         _log.Entries.Count(e => e.Level == LogLevel.Warning).ShouldBe(why == "the transcript is held" ? 1 : 0);
+        _reads.ShouldBe(why is "working" or "waiting" or "starting" or "not known" or "on no tile" or "no chat yet" ? 0 : 1, "where the engine says enough no file is read");
+    }
+
+    /// <summary>
+    /// By the app's own reader: another program holds the transcript for a moment, a backup or a scanner. Taken for a chat that has said nothing since its task, that was followed no longer; it is
+    /// looked at again.
+    /// </summary>
+    [Fact]
+    public async Task A_transcript_that_is_held_says_nothing_of_the_chat()
+    {
+        var file = Transcript("They are online.");
+        Knows("a");
+        var ledger = Ledger();
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            (await CatchUpAsync(ledger, "a")).ShouldBe(NotYet);
+        }
+
+        var making = CatchUpAsync(ledger, "a");
+        await PassUntil(() => making.IsCompleted);
+
+        (await making).Entry.ShouldNotBeNull().Outcome.ShouldBe("outcome 1");
+    }
+
+    /// <summary>
+    /// The chat's answer is a table, or code: there is nothing in it for the teller to sum up, and it is an answer all the same. So the turn gets its entry, with no words of what came of it, as
+    /// one whose end a hook tells of does.
+    /// </summary>
+    [Theory]
+    [InlineData("| page | state |\\n|---|---|\\n| home | online |", true)]
+    [InlineData("```\\nhttps://pages/home\\n```", true)]
+    [InlineData("| page | state |\\n|---|---|\\n| home | online |", false)]
+    public async Task A_reply_without_prose_is_the_end_of_a_turn_too(string reply, bool caughtUp)
+    {
+        Transcript(reply);
+        Knows("a");
+        var ledger = Ledger();
+
+        ChatLedgerEntry entry;
+        if (caughtUp)
+        {
+            var making = CatchUpAsync(ledger, "a");
+            await PassUntil(() => making.IsCompleted);
+            entry = (await making).Entry.ShouldNotBeNull();
+            entry.ShouldBe(new ChatLedgerEntry("a", Window, LedgerKind.Unseen, _time.GetUtcNow().Date.AddHours(11), "Publish the pages", null, null) with { At = entry.At });
+        }
+        else
+        {
+            entry = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+            (entry.Kind, entry.Asked, entry.Outcome, entry.Ask).ShouldBe((LedgerKind.Finished, "Publish the pages", null, null));
+        }
+
+        _teller.Asked.ShouldBeEmpty("there are no words to sum up");
+        ledger.Of("a").ShouldBe(entry);
+    }
+
+    /// <summary>A transcript in a file, which the ledger reads as the app does from here on: a prompt, and the chat's answer to it ten minutes ago.</summary>
+    private string Transcript(string reply)
+    {
+        var file = Path.Combine(_raven, "a.jsonl");
+        Directory.CreateDirectory(_raven);
+        string At(int minutesAgo) => _time.GetUtcNow().AddMinutes(-minutesAgo).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllLines(file, [
+            """{"type":"user","timestamp":"AT","message":{"role":"user","content":"Publish the pages"}}""".Replace("AT", At(12)),
+            """{"type":"assistant","timestamp":"AT","message":{"role":"assistant","content":[{"type":"text","text":"REPLY"}]}}""".Replace("AT", At(10)).Replace("REPLY", reply),
+        ]);
+        _turn = _ => TranscriptLastReply.ReadTurn(file);
+        return file;
     }
 
     /// <summary>A chat that has closed, failed or gone stale is at rest too: its last words are all there is of its turn.</summary>

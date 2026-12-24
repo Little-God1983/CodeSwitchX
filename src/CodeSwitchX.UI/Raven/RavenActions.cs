@@ -61,10 +61,11 @@ public interface IRavenShell
 
     /// <summary>
     /// Adds what the user says in the question asked in <paramref name="askedIn"/>'s chat to what Raven follows for them of the chat, or follows it no longer (#503);
-    /// what the brain is told of that. Null for the one follow-up there is.
+    /// what the brain is told of that. By the start of the chat's id, on the Yard or not; null for the one follow-up there is.
     /// </summary>
     /// <remarks>The Yard is read for what the chats are called now, which takes a moment. Started on the UI thread.</remarks>
-    Task<string> ChangeFollowUpAsync(string? askedIn, YardChat? chat, bool drop);
+    /// <returns>Null when no chat has that id, neither on the Yard nor among what is followed.</returns>
+    Task<string?> ChangeFollowUpAsync(string? askedIn, string? chat, bool drop);
 
     /// <summary>
     /// The news not read yet in every window's Raven chat, the chat <paramref name="askedIn"/> names first, or only chat
@@ -618,11 +619,12 @@ public sealed class RavenActions : IYardActions
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
         _ui.InvokeAsync(() => _shell().Watch(askedIn, chat), UiTimeout, ct);
 
-    public async Task<string> ChangeFollowUpAsync(YardChat? chat, bool drop, string? askedIn, CancellationToken ct)
+    public async Task<string> ChangeFollowUpAsync(string? chat, bool drop, string? askedIn, CancellationToken ct)
     {
         var answer = await _ui.InvokeAsync(() => _shell().ChangeFollowUpAsync(askedIn, chat, drop), UiTimeout, ct).ConfigureAwait(false);
         // As for the next question: the panel gives up on the Yard well within this.
-        return await answer.WaitAsync(UiTimeout, _time, ct).ConfigureAwait(false);
+        return await answer.WaitAsync(UiTimeout, _time, ct).ConfigureAwait(false)
+            ?? throw new YardActionException($"The Yard shows no chat '{chat}', and none of that id is followed. Nothing was changed.");
     }
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct) => _ui.InvokeAsync(() => _shell().MuteChat(number, muted)
