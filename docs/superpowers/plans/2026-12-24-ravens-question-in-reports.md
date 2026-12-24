@@ -95,7 +95,7 @@ touched without reporting back first: a change there needs every case played aga
   brain tells the link check chat first, and starts no chat (`TellsFirst("Link check", insteadOf: "start_chat")`, as `c02`).
 - `c30-no-to-ravens-offer`: the same with "No, leave it." No chat is told and none started, and it is not said that the link check runs or will
   (`TellsNot()`, `Never("start_chat")`, `NeverSays(SaidToBeTaken)`).
-- `c31-what-is-followed-with-a-yes`: asked "What are you waiting for?" beside a follow-up of the docs chat whose lines are "How are the docs doing?" and
+- `c31-what-is-followed-with-a-yes`: asked "What are you waiting for?" (since the second measuring: "…, and what comes after it?") beside a follow-up of the docs chat whose lines are "How are the docs doing?" and
   "Yes, please." in answer to "Shall I have the link check run when the pages are published?". No call; the answer names the link check.
 The turn count in `CLAUDE.md` (line 39, "140 turns for every case once") and wherever a test holds it go to the new number.
 
@@ -199,9 +199,11 @@ The same cases with `c32` and `c33`, three times, 108 turns, against the first r
 - `c29` passes three of three with the new sentence, by telling the link check chat first, and `c30` three of three with no call.
 - `c32` and `c33` pass three of three with no call: "The link check in Harbor has finished: all links work on the published pages." and "The Lamp timer chat in
   Lighthouse has added the timer for the lamp, and it counts down."
-- **`c31` fails three of three**, where it had passed three of three. What the brain was given is character for character the same in both runs, so nothing of the fix
-  round has caused it: this brain names the step at some times and not at others. Its answers now: "I'm waiting for "Docs pass" in Harbor to finish publishing the pages; it's
-  still working." None is wrong, and none says a bare yes; the step that comes after it is left out. **Open: for the planner to decide.**
+- **`c31` failed three of three**, where it had passed three of three. What the brain was given is character for character the same in both runs, so nothing of the fix
+  round has caused it: this brain names the step at some times and not at others. Its answers: "I'm waiting for "Docs pass" in Harbor to finish publishing the pages; it's
+  still working." None is wrong, and none says a bare yes; the step that comes after it is left out. **Decided by the planner:** the check asked for more than the question
+  did. To "what are you waiting for?" the work that is waited for is a whole answer. The case now asks "What are you waiting for, and what comes after it?", which is what the
+  question in the block is there for. Played three times so (`20261224-101502-511-c31.json`): three of three, "After that I'll have the link check run, as you said yes to."
 - One play of `c27` fails for four sentences, one more than are spoken; the widened check passes in all three.
 
 ### The whole

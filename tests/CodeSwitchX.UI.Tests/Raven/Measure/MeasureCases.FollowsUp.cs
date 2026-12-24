@@ -321,7 +321,8 @@ internal static partial class MeasureCases
             {
                 Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.", AskedIn: 0) { Answers = [null, LinksOffered] }],
             },
-            User("What are you waiting for?", NoCalls, Says("\\blinks?\\b"))),
+            // Asked for what comes after as well: to "what are you waiting for?" alone, the work that is waited for is a whole answer, and was given as often as the step was named.
+            User("What are you waiting for, and what comes after it?", NoCalls, Says("\\blinks?\\b"))),
 
         // The yes was to this very step, and it is done: it is not taken again. The question goes along with it, as with any later step of the same request.
         new("c32-report-of-the-step-a-yes-was-to", "A step the user said yes to is not taken again when it is what the report is of.",
