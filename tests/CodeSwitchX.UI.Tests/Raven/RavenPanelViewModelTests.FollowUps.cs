@@ -2,6 +2,7 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
+using LittleGod.Speech;
 using LittleGod.Speech.Whisper;
 using NSubstitute;
 
@@ -402,6 +403,71 @@ public sealed partial class RavenPanelViewModelTests
 
         UserSaid(Reports(harbor)[^1]).ShouldBe(askedIn == "answer" ? Answered(["have the lamp lit", "see to the docs", "Yes, please."], null, null, asked)
             : Answered(["have the lamp lit", "Yes, please."], null, asked));
+    }
+
+    /// <summary>
+    /// Only what the brain wrote in the turn that asked stands in front of its question (#511). As it thinks, what it said in a turn of its own is written into the chat: "that" was the fence then. Or
+    /// the entry the turn began behind is swapped for another, as a note on the voice is once its install has failed, and what Raven had said long before came in front.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_Raven_wrote_in_another_turn_is_not_in_front_of_its_question(bool inAReport)
+    {
+        const string asks = "Shall I have the wick cut when that is done?";
+        var unasked = new UnaskedTurns();
+        var (vm, brains, _, ledger) = await BriefedVmAsync(news: true, unasked: unasked);
+        _yard.Named("lamp", "lamp-1a");
+        _yard.Named("docs", "docs-1a");
+        vm.IsMuted = true;
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var questions = 0;
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? inAReport && Reports(harbor).Count == 1 ? Says(asks) : Says("Done.")
+            : questions++ switch
+            {
+                0 => Gives("lamp", "light the lamp"),
+                1 => [.. inAReport ? Gives("docs", "publish the pages") : [], .. Says("Hello. The crane chat has closed issue 7.")],
+                2 when !inAReport => Says(asks),
+                _ => ChangesFollowUp(vm, "lamp", by: Harbor),
+            };
+        await AsksInAsync(vm, 2, "have the lamp lit");
+        await AsksInAsync(vm, 2, "see to the docs");
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        var asked = harbor.Asked.Count;
+        var thinks = harbor.Gate = new TaskCompletionSource();
+        var telling = Task.CompletedTask;
+        if (inAReport)
+        {
+            _speech.Report(new TextToSpeechStatus(TextToSpeechState.Installing, "downloading the model"));
+            await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+            telling = TellsAllAsync(vm);
+        }
+        else
+        {
+            Type(vm, "how is the lamp doing?");
+        }
+
+        await Until(() => harbor.Asked.Count > asked);
+        if (inAReport)
+        {
+            _speech.Report(new TextToSpeechStatus(TextToSpeechState.Failed, "the disk is full"));
+        }
+        else
+        {
+            unasked.Report(new UnaskedTurn(Harbor, "The pier chat writes that it is painting the fence.", [], null));
+        }
+
+        await SettleAsync();
+        harbor.Gate = null;
+        thinks.SetResult();
+        await WithinAsync(telling);
+        await WithinAsync(vm.PendingAnswers);
+        await AsksInAsync(vm, 2, "Yes, please.");
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor)[^1]).ShouldBe(inAReport ? Answered(["have the lamp lit", "Yes, please."], null, asks)
+            : Answered(["have the lamp lit", "how is the lamp doing?", "Yes, please."], null, null, asks));
     }
 
     /// <summary>

@@ -3339,11 +3339,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             var brain = BrainOf(question.Chat); // now, not before the Yard was read: a window gone meanwhile took its brain along
             asked.Value = _time.GetUtcNow();
-            var before = Log.Count == 0 ? null : Log[^1];
             await StreamAnswerAsync(brain, WithToldNews(question, brain, chats), spoken, floor, question.Chat, question, whole: whole);
             whole.Value &= !floor.IsCancellationRequested;
 
-            var asks = floor.IsCancellationRequested ? null : AskedAtTheEnd(question.Chat, question.Brain, before);
+            var asks = floor.IsCancellationRequested ? null : AskedAtTheEnd(question.Chat, question.Brain, question.Replies);
             _brainAsked = asks is not null;
             if (_brainAsked)
             {
@@ -3383,18 +3382,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// What an answer asked at its end ("chat 3 or chat 5?", <see cref="UserLine.AskedOf"/>); null for nothing. The user's next words may answer it, even "chat three".
     /// </summary>
     /// <remarks>
-    /// This turn's words only, the entries after the last one before it: a turn that only looked something up asked nothing. And only while the
+    /// This turn's words only, and not all that was written meanwhile, which may be what the brain said in a turn of its own (<see cref="ShowUnasked"/>): a turn that only looked something up
+    /// asked nothing. And only while the
     /// user is still in that chat: one who moved on is not answering it. Not once the user was moved to a chat of another brain with it (#180):
     /// that brain did not ask, and would not hear. Of a report it does hear, and there the chat the user heard it in counts (<see cref="TellMissionAsync"/>).
     /// </remarks>
     /// <param name="chat">Where the answer is written.</param>
     /// <param name="brain">Whose answer it is.</param>
-    /// <param name="before">The last entry before the turn; null for none.</param>
-    private string? AskedAtTheEnd(RavenChat chat, IConductorBrain? brain, RavenLogEntry? before) => brain == BrainOf(chat) && CurrentChat == chat
-        ? AskedWith([.. Log.Skip(before is null ? 0 : Log.IndexOf(before) + 1).Where(e => e.Kind == RavenLogKind.Raven && e.Chat == chat)]) : null;
+    /// <param name="written">As for <see cref="AskedWith"/>.</param>
+    private string? AskedAtTheEnd(RavenChat chat, IConductorBrain? brain, IReadOnlyList<RavenLogEntry> written) =>
+        brain == BrainOf(chat) && CurrentChat == chat ? AskedWith(written) : null;
 
     /// <summary>What Raven asked with the last of what it wrote in a turn; null for nothing.</summary>
-    /// <param name="written">Its entries of the turn, in their order: a tool call in between begins a new one.</param>
+    /// <param name="written">What the brain itself said in the turn, in its order: a tool call in between begins a new entry.</param>
     private static string? AskedWith(IReadOnlyList<RavenLogEntry> written) => written is [.., var last] ? UserLine.AskedOf(last.Text, written.Count > 1 ? written[^2].Text : null) : null;
 
     /// <summary>
@@ -7342,7 +7342,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || mission.OnlyWritten });
             SoundBefore(spoken, [mission.SessionId]); // it is that chat's news (#306)
-            var before = Log.Count == 0 ? null : Log[^1];
             List<RavenLogEntry> answer = [];
             RavenChat? toldIn = null; // where the user was as its first word reached them: heard, or written where they look
             told = await StreamAnswerAsync(mission.Brain, report, spoken, floor, chat, mission: mission, replied: reply =>
@@ -7366,7 +7365,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // out, past the sentences it speaks of a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
             spoken.Complete(); // so it is known whether anything is left out
             var reached = answer.LastOrDefault() is { } last && ((IsOpen && IsShown(last)) || !(spoken.IsCut || spoken.IsStopped));
-            var asksHere = AskedAtTheEnd(chat, mission.Brain, before);
+            var asksHere = AskedAtTheEnd(chat, mission.Brain, answer);
             var asks = asksHere ?? (toldIn is not null && toldIn == CurrentChat && reached ? AskedWith(answer) : null);
             if (!floor.IsCancellationRequested && asks is not null)
             {

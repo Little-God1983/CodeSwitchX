@@ -42,7 +42,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <param name="given">The ledger as the panel is given it; as it is, without it.</param>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> BriefedVmAsync(bool news = false,
         IRavenNotes? notes = null, bool sounds = false, Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false,
-        FollowUpsFile? followUps = null, bool again = false, Func<ChatLedger, IChatLedger>? given = null)
+        FollowUpsFile? followUps = null, bool again = false, Func<ChatLedger, IChatLedger>? given = null, UnaskedTurns? unasked = null)
     {
         if (!again)
         {
@@ -62,7 +62,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard, brains: brains, summarizer: _idleSummarizer,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null,
-            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats);
+            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);
