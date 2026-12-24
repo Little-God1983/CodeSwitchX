@@ -3209,7 +3209,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// along though another chat was given a task for it: which of their lines is of which work the app cannot tell. Left out, "have the docs published" was gone from "once the lamp is lit", with
         /// the brain told that all was noted: a line too many in a report is seen, and one that is missing is not.
         /// </summary>
-        public IReadOnlyList<UserLine> SaidOfWhatIsFollowed => [.. After.Where(l => !l.OfReport).Select(l => l.Said)];
+        /// <remarks>
+        /// Of an exchange that began with a report the words go along without what they answer (#511). That was asked on the work the report told of, and the step it offered is taken in this very
+        /// turn: "yes, and leave the wick alone" in the lamp's report, with "Shall I have the readers told?", was a yes to a step of the lamp's.
+        /// </remarks>
+        public IReadOnlyList<UserLine> SaidOfWhatIsFollowed => Before.Any(l => l.OfReport) ? [.. After.Where(l => !l.OfReport).Select(l => new UserLine(l.Text))]
+            : [.. After.Select(l => l.Said)];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;

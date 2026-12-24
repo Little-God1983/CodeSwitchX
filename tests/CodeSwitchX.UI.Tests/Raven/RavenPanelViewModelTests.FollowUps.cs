@@ -266,7 +266,8 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>
     /// The user answers what a report on the docs asked, and with it calls off a step of the lamp's. What they had asked of the docs is no part of that: in the lamp's report it stood
-    /// as if said of the lamp, with a step that had long been taken. The task that goes out for their yes is of the docs' request, and has it.
+    /// as if said of the lamp, with a step that had long been taken. Nor is what the report asked, nor what Raven asked after it (#511): their yes is to a step of the docs. The task that goes
+    /// out for it is of the docs' request, and has it all.
     /// </summary>
     [WpfFact]
     public async Task What_the_user_had_asked_of_other_work_is_not_added_with_the_answer_to_its_report()
@@ -296,7 +297,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor)[1..].Select(UserSaid).ShouldBe([
-            Answered(["have the lamp lit, and then the wick cut", "yes, and leave the wick alone", "in English"], null, "Shall I have the readers told?", "In English?"),
+            InThisOrder("have the lamp lit, and then the wick cut", "yes, and leave the wick alone", "in English"),
             Answered([ThenTheReaders, "yes, and leave the wick alone", "in English"], null, "Shall I have the readers told?", "In English?"),
         ]);
     }
@@ -327,7 +328,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         UserSaid(Reports(harbor)[^1]).ShouldBe(
-            Answered(["have the lamp lit, and then the wick cut", "no, leave them and leave the wick alone"], null, "Shall I have the readers told?"));
+            InThisOrder("have the lamp lit, and then the wick cut", "no, leave them and leave the wick alone"));
     }
 
     private const string LinksThen = "Shall I have the link check run when that is done?";
@@ -388,6 +389,44 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("have the pages published", "and in English"));
+    }
+
+    /// <summary>
+    /// The user answers Raven, and says something of the lamp with it: that goes to the lamp's follow-up. Where a report on the docs had asked, its question stays out of that (#511): the step it
+    /// offered is taken now, and in the lamp's report the yes would read as one to a step of the lamp's. Where an answer of Raven's had, the question goes along: which work a line is of the app
+    /// cannot tell.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_report_had_asked_goes_to_no_other_follow_up_and_what_an_answer_had_does(bool aReportAsks)
+    {
+        const string asked = "Shall I have the link check run now?";
+        const string words = "Yes, and leave the wick of the lamp alone.";
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var questions = 0;
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says(aReportAsks && Reports(harbor).Count == 1 ? $"The pages are online. {asked}" : "Done.")
+            : questions++ switch
+            {
+                0 => Gives("lamp", "light the lamp"),
+                1 => aReportAsks ? Gives("docs", "publish the pages") : Says($"They are online already. {asked}"),
+                _ => ChangesFollowUp(vm, "lamp", by: Harbor),
+            };
+        await AsksInAsync(vm, 2, "have the lamp lit, and then the wick cut");
+        await AsksInAsync(vm, 2, "have the pages published");
+        if (aReportAsks)
+        {
+            await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+            await TellsAllAsync(vm);
+        }
+
+        await AsksInAsync(vm, 2, words);
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor)[^1]).ShouldBe(aReportAsks ? InThisOrder("have the lamp lit, and then the wick cut", words)
+            : Answered(["have the lamp lit, and then the wick cut", "have the pages published", words], null, null, asked));
     }
 
     private const string PublishCheckTell = "have the pages published, then the links checked, and then the readers told";
@@ -481,7 +520,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(Answered(["have the lamp lit, and then the wick cut", .. added], null, "Shall I have the readers told?"));
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder(["have the lamp lit, and then the wick cut", .. added]));
     }
 
     /// <summary>Nor when they say it in Open mic with a breath in the middle: the second half goes on from the first, and so from what that answered (#219).</summary>
@@ -516,8 +555,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor)[^1]).ShouldBe(Answered(["have the lamp lit, and then the wick cut", "Leave the wick alone.", "And dim it."], null, "Shall I have the readers told?"),
-            "the second half answers nothing itself");
+        UserSaid(Reports(harbor)[^1]).ShouldBe(InThisOrder("have the lamp lit, and then the wick cut", "Leave the wick alone.", "And dim it."));
     }
 
     /// <summary>The same events of a call with this id: <see cref="Gives"/> has one id for each chat.</summary>
