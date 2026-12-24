@@ -3210,11 +3210,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// the brain told that all was noted: a line too many in a report is seen, and one that is missing is not.
         /// </summary>
         /// <remarks>
-        /// Of an exchange that began with a report the words go along without what they answer (#511). That was asked on the work the report told of, and the step it offered is taken in this very
-        /// turn: "yes, and leave the wick alone" in the lamp's report, with "Shall I have the readers told?", was a yes to a step of the lamp's.
+        /// Each line with what Raven had asked right before it, also where a report had (#511). Left out there, the yes to "Shall I have the wick cut once the lamp is lit?" was a bare yes in the
+        /// lamp's report, when a report on the docs had asked that, or anything before it. That a step offered for other work is not taken is said where the lines are repeated
+        /// (<see cref="Missions.Report"/>).
         /// </remarks>
-        public IReadOnlyList<UserLine> SaidOfWhatIsFollowed => Before.Any(l => l.OfReport) ? [.. After.Where(l => !l.OfReport).Select(l => new UserLine(l.Text))]
-            : [.. After.Select(l => l.Said)];
+        public IReadOnlyList<UserLine> SaidOfWhatIsFollowed => [.. After.Where(l => !l.OfReport).Select(l => l.Said)];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;
