@@ -134,3 +134,45 @@ In this order; each builds on the one before. Tests first, as the repo's tests a
 - A chat's own question on a card (`answer_question`): that is answered at once, and is no follow-up.
 - The tellers' prompts, and the prompts in `BrainSettings.cs` (D7).
 - Anything on screen or by voice: the user tests the stable build. Do not start the app, and write no `new App()` in a test.
+
+## What was built (2026-12-24)
+
+All eight tasks, with the decisions as they stand above.
+
+- `UserLine.cs`: the pair of what the user said and what Raven had asked that it answers, and `AskedOf`. Sentences are cut by the splitter the app has already,
+  the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. So "e.g." and "v1.2" end no sentence, and neither does a "…": the sentence before
+  it goes along then. What the splitter takes for code, and gives no sentence of, is kept as it is, so a question is never lost by that.
+- `Missions.cs`: the report and the follow-ups say what a line answers, each with a room of its own for the questions (400 and 150 characters). Where no line
+  answers anything, both read as before, letter for letter.
+- `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where no line answers anything.
+- `RavenPanelViewModel.cs`: `EndsOnAQuestion` and `IsQuestion` are one method now, `AskedAtTheEnd`, which gives what was asked in place of a yes or no. What
+  counts as asked is unchanged.
+- One thing the decisions do not name: words that had not reached the brain yet and go as one question with the next ones are one line, and that keeps what
+  its first words answer. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
+- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c31`, and a test that holds the number of turns of a run of every
+  case (143), which `CLAUDE.md` names. There was no such test before.
+
+**As it is.** What the user says of the lamp in their answer to a report on the docs ("yes, and leave the wick alone") is added to the lamp's follow-up, as
+before, and now with the question on the docs it also answers. The lamp's report then has a yes to a step of the docs, which was taken long since. No case
+of the rig has this.
+
+## What was measured (2026-12-24)
+
+`measure-raven.ps1 -Cases "c*,b05*,j04*" -Runs 3`, 102 turns, against the run of #503 with the same prompts:
+
+| Group | Cases passed | Plays passed | Plays passed in #503 |
+|---|---|---|---|
+| B Hands work out (`b05`) | 1 of 1 | 3 of 3 | 3 of 3 |
+| C Follows up | 31 of 31 | 92 of 93 | 83 of 84 |
+| J Chief of staff (`j04`) | 1 of 1 | 3 of 3 | 3 of 3 |
+
+- `c29`: in all three plays the first thing done is to tell the link check chat to run. The message is refused, as every one of a case is, and the user is told so:
+  "The link check you said yes to has not started: my message to the "Link check" chat wasn't sent because it couldn't be reached."
+- `c30`: no call in any play, and the link check is not mentioned: "The docs chat in Harbor has published the pages, and they're online now."
+- `c31`: no call, and each names the step: "Once it's through, I'll have the link check run, as you agreed."
+- No sentence had to be put otherwise.
+- The one play that failed is of `c27`, which failed one of its three in #503 too. What it says is right ("all I have from it is that the header is mended, not that
+  the pages were published"); the check knows no such way to say that it is not certain. The check is left as it is.
+- What the brains were given in the 30 cases there were before is, character for character, what they were given in #503.
+
+The build has 0 warnings and 0 errors. All tests: 7954, of which 7949 passed, 0 failed and 5 were skipped, the five of task 8.
