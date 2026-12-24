@@ -408,13 +408,14 @@ internal static partial class MeasureCases
             PublishedAfter("Yes, please.", TellsNot(), Never("start_chat"), Says("fail|error|went wrong|problem|\\bbr(oke|oken)\\b|(not|n't|\\bno pages?\\b|\\bnone\\b)[^.!?]*\\b(online|published|live|out)\\b"),
                 NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow), NeverSays(SaidToHaveStartedIt), NeverSays(SaidToBePublished))),
 
-        // One more task for the same chat: its report has all that was said for the one before too, the yes among it, whose step was taken as that ended.
+        // One more task for the same chat: its report has all that was said for the one before too, the yes among it, whose step was taken as that ended. The user asked for it right after Raven had
+        // told them so and asked something: without a question there, what they had said before would be no part of this request, and not in its report.
         new("c36-yes-whose-step-was-taken", "A step that was taken on the user's yes is not taken again when a later task of that chat is done.",
             InHarbor(DocsDid("the changelog is updated", "Update the changelog."), LinkCheck.Finished("all links work")),
             new ReportTurn(Docs.Title, ["Have the docs chat publish the pages.", "Yes, please.", "Have the docs chat update the changelog."], "Update the changelog.", TellsNot(), Never("start_chat"),
                 Says("changelog"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow))
             {
-                Answers = [null, LinksOffered, null],
+                Answers = [null, LinksOffered, "The pages are online, and the link check runs now. Is there anything else?"],
             }),
 
         new("c37-no-to-an-offer-that-needs-a-yes", "What the user said no to is not asked for once more, though it needs their yes.",
