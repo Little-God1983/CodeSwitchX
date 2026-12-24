@@ -251,3 +251,57 @@ rounds of two full runs side by side. No test failed; the five skipped ones are 
 | 2 | the second copy | 241 s | 7200 | 7195 | 0 | 5 | 58 % |
 | 3 | the work folder | 247 s | 7200 | 7195 | 0 | 5 | 54 % |
 | 3 | the second copy | 235 s | 7200 | 7195 | 0 | 5 | 54 % |
+
+## Review round 2
+
+A second review read the branch at `8be91e3`. `main` was merged in first (#507, no conflict), and everything was green on the
+merged state (7427 tests, 7422 passed, 0 failed, 5 skipped). What became of each finding, the faults tried in a second copy as
+before:
+
+- **K1. A broken run beside a healthy one made the healthy one red.** The wait for the turn at the hotkeys was as long as a
+  wait inside the other run's hotkey body, which hung to its limit: the healthy run gave up a second before, and had short
+  waits from then on. With a build whose recordings never end beside a healthy one, 4 of the healthy one's 26 hotkey tests
+  failed, both times. A test waits for its turn for half the limit now, gives up nothing, and goes on without it: in three
+  such pairs none of the healthy run's tests failed. Two tests hold it, one with a turn that does not come and one with a
+  turn whose owner ended in the middle of it.
+- **K2. The look did not wait for what a timed round says of itself.** The round posts its failure line after the end of its
+  read, and `Quiet` could return between the two. The Yard keeps the timer's round now (`CurrentGitHubRefresh`, as it does
+  the one of the tabs), and the look asks for it first. With every timed round showing the line, and 40 ms between the two
+  posts, 1 of 180 tests saw it before and all 180 do now; with the 40 ms alone none fails.
+- **K3. Two ways of giving up went past the shared patience.** `Patience.Within` fails by itself now and names the limit, and
+  a look that does not come back is given up like any other wait, whatever it hangs on: each begins on a thread of its own.
+  With a post that never ends, `Quiet` said "The operation has timed out." after a minute, in each test anew; now it says
+  that the Yard never came to rest and that its last look did not come back, and the waits after it are short. The same bare
+  words also came in 2 of 45 failures of another fault: there a task ended just as its limit passed, as one does whose own
+  wait gives up at that moment. What became of the task counts then (none of 40 since), and a test holds it.
+- **Found with that fault: a post that never ends could hang the class.** `OneAtATimeDispatcher` had whoever made a post also
+  run those that waited behind it. So the endless one could catch the test itself, in the look (3 of 12 runs) or in any other
+  call that posts; and `The_first_github_round_…` ran the posts it had held back in its own flow, where each of eight whole
+  runs of the class stood still. Posts that had to wait run on a thread of their own now, as in the app the UI thread runs
+  them, and that test releases them beside itself. Twelve of twelve runs of the class with that fault end by themselves, with
+  the same 70 of 123 tests failed. What a post that waited throws is kept and fails its test in the end. The ten-minute test
+  asks the dispatcher whether git is read in a post, where it went by the thread's number before. On healthy code none of
+  116,000 hammered runs of the class's tests failed, nor any of 324 loops in processes of their own.
+- **K4. A test that hung instead of failing.** `While_a_refresh_runs_…` awaited the second press with no limit, beside a
+  gate it opens only afterwards. It has the limit now, and so has every other await beside a gate in the classes this branch
+  changed: with that one 11 in `YardGitHubTests`, 22 in the panel's tests (two of them in helpers many tests use), and all
+  94 awaits on the panel in `GitHubListViewModelTests`, whose `gh` answers a list only when the test says so. Tried with six
+  faults: each test hung before and fails after a minute now.
+- **K5. One more timing test.** `GhCliTests.A_list_read_outlasts_…` gave the token lookup one second. It has ten now, the
+  slow `gh` takes twenty and the list read may take two minutes. With a token that takes two seconds the test failed before
+  and passes now; with a list read that goes by the usual limit it fails. The class ran 40 times beside full runs without a
+  failure.
+- **K6.** `GhCliTests` has no `[Collection]` any more: nothing else was in it, so it changed nothing.
+
+### The rounds after it
+
+After the last change of code: one full run by itself (7437 tests, 7432 passed, 0 failed, 5 skipped, 6 min 33 s, with another
+builder's tests on the machine), then two rounds of two full runs side by side. No test failed; the five skipped ones are
+those of the ten rounds.
+
+| Round | Run in | Took | Total | Passed | Failed | Skipped | Processor, mean |
+|---|---|---|---|---|---|---|---|
+| 1 | the work folder | 352 s | 7437 | 7432 | 0 | 5 | 52 % |
+| 1 | the second copy | 347 s | 7437 | 7432 | 0 | 5 | 52 % |
+| 2 | the work folder | 344 s | 7437 | 7432 | 0 | 5 | 51 % |
+| 2 | the second copy | 334 s | 7437 | 7432 | 0 | 5 | 51 % |
