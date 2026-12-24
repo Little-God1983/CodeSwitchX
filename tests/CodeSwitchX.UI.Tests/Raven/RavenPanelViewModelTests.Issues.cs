@@ -221,6 +221,63 @@ public sealed partial class RavenPanelViewModelTests
         KeptForIssues().ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A title may end just like a ref of Claude Code's, with a date or a commit (#503). The message goes to the chat of that name, asked for or not, and one that is called by the half of
+    /// it keeps its mark.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Work_told_by_a_name_that_ends_like_a_ref_takes_the_mark_from_the_chat_of_that_name_alone(bool asked)
+    {
+        const string title = "Release notes [20261223]", work = "Fix that, and run the tests.";
+        _yard.Show("notes", "Harbor", title, title);
+        _yard.Show("docs", "Harbor", "Release notes", "Release notes");
+        _issueChats.Told("notes", issueJob: true, startedByRaven: true);
+        _issueChats.Told("docs", issueJob: true, startedByRaven: true);
+        var unasked = new UnaskedTurns();
+        var vm = await FollowsNothingVmAsync(unasked);
+        var call = new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = title, message = work }));
+
+        if (asked)
+        {
+            _brain.Answer = Answers([call, new BrainToolResult("s1", Failed: false)]);
+            await AsksInAsync(vm, 0, "Have it fix that.");
+        }
+        else
+        {
+            unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, Failed: false)], null));
+            await SettleAsync();
+        }
+
+        (_issueChats.Has("notes"), _issueChats.Has("docs")).ShouldBe((false, true));
+    }
+
+    /// <summary>
+    /// The chat that read the issue was still at it as the app was closed. What it was asked last is known once the panel has looked for what came of it (#503): "fix it", typed into it
+    /// meanwhile, puts work into it, though no hook told of that. The job itself does not, nor a turn nobody has words for.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Fix it, and run the tests.", false)]
+    [InlineData(IssueJob, true)]
+    [InlineData(null, true)]
+    public async Task What_a_followed_chat_was_asked_while_the_app_was_closed_counts_for_its_mark_too(string? asked, bool kept)
+    {
+        var first = await StartsAsync();
+        _yard.StartedByRaven("docs");
+        ((FakeBrain)first.Brains.For(Harbor)).Answer = AnswersEach(Gives("docs", IssueJob));
+        await AsksInAsync(first.Vm, 2, "What is issue 12 about?");
+        var (vm, brains, ledger) = await RestartsAsync(first);
+        KeptForIssues().ShouldBe(["docs"]);
+
+        SaidLast("docs", 5, asked, "it is about the footer");
+        await LooksAsync(vm, ledger, with: "docs");
+        await TellsAllAsync(vm);
+
+        KeptForIssues().ShouldBe(kept ? ["docs"] : []);
+        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("it is about the footer");
+    }
+
     /// <summary>Raven has started the docs chat, and another that is called as it is.</summary>
     private void TwoChatsCalledDocs()
     {
