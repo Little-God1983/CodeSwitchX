@@ -46,7 +46,7 @@ public sealed class YardGitJobs
     internal static readonly TimeSpan OutcomeLifetime = TimeSpan.FromMinutes(15);
 
     /// <summary>How long the check before the switch waits for the UI thread to read the chats; a busy one stops the pull.</summary>
-    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
+    internal TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <param name="merger">Merges on GitHub; none (tests, no gh) means the panel offers no merge.</param>
     public YardGitJobs(GitPuller puller, IUiDispatcher ui, TimeProvider time, ILogger logger, GitHubMerger? merger = null)

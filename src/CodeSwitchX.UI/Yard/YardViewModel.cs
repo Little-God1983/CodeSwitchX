@@ -189,6 +189,12 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>The git round that runs, or the last one; tests await it.</summary>
     internal Task CurrentGitRefresh => _gitRefresh;
 
+    /// <summary>Whether a read of GitHub for the tiles is on its way, one that no line shows too; tests wait until none is (#500).</summary>
+    internal bool IsReadingGitHub => _busyLines.AnyRead;
+
+    /// <summary>The timer's round of GitHub that runs, or the last one: over once it has also posted what it says of itself (<see cref="RefreshMessage"/>). Tests wait for it (#500).</summary>
+    internal Task CurrentGitHubRefresh { get; private set; } = Task.CompletedTask;
+
     [ObservableProperty] private bool _needsMeFirst;
 
     /// <summary>How long the tiles keep their places after the pointer last moved over the board (#276 review).</summary>
@@ -405,6 +411,18 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _subscriptions.Add(_bus.Subscribe<WorkspaceRegistered>(m => _ui.Post(() => AddTile(m.Workspace))));
         _subscriptions.Add(_bus.Subscribe<WorkspaceUnregistered>(m => _ui.Post(() => RemoveTile(m.WorkspaceId))));
         _subscriptions.Add(_bus.Subscribe<HostStateChanged>(m => _ui.Post(() => Apply(m))));
+        // So for the reads of GitHub and of the Comfy registry a round of git leads to: one that ended before this thread listened
+        // for it left the tiles without pills until the next round (#500).
+        if (_gitHub is not null)
+        {
+            _gitHub.Changed += OnGitHubChanged;
+        }
+
+        if (_comfy is not null)
+        {
+            _comfy.Changed += OnComfyChanged;
+        }
+
         if (_ledger is not null)
         {
             _ledger.Changed += OnLedgerChanged; // before a row is made: it takes the entry there is then, and is told of a later one
@@ -433,13 +451,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _gitTimer = _time.CreateTimer(_ => _ = RequestGitRefresh(CancellationToken.None, again: false), null, GitRefreshInterval, GitRefreshInterval);
         if (_gitHub is not null)
         {
-            _gitHub.Changed += OnGitHubChanged;
-            _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
+            _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => CurrentGitHubRefresh = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
 
         if (_comfy is not null)
         {
-            _comfy.Changed += OnComfyChanged;
             _comfyTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshComfyAsync(PacksOf(Tiles.SelectMany(t => t.GitLines)))), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
     }

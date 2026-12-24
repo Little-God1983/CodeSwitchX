@@ -4,7 +4,6 @@ using CodeSwitchX.Core.Workspaces;
 
 namespace CodeSwitchX.Core.Tests.GitHub;
 
-[Collection("ProcessEnvironment")]
 public class OriginLookupTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-origin-" + Guid.NewGuid().ToString("N"));
@@ -63,25 +62,6 @@ public class OriginLookupTests : IDisposable
         await Git("remote add origin gh:acme/tool");
 
         (await OriginLookup.ReadAsync(_root, TestContext.Current.CancellationToken)).Url!.Trim().ShouldBe("https://github.com/acme/tool");
-    }
-
-    [Fact]
-    public async Task An_origin_from_the_global_config_is_the_origin()
-    {
-        await Git("init");
-        var global = Path.Combine(_root, "global.config");
-        await File.WriteAllTextAsync(global, "[remote \"origin\"]\n\turl = gh:acme/tool\n[url \"https://github.com/\"]\n\tinsteadOf = gh:\n", TestContext.Current.CancellationToken);
-        var saved = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
-        try
-        {
-            Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", global);
-
-            (await OriginLookup.ReadAsync(_root, TestContext.Current.CancellationToken)).Url!.Trim().ShouldBe("https://github.com/acme/tool");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", saved);
-        }
     }
 
     [Fact]

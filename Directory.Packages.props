@@ -13,9 +13,11 @@
     <PackageVersion Include="LittleGod.Speech.Listening" Version="[0.13.1]" />
     <PackageVersion Include="LittleGod.Speech.QwenTts" Version="[0.13.1]" />
     <PackageVersion Include="LittleGod.Speech.Speaking" Version="[0.13.1]" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12" />
+    <!-- Not below 10.0.13 (#500): until then the pool of Microsoft.Data.Sqlite could lend one connection to two that opened at the same moment -->
+    <!-- (dotnet/efcore#39008), and one of them failed with "cannot start a transaction within a transaction". The EF tool (dotnet-tools.json) goes with these. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />

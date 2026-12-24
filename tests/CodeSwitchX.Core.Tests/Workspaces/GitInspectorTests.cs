@@ -1,14 +1,53 @@
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.Core.Tests.Workspaces;
 
-public class GitInspectorTests : IDisposable
+public class GitInspectorTests : IAsyncDisposable
 {
+    /// <summary>A process that hangs for longer than anything here waits: when it outlives its kill, it is still there to be found.</summary>
+    private const string Hangs = "/c ping -n 300 127.0.0.1 > nul";
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-git-" + Guid.NewGuid().ToString("N"));
 
     public GitInspectorTests() => Directory.CreateDirectory(_root);
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    /// <summary>
+    /// A kill tells the processes to end and does not wait until they have. The folder they run in cannot be deleted before that, up to a third of a second later on a
+    /// busy machine (#500). A process that outlived its kill keeps the folder, and fails its test here.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        await Patience.Shared.UntilAsync(() => Deleted(() => Directory.Delete(_root, recursive: true)) || !Directory.Exists(_root), "a process the test started still runs in its folder");
+    }
+
+    /// <summary>False while a process holds the file, or runs in the folder.</summary>
+    private static bool Deleted(Action delete)
+    {
+        try
+        {
+            delete();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Runs(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     [Fact]
     public void Branch_is_read_from_a_symbolic_HEAD()
@@ -525,17 +564,15 @@ public class GitInspectorTests : IDisposable
     [Fact]
     public async Task A_hanging_process_is_killed_on_timeout_instead_of_leaking()
     {
-        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 30 127.0.0.1 > nul") { WorkingDirectory = _root };
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", Hangs) { WorkingDirectory = _root };
 
-        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None);
+        var result = await Patience.Shared.WithinAsync(GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None));
 
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
         result.TimedOut.ShouldBeTrue();
         result.Output.ShouldBeNull();
         var pid = result.Pid.ShouldNotBeNull();
-        await Task.Delay(200, TestContext.Current.CancellationToken);
-        Should.Throw<ArgumentException>(() => System.Diagnostics.Process.GetProcessById(pid), "the whole process tree must be gone");
+        // The process itself; the ping it started runs in the folder too, which DisposeAsync cannot delete before that has gone.
+        await Patience.Shared.UntilAsync(() => !Runs(pid), "the whole process tree must be gone");
     }
 
     [Fact]
@@ -565,7 +602,7 @@ public class GitInspectorTests : IDisposable
     [Fact]
     public async Task A_killed_process_reports_no_exit_code()
     {
-        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 30 127.0.0.1 > nul") { WorkingDirectory = _root };
+        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", Hangs) { WorkingDirectory = _root };
 
         var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None);
 
@@ -577,11 +614,10 @@ public class GitInspectorTests : IDisposable
     public async Task Large_stderr_output_does_not_stall_the_run()
     {
         var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c \"for /L %i in (1,1,3000) do @echo warning: line %i of a long complaint that fills the pipe 1>&2\"") { WorkingDirectory = _root };
-        var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromSeconds(20), CancellationToken.None);
+        // A run that stalls runs into its timeout. How long three thousand lines take otherwise is up to what else the machine does: 20 seconds were seen (#500).
+        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromMinutes(2), CancellationToken.None);
 
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
         result.TimedOut.ShouldBeFalse();
         result.Output.ShouldNotBeNull();
     }
@@ -590,18 +626,17 @@ public class GitInspectorTests : IDisposable
     public async Task A_grandchild_that_keeps_the_output_open_after_the_process_exited_is_killed_on_timeout_instead_of_throwing()
     {
         // cmd exits at once; the cmd it started in the background inherits the output pipe and holds it while its ping
-        // writes to a file for 30 s. That file is the grandchildren's trace: it cannot be deleted while either holds it.
-        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c start /b cmd /c \"ping -n 30 127.0.0.1 > grandchild.txt\"") { WorkingDirectory = _root };
+        // writes to a file for five minutes, longer than anything here waits. That file is the grandchildren's trace: it
+        // cannot be deleted while either holds it.
+        var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c start /b cmd /c \"ping -n 300 127.0.0.1 > grandchild.txt\"") { WorkingDirectory = _root };
         var trace = Path.Combine(_root, "grandchild.txt");
-        var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await GitInspector.RunProcessAsync(info, TimeSpan.FromMilliseconds(300), CancellationToken.None);
+        // Both grandchildren have to be there before the kill: they get five seconds to start (#500).
+        var result = await Patience.Shared.WithinAsync(GitInspector.RunProcessAsync(info, TimeSpan.FromSeconds(5), CancellationToken.None));
 
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
         result.TimedOut.ShouldBeTrue();
         result.Output.ShouldBeNull();
         File.Exists(trace).ShouldBeTrue("the grandchildren did run");
-        await Task.Delay(300, TestContext.Current.CancellationToken);
-        Should.NotThrow(() => File.Delete(trace), "a grandchild still holding the file survived the kill of the tree");
+        await Patience.Shared.UntilAsync(() => Deleted(() => File.Delete(trace)), "a grandchild still holding the file survived the kill of the tree");
     }
 }

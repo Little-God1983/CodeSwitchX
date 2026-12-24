@@ -67,7 +67,7 @@ public partial class GitHubListViewModelTests
     {
         var model = await OpenOnLine();
         model.PullCommand.Execute(null);
-        await Eventually(() => model.ActionMessage is not null);
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null); // the message comes first, and until the button is back a press starts nothing (#500)
         _git.Ran.Clear();
         _git.Status = " M a.txt\n";
         _git.Hold();
@@ -107,7 +107,8 @@ public partial class GitHubListViewModelTests
 
         model.PullCommand.Execute(null);
 
-        await Eventually(() => model.ActionMessage == "Pull stopped: 1 file has uncommitted changes.");
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Pull stopped: 1 file has uncommitted changes.");
         model.IsActionFailed.ShouldBeTrue();
         model.PullText.ShouldBe("Switch to main and pull");
     }
@@ -123,7 +124,7 @@ public partial class GitHubListViewModelTests
         first.PullCommand.Execute(null);
 
         first.CloseCommand.Execute(null);
-        var second = await OpenOnLine(jobs: jobs);
+        var second = await WithinAsync(OpenOnLine(jobs: jobs)); // the pull holds nothing up
         second.IsBusy.ShouldBeTrue("one pull of a checkout at a time");
         second.PullText.ShouldBe("Pulling main…");
         second.CloseCommand.Execute(null);
@@ -158,12 +159,14 @@ public partial class GitHubListViewModelTests
     public async Task An_outcome_no_panel_took_is_dropped_after_a_while()
     {
         var jobs = NewJobs();
+        var ended = false;
+        jobs.Ended += (_, _) => Volatile.Write(ref ended, true);
         var model = await OpenOnLine(jobs: jobs);
         _git.Hold();
         model.PullCommand.Execute(null);
         model.CloseCommand.Execute(null);
         _git.Release();
-        await Eventually(() => !jobs.IsRunning(@"C:\app"));
+        await Eventually(() => Volatile.Read(ref ended)); // not "no longer running": the outcome, which has the time it ended, is kept after that (#500)
 
         _time.Advance(YardGitJobs.OutcomeLifetime);
 

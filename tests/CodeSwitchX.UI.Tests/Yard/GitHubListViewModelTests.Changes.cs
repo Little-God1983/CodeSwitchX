@@ -6,6 +6,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Tests.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,7 +43,7 @@ public partial class GitHubListViewModelTests
         var model = await OpenWithChanges(Files(Edited("b.cs"), Edited("a.cs")));
         var asked = _gh.Asked.Count;
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.IsChangesShown.ShouldBeTrue();
         var changes = model.Changes.ShouldNotBeNull();
@@ -134,8 +135,8 @@ public partial class GitHubListViewModelTests
             Directory.CreateDirectory(Path.Combine(top, "docs", "new"));
             var model = await OpenWithChanges(Files(Edited("src/a.cs", top), Edited("docs/new/", top)), path: top, start: Started);
 
-            await model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows.Single(r => !r.File.IsFolder));
-            await model.OpenFolderCommand.ExecuteAsync(model.Changes.Rows.Single(r => r.File.IsFolder));
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows.Single(r => !r.File.IsFolder)));
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes.Rows.Single(r => r.File.IsFolder)));
 
             _started.Select(s => (s.FileName, s.Arguments)).ShouldBe(
             [
@@ -159,7 +160,7 @@ public partial class GitHubListViewModelTests
             Directory.CreateDirectory(Path.Combine(top, "sub"));
             var model = await OpenWithChanges(Files(Edited("sub/gone/x.cs", top)), path: top, start: Started);
 
-            await model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]));
 
             var start = _started.ShouldHaveSingleItem();
             start.FileName.ShouldBe("explorer.exe");
@@ -179,7 +180,7 @@ public partial class GitHubListViewModelTests
         {
             var model = await OpenWithChanges(Files(Edited("a.cs", top)), path: top, start: _ => false);
 
-            await model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]));
 
             model.OpenMessage.ShouldBe($"Explorer did not open {top}.");
         }
@@ -190,7 +191,7 @@ public partial class GitHubListViewModelTests
 
         var gone = await OpenWithChanges(Files(Edited("x/y.cs", @"Q:\csx-no-such-drive\app")), path: @"Q:\csx-no-such-drive\app", start: Started);
 
-        await gone.OpenFolderCommand.ExecuteAsync(gone.Changes!.Rows[0]);
+        await WithinAsync(gone.OpenFolderCommand.ExecuteAsync(gone.Changes!.Rows[0]));
 
         gone.OpenMessage.ShouldBe("Can't open a folder for x/y.cs: it is gone.");
         _started.ShouldBeEmpty();
@@ -206,7 +207,7 @@ public partial class GitHubListViewModelTests
             Directory.CreateDirectory(Path.Combine(top, "libs", "sub"));
             var model = await OpenWithChanges(Files(Edited("libs/sub", top)), path: top, start: Started);
 
-            await model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]));
 
             _started.ShouldHaveSingleItem().Arguments.ShouldBe($"/select,\"{Path.Combine(top, "libs", "sub")}\"");
         }
@@ -239,7 +240,7 @@ public partial class GitHubListViewModelTests
                 caller = Environment.CurrentManagedThreadId;
                 run = model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
             });
-            await run!;
+            await WithinAsync(run!);
 
             starter.ShouldNotBeNull().ShouldNotBe(caller);
             _started.ShouldHaveSingleItem();
@@ -255,7 +256,7 @@ public partial class GitHubListViewModelTests
     {
         // #446: a failure says what went wrong on the tab it happened on.
         var model = await OpenWithChanges(Files(Edited("x/y.cs", @"Q:\csx-no-such-drive\app")), path: @"Q:\csx-no-such-drive\app", start: Started);
-        await model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
+        await WithinAsync(model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]));
         model.OpenMessage.ShouldNotBeNull();
 
         model.ShowCommand.Execute(GitHubItemKind.Issue);
@@ -311,16 +312,16 @@ public partial class GitHubListViewModelTests
             File.WriteAllText(Path.Combine(top, "b.cs"), "x");
             var model = await OpenWithChanges(Files(Edited("a.cs", top), Edited("b.cs", top)), path: top, start: info =>
                 info.Arguments.Contains("a.cs", StringComparison.Ordinal)
-                    ? !failing.Wait(TimeSpan.FromSeconds(30)) // false once let go: Explorer did not open
-                    : working.Wait(TimeSpan.FromSeconds(30)));
+                    ? !failing.Wait(Patience.Gate) // false once let go: Explorer did not open
+                    : working.Wait(Patience.Gate));
             var first = model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[0]);
             var second = model.OpenFolderCommand.ExecuteAsync(model.Changes!.Rows[1]);
 
             failing.Set();
-            await first;
+            await WithinAsync(first);
             model.OpenMessage.ShouldNotBeNull();
             working.Set();
-            await second;
+            await WithinAsync(second);
 
             model.OpenMessage.ShouldBeNull();
         }
@@ -344,7 +345,7 @@ public partial class GitHubListViewModelTests
             var row = model.Changes!.Rows[0];
             model.CloseCommand.Execute(null);
 
-            await model.OpenFolderCommand.ExecuteAsync(row);
+            await WithinAsync(model.OpenFolderCommand.ExecuteAsync(row));
 
             _started.ShouldBeEmpty();
         }
@@ -397,7 +398,7 @@ public partial class GitHubListViewModelTests
 
             meanwhile(model, row);
             gate.Set();
-            await run;
+            await WithinAsync(run);
             return model;
         }
         finally

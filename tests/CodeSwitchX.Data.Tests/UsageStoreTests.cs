@@ -193,7 +193,7 @@ public class UsageStoreTests : IAsyncLifetime
         // The first scan after an upgrade removes the cursors of every transcript Claude Code's cleanup deleted since the
         // cursors were first stored, and SQLite allows at most 32,766 parameters per statement.
         var paths = Enumerable.Range(0, 40_000).Select(i => $@"c:\t\s{i}.jsonl").ToArray();
-        await using (var connection = new SqliteConnection($"Data Source={_db.DatabaseFile}"))
+        await using (var connection = new SqliteConnection(SqliteFixture.Unpooled(_db.DatabaseFile)))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
             await using var insert = connection.CreateCommand();

@@ -68,6 +68,19 @@ public partial class YardGitHubTests
     }
 
     [Fact]
+    public async Task The_registry_row_shows_however_soon_the_first_read_of_the_registry_is_over()
+    {
+        var (yard, pack) = ComfyYard();
+        using var read = new ManualResetEventSlim();
+        _comfy!.Changed += (_, _) => read.Set();
+        TheYardStartsNoSoonerThan(read);
+
+        await yard.InitializeAsync(CancellationToken.None);
+
+        await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+    }
+
+    [Fact]
     public async Task The_registry_is_read_in_its_own_rounds_not_with_every_look_at_git()
     {
         var (yard, pack) = ComfyYard();
@@ -90,6 +103,7 @@ public partial class YardGitHubTests
         var (yard, pack) = ComfyYard();
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+        await Quiet(yard);
         _onRegistry = OnRegistry("1.1.0");
 
         await yard.RefreshCommand.ExecuteAsync(null);
@@ -135,6 +149,7 @@ public partial class YardGitHubTests
         var (yard, pack) = ComfyYard();
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+        await Quiet(yard);
         File.Delete(Path.Combine(pack.RootPath, "pyproject.toml"));
 
         await yard.RefreshGitAsync(CancellationToken.None);
@@ -148,7 +163,7 @@ public partial class YardGitHubTests
         var (yard, pack) = ComfyYard();
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
-        await yard.CurrentGitRefresh;
+        await Quiet(yard);
         _onRegistry = OnRegistry("1.1.0");
 
         _bus.Publish(new WorkspaceUnregistered(pack.Id));
@@ -182,6 +197,7 @@ public partial class YardGitHubTests
         var (yard, pack) = ComfyYard();
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(pack.Id)!.RegistryRows.Count > 0);
+        await Quiet(yard);
         File.Delete(Path.Combine(pack.RootPath, "pyproject.toml"));
 
         await yard.RefreshGitAsync(CancellationToken.None);

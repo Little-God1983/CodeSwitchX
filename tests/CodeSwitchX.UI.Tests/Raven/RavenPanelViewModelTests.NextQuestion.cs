@@ -826,11 +826,11 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingTranscriptions);
         await Until(() => one.Sent.Count == 1);
 
-        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString()))
+        (await WithinAsync(vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString())))
             .ShouldBe("Chat 3, RawCutX. Its card is shown there.", "chat 3's brain began its turn itself");
-        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a caller that is no Raven chat");
-        (await vm.NextQuestionForBrainAsync(Guid.NewGuid().ToString())).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a window gone, its brain with it");
-        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString()))
+        (await WithinAsync(vm.NextQuestionForBrainAsync(null))).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a caller that is no Raven chat");
+        (await WithinAsync(vm.NextQuestionForBrainAsync(Guid.NewGuid().ToString()))).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a window gone, its brain with it");
+        (await WithinAsync(vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString())))
             .ShouldBe("Chat 3, RawCutX. Its question is read out next.", "chat 1's brain answers what the user said");
         one.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
@@ -858,7 +858,7 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.SetWorkspaces([.. new[] { "ContentAutomatorX", "DiffusionNexus" }.Select((w, i) => (FakeYardDirectory.WorkspaceOf(w), i + 1, w))]);
 
-        (await vm.NextQuestionForBrainAsync(YardMcp.OverviewChat)).ShouldBe("Chat 2, DiffusionNexus. Its card is shown there.", "chat 0 began its turn itself");
+        (await WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.OverviewChat))).ShouldBe("Chat 2, DiffusionNexus. Its card is shown there.", "chat 0 began its turn itself");
         three.Gate.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }

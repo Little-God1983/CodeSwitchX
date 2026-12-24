@@ -32,17 +32,7 @@ public partial class GitHubListViewModelTests
             new PanelCheckout(Checkout, "main", () => false, jobs ?? NewJobs(), Files: Files(), Head: "c2", History: withHistory ? History : null), front);
     }
 
-    private Task Reads(int count) => WaitFor(() => Volatile.Read(ref _historyReads) == count);
-
-    private static async Task WaitFor(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(until, "the condition never came true");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
-    }
+    private Task Reads(int count) => Eventually(() => Volatile.Read(ref _historyReads) == count);
 
     [Fact]
     public void The_line_opens_the_graph_only_when_nothing_is_open()
@@ -59,7 +49,7 @@ public partial class GitHubListViewModelTests
     {
         var model = await OpenWithGraph();
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.IsGraphShown.ShouldBeTrue();
         model.IsListShown.ShouldBeFalse();
@@ -85,7 +75,7 @@ public partial class GitHubListViewModelTests
     public async Task The_graph_is_read_each_time_its_tab_is_picked_and_not_before()
     {
         var model = await OpenWithGraph(PanelTab.Changes);
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         _historyReads.ShouldBe(0);
 
         model.ShowGraphCommand.Execute(null);
@@ -108,7 +98,7 @@ public partial class GitHubListViewModelTests
     public async Task A_commit_made_outside_the_panel_reads_the_graph_again_only_while_it_is_in_front()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.FollowGraph("main", "c2");
         model.FollowGraph(null, null);
@@ -129,11 +119,11 @@ public partial class GitHubListViewModelTests
     public async Task A_pull_that_ended_reads_the_graph_again()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.PullCommand.Execute(null);
 
-        await WaitFor(() => model.ActionMessage is not null && !model.IsBusy);
+        await Eventually(() => model.ActionMessage is not null && !model.IsBusy);
         await Reads(2);
     }
 
@@ -163,7 +153,7 @@ public partial class GitHubListViewModelTests
     public async Task The_graph_tab_shows_its_rows_in_place_of_the_lists()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {

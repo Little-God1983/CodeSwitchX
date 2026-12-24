@@ -1,5 +1,6 @@
 using CodeSwitchX.Data;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodeSwitchX.Data.Tests;
@@ -29,10 +30,27 @@ public sealed class SqliteFixture : IAsyncDisposable
 
     public T Get<T>() where T : notnull => Services.GetRequiredService<T>();
 
+    /// <summary>
+    /// For a connection of a test's own to <paramref name="file"/>, as another process would open one. Not pooled (#500): its pool would hold the file open
+    /// after the test, and <see cref="DisposeAsync"/> clears the pool of the app's connections alone.
+    /// </summary>
+    public static string Unpooled(string file) => new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString();
+
     public async ValueTask DisposeAsync()
     {
+        string? connectionString;
+        await using (var db = await Get<IDbContextFactory<CodeSwitchXDbContext>>().CreateDbContextAsync())
+        {
+            connectionString = db.Database.GetConnectionString();
+        }
+
         await Services.DisposeAsync();
-        SqliteConnection.ClearAllPools();
+        // This database's pool, not every pool (#500): the test classes run side by side, and clearing them all closed the connections the others were using.
+        await using (var own = new SqliteConnection(connectionString))
+        {
+            SqliteConnection.ClearPool(own);
+        }
+
         try
         {
             Directory.Delete(Root, recursive: true);

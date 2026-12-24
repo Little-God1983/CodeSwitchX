@@ -35,7 +35,7 @@ public sealed class GitHubPanelFocusTests
             InPanel = new Button();
             Panel = new Border { Focusable = false, Visibility = Visibility.Collapsed, Child = InPanel };
             Root = new Grid { Children = { Type, Panel } };
-            _source = new HwndSource(new HwndSourceParameters("test") { WindowStyle = 0 }) { RootVisual = Root };
+            _source = KeyboardFocusCollection.NewWindow(Root);
             _ = new GitHubPanelFocus(Root, Panel, () => { });
             Tile = AddTile("A");
             Pill = (Button)Tile.Children[0];
