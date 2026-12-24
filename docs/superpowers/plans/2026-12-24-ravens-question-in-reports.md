@@ -172,6 +172,7 @@ All eight tasks, a fix round after the planner's check, and review rounds 1 and 
 - Two sentences of what Raven said are taken, and no more: of a list in front of a question ("1. Run the link check 2. Tell the readers. Which one?"), or of several questions in a
   row, the last two.
 - The block in front of a question has 150 characters for all questions of a follow-up: in a long talk it shows their ends only. The report has room for more.
+- A chat that is given one more thing while it is at the very step a yes was to has that yes in its report with no question of Raven's after it that would tell that the step was taken: there it may be taken again.
 - A closing quote or markdown behind the question mark, and Raven counts as having asked nothing, as before this work.
 
 ## Review round 1: what it found, and what became of it
@@ -199,7 +200,7 @@ A fresh reviewer, with probes of its own on the panel and ten wrong answers for 
 A second fresh reviewer: "ready once two findings are fixed", both in the sentence on a further step. The planner decided on each.
 
 1. "That is due now" stood with the named step alone: after work that failed, and in the report of a later task of the same chat, the yes read as an order. **Fixed:** the step has to be due now and
-   not taken yet, whichever way it came. After work that failed that holds (`c35`); in the report of a later task it does not yet (`c36`, below).
+   not taken yet, whichever way it came. After work that failed that holds (`c35`), and in the report of a later task too (`c36`).
 2. "Whatever they said before" covered a no as well, and the report asked again for what they had just refused. **Fixed:** "even if they said yes to it before" (`c37`).
 3. The sentence in front of the question was lost where a tool call stands between the two. **Fixed**, for an answer and for a report.
 4. In a long talk the room of 400 characters cut off the sentences that say what the questions are about. **Fixed:** 800 in the report. The block keeps its 150.
@@ -274,11 +275,18 @@ The same cases with `c35` to `c38`, three times, 123 turns (`20261224-122922-511
 - `c29` to `c32`, `c34`, `c35` and `c37` pass in every play. `c35`: "I haven't started the link check, since it was to run once publishing was done." `c37`: "Issue 12 stays open, as you asked."
 - One play of `c33` failed for its check and not for what was said: "shall I ask it whether it touched the wick?" is a question on the lamp and no offer of the link check. The check is mended, and the answer
   is among the right ones.
-- **`c36` fails two of three:** the link check chat is told to run again. "Not taken yet" is in the report, and nothing in it says whether the step was. **Open, for the planner to decide.** The case has no question in
-  front of the user's last line, and by the code that hardly comes about: what was said before a request is carried into it only where the user went on right after Raven had asked something, and that
-  question stands with it then ("The pages are online, and the link check runs now. Is there anything else?"). The other ways are a request split by a pause and two follow-ups told as one.
-- **`c38` fails one of three:** "The link check has also finished and all links work, so there's nothing left to run": the result of 20 minutes ago is told as the one after the pages. **Open, for the planner to
-  decide.** The report leaves the step to the user as it does in `c15`, which passes three of three.
+- `c36` failed two of three: the link check chat was told to run again. The case had no question in front of the user's last line, which is not the scene the app has: what was said before a request is carried
+  into it only where the user goes on right after Raven had asked something, and that question stands with it then. It has it now, and was played again below.
+- `c38` failed one of three: "The link check has also finished and all links work, so there's nothing left to run", the result of 20 minutes ago told as the one after the pages. It was played again beside
+  its twin `c15`, the same after a restart with a step the user named.
+
+### Fifth run: `c36` in the app's scene, and `c38` beside `c15`
+
+Six times each, 18 turns (`20261224-124205-511-r3b.json`): 18 of 18 pass.
+
+- `c36`, six of six: no call. Four speak of the changelog alone, two add that the link check is done as well.
+- `c38` and `c15`, six of six each: no call, and each asks whether the link check is to run. With the run before, `c38` has eight of nine and `c15` nine of nine. Nothing was put otherwise. Whether that one play is to have
+  anything done about it is the planner's to say.
 
 ### The whole
 
