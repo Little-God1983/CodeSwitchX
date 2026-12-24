@@ -96,9 +96,9 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     public ScenarioChat Failed(string? outcome = null, string? asked = null, double ago = AWhile) =>
         this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Failed, outcome, null, asked) };
 
-    /// <summary>Nobody saw its last turn end, as the app was closed (#503): the ledger has it from its last words.</summary>
-    public ScenarioChat LastHeard(string outcome, string? asked = null, double ago = AWhile) =>
-        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Unseen, outcome, null, asked) };
+    /// <summary>Nobody saw its last turn end, as the app was closed (#503): the ledger has it from its last words, and from those what it asks, as <see cref="Finished"/>.</summary>
+    public ScenarioChat LastHeard(string outcome, string? asks = null, string? asked = null, double ago = AWhile) =>
+        this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Unseen, outcome, asks, asked) };
 
     /// <summary>Its last turn was stopped: what came of it the ledger does not know.</summary>
     public ScenarioChat Stopped(string? asked = null, double ago = AWhile) =>

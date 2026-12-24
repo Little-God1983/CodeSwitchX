@@ -567,6 +567,25 @@ public sealed class BriefingTests
             + "\"Docs pass\" (id 00000001) was last heard of 5 minutes ago: it is about to publish the pages.]\n");
     }
 
+    /// <summary>
+    /// What a chat asks at the end of its turn is answered with a message, also where nobody saw that end (#503): the prompts name both by what the briefing says of them, and one worded anew here
+    /// alone would leave the brains to look for a card.
+    /// </summary>
+    [Theory]
+    [InlineData(LedgerKind.Finished, "finished")]
+    [InlineData(LedgerKind.Unseen, "was last heard of")]
+    public void The_prompts_name_a_chat_that_asks_at_the_end_of_its_turn_by_what_the_briefing_says_of_it(LedgerKind kind, string named)
+    {
+        Chat(Harbor, "00000001", "Docs pass", used: 5);
+        Entry(Harbor, "00000001", 5, "the pages are online", "it asks whether to delete the old ones", kind: kind);
+
+        ForYard(Harbor).ShouldContain($"(id 00000001) {named} 5 minutes ago: the pages are online; it asks whether to delete the old ones.");
+        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
+        {
+            prompt.ShouldContain("(the briefing says it \"finished\" or \"was last heard of\", and that \"it asks\" or \"it needs\" something; ");
+        }
+    }
+
     [Theory]
     [InlineData(0, "just now")]
     [InlineData(0.98, "just now")]
