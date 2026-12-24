@@ -192,6 +192,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>Whether a read of GitHub for the tiles is on its way, one that no line shows too; tests wait until none is (#500).</summary>
     internal bool IsReadingGitHub => _busyLines.AnyRead;
 
+    /// <summary>The timer's round of GitHub that runs, or the last one: over once it has also posted what it says of itself (<see cref="RefreshMessage"/>). Tests wait for it (#500).</summary>
+    internal Task CurrentGitHubRefresh { get; private set; } = Task.CompletedTask;
+
     [ObservableProperty] private bool _needsMeFirst;
 
     /// <summary>How long the tiles keep their places after the pointer last moved over the board (#276 review).</summary>
@@ -448,7 +451,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _gitTimer = _time.CreateTimer(_ => _ = RequestGitRefresh(CancellationToken.None, again: false), null, GitRefreshInterval, GitRefreshInterval);
         if (_gitHub is not null)
         {
-            _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => _ = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
+            _gitHubTimer = _time.CreateTimer(_ => _ui.Post(() => CurrentGitHubRefresh = RefreshGitHubOfAllTilesAsync(pressed: false)), null, GitHubRefreshInterval, GitHubRefreshInterval);
         }
 
         if (_comfy is not null)
