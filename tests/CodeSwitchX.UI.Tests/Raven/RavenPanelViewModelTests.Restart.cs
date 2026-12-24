@@ -178,7 +178,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         Following(vm).Select(e => e.Text).ShouldBe(["Following the \"Crane log\" chat: you are told what comes of it.", "Following the \"Lamp timer\" chat: you are told what comes of it."]);
-        UserSaid(Reports(harbor)[1]).ShouldBe(Answered([request, "yes"], null, "Shall I have the readers told?"));
+        UserSaid(Reports(harbor)[1]).ShouldBe(Answered([request, "yes"], null, "The pages are online. Shall I have the readers told?"));
         Reports(harbor)[1].ShouldEndWith(TellsAndStepsOrYes);
     }
 

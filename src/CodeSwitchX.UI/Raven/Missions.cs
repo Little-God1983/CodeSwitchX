@@ -36,7 +36,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     private const int MostOfTheUser = 1500;
 
     /// <summary>
-    /// The most characters a report repeats of what Raven had asked, the questions the user's lines answer together (#511). A room of its own, shared as theirs is: neither pushes the
+    /// The most characters a report repeats of what Raven had asked, all its questions together (#511). A room of its own, shared as the user's is: neither pushes the
     /// other out.
     /// </summary>
     private const int MostOfWhatRavenAsked = 400;
@@ -653,11 +653,12 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         static string Words(UserLine line) => line.Text + (line.Answers is { } question ? $" (answering Raven's question: {question})" : "");
     }
 
-    /// <summary>The user's lines as they are repeated, and what they answer: each of the two has its own room, which its lines share (<see cref="Shared(IEnumerable{string}, int)"/>).</summary>
+    /// <summary>The user's lines as they are repeated, and what they answer: each of the two has its own room, which its lines share (<see cref="Shared(IEnumerable{string}, int, Func{string, int, string})"/>).
+    /// Of the user's words the beginning is kept, and of a question its end: there it asks.</summary>
     private static List<UserLine> Shared(IReadOnlyList<UserLine> userLines, int ofTheUser, int ofRaven)
     {
-        var words = Shared(userLines.Select(l => l.Text), ofTheUser);
-        var questions = new Queue<string>(Shared(userLines.Select(l => l.Answers).OfType<string>(), ofRaven));
+        var words = Shared(userLines.Select(l => l.Text), ofTheUser, TextCut.CutAtWord);
+        var questions = new Queue<string>(Shared(userLines.Select(l => l.Answers).OfType<string>(), ofRaven, TextCut.CutStartAtWord));
         return [.. userLines.Select((l, at) => new UserLine(words[at], l.Answers is null ? null : questions.Dequeue()))];
     }
 
@@ -667,13 +668,14 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// behind a long request, "forget the readers" was.
     /// </summary>
     /// <param name="room">The most characters they have together.</param>
-    private static List<string> Shared(IEnumerable<string> whole, int room)
+    /// <param name="cut">How one that is too long is cut to so many characters.</param>
+    private static List<string> Shared(IEnumerable<string> whole, int room, Func<string, int, string> cut)
     {
         List<string> lines = [.. whole.Select(Plain)];
         var left = lines.Count;
         foreach (var at in Enumerable.Range(0, lines.Count).OrderBy(i => lines[i].Length).ToList())
         {
-            lines[at] = TextCut.CutAtWord(lines[at], Math.Max(2, room / left--));
+            lines[at] = cut(lines[at], Math.Max(2, room / left--));
             room -= lines[at].Length;
         }
 

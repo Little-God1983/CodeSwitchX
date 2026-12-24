@@ -1163,13 +1163,13 @@ public sealed class MissionsTests
             + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"publish the pages / Yes, please. (answering Raven's "
             + "question: Shall I have the link check run when that is done?)\"; still at work.]\n");
 
-    /// <summary>The questions have 150 characters together, and the user's words their 300 as without any.</summary>
+    /// <summary>The questions have 150 characters together, and the user's words their 300 as without any. A question keeps its end: that is where it asks.</summary>
     [Fact]
     public void Long_questions_in_a_follow_up_are_cut_and_take_no_room_from_the_user_s_words()
     {
         var told = Followed(Line() with { UserLines = [new(Words("please", 60), Words("shall", 40)), new("yes", "Shall I?"), new("the docs")] });
 
-        told.ShouldContain($"for the user's words \"{Words("please", 41)}… (answering Raven's question: {Words("shall", 23)}…) / yes (answering Raven's question: Shall I?) / the docs\"; ");
+        told.ShouldContain($"for the user's words \"{Words("please", 41)}… (answering Raven's question: …{Words("shall", 23)}) / yes (answering Raven's question: Shall I?) / the docs\"; ");
     }
 
     [Fact]
@@ -1294,17 +1294,28 @@ public sealed class MissionsTests
     }
 
     /// <summary>
-    /// Raven's questions have 400 characters together, and the user's words the 1,500 they have without: neither pushes the other out. Of the questions too it is the longest that gives way.
+    /// Raven's questions have 400 characters together, and the user's words the 1,500 they have without: neither pushes the other out. Of the questions too it is the longest that gives way,
+    /// at its beginning: cut like the user's words, it lost what it asks.
     /// </summary>
     [Fact]
     public void What_Raven_had_asked_has_a_room_of_its_own()
     {
         var (request, asks) = (Words("please", 214), Words("shall", 100)); // 1,497 and 599 characters
 
-        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (their answer to your question: \"{Words("shall", 66)}…\"). You gave ");
+        Report(Mission() with { UserLines = [new(request, asks)] }).ShouldContain($"\"{request}\" (their answer to your question: \"…{Words("shall", 66)}\"). You gave ");
         Report(Mission() with { UserLines = [new(Words("please", 300), asks), new("yes", "Shall I now?"), new("no", asks.ToUpperInvariant())] }).ShouldContain(
-            $"in this order: \"{Words("please", 213)}…\" (their answer to your question: \"{Words("shall", 32)}…\"); \"yes\" (their answer to your question: \"Shall I now?\"); "
-            + $"\"no\" (their answer to your question: \"{Words("SHALL", 32)}…\"). Where two of these differ, ");
+            $"in this order: \"{Words("please", 213)}…\" (their answer to your question: \"…{Words("shall", 32)}\"); \"yes\" (their answer to your question: \"Shall I now?\"); "
+            + $"\"no\" (their answer to your question: \"…{Words("SHALL", 32)}\"). Where two of these differ, ");
+    }
+
+    /// <summary>The sentence in front of a question is what gives way: the offer itself is read to its end.</summary>
+    [Fact]
+    public void Of_a_long_question_the_offer_at_its_end_stays_whole()
+    {
+        const string offer = "Shall I have the link check run when that is done?";
+
+        Report(Mission() with { UserLines = [new("yes", $"{Words("pages", 100)}. {offer}")] }).ShouldContain($" pages. {offer}\"");
+        Followed(Line() with { UserLines = [new("yes", $"{Words("pages", 100)}. {offer}")] }).ShouldContain($" pages. {offer})");
     }
 
     /// <summary>What Raven asked may name anything a chat is called or has written.</summary>

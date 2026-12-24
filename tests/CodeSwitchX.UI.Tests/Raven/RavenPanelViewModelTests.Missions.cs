@@ -278,10 +278,10 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
         const string request = "fix the typo, push it, open a pull request, merge it, close issue 231 and then tell the readers";
-        const string GoOn = "Shall I go on?";
+        static string GoOn(string task) => $"Done: {task}. Shall I go on?";
         string[] tasks = ["fix the typo", "push it", "open a pull request", "merge it", "close issue 231"];
         var (questions, reports) = (0, 0);
-        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says($"Done: {tasks[reports++]}. {GoOn}") : Gives("docs", tasks[questions++]);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says(GoOn(tasks[reports++])) : Gives("docs", tasks[questions++]);
 
         foreach (var task in tasks)
         {
@@ -291,7 +291,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([
-            Answered([request, "yes", "yes", "yes"], null, GoOn, GoOn, GoOn), Answered([request, "yes", "yes", "yes", "yes"], null, GoOn, GoOn, GoOn, GoOn),
+            Answered([request, "yes", "yes", "yes"], [null, .. tasks[..3].Select(GoOn)]), Answered([request, "yes", "yes", "yes", "yes"], [null, .. tasks[..4].Select(GoOn)]),
         ]);
     }
 
@@ -520,7 +520,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "log it", "it is logged");
         await TellsAllAsync(vm);
 
-        var both = Answered([request, "yes"], null, "Shall I close issue 231?");
+        var both = Answered([request, "yes"], null, "The typo is fixed. Shall I close issue 231?");
         Reports(harbor).Select(UserSaid).ShouldBe([$"Earlier the user asked you: \"{request}\".", both, both]);
     }
 
@@ -2911,7 +2911,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "Run gh issue close 231 here", "issue 231 is closed");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe(Answered([request, "yes"], null, "Closing issue 231 is due: shall I?"));
+        UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe(Answered([request, "yes"], null, "The typo is fixed. Closing issue 231 is due: shall I?"));
     }
 
     /// <summary>Its first words were a question, and it looked something up and answered it itself: the last it said asks nothing, and "chat three" is for the app.</summary>
@@ -2955,7 +2955,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log it", "it is logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain)[^1]).ShouldBe(Answered([request, answer], null, "Shall I have it logged in chat 1 or chat 3?"));
+        UserSaid(Reports(_brain)[^1]).ShouldBe(Answered([request, answer], null, "The typo is fixed. Shall I have it logged in chat 1 or chat 3?"));
     }
 
     /// <summary>Chat 0's brain tells the user in chat 2, and asks nothing: what chat 2's brain had asked them before is still what they answer.</summary>

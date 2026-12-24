@@ -37,6 +37,22 @@ public sealed class TextCutTests
         cut.Length.ShouldBeLessThanOrEqualTo(max);
     }
 
+    /// <summary>#511: a question is at its end what it is about, so that is what is kept of a long one.</summary>
+    [Theory]
+    [InlineData("keep the old settings", 21, "keep the old settings")]
+    [InlineData("keep the old settings", 20, "…the old settings")]
+    [InlineData("keep the old settings", 17, "…the old settings")]
+    [InlineData("keep the old settings", 16, "…old settings")]
+    [InlineData("now see C:/Repos/Lighthouse/docs/pages/index.md", 30, "…ighthouse/docs/pages/index.md")]
+    [InlineData("see C:/Repos/Lighthouse/docs/pages/index.md now", 30, "…house/docs/pages/index.md now")]
+    [InlineData("abcd😀efgh", 6, "…efgh")]
+    [InlineData("abcd😀efg", 6, "…😀efg")]
+    public void Text_cut_at_its_beginning_begins_with_a_whole_word_and_keeps_its_end(string text, int max, string cut)
+    {
+        TextCut.CutStartAtWord(text, max).ShouldBe(cut);
+        cut.Length.ShouldBeLessThanOrEqualTo(max);
+    }
+
     [Fact]
     public void One_line_makes_every_run_of_white_space_one_space()
     {
