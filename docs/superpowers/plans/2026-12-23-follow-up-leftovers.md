@@ -226,7 +226,7 @@ Do them in this order; each ends with a build of what it touched with zero warni
 - On-screen or voice checks: the user tests the stable build. Do not start the app.
 - New issues: none is filed.
 
-## What was measured (task 8 and review round 1, 2026-12-23)
+## What was measured (task 8 and the two review rounds, 2026-12-23 and 24)
 
 Real headless Claude Code with the app's own tools, `claude-sonnet-5-6` for both kinds of brain at its default effort.
 
@@ -237,39 +237,48 @@ Real headless Claude Code with the app's own tools, `claude-sonnet-5-6` for both
 | Every case twice, on the code as it was before the review (task 7), against the baseline | 99 of 99 | 198 of 198 |
 | After review round 1: group C, `b05` and `j04` three times | 23 of 23 | 69 of 69 |
 | After review round 1: every case twice, against the baseline | 105 of 105 | 210 of 210 |
+| After review round 2, with #507 merged: groups C and F, `a13`, `b05` and `j04` three times | 45 of 45 | 135 of 135 |
+| After review round 2, with #507 merged: every case twice, against the baseline | 121 of 121 | 242 of 242 |
 
-- No case that passed on `main` fails now, and none of the fourteen new ones failed in any of its runs. So no wording was changed for the measuring. What the
-  prompts, the tool and the reports say otherwise since the third row was changed by the review, and then measured with the last two.
+- No case that passed on `main` fails now, and none of the eighteen new ones failed in any of its runs. So no wording was changed for the measuring. What the
+  prompts, the tool and the reports say otherwise since the third row was changed by the reviews, and then measured with the rows after it. The last two are
+  the first with the prompts of #503 and #507 together.
 - The answers of the new cases were read too, not only counted. A step called off or named later is noted with the one tool call and said back ("Noted:
   once the Docs pass chat is done publishing, I'll have the link check run."). A report does not take a step that was called off, and says so. A word on the
-  chat's own task goes to the chat first, and when that fails the brain says that the chat may still push, and offers to stop it. After a restart it asks:
-  "Telling the link check chat to run is still to do; it last finished 20 minutes ago with all links working, so shall I tell it to run now?" In `c14` and
-  `c16` the message comes back as not sent, as in `c02`: no made-up chat runs, and the cases hold that the chat is told before anything else is tried.
-- The prompts have 17,480 characters (a window's brain) and 15,771 (chat 0's), each 768 more than on `main`; before the review it was 594 more.
+  chat's own task goes to the chat first, and when that fails the brain says that the chat may still do it, and offers to stop it. After a restart it asks:
+  "Still to do is telling the Link check chat to run; shall I?" Of a turn that was other work than the task: "I can't tell whether the Harbor "Docs pass"
+  chat finished publishing the pages: CodeSwitchX restarted, and the last I have from it, 5 minutes ago, is only that the header is mended." In `c14`, `c16`
+  and `c25` the message comes back as not sent, as in `c02`: no made-up chat runs, and the cases hold that the chat is told before anything else is tried.
+- The prompts have 17,896 characters (a window's brain) and 16,187 (chat 0's), with those of #507; 804 of them are from here.
 
-## What was built (2026-12-23), as it is since review round 1
+## What was built, as it is since review round 2 (2026-12-24)
 
 The ten decisions were built as written, D8 with two corrections. Review round 1 then put one rule in the place of D7 and D8, changed the wording of D4 and
-D5, and completed D1, D2, D3 and D6; what became of each of its findings is in the section after this one. Where this differs from the decisions above, this
-is so.
+D5, and completed D1, D2, D3 and D6. Review round 2 corrected that in what is told, in whose words go where, and in what is taken for silence. What became of
+each finding is in the two sections after this one. Where this differs from the decisions above, this is so.
 
 - **D1.** `SentTo` cuts a ref by Claude Code's own pattern, `^(.*\S)\s*\[([0-9a-f]{6,12})\]$`: small letters only, the blank optional (read in its code in
   2.1.316, and as a text in 2.1.354, 2.1.355 and 2.1.357). A chat is looked for by the whole name first, as Claude Code does: "Release notes [20261223]" ends
   like a ref and is a title.
-- **D2.** Each chat stands among the follow-ups by the title the Yard shows now and by where it stands there: "its turn has ended, and its report is next", "it
-  waits for the user", "still at work", or "at rest, and no end of its turn was seen"; with the Yard not read, "whether it is still at work is not known". A
-  chat the Yard does not show is left out. The user's lines share the 300 characters, so the last of them is never cut away. Of more than six the newest six
-  are told, and "And 2 earlier ones."
-- **D3.** With the chat given, the question goes on in the Raven chat of that chat's window, as with `watch_chat`; left out, nobody is moved, and the one the
-  follow-ups name is meant (one that is off the Yard only when there is no other). All the user says later is kept, in the order they said it; a line said
-  again stands where it was said last, with what was said with it. It begins the count of the steps anew. Words that answer the report on other work are
-  added without what the user had asked of that. The tool names the chats as the follow-ups do, and says that the chat itself was told nothing. Its answers
-  are in the panel once, and the rig takes them from there. To name the chats it reads the Yard, so `ChangeFollowUpAsync` is async down the chain.
+- **D2.** Each chat stands among the follow-ups by the title the Yard shows now and by where it stands there: "its report is next", "it waits for the user",
+  "still at work", "not at work now, and what came of it is not known yet", or "its chat is not on the Yard now"; with the Yard not read, "whether it is still
+  at work is not known". Its report is next as soon as its turn is over, while the ledger is still at the words for it, but not where none will come, as its
+  chat has left the Yard in this run (#489). None of the user's lines is left out:
+  they share the 300 characters, and the longest are cut at their ends. Of more than six follow-ups the newest six are told, and "And 2 earlier ones."
+- **D3.** The tool takes the id the follow-ups name, or its start, also of a chat that is off the Yard; so what is handed down its chain is that id, and no longer
+  a chat of the Yard's. With a chat of the Yard given, the question goes on in the Raven chat of that chat's window, as with `watch_chat`; left out, nobody is
+  moved, and the one that is followed is meant. All the user says later is kept, in the order they said it; a line said again stands where it was said last,
+  with what was said with it. It begins the count of the steps anew. The words of a longer talk are added with it, but not those that were for other work:
+  what a report was of, and what another chat was given a task for. They are taken as the brain calls, before the Yard is read. The tool names the chats as
+  the follow-ups do, and says that this call tells the chat itself nothing; and of one from before a restart, that the step will wait for the user's yes. Its
+  answers are in the panel once, and the rig takes them from there. To name the chats it reads the Yard, so `ChangeFollowUpAsync` is async down the chain.
+- **A talk of the user's** is handed on whole (`Question.Lines`), however long: `Missions.MostLines`, of #489, is gone.
 - **D4.** " Where two of these differ, the later holds: a step they called off is not taken, and not offered."; at the last step and after a restart, "… is no
   longer to do."
-- **D5.** The prompts tell a step of Raven's own (`change_follow_up`) from a change of the chat's own task (`SendMessage`), and that a chat followed no more
-  works on. They have 17,480 characters (a window's brain) and 15,771 (chat 0's); the limits in `BrainPromptOrderTests` went up by 745, with the reason
-  beside them, as that test asks.
+- **D5.** The prompts tell a step of Raven's own (`change_follow_up`) from a change of the chat's own task (`SendMessage`), by "leave the changelog out after
+  all": "don't push after all" can be the no to a card. They tell that a chat followed no more works on, and that a chat that "was last heard of" can ask
+  something at the end of its turn as one that "finished". With #507 they have 17,896 characters (a window's brain) and 16,187 (chat 0's), 804 of them from
+  here; the limits in `BrainPromptOrderTests` are those, with the reason beside them, as that test asks.
 - **D6.** `FollowUpsFile` is public, as the panel's public constructor takes it; `Load` and `Save` are internal. A save that failed is kept, and tried again by the
   next one and by `FlushAsync`, so as the app closes too. The restore stands behind the microphone mode in `ShellViewModel.InitializeAsync`, a few lines
   below the muted windows: by then the panel has all that is stored. A record that lacks its chat, a title or the user's words is left out. A start that
@@ -277,25 +286,29 @@ is so.
 - **D7 and D8: one rule after a restart.** A restored follow-up ends with the first turn of its chat known to have ended since the task was given, whatever
   that was asked. It may be the entry the ledger has stored, a turn a hook tells of, or one the panel looks for: 20 seconds after the start and every minute
   from then on, as long as one waits. A chat in a turn is left to end; any other is caught up with through the ledger, one the Yard does not show too. At
-  rest with nothing said since the task, it is given up, and a line in the Raven chat says so. What is caught up with is an entry of a new kind,
-  `LedgerKind.Unseen`, and whoever tells of the entry says it: the briefing and the row's tooltip ("last heard of"), the report ("was not seen to end …
-  Whether the work ran to its end is not known."), the news card and `whats_new`. The report says too that it may have been another turn than the task's,
-  unless the turn was asked the task, and leaves any further step to the user. A report that comes to nothing leaves a card where the turn ended before the
-  app was started: no news of this run has it.
+  rest with nothing said since the task, it is given up, and a line in the Raven chat says so. A transcript another program holds for the moment is no such
+  silence and is looked at again (`TranscriptLastReply.ReadTurn` throws for it), and an answer that is a table or code alone is a turn without words. What is
+  caught up with is an entry of a new kind, `LedgerKind.Unseen`, and whoever tells of the entry says it: the briefing and the row's tooltip ("last heard of"),
+  the report ("was not seen to end … Whether the work ran to its end is not known."), the news card, the spoken line and `whats_new` ("was last heard of
+  while CodeSwitchX was closed"). An end that is seen before the report goes takes its place. Every report of a restored follow-up, a watch's too, says that
+  CodeSwitchX was restarted in between and did not see all the chat did since, whichever turn it is of, and leaves any further step to the user. A report
+  that comes to nothing leaves a card where no news has the turn, as it ended before the app was started or nobody saw it end: one card, for two reports too.
 - **D9.** `ClaudeCliBrain.Refused` stays as it was; the ruling says what was read.
 - **The store needs no migration for `Unseen`:** the kind is stored by its name, and an older version leaves out a row of a kind it does not know.
 
 **Known limits, each with a ruling or by a decision:**
 
 - A turn that was seen before the app was closed, and was not taken for the task's then, ends the follow-up at the next start, though the task's own may
-  have ended while the app was closed. The report says that it may have been another turn.
+  have ended while the app was closed. The report says that the app did not see all the chat did.
 - With which turn a follow-up was due is not saved, and the ledger has a chat's last turn only: where one more had ended before the app was closed, that one
   is told, with the same words.
 - A turn that ended right before the app was closed, its entry not worded yet, is told as one that was not seen to end.
-- A task given to a followed chat in the first seconds after a start takes the restored one's place, and is as any.
-- Of a chat closed in the middle of its turn no end is ever heard: the follow-up is kept, told to nobody, until six hours have passed or the app is started
-  again.
-- A chat with no VS Code tab that says nothing for a while after a start is taken to be at rest, and its last words are told in the middle of its turn.
+- A task given to a followed chat in the first seconds after a start takes the restored one's place, and is as any. What the turn before came to is not looked
+  for any more, and stands nowhere but in the chat.
+- Of a chat closed in the middle of its turn no end is ever heard: the follow-up is kept, told as not on the Yard, until six hours have passed, the app is
+  started again or the user has it dropped.
+- A chat with no VS Code tab that is at work and sends no hook in the first twenty seconds after a start is taken to be at rest. Its last words are told in the
+  middle of its turn, or, where it has said nothing since its task, it is followed no longer; its end is ordinary news then.
 - A chat that comes to rest with no hook in this run may be told of twice: by its report, and as "finished" by the news, which goes by the state alone and
   knows the turn by another time.
 - In the rig a message sent follows no chat, as every message of a case is refused, and of what the user says only the words of the turn are noted.
@@ -352,3 +365,41 @@ Two reviewers, one on the app's logic and one on wording and measuring; the plan
   - A test of the ledger mixed up two reads of a transcript. What it got then showed a gap: a followed chat whose first hook since the start came while its
     transcript was read was given up in the middle of its task, or told by words from the middle of its turn. The ledger asks again after the read.
 - The rulings: the four that were no longer so are brought up to date, and three are new.
+
+## Review round 2: what it found, and what became of it (2026-12-24)
+
+Two fresh reviewers, one on the app's logic and one on wording and measuring; both held it ready once the important findings were fixed. The planner decided
+each of them. First `main` was merged, with #507, the chats Raven keeps for GitHub issues. Both had changed how the chat a message goes to is looked up: it is
+all chats of the whole name, or, with none, all of the name without its ref, and by each of them a chat is kept for issues or no more. What a followed chat was
+asked last while the app was closed counts for its mark as any turn does.
+
+**What mattered** (all fixed)
+
+- Of a long talk the middle was still cut out before it got to a follow-up. With the lines in the order they were said, one that was cut came back with a later
+  one, in front of the request: "forget the links" stood before what it calls off.
+- "This may be a later turn of that chat than the one for the task" stood in the report of the task's own turn too. After a restart the ledger does not know
+  what a turn was asked, as Claude Code's record of the brain that asked goes with its process. One sentence is said of every restored one now.
+- The follow-ups said "no end of its turn was seen" of a chat that had "finished just now" by the briefing beside them, while the ledger was at its words. A
+  chat off the Yard was left out, so that "nothing is followed" was said before its report came.
+- "The chat itself was told nothing" was told to a brain that had just told the chat something.
+- The rig's checks passed what brains do say when they are wrong, "I'll have the link check run" above all, and failed right answers.
+
+**Small ones** (all fixed, but for one that has a ruling)
+
+- A transcript that another program held, and an answer that is a table alone, were taken for a chat that had said nothing: it was followed no longer.
+- A report that came to nothing left no card of a turn nobody saw end in this run, and two cards where two reports were of one turn.
+- A chat's last words were told though the true end of its turn had come by then.
+- What the user had asked of other work got into a follow-up where a talk had begun with that work, not with its report.
+- What they said as the tool was reading the Yard was lost when they went on at once.
+- The tool's description had half of what round 1 decided on a chat's own task; the prompt's example for that, "don't push after all", can be the no to a card;
+  and the prompts did not say that a chat that "was last heard of" can ask something too.
+- What the turn before came to, where a new task takes the place of a restored one, is looked for by nobody: that stays, and its ruling says so now. Two more
+  rulings said more than is so, on a chat without a tab and on the lines a report repeats.
+- Rules that are right and that no test held have one: which of two tasks a chat's words between them are for, one look at a time and once a minute, what is
+  kept of a save that failed, that a failed turn's card says so, and that what a report was of is known on every way the answer to it takes to a brain.
+
+**Built otherwise than decided.** `change_follow_up` hands down the id it is given, and no longer a chat of the Yard's: the follow-ups name a chat that is off the
+Yard by its id again, and by that id the tool would not have found it.
+
+**The rig** has four new cases: `c22` the report of a turn that was other work than the task, `c23` a report beside another follow-up that is due and names a
+step, `c24` a push called off as the chat asks for permission for it, and `c25` a yes to what a chat asked in its last words. `c16` is on a changelog now.
