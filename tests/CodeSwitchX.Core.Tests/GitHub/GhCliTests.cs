@@ -4,7 +4,6 @@ using CodeSwitchX.Core.GitHub;
 
 namespace CodeSwitchX.Core.Tests.GitHub;
 
-[Collection("ProcessEnvironment")]
 public class GhCliTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "csx-gh-" + Guid.NewGuid().ToString("N"));
@@ -180,18 +179,19 @@ public class GhCliTests : IDisposable
         accounts.Logins.ShouldBe(["amy", "zed", "kim", "lou"]);
     }
 
-    /// <summary>A gh that gives a token, takes about three seconds and then prints "done".</summary>
-    private async Task<string> SlowGh()
+    /// <summary>A gh that gives a token at once, takes about so many seconds for anything else and then prints "done".</summary>
+    private async Task<string> SlowGh(int seconds = 3)
     {
         var script = Path.Combine(_root, "slow.cmd");
-        await File.WriteAllTextAsync(script, "@echo off\r\nif \"%1\"==\"auth\" (echo a-token& exit /b 0)\r\nping -n 4 127.0.0.1 >nul\r\necho done\r\n", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(script, $"@echo off\r\nif \"%1\"==\"auth\" (echo a-token& exit /b 0)\r\nping -n {seconds + 1} 127.0.0.1 >nul\r\necho done\r\n", TestContext.Current.CancellationToken);
         return script;
     }
 
     [Fact]
     public async Task A_list_read_outlasts_the_usual_timeout()
     {
-        var gh = new GhCli(await SlowGh(), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
+        // The usual limit is the token lookup's as well: with one second for it, a lookup that started slowly gave no token and so no answer (#500).
+        var gh = new GhCli(await SlowGh(seconds: 20), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2));
 
         var answer = await gh.ListAsAsync("acme", ["issue", "list"], CancellationToken.None);
 
