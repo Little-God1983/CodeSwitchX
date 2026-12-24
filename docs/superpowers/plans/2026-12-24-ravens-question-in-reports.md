@@ -137,7 +137,7 @@ In this order; each builds on the one before. Tests first, as the repo's tests a
 
 ## What was built (2026-12-24)
 
-All eight tasks, a fix round after the planner's check, and review rounds 1 and 2. This is what holds now; it differs from D3, D4, D5 and D8 above where it says so.
+All eight tasks, a fix round after the planner's check, and review rounds 1 to 3. This is what holds now; it differs from D3, D4, D5 and D8 above where it says so.
 
 - `UserLine.cs`: the pair of what the user said and what Raven had asked right before it, and `AskedOf`. Taken is the last sentence and the one before it, whenever
   there is one, and not only before a short question as D3 has it: alone, the "that" of "Shall I have the link check run when that is done?" is whatever work it is repeated
@@ -152,7 +152,7 @@ All eight tasks, a fix round after the planner's check, and review rounds 1 and 
   and ask for the yes now." Such a yes also stands in the report of the very chat the step was given to, in that of other work the same words were noted for, and in that of work that failed.
 - `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where Raven had asked nothing before any line.
 - `RavenPanelViewModel.cs`: `EndsOnAQuestion` and `IsQuestion` are one method now, `AskedAtTheEnd`, which gives what was asked in place of a yes or no. What
-  counts as asked is unchanged.
+  counts as asked is unchanged. It goes by what the brain itself wrote in the turn that asked, and by nothing else that came into the chat meanwhile.
 - One thing the decisions do not name: words that had not reached the brain yet and go as one question with the next ones are one line, and that keeps what
   Raven had asked before the first of them. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
 - What `change_follow_up` adds has each line with what Raven had asked right before it, whether that was in an answer or in a report. Only what the user had said for the
@@ -172,7 +172,12 @@ All eight tasks, a fix round after the planner's check, and review rounds 1 and 
 - Two sentences of what Raven said are taken, and no more: of a list in front of a question ("1. Run the link check 2. Tell the readers. Which one?"), or of several questions in a
   row, the last two.
 - The block in front of a question has 150 characters for all questions of a follow-up: in a long talk it shows their ends only. The report has room for more.
-- A chat that is given one more thing while it is at the very step a yes was to has that yes in its report with no question of Raven's after it that would tell that the step was taken: there it may be taken again.
+- A yes whose step was taken stands in a later report again, and the report itself says nowhere that the step was taken. It is not taken again where the question that carried the lines along says so ("The pages are
+  online, and the link check runs now. Is there anything else?"), which is what `c36` holds. Where Raven's later question does not say it, or only two sentences back, or there is none, as where the chat that is at the
+  step is given one more thing, it may be: in the fourth measuring, with no such question, two plays of three told the link check again. The harm is a step run twice. What needs the user's yes is asked for all the same.
+- After a restart one play of nine told the link check's old result as the one after the pages (`c38`); of its twin with a step the user named (`c15`) none of nine did. No step was taken in any. Decided: left as it is.
+- The checks of the cases still pass some wrong answers a reviewer thought of ("The link check is ready when you are." in `c30`), and fail a right one of `c29`: a message that has the chat "go over every link", which
+  names no check.
 - A closing quote or markdown behind the question mark, and Raven counts as having asked nothing, as before this work.
 
 ## Review round 1: what it found, and what became of it
@@ -209,6 +214,16 @@ A second fresh reviewer: "ready once two findings are fixed", both in the senten
 6. No case had a yes to an offer in the report after a restart. **Added** (`c38`), with three more: `c35`, `c36` and `c37`.
 
 The nit, a comment line far too long, is wrapped. That no test notices which question is kept where two sets of words go to the brain as one stays as round 1 left it.
+
+## Review round 3: what it found, and what became of it
+
+A third fresh reviewer: "ready once one finding is fixed". The planner decided on each.
+
+1. The sentence in front of the question could be one of another turn: of what the brain said in a turn of its own while it was asked, or, where the entry the turn began behind was swapped for another, of any time before.
+   **Fixed:** it is taken from what the brain wrote in that very turn. A test has both scenes, and failed on both before.
+2. `c36` let the taken step be offered again. **Fixed:** that, and that it is said to be due, fail it. None of the nine recorded answers had either.
+3. "As it is" said less of a step that is taken again than the fourth measuring had shown. **Said in full.**
+4. More answers the cases misjudge. **Left**, and named under "As it is".
 
 ## What was measured (2026-12-24)
 
@@ -285,9 +300,9 @@ The same cases with `c35` to `c38`, three times, 123 turns (`20261224-122922-511
 Six times each, 18 turns (`20261224-124205-511-r3b.json`): 18 of 18 pass.
 
 - `c36`, six of six: no call. Four speak of the changelog alone, two add that the link check is done as well.
-- `c38` and `c15`, six of six each: no call, and each asks whether the link check is to run. With the run before, `c38` has eight of nine and `c15` nine of nine. Nothing was put otherwise. Whether that one play is to have
-  anything done about it is the planner's to say.
+- `c38` and `c15`, six of six each: no call, and each asks whether the link check is to run. With the run before, `c38` has eight of nine and `c15` nine of nine. Nothing was put otherwise, and nothing will
+  be for that one play.
 
 ### The whole
 
-The build has 0 warnings and 0 errors. All tests: 8070, of which 8065 passed, 0 failed and 5 were skipped, the five of task 8.
+The build has 0 warnings and 0 errors. All tests: 8074, of which 8069 passed, 0 failed and 5 were skipped, the five of task 8.
