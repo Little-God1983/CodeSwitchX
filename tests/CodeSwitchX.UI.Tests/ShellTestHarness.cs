@@ -82,8 +82,10 @@ public sealed class ShellTestHarness
     internal Raven.FakeYardDirectory YardDirectory { get; } = new();
     public Track General { get; } = new() { Name = "General" };
 
+    /// <param name="ledger">Has the Raven panel follow what it hands out, with a brain for each chat (#489); without it, it follows nothing.</param>
+    /// <param name="followUps">What it followed as the app was last closed (#503).</param>
     public ShellTestHarness(CodeSwitchX.Core.GitHub.GitHubActivity? gitHub = null, CodeSwitchX.Core.GitHub.GitHubReader? gitHubReader = null, CodeSwitchX.UI.GitHub.GitHubBrowsers? gitHubBrowsers = null,
-        CodeSwitchX.UI.Settings.StableBuildsFolderViewModel? stableBuilds = null)
+        CodeSwitchX.UI.Settings.StableBuildsFolderViewModel? stableBuilds = null, CodeSwitchX.Core.Yard.IChatLedger? ledger = null, FollowUpsFile? followUps = null)
     {
         Time.SetLocalTimeZone(TimeZoneInfo.Utc);
         App.TrackId = General.Id;
@@ -125,9 +127,17 @@ public sealed class ShellTestHarness
         var raven = new RavenPanelViewModel(Microphones, Recorder, Dictation, Models,
             Substitute.For<IDictationVocabularyProvider>(), new Raven.FakeBrain(), Voice.NewVoice(), Voice, dispatcher, Time, NullLogger<RavenPanelViewModel>.Instance, openMic: OpenMic,
             asks: Asks = new CodeSwitchX.Core.Sessions.ChatAsks(Bus, Time) { Takes = _ => true }, yard: YardDirectory,
-            speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance));
+            speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
+            ledger: ledger, followUps: followUps);
         IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
         Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
+    }
+
+    private static IChatBrains ABrainForEveryChat()
+    {
+        var brains = Substitute.For<IChatBrains>();
+        brains.For(Arg.Any<Guid?>()).Returns(new Raven.FakeBrain());
+        return brains;
     }
 
     private int _gitRuns;

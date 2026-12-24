@@ -8,10 +8,10 @@ using static CodeSwitchX.Ingest.Mcp.ToolActs;
 namespace CodeSwitchX.Ingest.Mcp;
 
 /// <summary>
-/// What Raven's brain can do on the Yard, as MCP tools: open, stop, watch and close Claude chats in a workspace's VS Code by voice, answer
-/// a chat's question waiting in Raven's panel, deny its permission prompt or propose to allow it (the user's yes, checked by the
-/// app, allows), set the model
-/// and effort chats start with, and move between the Yard and a workspace. Names are matched here, like the looking tools
+/// What Raven's brain can do on the Yard, as MCP tools: open, stop, watch and close Claude chats in a workspace's VS Code by voice, change
+/// what Raven follows for the user, answer a chat's question waiting in Raven's panel, deny its permission prompt or propose to allow it
+/// (the user's yes, checked by the app, allows), set the model and effort chats start with, and move between the Yard and a workspace.
+/// Names are matched here, like the looking tools
 /// match them; what cannot be done comes back as a tool error in words the brain can repeat. Asked from a window's Raven
 /// chat (<see cref="ChatScope"/>), a tool given no workspace or chat acts on that window: "stop it" there stops the chat
 /// working in it. Naming another one acts on that one. A Raven chat's brain in a turn no question of its user's started (a
@@ -493,6 +493,25 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return await Act(() => actions.WatchChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
+    // Not read-only: a further step is taken, or not, on what it notes, so only the user's own words may change it (#503).
+    [McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Changes a follow-up on the user's word. What they say now of a step you are to take once that work is done (\"forget the second step\", "
+        + "\"and when it is done, run the tests too\") is added to what they asked. The chat itself is told nothing: what changes its own task goes to it "
+        + "with SendMessage. Call this, and say in a few words that it is noted: the report then has it. With drop true the chat is no longer followed "
+        + "(\"stop watching the render\"). The follow-ups stand in front of the question, each with its chat's id.")]
+    public async Task<string> ChangeFollowUp(
+        [Description("The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is.")]
+        string? chat = null,
+        [Description("True when the chat is to be followed no more: its turn's end is then told as any chat's news.")] bool drop = false,
+        CancellationToken cancellationToken = default)
+    {
+        // What was said goes along by itself, and is no argument: the report gives it back as the user's words, and a brain could put others there.
+        // A chat that is off the Yard can be followed still, and the follow-ups name it by its id: the app knows whether it is.
+        var id = string.IsNullOrWhiteSpace(chat) ? null
+            : await ShownAsync(chat, cancellationToken).ConfigureAwait(false) is { } one ? On(one, "change_follow_up").Id : chat.Trim();
+        return await Act(() => actions.ChangeFollowUpAsync(id, drop, scope?.Key, cancellationToken)).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "answer_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Answers the question a chat waits on in Raven's panel (list_chats shows it under asks; you are told it with the "
         + "user's words when it was read out to them). Give one answer per question, in their order: the label of the option the "
@@ -636,7 +655,11 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
     /// <summary>The one chat on the Yard whose id starts so; none or more than one is an error.</summary>
     /// <param name="otherwise">Said after "no chat": what the brain can do instead.</param>
-    private async Task<YardChat> OneChatAsync(string chat, string otherwise, CancellationToken ct)
+    private async Task<YardChat> OneChatAsync(string chat, string otherwise, CancellationToken ct) =>
+        await ShownAsync(chat, ct).ConfigureAwait(false) ?? throw new McpException($"The Yard shows no chat '{chat}'.{otherwise}");
+
+    /// <summary>The one chat on the Yard whose id starts so, null for none; more than one is an error.</summary>
+    private async Task<YardChat?> ShownAsync(string chat, CancellationToken ct)
     {
         var key = chat.Trim();
         var found = key.Length == 0
@@ -645,7 +668,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return found switch
         {
             [var one] => one,
-            [] => throw new McpException($"The Yard shows no chat '{chat}'.{otherwise}"),
+            [] => null,
             _ => throw new McpException($"'{chat}' fits more than one chat. Give more of its id."),
         };
     }

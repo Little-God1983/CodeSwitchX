@@ -259,6 +259,95 @@ public sealed class ScenarioYardTests : IDisposable
         ]);
     }
 
+    /// <summary>
+    /// #503: what is followed is told as the panel tells it: since when, where its chat stands on the board now, and where it was asked for when that is another chat than the one that
+    /// is asked. A chat that is off the board is left out.
+    /// </summary>
+    [Fact]
+    public void What_is_followed_is_told_as_the_panel_does()
+    {
+        var (yard, _) = Bring(new Scenario
+        {
+            Chats = [Docs.Working(), Lamp.Finished("the timer counts down", ago: 1)],
+            Followed =
+            [
+                new("Docs pass", ["have the pages published", "the docs one"], "Publish the pages.", AskedIn: 2),
+                new("Lamp timer", ["tell me when the lamp is done"], Task: null, AskedIn: 0, Ago: 9, Ended: true),
+            ],
+        });
+
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", Docs.Id, ["have the pages published", "the docs one"], "Publish the pages.", _time.GetUtcNow().AddMinutes(-6),
+            Missions.Standing.Works, null);
+        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, ["tell me when the lamp is done"], null, _time.GetUtcNow().AddMinutes(-9), Missions.Standing.Ended, "chat 0");
+        string Told(int chat) => Missions.Followed(yard.FollowedIn(chat), _time.GetUtcNow());
+
+        Told(2).ShouldBe(Missions.Followed([docs, lamp], _time.GetUtcNow()));
+        Told(0).ShouldBe(Missions.Followed([docs with { AskedElsewhere = "chat 2 Harbor" }, lamp with { AskedElsewhere = null }], _time.GetUtcNow()));
+        yard.Stop(Docs.Id);
+        yard.Close(Lamp.Id);
+        Told(2).ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.AtRest }, lamp], _time.GetUtcNow()));
+        yard.Close(Docs.Id);
+        Told(2).ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.OffTheYard }, lamp], _time.GetUtcNow()));
+    }
+
+    /// <summary>#503: a chat that is watched is followed from then on, for what the user says. One they had given a task in the same Raven chat is followed for both; another's is its own.</summary>
+    [Fact]
+    public async Task A_watched_chat_is_followed_as_in_the_panel()
+    {
+        var (yard, actions) = Bring(new Scenario
+        {
+            In = 2, Chats = [Docs.Working(), Lamp.Working()],
+            Followed = [new("Docs pass", ["have the pages published"], "Publish the pages.", AskedIn: 2), new("Lamp timer", ["watch the lamp"], Task: null, AskedIn: 0)],
+        });
+        var tools = ToolsOver(yard, actions);
+        yard.Saying = "tell me when they are done";
+
+        await tools.WatchChat(Docs.Id, Ct);
+        await tools.WatchChat(Lamp.Id, Ct);
+
+        yard.FollowedIn(2).Select(f => (f.Title, string.Join(" / ", f.UserLines), f.Sent, f.AskedElsewhere)).ShouldBe([
+            ("Lamp timer", "watch the lamp", null, "chat 0"), ("Docs pass", "have the pages published / tell me when they are done", null, null),
+            ("Lamp timer", "tell me when they are done", null, null),
+        ]);
+        yard.FollowedIn(2)[1].NotedAt.ShouldBe(_time.GetUtcNow());
+    }
+
+    /// <summary>The panel's answers to change_follow_up (#503), word for word as the panel's own tests have them, and what is followed after each.</summary>
+    [Fact]
+    public async Task A_follow_up_is_changed_as_the_panel_does()
+    {
+        var (yard, actions) = Bring(new Scenario
+        {
+            In = 2, Chats = [Docs.Working(), Lamp.Working(), new ScenarioChat("Quay", "Crane log", "quay-1f")],
+            Followed =
+            [
+                new("Docs pass", ["have the pages published"], "Publish the pages.", AskedIn: 2), new("Lamp timer", ["watch the lamp"], Task: null, AskedIn: 0),
+                new("Docs pass", ["and the links checked"], "Check the links.", AskedIn: 1),
+            ],
+        });
+        var tools = ToolsOver(yard, actions);
+        yard.Saying = "forget the links";
+
+        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe($"Several chats are followed: Docs pass (id {Docs.Id[..8]}); Lamp timer (id {Lamp.Id[..8]}). Call this again "
+            + "with the id of the one the user means, or ask them.");
+        const string watch = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
+        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed." + watch);
+        (await Should.ThrowAsync<McpException>(() => tools.ChangeFollowUp("nobody", cancellationToken: Ct))).Message
+            .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
+        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.");
+        yard.FollowedIn(2).Select(f => string.Join(" / ", f.UserLines)).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
+        yard.Close(Docs.Id);
+        (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.", "off the board too");
+        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");
+        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now." + watch);
+
+        yard.FollowedIn(2).ShouldBeEmpty();
+        Acts.ShouldBe([
+            "change_follow_up: which one is not said", "change_follow_up: Crane log", "change_follow_up: Docs pass", "change_follow_up: Docs pass, dropped",
+            "change_follow_up: Lamp timer, dropped", "change_follow_up: which one is not said",
+        ]);
+    }
+
     [Fact]
     public async Task What_is_new_is_told_in_the_panel_s_lines_and_the_cards_with_it()
     {

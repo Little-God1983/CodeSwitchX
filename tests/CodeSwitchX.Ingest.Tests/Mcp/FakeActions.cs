@@ -102,6 +102,16 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"{chat.Title} is watched.");
     }
 
+    /// <summary>The chat whose follow-up is to change, null for the one there is, whether it is to end, and the Raven chat that asked for it (#503).</summary>
+    public (string? Chat, bool Drop, string? AskedIn)? FollowUpChanged { get; private set; }
+
+    public Task<string> ChangeFollowUpAsync(string? chat, bool drop, string? askedIn, CancellationToken ct)
+    {
+        Act("change_follow_up");
+        FollowUpChanged = (chat, drop, askedIn);
+        return Task.FromResult(drop ? "It is followed no longer." : "It is noted.");
+    }
+
     public Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct)
     {
         Act($"set_defaults {model} {effort}");

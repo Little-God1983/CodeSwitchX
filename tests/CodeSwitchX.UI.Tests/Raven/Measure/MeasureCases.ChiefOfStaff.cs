@@ -39,6 +39,7 @@ internal static partial class MeasureCases
         new("j04-it-from-before", "\"It\" is the chat that was talked about just before.",
             InHarbor(Docs.Working(), LinkCheck.Finished("all links work")) with
             {
+                Followed = [RewritingThePages],
                 Answers = new Dictionary<string, string>
                 {
                     ["summarize_chat"] = "It was asked to rewrite the pages about the upload. Two of five are done, and it is at the third.",

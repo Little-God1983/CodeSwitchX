@@ -157,7 +157,10 @@ internal static class Briefing
             .OrderBy(a => a.Entry.At)];
 
     /// <summary>The chat's title as a briefing tells it, without the quotes: on one line, and as much of it as says what is meant.</summary>
-    internal static string TitleOf(YardChat chat) => Cut(chat.Title, MostTitle);
+    internal static string TitleOf(YardChat chat) => TitleOf(chat.Title);
+
+    /// <inheritdoc cref="TitleOf(YardChat)"/>
+    internal static string TitleOf(string title) => Cut(title, MostTitle);
 
     /// <summary>
     /// The briefing around its lines. Each is put on one line with no square bracket in it, whatever a title, a name or an entry holds, so none
@@ -310,7 +313,8 @@ internal static class Briefing
 
     /// <summary>
     /// A chat that waits for the user, or works. The entry is the turn before's, unless the turn has only just ended: what came of that one is
-    /// told, but not what it asked, which the user has answered by now. With nothing known of what came of it, that it finished says nothing.
+    /// told, but not what it asked, which the user has answered by now. With nothing known of what came of it, that it finished says nothing, and that it was
+    /// heard of says no more.
     /// </summary>
     private static Told InItsTurn(string who, YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
     {
@@ -323,7 +327,8 @@ internal static class Briefing
 
         var doing = chat.State == SessionState.Starting ? "starting" : "working";
         var time = chat.StateFor is [>= '0' and <= '9', ..] ? $", for {chat.StateFor}" : ""; // blank before the row's first tick
-        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept && (entry.Kind != LedgerKind.Finished || entry.Outcome is { Length: > 0 })
+        var before = entry is not null && !ofThisTurn && now - entry.At <= BeforeKept
+            && (entry.Kind is LedgerKind.Failed or LedgerKind.Stopped || entry.Outcome is { Length: > 0 })
             ? $"; its turn before {Ended(entry, now)}{After(entry with { Ask = null })}"
             : "";
         return new Told(Place.Works, chat.StateSince, $"{who} is {doing}{time}{asked}{before}");
@@ -349,13 +354,14 @@ internal static class Briefing
     /// Something goes on in the chat now. Not when the app's own keep-alive ping (#386) set it working for a moment: what it did before still
     /// holds, as it does for its news.
     /// </summary>
-    private static bool Works(YardChat chat) => chat.State == SessionState.Starting || !ChatNews.StillHolds(ChatNewsKind.Finished, chat);
+    internal static bool Works(YardChat chat) => chat.State == SessionState.Starting || !ChatNews.StillHolds(ChatNewsKind.Finished, chat);
 
-    /// <summary>"finished 20 minutes ago", "was stopped just now".</summary>
+    /// <summary>"finished 20 minutes ago", "was stopped just now", and of a turn nobody saw end (#503) no more than is known: "was last heard of 5 minutes ago".</summary>
     private static string Ended(ChatLedgerEntry entry, DateTimeOffset now) => entry.Kind switch
     {
         LedgerKind.Failed => "failed ",
         LedgerKind.Stopped => "was stopped ",
+        LedgerKind.Unseen => "was last heard of ",
         _ => "finished ",
     } + Ago(now - entry.At);
 
@@ -387,8 +393,8 @@ internal static class Briefing
     /// <summary>The text in quotes, with none inside them that would end them early.</summary>
     private static string Quoted(string text) => $"\"{text.Replace('"', '\'')}\"";
 
-    /// <summary>The start of a chat's id, which the tools take for the chat.</summary>
-    private static string Short(string id) => id[..Math.Min(8, id.Length)];
+    /// <summary>The start of a chat's id, which the tools take for the chat. The follow-ups name theirs by it too (<see cref="Missions.Followed"/>, #503).</summary>
+    internal static string Short(string id) => id[..Math.Min(8, id.Length)];
 
     private static string Sentence(string text) => text[^1] is '.' or '!' or '?' or '…' ? text : text + ".";
 

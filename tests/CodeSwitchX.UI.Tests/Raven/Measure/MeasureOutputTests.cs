@@ -281,7 +281,7 @@ public sealed class MeasureOutputTests : IDisposable
     [Fact]
     public void The_tools_no_case_expects_are_named()
     {
-        MeasureReport.Uncovered(Three).ShouldStartWith("No case expects: answer_permission, answer_question, back_to_yard, close_idle_chats, ");
+        MeasureReport.Uncovered(Three).ShouldStartWith("No case expects: answer_permission, answer_question, back_to_yard, change_follow_up, close_idle_chats, ");
         MeasureReport.Uncovered(Three).ShouldNotContain("close_chat,", customMessage: "it is called for");
         MeasureReport.Uncovered(Three).ShouldNotContain("stop_chat");
 

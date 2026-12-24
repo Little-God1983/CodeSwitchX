@@ -316,6 +316,8 @@ public partial class App : Application
         // those for everything with each turn its teller words (#498).
         services.AddSingleton<IRavenNotes>(sp => new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<RavenNotesFile>>()));
+        // What Raven follows for the user (#503): the panel saves it as it changes, and follows it again after a restart.
+        services.AddSingleton(sp => new FollowUpsFile(Path.Combine(paths.RavenDirectory, "follow-ups.json"), sp.GetRequiredService<ILogger<FollowUpsFile>>()));
         // The tiles show the chat tabs open in VS Code (#164), read from what VS Code restores its windows from.
         services.AddSingleton<IVsCodeOpenTabs>(_ => new VsCodeOpenTabs(VsCodeOpenTabs.DefaultDirectory));
         // The open issues and pull requests on the tiles (#335), read through gh for any signed-in account.
@@ -385,11 +387,11 @@ public partial class App : Application
             sp.GetRequiredService<ChatAsks>().Explains));
         // What every chat's last turn came to (#486), made as the turn ends and kept: the news, the catch-up and the tiles tell it. What a
         // brain of Raven's had a chat do counts as the user's, what another chat did not (#487). The user's notes for everything say how it is
-        // to be worded, where one is about that (#498).
+        // to be worded, where one is about that (#498). A chat Raven follows is caught up with after a restart of the app, by the engine's word on it (#503).
         services.AddSingleton<IChatLedger>(sp => new ChatLedger(sp.GetRequiredService<IEventBus>(), sp.GetRequiredKeyedService<IConductorBrain>(ChatLedger.BrainKey),
             sp.GetRequiredService<IChatLedgerStore>(), sp.GetRequiredService<TimeProvider>(), path => TranscriptLastReply.ReadTurn(path),
             sp.GetRequiredService<TurnStops>().StoppedLately, sp.GetRequiredService<ILogger<ChatLedger>>(), sp.GetRequiredService<RavenMessages>().FromRaven,
-            sp.GetRequiredService<IRavenNotes>()));
+            sp.GetRequiredService<IRavenNotes>(), sp.GetRequiredService<SessionEngine>().Get));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();
@@ -420,7 +422,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await FlushSettingsSavesAsync(cts.Token);
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -454,6 +456,22 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Warning(ex, "Settings saves did not finish before exit");
+        }
+    }
+
+    /// <summary>What Raven follows is written in the background (#503): what changed right before the exit must be in its file when the app is started again.</summary>
+    private async Task FlushFollowUpsAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<FollowUpsFile>() is { } followUps)
+            {
+                await followUps.FlushAsync().WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "What Raven follows was not saved before exit");
         }
     }
 

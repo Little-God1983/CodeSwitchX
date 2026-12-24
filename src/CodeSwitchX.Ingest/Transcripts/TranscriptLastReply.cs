@@ -31,12 +31,26 @@ public static partial class TranscriptLastReply
     /// The end of the chat's last reply as prose (<see cref="Prose"/>), at most <paramref name="maxChars"/> long and cut at a word
     /// ("…" before it); null when none is found, it has no prose, or the file cannot be read.
     /// </summary>
-    public static string? Read(string? path, int maxChars = 300) => LastReply(path) is { } reply ? Shorten(reply.Said, maxChars) : null;
+    public static string? Read(string? path, int maxChars = 300)
+    {
+        try
+        {
+            return LastReply(path) is { Said.Length: > 0 } reply ? Shorten(reply.Said, maxChars) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
-    /// The chat's last turn (#483): its last reply, as <see cref="Read"/> finds it, by its start and its end, and what it was
-    /// asked; null when <see cref="Read"/> gives null.
+    /// The chat's last turn (#483): its last reply by its start and its end, and what it was asked. A reply that is all table or code is one too, with no words
+    /// (<see cref="LastTurn.HasWords"/>): the chat has said something then, and when. Null when there is no reply, or no such file.
     /// </summary>
+    /// <exception cref="IOException">
+    /// The file is there and cannot be read now, as another program holds it: that says nothing of the chat, and it may be read the next time (#503). So does an
+    /// <see cref="UnauthorizedAccessException"/>.
+    /// </exception>
     public static LastTurn? ReadTurn(string? path)
     {
         if (LastReply(path) is not { } reply)
@@ -53,8 +67,8 @@ public static partial class TranscriptLastReply
     }
 
     /// <summary>
-    /// The chat's last reply as prose, never empty, the line it is in, and the line of the prompt it answers; that one is null when
-    /// the part of the file read begins after it. Null when there is no reply, it has no prose, or the file cannot be read.
+    /// The chat's last reply as prose, "" for one that has none, the line it is in, and the line of the prompt it answers; that one is null when
+    /// the part of the file read begins after it. Null when there is no reply, or no file.
     /// </summary>
     private static (string Said, string Line, string? PromptLine)? LastReply(string? path)
     {
@@ -72,7 +86,7 @@ public static partial class TranscriptLastReply
             using var reader = new StreamReader(stream, Encoding.UTF8);
             tail = reader.ReadToEnd();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
@@ -102,8 +116,7 @@ public static partial class TranscriptLastReply
         }
 
         // A reply that is all table or code says nothing: an earlier one ("Now the tests.") would be older news.
-        var said = last is null ? "" : Prose(last);
-        return said.Length > 0 ? (said, lastLine, promptLine) : null;
+        return last is null ? null : (Prose(last), lastLine, promptLine);
     }
 
     /// <summary>
@@ -333,7 +346,7 @@ public static partial class TranscriptLastReply
 
 /// <summary>A chat's last turn (#483), in short: what it was asked and how its reply begins and ends (<see cref="TranscriptLastReply.ReadTurn"/>).</summary>
 /// <param name="Asked">The prompt the reply answers, in short, when it is a request in words; null otherwise.</param>
-/// <param name="Start">The reply as prose: whole when <paramref name="End"/> is null, else how it begins, ending in "…".</param>
+/// <param name="Start">The reply as prose: whole when <paramref name="End"/> is null, else how it begins, ending in "…"; "" for one with none (<see cref="HasWords"/>).</param>
 /// <param name="End">How the reply ends, beginning with "…"; null when <paramref name="Start"/> is the whole reply.</param>
 /// <param name="At">
 /// When the reply's line was written; null for a line without a time. A reply from before the chat's turn began is the turn before
@@ -344,4 +357,8 @@ public static partial class TranscriptLastReply
 /// (<see cref="CrossSessionMessage.SenderOf"/>), another chat or a brain of Raven's (<see cref="Hooks.RavenMessages.FromRaven"/>). Its name
 /// is no use: a chat in a folder named raven has one like a brain's.
 /// </param>
-public sealed record LastTurn(string? Asked, string Start, string? End, DateTimeOffset? At = null, string? AskedBy = null);
+public sealed record LastTurn(string? Asked, string Start, string? End, DateTimeOffset? At = null, string? AskedBy = null)
+{
+    /// <summary>The reply has prose in it. One that is all table or code has none, and nothing to be summed up: only that there is one, and since when.</summary>
+    public bool HasWords => Start.Length > 0;
+}

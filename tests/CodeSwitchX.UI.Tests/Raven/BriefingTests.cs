@@ -396,6 +396,7 @@ public sealed class BriefingTests
     [InlineData(LedgerKind.Finished, "")]
     [InlineData(LedgerKind.Failed, "; its turn before failed 1 minute ago")]
     [InlineData(LedgerKind.Stopped, "; its turn before was stopped 1 minute ago")]
+    [InlineData(LedgerKind.Unseen, "")]
     public void A_turn_before_with_nothing_known_of_it_is_told_only_when_it_did_not_finish(LedgerKind kind, string before)
     {
         Chat(Harbor, "00000001", "Merge", SessionState.Working, since: 0);
@@ -544,6 +545,56 @@ public sealed class BriefingTests
         ForYard(Harbor).ShouldBe(EveryWindow + "\nChat 2, Harbor: \"Import\" (id 00000001) failed 2 minutes ago, it was asked: \"Import the old notes\": the import stopped "
             + "on a full disk. \"Sync\" (id 00000002) failed 3 minutes ago. \"Rename\" (id 00000004) finished just now. "
             + "\"Cleanup\" (id 00000003) was stopped 5 minutes ago.]\n");
+    }
+
+    /// <summary>
+    /// Nobody saw the turn end, as the app was closed (#503): its last words are what is known, and a chat that "is about to publish the pages" was told as finished, with the pages
+    /// not online. What it asks stands as any chat's does, and once it works again its turn before is told by what it came to.
+    /// </summary>
+    [Fact]
+    public void A_turn_nobody_saw_end_is_told_as_what_was_last_heard_of_the_chat()
+    {
+        Chat(Harbor, "00000001", "Docs pass", used: 5);
+        Entry(Harbor, "00000001", 5, "it is about to publish the pages", asked: "Publish the pages", kind: LedgerKind.Unseen);
+        Chat(Harbor, "00000002", "Links", used: 40);
+        Entry(Harbor, "00000002", 40, "the links work", "it asks whether to publish them", "Check the links", LedgerKind.Unseen);
+        Chat(Harbor, "00000003", "Index", SessionState.Working, since: 2);
+        Entry(Harbor, "00000003", 7, "it is at the last page", kind: LedgerKind.Unseen);
+
+        ForYard(Harbor).ShouldBe(EveryWindow
+            + "\nChat 2, Harbor: \"Links\" (id 00000002) was last heard of 40 minutes ago, it was asked: \"Check the links\": the links work; it asks whether to publish them. "
+            + "\"Index\" (id 00000003) is working, for 2m; its turn before was last heard of 7 minutes ago: it is at the last page. "
+            + "\"Docs pass\" (id 00000001) was last heard of 5 minutes ago: it is about to publish the pages.]\n");
+    }
+
+    /// <summary>
+    /// What a chat asks at the end of its turn is answered with a message, also where nobody saw that end (#503): the prompts name both by what the briefing says of them, and one worded anew here
+    /// alone would leave the brains to look for a card.
+    /// </summary>
+    [Theory]
+    [InlineData(LedgerKind.Finished, "finished")]
+    [InlineData(LedgerKind.Unseen, "was last heard of")]
+    public void The_prompts_name_a_chat_that_asks_at_the_end_of_its_turn_by_what_the_briefing_says_of_it(LedgerKind kind, string named)
+    {
+        Chat(Harbor, "00000001", "Docs pass", used: 5);
+        Entry(Harbor, "00000001", 5, "the pages are online", "it asks whether to delete the old ones", kind: kind);
+
+        ForYard(Harbor).ShouldContain($"(id 00000001) {named} 5 minutes ago: the pages are online; it asks whether to delete the old ones.");
+        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
+        {
+            prompt.ShouldContain("(the briefing says it \"finished\" or \"was last heard of\", and that \"it asks\" or \"it needs\" something; ");
+        }
+    }
+
+    /// <summary>So they do with one that is stopped in the middle of its turn, which has a card: it is answered there, and not with a message.</summary>
+    [Fact]
+    public void The_prompts_name_a_chat_that_is_stopped_in_its_turn_by_what_the_briefing_says_of_it()
+    {
+        Chat(Harbor, "00000001", "Docs pass", SessionState.Waiting);
+
+        ForYard(Harbor).ShouldContain("(id 00000001) waits for the user.");
+        BrainSettings.SystemPrompt.ShouldContain("to ask something or to get permission (the briefing says it \"waits for the user\"), ");
+        BrainSettings.OverviewPrompt.ShouldContain("a question or permission prompt that a chat is stopped on (the briefing says it \"waits for the user\") ");
     }
 
     [Theory]
@@ -1139,6 +1190,7 @@ public sealed class BriefingTests
     [InlineData("", LedgerKind.Finished)]
     [InlineData(null, LedgerKind.Failed)]
     [InlineData(null, LedgerKind.Stopped)]
+    [InlineData(null, LedgerKind.Unseen)]
     public void A_chat_whose_last_turn_asked_nothing_is_not_listed(string? ask, LedgerKind kind)
     {
         Chat(Harbor, "00000001", "Import", since: 20, used: 21);

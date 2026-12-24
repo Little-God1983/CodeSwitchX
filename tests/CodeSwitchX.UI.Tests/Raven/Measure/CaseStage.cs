@@ -94,7 +94,8 @@ internal sealed class CaseStage : IAsyncDisposable
     public string TextOf(MeasureTurn turn, IConductorBrain brain)
     {
         _notes.Refresh();
-        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _asks.Open(), _notes, _time.GetUtcNow());
+        _yard.Saying = turn is UserTurn { Words: var words } ? words : "";
+        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.FollowedIn(_chat), _asks.Open(), _notes, _time.GetUtcNow());
         return turn switch
         {
             UserTurn said => QuestionText.Of(known, _chat, said.Words, [.. known.Cards.Where(c => _told.Add(c.Id))]),

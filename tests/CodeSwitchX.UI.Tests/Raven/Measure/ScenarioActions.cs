@@ -90,8 +90,33 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Done("stop_chat", [chat.Title], $"The {chat.Title} chat is stopped. It keeps all it did; telling it to continue carries on.");
     }
 
-    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct) =>
-        Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+    public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        yard.Watch(chat.Id, scenario.In);
+        return Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+    }
+
+    /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>
+    public Task<string> ChangeFollowUpAsync(string? chat, bool drop, string? askedIn, CancellationToken ct)
+    {
+        bool IsMeant(string id) => chat is null || id.StartsWith(chat, StringComparison.OrdinalIgnoreCase);
+        var followed = yard.FollowedIn(scenario.In).Select(f => (Title: Briefing.TitleOf(f.Title), f.SessionId)).Distinct().ToList();
+        if (followed.Where(f => IsMeant(f.SessionId)).ToList() is [var (title, id)])
+        {
+            yard.Follow(id, drop);
+            return Done("change_follow_up", [title, drop ? "dropped" : null],
+                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false));
+        }
+
+        var other = chat is null ? null : yard.Chats.FirstOrDefault(c => IsMeant(c.Id));
+        if (followed.Count > 0 && chat is not null && other is null)
+        {
+            throw new YardActionException($"The Yard shows no chat '{chat}', and none of that id is followed. Nothing was changed.");
+        }
+
+        return Done("change_follow_up", [other?.Title ?? "which one is not said", drop ? "dropped" : null], followed.Count == 0 ? RavenPanelViewModel.NothingFollowedLine
+            : other is null ? RavenPanelViewModel.SeveralFollowedLine(followed) : RavenPanelViewModel.NotFollowedLine(Briefing.TitleOf(other)));
+    }
 
     public Task<ChatDefaults> SetDefaultsAsync(string? model, string? effort, CancellationToken ct)
     {
@@ -155,7 +180,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                 lines.Add($"New in chat {window.Number}, {window.Name}{(window.Number == scenario.In ? " (the chat the user is in)" : "")}:");
                 foreach (var chat in news)
                 {
-                    var (what, said) = (entries[chat.Id].Kind == LedgerKind.Failed ? "failed" : "finished", entries[chat.Id].Said);
+                    var what = entries[chat.Id].Kind switch { LedgerKind.Failed => "failed", LedgerKind.Unseen => ChatNewsLine.NotSeenToEnd, _ => "finished" };
+                    var said = entries[chat.Id].Said;
                     lines.Add($"- {chat.Window}, chat \"{chat.Title}\" (chat id {chat.Id}): {what}{(said is null ? "" : $": {said}")}");
                     told.Add(chat.Id);
                 }
@@ -218,7 +244,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         }
 
         var asked = turn.Asked is { } task ? $"It was asked \"{task}\", and " : "It ";
-        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", _ => "finished" };
+        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", LedgerKind.Unseen => ChatNewsLine.NotSeenToEnd, _ => "finished" };
         var came = turn.Outcome is { } outcome ? $": {outcome}" : "";
         var asks = turn.Ask is { } ask ? $" {char.ToUpperInvariant(ask[0])}{ask[1..]}." : "";
         return $"{asked}{ended}{came}.{asks}";

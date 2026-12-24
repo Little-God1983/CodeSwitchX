@@ -279,7 +279,8 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// <summary>
     /// What a chat's last turn came to as its row tells it (#486): "Asked: add a retry to the upload", "Finished 14:05: the retry backs
     /// off and the tests pass", "It asks whether to merge PR 12". The first and the last only when the entry has them, and a turn that
-    /// did not end today with its day ("Finished 21 Dec 14:05."). Null for no entry.
+    /// did not end today with its day ("Finished 21 Dec 14:05."). Of a turn nobody saw end (#503) only that the
+    /// chat was "Last heard of 14:05: it is about to publish the pages". Null for no entry.
     /// </summary>
     internal static string? LastTurnTipOf(ChatLedgerEntry? entry, TimeProvider time)
     {
@@ -290,7 +291,8 @@ public sealed partial class ChatRowViewModel : ObservableObject
 
         var at = TimeZoneInfo.ConvertTime(entry.At, time.LocalTimeZone);
         var when = at.ToString(at.Date == time.GetLocalNow().Date ? "HH:mm" : "d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        List<string> lines = [$"{entry.Kind} {when}{(entry.Outcome is { Length: > 0 } outcome ? $": {outcome}" : ".")}"];
+        var ended = entry.Kind == LedgerKind.Unseen ? "Last heard of" : $"{entry.Kind}";
+        List<string> lines = [$"{ended} {when}{(entry.Outcome is { Length: > 0 } outcome ? $": {outcome}" : ".")}"];
         if (entry.Asked is { Length: > 0 } asked)
         {
             lines.Insert(0, $"Asked: {asked}");

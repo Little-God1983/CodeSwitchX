@@ -1,13 +1,19 @@
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>
 /// The Yard of a case, alive (#502): the board as Raven's tools read it, with what the chat ledger has of its chats and the cards that wait in it. It changes as
-/// what is done to it does in the app: a chat that is started is on it, and one that is closed is not. Thread-safe, as the tools run on the server's threads.
+/// what is done to it does in the app: a chat that is started is on it, one that is closed is not, and what Raven follows changes as the user has it changed.
+/// Thread-safe, as the tools run on the server's threads.
 /// </summary>
+/// <remarks>
+/// What is followed changes by the tools alone (#503): watch_chat follows a chat, and change_follow_up changes or ends that. A message sent follows none, as every one of a case is
+/// refused. And of what the user says, the words of the turn are noted; the panel notes with them what they said before it in the same exchange, which no case has yet.
+/// </remarks>
 internal sealed class ScenarioYard : IYardDirectory
 {
     private readonly Lock _gate = new();
@@ -15,7 +21,16 @@ internal sealed class ScenarioYard : IYardDirectory
     private readonly List<YardChat> _chats = [];
     private readonly Dictionary<string, ChatLedgerEntry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _everyone = new(StringComparer.Ordinal);
+
+    /// <summary>What Raven follows, in the order it was asked for.</summary>
+    private readonly List<FollowUp> _followed = [];
     private int _started;
+
+    /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
+    private sealed record FollowUp(YardChat Of, int AskedIn, IReadOnlyList<string> Said, string? Task, DateTimeOffset At, bool Ended)
+    {
+        public string Id => Of.Id;
+    }
 
     public ScenarioYard(Scenario scenario, TimeProvider time)
     {
@@ -42,6 +57,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
 
         Cards = cards;
+        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), f.AskedIn, f.Said, f.Task, now.AddMinutes(-f.Ago), f.Ended)));
     }
 
     /// <summary>The windows on it, in the order of their numbers.</summary>
@@ -74,6 +90,63 @@ internal sealed class ScenarioYard : IYardDirectory
             }
         }
     }
+
+    /// <summary>What Raven follows now, as the brain of the Raven chat with that number is told of it: as the board shows each chat, and one that is off it as that.</summary>
+    public IReadOnlyList<Missions.FollowedLine> FollowedIn(int chat)
+    {
+        lock (_gate)
+        {
+            return
+            [
+                .. from followed in _followed
+                   let shown = _chats.Find(c => c.Id == followed.Id) ?? followed.Of
+                   select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, followed.Said, followed.Task, followed.At,
+                       Missions.StandingOf(followed.Ended, shown.Id, _chats),
+                       followed.AskedIn == chat ? null : followed.AskedIn == 0 ? "chat 0" : $"chat {followed.AskedIn} {Windows[followed.AskedIn - 1].Name}"),
+            ];
+        }
+    }
+
+    /// <summary>What the user says in the turn that is played now: it is added to what is followed when the brain has that done (<see cref="Follow"/>, <see cref="Watch"/>).</summary>
+    public string Saying { get; set; } = "";
+
+    /// <summary>The user said something more of what is followed of the chat; or, dropped, it is followed no longer.</summary>
+    public void Follow(string id, bool drop)
+    {
+        lock (_gate)
+        {
+            if (drop)
+            {
+                _followed.RemoveAll(f => f.Id == id);
+                return;
+            }
+
+            for (var at = 0; at < _followed.Count; at++)
+            {
+                if (_followed[at] is var followed && followed.Id == id)
+                {
+                    _followed[at] = followed with { Said = WithSaying(followed.Said) };
+                }
+            }
+        }
+    }
+
+    /// <summary>The user wants to hear of the chat, and said so in that Raven chat. Followed for it already, that is for both, as one turn of the chat's answers both.</summary>
+    public void Watch(string id, int askedIn)
+    {
+        lock (_gate)
+        {
+            var before = _followed.Find(f => f.Id == id && f.AskedIn == askedIn && !f.Ended);
+            if (before is not null)
+            {
+                _followed.Remove(before);
+            }
+
+            _followed.Add(new FollowUp(_chats.Single(c => c.Id == id), askedIn, WithSaying(before?.Said ?? []), Task: null, _time.GetUtcNow(), Ended: false));
+        }
+    }
+
+    private IReadOnlyList<string> WithSaying(IReadOnlyList<string> said) => [.. said.Where(l => l != Saying), Saying];
 
     /// <summary>All the chats there have been on it, those closed since too: the id of each, and the name it is told something by.</summary>
     public IReadOnlyCollection<(string Id, string? SendName)> Everyone

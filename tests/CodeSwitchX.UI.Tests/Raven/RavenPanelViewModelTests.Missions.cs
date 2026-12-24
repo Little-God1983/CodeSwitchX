@@ -67,8 +67,12 @@ public sealed partial class RavenPanelViewModelTests
         return text => text.Contains("[Report from CodeSwitchX") ? [] : questions[asked++];
     }
 
-    /// <summary>What the report says the user said: "Earlier the user asked you: …", up to what the chat was given.</summary>
-    private static string UserSaid(string report) => report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
+    /// <summary>What the report says the user said: "Earlier the user asked you: …", without the sentence on what of it holds, up to what the chat was given.</summary>
+    private static string UserSaid(string report)
+    {
+        var said = report[report.IndexOf("Earlier the user ", StringComparison.Ordinal)..report.IndexOf(" You ", StringComparison.Ordinal)];
+        return said.Replace(" " + MissionsTests.LaterHolds.TrimEnd(), "").Replace(" " + MissionsTests.LaterHoldsToDo.TrimEnd(), "");
+    }
 
     /// <summary>A minute later, or so many seconds, the chat's turn, which was asked this, ends, and the ledger has what came of it.</summary>
     /// <param name="asked">Null for a turn a command, a background job's end or another chat's message began: the ledger has no words of the user's for it.</param>
@@ -153,6 +157,30 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// A chat Raven has just started is called by the start of its task, and has a title of its own later. The report names it as the briefing in front of it does, and cut as there: told of two
+    /// names, a brain takes them for two chats. The line on a report that could not be told has the title the user sees.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Settings in the dark", "Settings in the dark")]
+    [InlineData("light light light light light light light light light light light light", "light light light light light light light light light light…")]
+    public async Task A_report_names_its_chat_as_the_Yard_does_now(string title, string named)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        await AsksInAsync(vm, 2, "have the docs published");
+        _yard.Titled("docs", title);
+        harbor.FailsBeforeSent = true;
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        Reports(harbor)[0].ShouldContain($"\nHarbor: \"{named}\" (id docs, ");
+        Reports(harbor)[0].ShouldContain($"You gave the chat \"{named}\" in Harbor this task: \"publish the pages\".");
+        vm.Log.Last(e => e.Kind == RavenLogKind.Warning).Text.ShouldBe($"Raven could not tell what came of the \"{title}\" chat: its news card has it.");
+    }
+
+    /// <summary>
     /// People say what they want done afterwards at the end of a long request, and that end was what a report left out: it then asked for the further step
     /// they had named and did not say which.
     /// </summary>
@@ -220,9 +248,9 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"have the docs published\".");
     }
 
-    /// <summary>What was wanted is the first of them, and what Raven asked last is answered by the last: one in between is the one to leave out.</summary>
+    /// <summary>What was wanted is the first of them, and what Raven asked last is answered by the last; and any in between may be the one that holds (#503).</summary>
     [WpfFact]
-    public async Task Of_a_long_exchange_the_first_line_and_the_last_three_are_repeated()
+    public async Task Of_a_long_exchange_every_line_is_repeated()
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
@@ -236,10 +264,10 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"publish them\"; \"no\"; \"the docs one\"; \"now\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("publish them", "all the pages", "no", "the docs one", "now"));
     }
 
-    /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request, and the report knew of no step still to come.</summary>
+    /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request once, and the report knew of no step still to come.</summary>
     [WpfFact]
     public async Task A_request_of_many_steps_is_repeated_however_many_yeses_it_took()
     {
@@ -257,10 +285,7 @@ public sealed partial class RavenPanelViewModelTests
             await TellsAllAsync(vm);
         }
 
-        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([
-            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
-            $"Earlier the user said to you, in this order: \"{request}\"; \"yes\"; \"yes\"; \"yes\".",
-        ]);
+        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([InThisOrder(request, "yes", "yes", "yes"), InThisOrder(request, "yes", "yes", "yes", "yes")]);
     }
 
     /// <summary>
@@ -377,17 +402,29 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(quay).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"Have the cranes logged.\".");
     }
 
-    /// <summary>A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request.</summary>
-    [WpfFact]
-    public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with()
+    /// <summary>
+    /// A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request. Where they answer what Raven had asked, what
+    /// they had said before goes along too: "log them" alone names neither the cranes nor the step after it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(null, "have the cranes logged")]
+    [InlineData("see to the cranes, and then tell the readers", "log them")]
+    public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with(string? before, string words)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says("Log them, or move them?"));
+        if (before is not null)
+        {
+            await AsksInAsync(vm, 2, before);
+        }
+
         harbor.BeforeSent = new TaskCompletionSource();
         _brain.Answer = Answers(Gives("crane", "log the cranes"));
         vm.SelectedChat = ChatNumbered(vm, 2);
-        Type(vm, "have the cranes logged");
-        await Until(() => harbor.Asked.Count == 1);
+        var asked = harbor.Asked.Count;
+        Type(vm, words);
+        await Until(() => harbor.Asked.Count > asked);
 
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Quay, 3, "Quay")]);
         Type(vm, "and be quick");
@@ -395,7 +432,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"have the cranes logged\"; \"and be quick\".");
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder([.. before is null ? Array.Empty<string>() : [before], words, "and be quick"]));
     }
 
     /// <summary>Said in chat 2, and known only once chat 3's brain has asked something back: the words answer nothing there, and are a request of their own.</summary>
@@ -1477,6 +1514,60 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         LastSaid(vm).Text.ShouldBe("The docs are published.");
+    }
+
+    /// <summary>
+    /// Claude Code's refs are 6 to 12 hex digits in square brackets, in small letters, and only such an ending is cut off a send name (#503). A chat is told things by its
+    /// title more often than not, and a title may end in brackets of its own.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("docs-1a", "docs-1a")]
+    [InlineData("docs-1a [3fa9c1]", "docs-1a")]
+    [InlineData("docs-1a[3fa9c1d2]", "docs-1a")]
+    [InlineData(" docs-1a  [3fa9c1d2e4f5] ", "docs-1a")]
+    [InlineData("Paint the bar [FF8800]", "Paint the bar [FF8800]")]
+    [InlineData("Fix the parser [2]", "Fix the parser [2]")]
+    [InlineData("Fix the parser [2] [3fa9c1]", "Fix the parser [2]")]
+    [InlineData("Fix the parser [3fa9c]", "Fix the parser [3fa9c]")]
+    [InlineData("Fix the parser [3fa9c1d2e4f50]", "Fix the parser [3fa9c1d2e4f50]")]
+    [InlineData("Fix the parser [draft1]", "Fix the parser [draft1]")]
+    [InlineData("[3fa9c1]", "[3fa9c1]")]
+    public void Only_a_ref_of_Claude_Code_s_is_cut_off_the_name_a_message_goes_to(string to, string name) =>
+        RavenPanelViewModel.SentTo(JsonSerializer.Serialize(new { to, message = "publish the pages" })).ShouldBe(name);
+
+    [WpfFact]
+    public void A_message_that_names_nobody_goes_to_no_one()
+    {
+        RavenPanelViewModel.SentTo("""{"message":"publish the pages"}""").ShouldBeNull();
+        RavenPanelViewModel.SentTo("""{"to":""}""").ShouldBeNull();
+        RavenPanelViewModel.SentTo("not JSON").ShouldBeNull();
+    }
+
+    /// <summary>
+    /// #503: with every ending in brackets taken for a ref, such a chat was looked for by half its name and not found: it got its task, and the user never heard what came
+    /// of it. Nor is a chat followed that is called by that half. A title may end just like a ref too, with a date or a commit: Claude Code looks for the whole name first.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Fix the parser [2]", "Fix the parser (2)")]
+    [InlineData("Fix the parser [20261223]", "Fix the parser (20261223)")]
+    public async Task A_chat_whose_title_ends_in_square_brackets_is_followed_like_any_other(string title, string told)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.Show("half", "Harbor", "Fix the parser", "Fix the parser");
+        _yard.Show("parser", "Harbor", title, title);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([
+            new BrainToolCall("s", "SendMessage", JsonSerializer.Serialize(new { to = title, message = "add the tests" })),
+            new BrainToolResult("s", Failed: false),
+        ], Says("The tests are in."));
+
+        await AsksInAsync(vm, 2, "have the parser chat add the tests");
+        Following(vm).ShouldHaveSingleItem().Text.ShouldBe($"Following the \"{title}\" chat: you are told what comes of it.");
+        await EndsAskedAsync(ledger, "parser", "add the tests", "the tests are in");
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain($"You gave the chat \"{told}\" in Harbor this task: \"add the tests\".");
+        LastSaid(vm).Text.ShouldBe("The tests are in.");
     }
 
     /// <summary>

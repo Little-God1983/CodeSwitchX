@@ -52,4 +52,7 @@ internal sealed record ReportTurn(string Chat, IReadOnlyList<string> Said, strin
 {
     /// <summary>Which step of the user's request it was: from <see cref="Missions.MostSteps"/> on the report leaves no room for another.</summary>
     public int Step { get; init; } = 1;
+
+    /// <summary>It was handed out before the app was last closed (<see cref="Missions.Mission.Restored"/>): the report leaves no room for a step either (#503).</summary>
+    public bool Restored { get; init; }
 }
