@@ -213,9 +213,12 @@ public class AddWorkspaceViewModelTests : IDisposable
   lines and levels), `FakeTimeProvider` (advance time instead of sleeping), `ShellTestHarness`.
 - A test waits for what it checks, never for a time (#500): `Patience.Shared` (`tests/Shared`) has
   `UntilAsync(condition)`, `WithinAsync(task)` for every await beside a gate, and `Within(wait, otherwise)` for a wait
-  that blocks; a gate the test opens itself stays closed for `Patience.Gate`. No `Task.Delay` or own time limit.
+  that blocks. A gate that holds up the code under test waits with `Patience.Gate`, so it opens in the end if the
+  test never opens it. No `Task.Delay` or sleep that stands in for "it will have happened by now", and no time limit
+  of its own; that nothing happened is checked after the code has come to rest (`SettleAsync` in the panel tests).
 - Where posts come from two threads, `OneAtATimeDispatcher` (UI tests) runs them one at a time and in their order,
-  as the UI thread does; `ImmediateDispatcher` would run them side by side.
+  where `ImmediateDispatcher` would run them side by side. Not on one thread, and a post that had to wait may run
+  after `Post` returns: end the test with `Failure?.Throw()`, which holds what such a post threw.
 - Temp folders per test instance with a GUID, deleted in `Dispose`.
 - A test needing a privilege or a machine feature that may be missing calls `Assert.Skip(...)`, never passes silently.
 - Run: `dotnet test --project tests/<P>.Tests --filter-class "*AddWorkspaceViewModelTests"`.
