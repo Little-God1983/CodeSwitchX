@@ -211,6 +211,11 @@ public class AddWorkspaceViewModelTests : IDisposable
 - Fakes the suite already has: `ImmediateDispatcher` (UI tests), `PanelThreadDispatcher` (the Raven panel tests run
   on one thread with `[WpfFact]`/`[WpfTheory]` and it, #468), `ListLogger<T>` (`tests/Shared`, assert on log
   lines and levels), `FakeTimeProvider` (advance time instead of sleeping), `ShellTestHarness`.
+- A test waits for what it checks, never for a time (#500): `Patience.Shared` (`tests/Shared`) has
+  `UntilAsync(condition)`, `WithinAsync(task)` for every await beside a gate, and `Within(wait, otherwise)` for a wait
+  that blocks; a gate the test opens itself stays closed for `Patience.Gate`. No `Task.Delay` or own time limit.
+- Where posts come from two threads, `OneAtATimeDispatcher` (UI tests) runs them one at a time and in their order,
+  as the UI thread does; `ImmediateDispatcher` would run them side by side.
 - Temp folders per test instance with a GUID, deleted in `Dispose`.
 - A test needing a privilege or a machine feature that may be missing calls `Assert.Skip(...)`, never passes silently.
 - Run: `dotnet test --project tests/<P>.Tests --filter-class "*AddWorkspaceViewModelTests"`.
