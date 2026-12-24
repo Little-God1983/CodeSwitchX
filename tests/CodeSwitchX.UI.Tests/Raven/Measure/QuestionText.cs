@@ -37,7 +37,7 @@ internal static class QuestionText
         var ended = known.Entries.Single(e => e.SessionId == about.Id);
         var raven = WindowOf(known, chat) is { } window ? RavenChat.Of(window.Id, window.Number, window.Name) : RavenChat.Yard();
         var mission = new Missions.Mission(report.Task is null ? null : "the send", about.Id, about.WorkspaceId, about.Title, about.Workspace, brain, raven,
-            report.Said, report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored };
+            [.. report.Said.Select(l => new UserLine(l))], report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored };
         return InFront(known, chat) + Missions.Report(mission, ended, known.Now);
     }
 

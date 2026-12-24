@@ -3185,7 +3185,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// others", and "the docs one" as Raven asked which: alone the last of them says neither what is wanted nor what comes next. However long it is, all of it (#503): with the first
         /// line and the last ones kept, "forget the links" was dropped, and came back in front of the request it calls off.
         /// </summary>
-        public IReadOnlyList<string> Lines => [.. Before.Select(b => b.Text), Text];
+        public IReadOnlyList<UserLine> Lines => [.. Before.Select(b => new UserLine(b.Text)), new UserLine(Text)];
 
         /// <summary>What the user says next goes on from: all of these lines.</summary>
         public IReadOnlyList<ExchangeLine> After => [.. Before, new ExchangeLine(Text)];
@@ -3196,7 +3196,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// along though another chat was given a task for it: which of their lines is of which work the app cannot tell. Left out, "have the docs published" was gone from "once the lamp is lit", with
         /// the brain told that all was noted: a line too many in a report is seen, and one that is missing is not.
         /// </summary>
-        public IReadOnlyList<string> SaidOfWhatIsFollowed => [.. Before.Where(l => !l.OfReport).Select(l => l.Text), Text];
+        public IReadOnlyList<UserLine> SaidOfWhatIsFollowed => [.. Before.Where(l => !l.OfReport).Select(l => new UserLine(l.Text)), new UserLine(Text)];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;
@@ -7350,7 +7350,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (!floor.IsCancellationRequested && asksIn is not null)
             {
                 _brainAsked = true;
-                _exchange = (asksIn, [.. mission.UserLines.Select(l => new ExchangeLine(l, OfReport: true))]);
+                _exchange = (asksIn, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true))]);
             }
         }
         catch (Exception ex)

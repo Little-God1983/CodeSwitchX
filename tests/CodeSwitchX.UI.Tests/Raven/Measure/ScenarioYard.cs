@@ -100,7 +100,7 @@ internal sealed class ScenarioYard : IYardDirectory
             [
                 .. from followed in _followed
                    let shown = _chats.Find(c => c.Id == followed.Id) ?? followed.Of
-                   select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, followed.Said, followed.Task, followed.At,
+                   select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, [.. followed.Said.Select(l => new UserLine(l))], followed.Task, followed.At,
                        Missions.StandingOf(followed.Ended, shown.Id, _chats),
                        followed.AskedIn == chat ? null : followed.AskedIn == 0 ? "chat 0" : $"chat {followed.AskedIn} {Windows[followed.AskedIn - 1].Name}"),
             ];

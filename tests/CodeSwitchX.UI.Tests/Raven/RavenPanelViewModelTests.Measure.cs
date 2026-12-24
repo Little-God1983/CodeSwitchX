@@ -204,7 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         var noted = at;
         _yard.Now("docs", SessionState.Working);
         _time.Advance(TimeSpan.FromMinutes(5));
-        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", ["have the pages published and the cranes logged"], "publish the pages", noted, Missions.Standing.Works, null);
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", UserLineTests.Said("have the pages published and the cranes logged"), "publish the pages", noted, Missions.Standing.Works, null);
         var crane = docs with { Title = "Crane log", Workspace = "Quay", SessionId = "crane", Sent = "log the cranes", Stands = Missions.Standing.AtRest };
 
         await AsksInAsync(vm, 2, "what are you waiting for?");
