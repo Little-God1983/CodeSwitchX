@@ -44,6 +44,10 @@ public sealed class ShellTestHarness
     public IVsCodeLauncher Launcher { get; } = Substitute.For<IVsCodeLauncher>();
 
     public ChatSettings Chats { get; } = new();
+
+    /// <summary>The chats Raven keeps for GitHub issues (#507), read from the settings store.</summary>
+    public IssueChats IssueChats { get; }
+
     public IMicrophoneCatalog Microphones { get; } = Substitute.For<IMicrophoneCatalog>();
     public ISpeakerCatalog Speakers { get; } = Substitute.For<ISpeakerCatalog>();
     public IAudioOutput AudioOutput { get; } = Substitute.For<IAudioOutput>();
@@ -125,7 +129,8 @@ public sealed class ShellTestHarness
             asks: Asks = new CodeSwitchX.Core.Sessions.ChatAsks(Bus, Time) { Takes = _ => true }, yard: YardDirectory,
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
             ledger: ledger, followUps: followUps);
-        Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
+        IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
+        Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
 
     private static IChatBrains ABrainForEveryChat()

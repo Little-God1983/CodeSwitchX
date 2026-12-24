@@ -47,7 +47,9 @@ public class BrainPromptRulesTests
         + "it was sent.")]
     [InlineData("nobody but the Yard's chats is told anything (#96)", "and never use it to reach anything but a chat on the Yard. ")]
     [InlineData("no chat is stopped or closed on a guess between two (#502)", "Closing, compacting, stopping. When two chats fit, ask which. ")]
-    [InlineData("a stop is not asked back (#98)", "call stop_chat at once, without asking first, then say in one sentence what it answers. ")]
+    [InlineData("a stop is not asked back (#98), and between two chats asking wins (#507)", "Stopping (\"stop the issues chat\"): call stop_chat at once, without asking whether to; only "
+        + "when two chats fit, ask which first. Then say in one sentence what it answers. ")]
+    [InlineData("what the chats start with is no note, though it is said \"from now on\" (#507)", "A model or effort for the chats you start is no note: that is set_defaults. ")]
     [InlineData("idle chats are closed without a question (#297)", "do not ask; call close_idle_chats, then say in one sentence what it closed and what it left open. ")]
     [InlineData("a chat that is not in the briefing is looked for (#502)", "It leaves out chats long quiet: before you say that one is not there, call list_chats. ")]
     [InlineData("two orders for two chats are both carried out, and two for one go to it together (#502)", "Orders for two chats in one breath are two calls. ")]

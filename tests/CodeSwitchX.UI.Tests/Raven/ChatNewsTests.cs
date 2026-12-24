@@ -578,6 +578,9 @@ internal sealed class FakeYardDirectory : IYardDirectory
     /// <summary>The chat is called something else now, as Claude Code names it or the user does.</summary>
     public void Titled(string id, string title) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Title = title };
 
+    /// <summary>The chat is one Raven started, in this run of the app.</summary>
+    public void StartedByRaven(string id) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Voice = true };
+
     /// <summary>The chat left the board.</summary>
     public void Gone(string id) => _chats.RemoveAll(c => c.Id == id);
 

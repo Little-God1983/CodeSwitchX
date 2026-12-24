@@ -272,6 +272,14 @@ public sealed class YardActionToolsTests
         DescriptionOf(nameof(YardActionTools.WhatsNew)).ShouldContain("and the questions and prompts waiting for them, and what chats asked at the end of their turns and nobody has "
             + "answered. Name a chat or window for its news only.");
 
+    /// <summary>
+    /// #507: as the prompts have it (<c>BrainSettings</c>), which a brain reads beside this. "Without asking first" stood against their "when two chats fit, ask which".
+    /// </summary>
+    [Fact]
+    public void Stop_chat_is_called_without_asking_whether_to_and_only_between_two_chats_that_fit_is_it_asked_which() =>
+        DescriptionOf(nameof(YardActionTools.StopChat)).ShouldContain("Call it at once, without asking whether to; only when two chats fit, ask which first. The stop lands at the "
+            + "chat's next tool step");
+
     [Fact]
     public async Task Switch_chat_opens_the_window_only_when_asked_and_activity_never()
     {

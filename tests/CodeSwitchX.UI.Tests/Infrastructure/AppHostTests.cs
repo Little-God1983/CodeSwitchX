@@ -3,6 +3,7 @@ using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Api;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -379,6 +381,122 @@ public class AppHostTests
         {
             Directory.Delete(paths.Root, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// #507: the Yard's directory takes the chats kept for GitHub issues as an optional parameter: without them no brain would be told of a mark, and each question
+    /// on an issue would silently start a chat again. From the settings an earlier run left to the chats a brain is told of, as the app puts them together.
+    /// </summary>
+    [Fact]
+    public async Task A_chat_that_was_kept_for_GitHub_issues_in_an_earlier_run_is_told_as_that()
+    {
+        var root = Directory.CreateTempSubdirectory("csx-issues-").FullName;
+        try
+        {
+            var settings = Substitute.For<ISettingsStore>();
+            settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1"]);
+            var builder = Builder(new AppPaths(Path.Combine(root, "app")));
+            builder.Services.Replace(ServiceDescriptor.Singleton(settings));
+            builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
+            using var host = builder.Build();
+            var yard = host.Services.GetRequiredService<YardViewModel>();
+            var tile = new WorkspaceTileViewModel(new Workspace { Name = "Harbor", RootPath = Path.Combine(root, "Harbor") }, yard);
+            tile.Chats.Add(new ChatRowViewModel("s1"));
+            tile.Chats.Add(new ChatRowViewModel("s2"));
+            yard.Groups[0].Tiles.Add(tile);
+
+            await host.Services.GetRequiredService<IssueChats>().LoadAsync(TestContext.Current.CancellationToken);
+
+            var chats = await host.Services.GetRequiredService<IYardDirectory>().ChatsAsync(TestContext.Current.CancellationToken);
+            chats.Select(c => (c.Id, c.ForIssues, c.Voice)).ShouldBe([("s1", true, false), ("s2", false, false)]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>And the panel, which marks them, takes them as one too (#507): without them no chat would ever be marked.</summary>
+    [Fact]
+    public void The_panel_is_given_the_chats_kept_for_GitHub_issues()
+    {
+        var given = false;
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<IYardDirectory>())); // the app's takes them as well, and the panel takes it
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return new IssueChats(Substitute.For<IEventBus>(), Substitute.For<ISettingsStore>(), NullLogger<IssueChats>.Instance);
+        }));
+        using var host = builder.Build();
+
+        host.Services.GetRequiredService<RavenPanelViewModel>();
+
+        given.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// #507: the ledger is made with the hosted services, and has read its saved entries and told of them before there is a panel to hear it. The user's "fix it", typed into
+    /// a chat that was kept for GitHub issues before the app was closed, is known from those alone. In the order App.OnStartup has them made; nothing is started.
+    /// </summary>
+    [Fact]
+    public async Task What_a_chat_was_last_asked_before_a_restart_counts_though_the_ledger_has_told_of_it_before_there_is_a_panel()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("csx-issues-").FullName;
+        try
+        {
+            ChatLedgerEntry Entry(string id, string asked) => new(id, Guid.NewGuid(), LedgerKind.Finished, TimeProvider.System.GetUtcNow().AddMinutes(-5), asked, "it is done", null);
+            var store = new FakeLedgerStore();
+            store.Stored.AddRange([Entry("s1", "Fix it, and run the tests."), Entry("s2", "Run gh issue view 12 here."), Entry("last", "Mend the footer.")]);
+            var settings = Substitute.For<ISettingsStore>();
+            settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1", "s2"]);
+            var builder = Builder(new AppPaths(Path.Combine(root, "app")));
+            builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(store));
+            builder.Services.Replace(ServiceDescriptor.Singleton(settings));
+            builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
+            using var host = builder.Build();
+
+            _ = host.Services.GetServices<IHostedService>().ToList(); // the host has them all made before it starts the first
+            SpinWait.SpinUntil(() => store.PrunedBefore is not null, TimeSpan.FromSeconds(30)).ShouldBeTrue("the ledger was made with them, and nobody has asked for it here");
+            var ledger = host.Services.GetRequiredService<IChatLedger>();
+            SpinWait.SpinUntil(() => ledger.Of("last") is not null, TimeSpan.FromSeconds(30)).ShouldBeTrue(); // it tells of one before it takes the next: the first two are over
+
+            _ = host.Services.GetRequiredService<RavenPanelViewModel>();
+            var issues = host.Services.GetRequiredService<IssueChats>();
+            await issues.LoadAsync(ct); // as the shell does then
+
+            (issues.Has("s1"), issues.Has("s2")).ShouldBe((false, true));
+            await issues.PendingSave;
+            await settings.Received(1).SetAsync(SettingKeys.RavenIssueChats, Arg.Is<string[]>(ids => ids.SequenceEqual(new[] { "s2" })), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>#507: they hear the prompts that come over the app's own bus, and the host that made them ends that with them.</summary>
+    [Fact]
+    public void The_chats_kept_for_GitHub_issues_hear_what_the_user_types_until_the_host_is_gone()
+    {
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<ISettingsStore>()));
+        using var host = builder.Build();
+        var bus = host.Services.GetRequiredService<IEventBus>();
+        var issues = host.Services.GetRequiredService<IssueChats>();
+        void Submits(string chat) => bus.Publish(new HookEventReceived(new HookEvent
+        {
+            SessionId = chat, EventName = "UserPromptSubmit", Signal = SessionSignal.PromptSubmit, At = DateTimeOffset.UnixEpoch, Prompt = "Fix it.",
+        }));
+        issues.Told("s1", issueJob: true, startedByRaven: true);
+        issues.Told("s2", issueJob: true, startedByRaven: true);
+
+        Submits("s1");
+        host.Dispose();
+        Submits("s2");
+
+        (issues.Has("s1"), issues.Has("s2")).ShouldBe((false, true));
     }
 
     [Fact]

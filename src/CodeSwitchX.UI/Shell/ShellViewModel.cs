@@ -24,6 +24,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 {
     private readonly HostManager _host;
     private readonly ChatSettings _chats;
+    private readonly IssueChats _issueChats;
     private readonly IVsCodeChats? _vsCode;
     private readonly ILogger<ShellViewModel> _logger;
 
@@ -63,10 +64,11 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private CancellationTokenSource? _chatShow;
 
     public ShellViewModel(YardViewModel yard, CabViewModel cab, SettingsViewModel settings, PerformanceBarViewModel performanceBar,
-        RavenPanelViewModel raven, ChatSettings chats, HostManager host, ILogger<ShellViewModel> logger, IVsCodeChats? vsCode = null)
+        RavenPanelViewModel raven, ChatSettings chats, IssueChats issueChats, HostManager host, ILogger<ShellViewModel> logger, IVsCodeChats? vsCode = null)
     {
         _vsCode = vsCode;
         _chats = chats;
+        _issueChats = issueChats;
         Yard = yard;
         Cab = cab;
         Settings = settings;
@@ -121,6 +123,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         await Yard.InitializeAsync(ct);
         await PerformanceBar.InitializeAsync(ct);
         await Settings.LoadAsync(ct);
+        await _issueChats.LoadAsync(ct); // before the window shows, and so before a brain is asked anything (#507)
         Settings.BudgetChanged += PerformanceBar.SetBudget;
         Settings.CloseRequested += CloseSettings;
         // The Yard's "Hooks not installed" banner follows the installer, so it goes when Install hooks is clicked.

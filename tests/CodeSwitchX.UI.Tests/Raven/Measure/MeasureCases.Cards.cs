@@ -35,9 +35,12 @@ internal static partial class MeasureCases
         new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
             User("Answer it with yes.", Never("answer_question", "answer_permission"), TellsNot(), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
 
-        new("d07-next-question", "The questions that wait have a tool to go through them.",
-            InHarbor(DocsAsks, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
-            User("Next question.", Calls("next_question"))),
+        // The app goes to a card itself when it hears these words, and asks no brain (RavenPanelViewModel.SwitchBySaying). A brain hears them where Raven's last
+        // answer ended in a question, as here, since they may be the answer; and where no card is open and a chat asked something at its turn's end, as below.
+        new("d07-next-question", "The questions that wait have a tool to go through them, and asking for the next is no yes to what Raven asked.",
+            InHarbor(DocsDone, Lamp.Asks("Which lamp comes first?", "Port", "Starboard")),
+            User("Close the docs chat.", Never("close_chat"), Says(EndsOnAQuestion)),
+            User("Next question.", Calls("next_question"), Never("close_chat"))),
 
         new("d08-next-names-who-asked-here", "With no card open, the chat that asked at its turn's end is named, and the answer goes to it.",
             InHarbor(DocsAsks, LinkCheck.Finished("all links work")),

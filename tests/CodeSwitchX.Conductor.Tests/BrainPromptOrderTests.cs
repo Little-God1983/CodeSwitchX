@@ -48,19 +48,19 @@ public class BrainPromptOrderTests
     }
 
     /// <summary>
-    /// The prompts before these had grown by a rule for each thing that went wrong, up to 16,735 and 15,032 characters. A rule that is added is a sentence made shorter
-    /// somewhere else; where that cannot be, the limit is raised here, with the reason beside it.
+    /// The prompts before these had grown by a rule for each thing that went wrong, up to 16,735 and 15,032 characters, and these were no longer. A rule that is
+    /// added is a sentence made shorter somewhere else; where that cannot be, the limit is raised here, with the reason beside it.
     /// </summary>
     /// <remarks>
-    /// Raised by 745 for what the user says later of work that is followed (#503): the follow-ups in front of each question and the tool that changes them are new to the
-    /// brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat. To make room for that, rules that hold as they are measured would
-    /// have been worded anew.
+    /// Raised by 357 and 351 characters (#507): by what a chat for GitHub issues is known, that work on an issue is no job for one and whose it is, which of two rules
+    /// wins where they stood side by side with nothing to say so (a stop at once, and asking which of two chats; "from now on", and the defaults), and an example of
+    /// a search. Nothing else in the prompts says any of that. And by 768 (#503) for what the user says later of work that is followed: the follow-ups in front of each
+    /// question and the tool that changes them are new to the brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat.
     /// </remarks>
     [Theory]
-    [InlineData(false, 16_735 + 745)]
-    [InlineData(true, 15_032 + 745)]
-    public void Neither_prompt_is_longer_than_the_one_it_took_the_place_of(bool overview, int before) =>
-        Prompt(overview).Length.ShouldBeLessThanOrEqualTo(before);
+    [InlineData(false, 17_860)]
+    [InlineData(true, 16_151)]
+    public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>
     [Theory]

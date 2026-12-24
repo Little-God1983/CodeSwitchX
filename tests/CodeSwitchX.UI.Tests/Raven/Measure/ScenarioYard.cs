@@ -42,7 +42,7 @@ internal sealed class ScenarioYard : IYardDirectory
             var since = now.AddMinutes(-chat.Since);
             Show(new YardChat(chat.Id, chat.Title, window.Id, window.Name, chat.State, chat.State == SessionState.Waiting, since, "", "claude-opus-5-5", "Edit",
                 0.3, null, window.RootPath, SendName: chat.SendName, WorkspaceNumber: window.Number, HasTab: chat.SendName is not null,
-                TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed));
+                TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed, ForIssues: chat.ForIssues));
             if (chat.LastTurn is { } turn)
             {
                 _entries[chat.Id] = new ChatLedgerEntry(chat.Id, window.Id, turn.Kind, since, turn.Asked, turn.Outcome, turn.Asks);

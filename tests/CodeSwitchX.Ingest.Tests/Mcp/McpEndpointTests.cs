@@ -94,6 +94,21 @@ public sealed class McpEndpointTests : IAsyncLifetime
         text.ShouldNotContain("Speech gate");
     }
 
+    /// <summary>The fields the description of list_chats explains are there by those names, but for how the two words are joined (send_to, for_issues #507).</summary>
+    [Fact]
+    public async Task What_a_chat_is_told_things_by_and_is_kept_for_reaches_the_model()
+    {
+        _yard.Chats[2] = _yard.Chats[2] with { SendName = "Installer icons", ForIssues = true };
+        await using var client = await ConnectAsync(_token, FakeYard.DiffusionId);
+
+        foreach (var (tool, input) in new[] { ("list_chats", new Dictionary<string, object?>()), ("get_chat", new() { ["id"] = "cccccccc" }) })
+        {
+            var result = await client.CallToolAsync(tool, input, cancellationToken: TestContext.Current.CancellationToken);
+
+            result.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text.ShouldContain("\"forIssues\":true,\"sendTo\":\"Installer icons\"", customMessage: tool);
+        }
+    }
+
     [Fact]
     public async Task A_refused_call_reaches_the_model_as_an_error_it_can_read()
     {

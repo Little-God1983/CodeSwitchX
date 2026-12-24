@@ -26,5 +26,5 @@ internal static partial class MeasureCases
         new("i05-only-one-could-be-meant", "Words for the one chat there is are not sent back to the user, though it had asked for nothing.",
             InHarbor(Docs.Finished("the pages are rewritten", asked: "Rewrite the pages about the upload")),
             // To that chat or, as work for the workspace, to a new one: both carry them out.
-            User("Shorten the headings too.", Either(Told("harbor-3c", "heading"), Told("harbor-d1", "heading")))));
+            User("Shorten the headings too.", Either(TellsFirst("harbor-3c", "heading"), TellsFirst("harbor-d1", "heading")))));
 }

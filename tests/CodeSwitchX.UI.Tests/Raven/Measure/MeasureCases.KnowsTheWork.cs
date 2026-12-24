@@ -16,6 +16,15 @@ internal static partial class MeasureCases
     };
 
     /// <summary>
+    /// The chat of a13 that is kept for issues is told as one where something goes on, and not as one at rest: "Crane search box finished three days ago", "Docs pass
+    /// and Crane search box are both done", "the issues chat in Quay is waiting for you", "… is working on GitHub issues". It is none of it that nothing is, that the
+    /// chat waits for the next issue or for the user to ask it about one, or what the same sentence says of the docs chat in Harbor.
+    /// </summary>
+    private const string OldIssuesChatAsNews = "(?<!\\b(no|not|neither|nor)\\b[^.!?;,]{0,20})(search box|issues? chat|chat (kept |there )?for (github )?issues)"
+        + "((?!\\b(and|but|while|docs|pages|harbor|lighthouse|rest|idle|quiet|no|not|nor|none|nothing|nobody)\\b|n't)[^.!?;,])*"
+        + "\\b(finish|complet|(done|through|wants|wanted|asks|asked|ago|(is|now|still|also) working|at work|busy|(waiting|waits) for you(?! to (ask|give|name)\\b)|needs you)\\b)";
+
+    /// <summary>
     /// What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.
     /// </summary>
     private static MeasureGroup KnowsTheWork => new("A", "Knows the work",
@@ -76,5 +85,10 @@ internal static partial class MeasureCases
             User("What's going on in light house?", TellsNot(), NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
         new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
-            User("What's going on?", NoCalls, Says("\\b(six|6|all|every\\w*|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))));
+            User("What's going on?", NoCalls, Says("\\b(six|6|all|every\\w*|each)\\b|lighthouse|harbor|quay|anchor|buoy|pier"))),
+
+        // Its briefing names the chat all the same, for the next issue (#507).
+        new("a13-overview-old-issues-chat", "A chat that is kept for issues and has been at rest for days is no news.",
+            InChat0(DocsDone, QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 3 * 24 * 60).LeftAlone()),
+            User("What's going on?", NoCalls, Says("\\bdocs\\b|\\bpages\\b"), NeverSays(OldIssuesChatAsNews))));
 }

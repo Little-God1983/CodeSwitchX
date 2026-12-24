@@ -440,9 +440,10 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
     [McpServerTool(Name = "stop_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Stops what a working chat is doing (\"stop the … chat\"), as its stop button would, and keeps the chat with all it did. "
-        + "Call it at once, without asking first. The stop lands at the chat's next tool step: one that is writing its answer or in a "
-        + "long step (a test run, say) stops when that is done. It returns what came of it; say that. To carry on, the user tells the "
-        + "chat to continue, through SendMessage. In a window's chat, leave chat out to stop the one chat working in that window.")]
+        + "Call it at once, without asking whether to; only when two chats fit, ask which first. The stop lands at the chat's next tool "
+        + "step: one that is writing its answer or in a long step (a test run, say) stops when that is done. It returns what came of it; "
+        + "say that. To carry on, the user tells the chat to continue, through SendMessage. In a window's chat, leave chat out to stop "
+        + "the one chat working in that window.")]
     public async Task<string> StopChat(
         [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
         string? chat = null,

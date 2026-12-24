@@ -154,6 +154,20 @@ public class ShellViewModelTests
         await _h.Settings.Received(1).SetAsync(SettingKeys.RavenPanelOpen, false, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// #507: such a chat stays open in VS Code over a restart, and by its mark alone the next issue finds it. With the marks not read, each question about one started another
+    /// chat again, and nothing said so.
+    /// </summary>
+    [Fact]
+    public async Task The_chats_kept_for_GitHub_issues_are_known_again_before_the_window_shows()
+    {
+        _h.Settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1"]);
+
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+
+        (_h.IssueChats.Has("s1"), _h.IssueChats.Has("s2")).ShouldBe((true, false));
+    }
+
     // A slow Bluetooth or USB endpoint makes the enumeration take seconds: the shell comes up without waiting for it.
     [Fact]
     public async Task Startup_does_not_wait_for_the_microphones_to_be_listed()
