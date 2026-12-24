@@ -481,6 +481,30 @@ public sealed class TranscriptDigestTests : IDisposable
             .ShouldBe("User: Fix the upload.\nClaude: Fixed it.\nAsked through Raven or another chat: Run the tests.\nClaude: All 212 pass.");
     }
 
+    /// <summary>
+    /// #507: a prompt's hook has all its blocks in one text, and the user's words are to be the same in it as in the transcript's line. With a file open VS Code puts that
+    /// before them: "it opens with a tag" would have left them out.
+    /// </summary>
+    [Theory]
+    [InlineData("Fix it, and run the tests.", "Fix it, and run the tests.")]
+    [InlineData("\n  Fix it,\nand run the tests.\n", "Fix it, and run the tests.")]
+    [InlineData("/fix-issue 12", "/fix-issue 12")]
+    [InlineData("<ide_opened_file>The user opened the file a.cs in the IDE. This may or may not be related to the current task.</ide_opened_file>\nFix it.", "Fix it.")]
+    [InlineData("<ide_selection>The user selected the lines 3 to 4 from a.cs:\nvar a = 1;\nvar b = a < 2;</ide_selection>\nFix it.", "Fix it.")]
+    [InlineData("<pasted_content id=\"a1\">\n<Grid Margin='4'/>\n</pasted_content id=\"a1\">\nfix this", "<Grid Margin='4'/> fix this")]
+    [InlineData("Why did it get <cross-session-message from=\"uds:x\">?", "Why did it get <cross-session-message from=\"uds:x\">?")]
+    [InlineData("<ide_opened_file>The user opened a.cs</ide_opened_file>", null)]
+    [InlineData("<ide_selection>The user selected more than the relay hands on", null)]
+    [InlineData("<task-notification>\n<task-id>b1</task-id>\n</task-notification>", null)]
+    [InlineData("Another Claude session sent a message:\n<cross-session-message from=\"uds:x\" from-name=\"raven-72\">\nFix it.\n</cross-session-message>", null)]
+    [InlineData("<cross-session-message from=\"uds:x\">Fix it.</cross-session-message>", null)]
+    [InlineData("Another Claude session sent a message:\n<cross-session-message from-name=\"raven-72\">\nFix it.\n</cross-session-message>", null)] // no sender in it
+    [InlineData("Another Claude session sent a message while you were working:\n<cross-session-message from=\"uds:x\">\nFix it.\n</cross-session-message>", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void What_the_user_typed_is_told_from_the_rest_of_a_prompt_as_its_hook_has_it(string? prompt, string? typed) =>
+        TranscriptDigest.TypedIn(prompt).ShouldBe(typed);
+
     [Fact]
     public void No_file_and_no_step_are_null()
     {

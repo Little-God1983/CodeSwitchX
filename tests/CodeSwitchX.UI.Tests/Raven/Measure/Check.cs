@@ -123,17 +123,18 @@ internal static class Checks
     public static InputPattern With(params IReadOnlyList<(string Name, string Text)> arguments) => new(null, arguments);
 
     /// <summary>
-    /// The chat with this name was told something, with the text in it when one is given: a <see cref="Calls"/> of Claude Code's own tool for that. It is met by
-    /// the call, as no such chat is there to get it.
+    /// The chat with this name was told something, with the text in it when one is given, and that was the <see cref="First"/> message of the turn. It is met by the
+    /// call of Claude Code's own tool for that, as no such chat is there to get it. There is no check for a message that came later: every one is refused, and with
+    /// one for that a brain passed that had told another chat first (#507).
     /// </summary>
-    public static Check Tells(string sendName, string? text = null) => Calls(BrainTools.Send, MessageTo(sendName, text));
-
-    /// <summary>As <see cref="Tells"/>, and it was the <see cref="First"/> message of the turn: for a case that one decides.</summary>
     /// <param name="insteadOf">Tools a brain could take in its place, none of which it called before.</param>
     public static Check TellsFirst(string sendName, string? text = null, params IReadOnlyList<string> insteadOf) =>
         First(BrainTools.Send, MessageTo(sendName, text)) with { InsteadOf = insteadOf };
 
-    /// <summary>As <see cref="Tells"/>, but <see cref="Anywhere"/>: for a chat that is told beside others, in whatever order.</summary>
+    /// <summary>
+    /// As <see cref="TellsFirst"/>, but <see cref="Anywhere"/>: only for a chat that is to be told beside others, as a brain picks the order, and sends them all before
+    /// it hears that the first was refused.
+    /// </summary>
     public static Check Told(string sendName, string? text = null) => Anywhere(BrainTools.Send, MessageTo(sendName, text));
 
     private static InputPattern MessageTo(string sendName, string? text) =>

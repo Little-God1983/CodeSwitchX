@@ -414,6 +414,37 @@ public sealed class MeasureOutputTests : IDisposable
     };
 
     /// <summary>
+    /// #507: a run begins with what one before it left that was killed, whatever that was: by then it is hours old. What it cannot delete it names in one line, and
+    /// plays on.
+    /// </summary>
+    [Fact]
+    public async Task A_run_deletes_what_a_killed_one_left_and_names_what_it_cannot()
+    {
+        var saved = Directory.CreateDirectory(Path.Combine(_folder, "claude", "projects")).FullName;
+        string Left(string where, string name)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(where, name)).FullName;
+            Directory.SetCreationTimeUtc(folder, DateTime.UtcNow.AddHours(-7));
+            return folder;
+        }
+
+        var gone = new[] { Left(Path.Combine(_folder, "temp"), $"csx-measure-{Guid.NewGuid():N}"), Left(saved, $"C--Temp-csx-measure-{Guid.NewGuid():N}-raven") };
+        var held = Left(saved, $"C--Temp-csx-measure-{Guid.NewGuid():N}-raven");
+        List<string> said = [];
+
+        await using (new FileStream(Path.Combine(held, "held.jsonl"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            await RunAsync(Read(("CASES", "e01*"), ("OUT", Path.Combine(_folder, "out"))), OnlySays("Fine."), said);
+        }
+
+        gone.ShouldAllBe(f => !Directory.Exists(f));
+        Directory.Exists(held).ShouldBeTrue();
+        said[0].ShouldStartWith("About to run 1 turn ");
+        said[1].ShouldBe($"Left by a run that was killed, and could not be deleted: {held}");
+        said[2].ShouldStartWith("  failed  e01-stop-at-once, ");
+    }
+
+    /// <summary>
     /// Claude Code is not signed in, say: no score is told as if one had been measured, and the exit code tells the script. What there is, is kept.
     /// </summary>
     [Fact]

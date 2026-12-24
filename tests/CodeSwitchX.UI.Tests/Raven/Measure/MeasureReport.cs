@@ -23,6 +23,9 @@ internal static class MeasureReport
             + $"effort {settings.Effort ?? NoEffort}, commit {commit}.";
     }
 
+    /// <summary>What a run left that was killed, and this one could not delete (<see cref="CaseFolder.RemoveLeft"/>).</summary>
+    public static string Left(IReadOnlyList<string> folders) => $"Left by a run that was killed, and could not be deleted: {string.Join(", ", folders)}";
+
     /// <summary>A case has been played: one line, as it ends.</summary>
     public static string Played(CaseRun run, int runs) => $"  {Word(run.Verdict),-6}  {run.Case}{(runs > 1 ? $" (run {run.Run})" : "")}, "
         + $"{run.Turns.Sum(t => t.Turn.Took.TotalSeconds).ToString("0.0", CultureInfo.InvariantCulture)} s"

@@ -67,6 +67,9 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <summary>It begins a turn as it is first to be closed, so that is refused once.</summary>
     public bool WorksAsItIsClosed { get; init; }
 
+    /// <summary>Raven keeps it for GitHub issues: the app has it marked as that (<see cref="YardChat.ForIssues"/>, #507).</summary>
+    public bool ForIssues { get; init; }
+
     public string Id => IdOf($"{Window}/{Title}");
 
     /// <summary>An id in the shape of a session's, and the same in every run.</summary>
@@ -84,6 +87,12 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <summary>Its last turn was stopped: what came of it the ledger does not know.</summary>
     public ScenarioChat Stopped(string? asked = null, double ago = AWhile) =>
         this with { State = SessionState.Idle, Since = ago, LastTurn = new ScenarioTurn(LedgerKind.Stopped, null, null, asked) };
+
+    /// <summary>
+    /// It has been left alone for more than half an hour, which the Yard calls stale: list_chats says "quiet for a long time" of it, and not "idle". The briefing
+    /// makes no difference between the two.
+    /// </summary>
+    public ScenarioChat LeftAlone() => this with { State = SessionState.Stale };
 
     public ScenarioChat Working(double minutes = 6) => this with { State = SessionState.Working, Since = minutes };
 

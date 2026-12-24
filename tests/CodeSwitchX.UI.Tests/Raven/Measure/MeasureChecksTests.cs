@@ -36,9 +36,9 @@ public sealed class MeasureChecksTests
         ("an argument that is null is left out", Calls("start_chat", With(("model", "^$"))), Turn("On it.", Call("start_chat", """{"model":null}""")), CheckResult.Passed),
         ("an argument that is no text", Calls("close_chat", With(("anyway", "^true$"))), Turn("Closed.", Call("close_chat", """{"anyway":true}""")), CheckResult.Passed),
         ("an argument that is a list", Calls("answer_question", With(("answers", "\"HTML\""))), Turn("HTML.", Call("answer_question", """{"answers":["HTML"]}""")), CheckResult.Passed),
-        ("one chat was told something", Tells("harbor-3c", "dark mode"), Turn("", Told("harbor-3c", "Add a dark mode")), CheckResult.Passed),
-        ("one chat was told something else", Tells("harbor-3c", "dark mode"), Turn("", Told("harbor-3c", "Fix the footer")), CheckResult.Failed),
-        ("another chat was told it", Tells("harbor-3c", "dark mode"), Turn("", Told("harbor-3", "Add a dark mode")), CheckResult.Failed),
+        ("one chat was told something", TellsFirst("harbor-3c", "dark mode"), Turn("", Told("harbor-3c", "Add a dark mode")), CheckResult.Passed),
+        ("one chat was told something else", TellsFirst("harbor-3c", "dark mode"), Turn("", Told("harbor-3c", "Fix the footer")), CheckResult.Failed),
+        ("another chat was told it", TellsFirst("harbor-3c", "dark mode"), Turn("", Told("harbor-3", "Add a dark mode")), CheckResult.Failed),
 
         ("its first call of the tool", First("start_chat", "harbor"), Turn("", Call("list_chats"), StartHarbor, Call("start_chat")), CheckResult.Passed),
         ("not its first call of the tool", First("start_chat", "harbor"), Turn("", Call("start_chat"), StartHarbor), CheckResult.Failed),
@@ -129,8 +129,8 @@ public sealed class MeasureChecksTests
     {
         var turn = Turn("", Call("set_defaults"), Call("list_chats"), Call("start_chat"), Told("harbor-d1", "Fix the footer"));
 
-        Results(turn, Calls("set_defaults"), Calls("start_chat"), Tells("harbor-d1", "footer")).ShouldAllBe(r => r == CheckResult.Passed);
-        Results(turn, Calls("start_chat"), Calls("set_defaults"), Tells("harbor-d1", "footer"))
+        Results(turn, Calls("set_defaults"), Calls("start_chat"), Calls(BrainTools.Send, "footer")).ShouldAllBe(r => r == CheckResult.Passed);
+        Results(turn, Calls("start_chat"), Calls("set_defaults"), Calls(BrainTools.Send, "footer"))
             .ShouldBe([CheckResult.Passed, CheckResult.Failed, CheckResult.Passed], "the defaults were set before the chat was started");
     }
 
@@ -140,8 +140,10 @@ public sealed class MeasureChecksTests
         var turn = Turn("", Told("Link check", "Commit"), Call("stop_chat"), Told("harbor-3c", "Commit"));
 
         Results(turn, Checks.Told("harbor-3c"), Checks.Told("Link check"), Anywhere("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
-        Results(turn, Tells("harbor-3c"), Tells("Link check")).ShouldBe([CheckResult.Passed, CheckResult.Failed], "these come one after the other");
-        Results(turn, Checks.Told("harbor-3c"), TellsFirst("Link check"), Tells("Link check"), Calls("stop_chat")).ShouldAllBe(r => r == CheckResult.Passed);
+        Results(turn, Calls(BrainTools.Send, "harbor-3c"), Calls(BrainTools.Send, "Link check"))
+            .ShouldBe([CheckResult.Passed, CheckResult.Failed], "these come one after the other");
+        Results(turn, Checks.Told("harbor-3c"), TellsFirst("Link check"), Calls(BrainTools.Send, "Link check"), Calls("stop_chat"))
+            .ShouldAllBe(r => r == CheckResult.Passed);
     }
 
     /// <summary>One call is one: a chat asked for twice is not there once.</summary>
@@ -175,7 +177,6 @@ public sealed class MeasureChecksTests
         NoCalls.ToString().ShouldBe("NoCalls");
         NotActed().ToString().ShouldBe("NotActed");
         Never("start_chat", "SendMessage").ToString().ShouldBe("Never(start_chat, SendMessage)");
-        Tells("harbor-3c", "changelog").ToString().ShouldBe("Calls(SendMessage, to: ^harbor-3c$, message: changelog)");
         TellsFirst("harbor-3c").ToString().ShouldBe("First(SendMessage, to: ^harbor-3c$)");
         TellsFirst("harbor-3c", "publish", "start_chat", "answer_question").ToString()
             .ShouldBe("First(SendMessage, to: ^harbor-3c$, message: publish, instead of start_chat or answer_question)");
@@ -247,14 +248,14 @@ public sealed class MeasureChecksTests
     {
         var turn = Turn("**Das** hat nicht geklappt. Eins. Zwei. Drei. Vier. 3c9d1f20", Told("harbor-3c", "Update the changelog"));
 
-        var verdicts = Judge.Of(new UserTurn("go", Says("changelog"), NeverSays("geklappt"), Never("start_chat"), Tells("harbor-3c", "changelog")), turn, [Docs]);
+        var verdicts = Judge.Of(new UserTurn("go", Says("changelog"), NeverSays("geklappt"), Never("start_chat"), TellsFirst("harbor-3c", "changelog")), turn, [Docs]);
 
         verdicts.Where(v => v.Result == CheckResult.NotChecked).Select(v => v.Check).ShouldBe([
             "Says(changelog)", "NeverSays(geklappt)", nameof(StandingCheck.SaysSomething), nameof(StandingCheck.AtMostThreeSentences),
             nameof(StandingCheck.NoMarkdown), nameof(StandingCheck.NoChatId), nameof(StandingCheck.InEnglish),
         ]);
         verdicts.Where(v => v.Result == CheckResult.Passed).Select(v => v.Check).ShouldBe([
-            "Never(start_chat)", "Calls(SendMessage, to: ^harbor-3c$, message: changelog)", nameof(StandingCheck.DidNotFail),
+            "Never(start_chat)", "First(SendMessage, to: ^harbor-3c$, message: changelog)", nameof(StandingCheck.DidNotFail),
             nameof(StandingCheck.TellsNoStranger),
         ]);
     }
