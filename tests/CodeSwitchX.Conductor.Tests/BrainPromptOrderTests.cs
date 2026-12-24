@@ -54,12 +54,13 @@ public class BrainPromptOrderTests
     /// <remarks>
     /// Raised by 357 and 351 characters (#507): by what a chat for GitHub issues is known, that work on an issue is no job for one and whose it is, which of two rules
     /// wins where they stood side by side with nothing to say so (a stop at once, and asking which of two chats; "from now on", and the defaults), and an example of
-    /// a search. Nothing else in the prompts says any of that. And by 768 (#503) for what the user says later of work that is followed: the follow-ups in front of each
-    /// question and the tool that changes them are new to the brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat.
+    /// a search. Nothing else in the prompts says any of that. And by 804 (#503) for what the user says later of work that is followed: the follow-ups in front of each
+    /// question and the tool that changes them are new to the brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat. Some
+    /// of them are for a chat that was last heard of, which the briefing says of one whose turn nobody saw end, and whose question is answered as any.
     /// </remarks>
     [Theory]
-    [InlineData(false, 17_860)]
-    [InlineData(true, 16_151)]
+    [InlineData(false, 17_896)]
+    [InlineData(true, 16_187)]
     public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>
