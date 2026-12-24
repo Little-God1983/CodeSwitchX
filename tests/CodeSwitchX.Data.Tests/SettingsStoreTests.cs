@@ -35,7 +35,7 @@ public class SettingsStoreTests : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new DbContextOptionsBuilder<CodeSwitchXDbContext>()
-            .UseSqlite($"Data Source={Path.Combine(_db.Root, "renamed.db")}")
+            .UseSqlite(SqliteFixture.Unpooled(Path.Combine(_db.Root, "renamed.db")))
             .ReplaceService<IModelCustomizer, RenamedSettings>()
             .Options;
         var factory = new PooledDbContextFactory<CodeSwitchXDbContext>(options);

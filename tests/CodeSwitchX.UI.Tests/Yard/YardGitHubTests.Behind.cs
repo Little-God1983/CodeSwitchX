@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Yard;
@@ -126,7 +127,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].GitHub?.DefaultHead is not null);
-        await Quiet();
+        await Quiet(yard);
 
         await yard.RefreshGitAsync(CancellationToken.None);
 
@@ -190,12 +191,13 @@ public partial class YardGitHubTests
         File.WriteAllText(head, "ref: refs/heads/develop\n");
         await yard.RefreshGitAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0] is { Branch: "develop", Behind: not null });
+        await Quiet(yard);
 
         // On main, a regular read asks about main alone and lets develop go.
         File.WriteAllText(head, "ref: refs/heads/main\n");
         await yard.RefreshGitAsync(CancellationToken.None);
         await yard.RefreshCommand.ExecuteAsync(null);
-        await Quiet();
+        await Quiet(yard);
         File.WriteAllText(head, "ref: refs/heads/develop\n");
         await yard.RefreshGitAsync(CancellationToken.None);
 
@@ -219,10 +221,10 @@ public partial class YardGitHubTests
 
         await yard.RefreshGitAsync(CancellationToken.None);
         await Eventually(() => _gh.BranchesAsked.Contains("local-only"));
-        await Quiet();
+        await Quiet(yard);
         await yard.RefreshGitAsync(CancellationToken.None);
         await yard.RefreshGitAsync(CancellationToken.None);
-        await Quiet();
+        await Quiet(yard);
 
         lock (_gh.Names)
         {
@@ -279,9 +281,9 @@ public partial class YardGitHubTests
         File.WriteAllText(Path.Combine(yard.FindTile(app.Id)!.RootPath, ".git", "HEAD"), Here + "\n");
 
         await yard.RefreshGitAsync(CancellationToken.None);
-        await Quiet();
+        await Quiet(yard);
         await yard.RefreshCommand.ExecuteAsync(null);
-        await Quiet();
+        await Quiet(yard);
 
         lock (_gh.Names)
         {
@@ -364,7 +366,7 @@ public partial class YardGitHubTests
                 if (n == 1)
                 {
                     entered.Set();
-                    release.Wait(TimeSpan.FromSeconds(10));
+                    release.Wait(Patience.Gate);
                 }
                 else
                 {
@@ -375,7 +377,7 @@ public partial class YardGitHubTests
             return git(args);
         };
         yard.RefreshGitOf(tile);
-        entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue();
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken), "the menu's read never asked git");
 
         // Asked twice meanwhile: one read follows.
         yard.ReadGitOfCheckout(tile.RootPath);
@@ -383,7 +385,7 @@ public partial class YardGitHubTests
         release.Set();
 
         await Eventually(() => Volatile.Read(ref statuses) >= 2);
-        await Quiet();
+        await Quiet(yard);
         secondBeforeRelease.ShouldBeFalse("after the read under way, not beside it");
         Volatile.Read(ref statuses).ShouldBe(2, "one read follows however many asked");
     }
@@ -400,7 +402,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
-        await Quiet();
+        await Quiet(yard);
         await yard.CurrentGitRefresh;
 
         using var entered = new ManualResetEventSlim();
@@ -412,17 +414,17 @@ public partial class YardGitHubTests
             if (args.StartsWith("rev-list --no-walk", StringComparison.Ordinal) && Interlocked.Exchange(ref held, 1) == 0)
             {
                 entered.Set();
-                release.Wait(TimeSpan.FromSeconds(10));
+                release.Wait(Patience.Gate);
             }
 
             return git(args);
         };
         File.WriteAllText(Path.Combine(app.RootPath, ".git", "HEAD"), "ref: refs/heads/main\n");
         var round = yard.RefreshGitAsync(CancellationToken.None);
-        entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue("the round compares the line with GitHub's commit as it was");
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken), "the round never compared the line with GitHub's commit as it was");
         var moved = new string('b', 40);
         _gh.DefaultHead = moved;
-        await _activity!.RefreshAsync([app.RootPath], TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(_activity!.RefreshAsync([app.RootPath], TestContext.Current.CancellationToken));
         release.Set();
         await round;
 

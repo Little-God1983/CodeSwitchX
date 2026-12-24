@@ -68,7 +68,7 @@ public partial class YardGitHubTests
         await yard.InitializeAsync(CancellationToken.None);
         // No timer is advanced: the read of GitHub asks git again by itself.
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Stable is { Freshness: not StableFreshness.Unknown });
-        await Quiet();
+        await Quiet(yard);
         await yard.CurrentGitRefresh;
         return (yard, app, marker);
     }
@@ -135,7 +135,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].GitHub?.DefaultHead is not null);
-        await Quiet();
+        await Quiet(yard);
         await yard.CurrentGitRefresh;
         var reads = GitAsked("status");
 
@@ -155,7 +155,7 @@ public partial class YardGitHubTests
         var yard = Yard(true, app);
         await yard.InitializeAsync(CancellationToken.None);
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Stable?.LookedAt == OnGitHub);
-        await Quiet();
+        await Quiet(yard);
         await yard.CurrentGitRefresh;
         var reads = GitAsked("status");
         var changes = 0;

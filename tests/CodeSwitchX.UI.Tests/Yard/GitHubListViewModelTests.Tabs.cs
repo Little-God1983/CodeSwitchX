@@ -35,7 +35,7 @@ public partial class GitHubListViewModelTests
         model.Issues.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         _gh.List.SetResult(ListOf(19));
 
-        await model.Issues.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.Issues.LoadAsync(TestContext.Current.CancellationToken));
 
         model.Issues.TabAutomationName.ShouldBe("Issues, 19 open, shown");
         changed.ShouldContain(nameof(GitHubListViewModel.TabAutomationName));

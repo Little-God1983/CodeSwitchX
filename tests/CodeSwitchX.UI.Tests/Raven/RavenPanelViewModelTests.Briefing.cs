@@ -448,7 +448,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Asked.ShouldHaveSingleItem().ShouldContain("(id docs) finished 10 minutes ago, it was asked: \"do docs.jsonl\": the pages are rewritten; "
             + "it asks whether to publish them.");
-        (await given.ShouldHaveSingleItem().WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("Nothing new: no news the user has not read, and no card waits.\n"
+        (await WithinAsync(given.ShouldHaveSingleItem())).ShouldBe("Nothing new: no news the user has not read, and no card waits.\n"
             + "Asked at the end of a turn and not answered since (the user's answer is told to the chat):\n"
             + "- Harbor, chat \"Docs pass\" (chat id docs): it asks whether to publish them");
     }

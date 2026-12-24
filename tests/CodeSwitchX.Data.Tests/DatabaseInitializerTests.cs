@@ -70,7 +70,7 @@ public class DatabaseInitializerTests : IAsyncLifetime
     {
         await _db.InitializeAsync();
         var options = new DbContextOptionsBuilder<CodeSwitchXDbContext>()
-            .UseSqlite($"Data Source={_db.DatabaseFile}")
+            .UseSqlite(SqliteFixture.Unpooled(_db.DatabaseFile))
             .ReplaceService<IModelCustomizer, ForgottenMigration>()
             .Options;
         var initializer = new DatabaseInitializer(new PooledDbContextFactory<CodeSwitchXDbContext>(options), new SqlitePragmaInterceptor(), NullLogger<DatabaseInitializer>.Instance);
@@ -358,7 +358,7 @@ public class DatabaseInitializerTests : IAsyncLifetime
     /// <summary>Runs SQL on a connection of its own, the way another CodeSwitchX process would.</summary>
     private async Task<object?> ExecuteAsync(string sql)
     {
-        await using var connection = new SqliteConnection($"Data Source={_db.DatabaseFile}");
+        await using var connection = new SqliteConnection(SqliteFixture.Unpooled(_db.DatabaseFile));
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = sql;

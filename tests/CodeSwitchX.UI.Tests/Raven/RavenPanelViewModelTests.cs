@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows.Threading;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using LittleGod.Speech.Listening;
@@ -60,7 +61,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         Speak();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
     }
 
     /// <summary>Holds and releases the mic <paramref name="count"/> times, each once the last capture has stopped; the
@@ -95,7 +96,9 @@ public sealed partial class RavenPanelViewModelTests
         }
     }
 
-    private static async Task WithinAsync(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(5));
+    private static Task WithinAsync(Task task) => Patience.Shared.WithinAsync(task);
+
+    private static Task<T> WithinAsync<T>(Task<T> task) => Patience.Shared.WithinAsync(task);
 
     /// <summary>
     /// The panel thread runs what is already queued for it (the panel's code after an <c>await</c>, what was posted to it
@@ -749,7 +752,7 @@ public sealed partial class RavenPanelViewModelTests
         using var hold = new ManualResetEventSlim();
         _recorder.Stop().Returns(_ =>
         {
-            hold.Wait(TimeSpan.FromSeconds(10));
+            hold.Wait(Patience.Gate);
             return new RecordedClip(new float[32000], TimeSpan.FromSeconds(2));
         });
         var vm = await NewVmAsync();
@@ -759,7 +762,7 @@ public sealed partial class RavenPanelViewModelTests
         var release = vm.ReleaseMicAsync(TalkInput.MicButton);
 
         vm.PressMic(TalkInput.MicButton);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         vm.PressMic(TalkInput.MicButton);
 
         vm.Log.Where(l => l.Kind == RavenLogKind.Note).Select(l => l.Text)
@@ -894,7 +897,7 @@ public sealed partial class RavenPanelViewModelTests
         Speak();
         dispatcher.RunAll(); // the captured blocks reach the panel through the UI thread
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // no later post runs
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.You);
     }
 
@@ -932,8 +935,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time, logger);
         vm.Microphones.CollectionChanged += (_, _) => throw new InvalidOperationException("binding broke");
 
-        await Should.ThrowAsync<InvalidOperationException>(() => vm.RefreshMicrophonesAsync().WaitAsync(TimeSpan.FromSeconds(5),
-            TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<InvalidOperationException>(() => WithinAsync(vm.RefreshMicrophonesAsync()));
 
         logger.Entries.ShouldContain(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error);
     }
@@ -948,7 +950,7 @@ public sealed partial class RavenPanelViewModelTests
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
-                hold.Wait(TimeSpan.FromSeconds(10));
+                hold.Wait(Patience.Gate);
                 return [Headset, Desk];
             }
 
@@ -1831,7 +1833,7 @@ public sealed partial class RavenPanelViewModelTests
         });
         var vm = await NewVmAsync();
         vm.PressMic(TalkInput.MicButton);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // a tap: latched while the start still runs
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // a tap: latched while the start still runs
         vm.State.ShouldBe(RavenState.Listening);
 
         hold.Set();

@@ -373,7 +373,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => [new BrainText("Two.")];
         var (vm, asks) = await QuestionsVmAsync();
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
-        await PermissionCards(vm).Single().Naming;
+        await WithinAsync(PermissionCards(vm).Single().Naming);
         asks.Propose("p1", ContentAutomatorX);
         Type(vm, "how many chats work?");
         await Until(() => _brain.Asked.Count == 1);

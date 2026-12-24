@@ -74,7 +74,7 @@ public partial class YardGitHubTests
 
         _time.Advance(YardViewModel.GitHubRefreshInterval);
         await Eventually(() => _gh.Reads > before);
-        await Quiet();
+        await Quiet(yard);
 
         yard.JobMessage.ShouldBe("app: Pull stopped: 1 file has uncommitted changes.");
         yard.RefreshMessage.ShouldBeNull("a timed round does not start saying what it found");

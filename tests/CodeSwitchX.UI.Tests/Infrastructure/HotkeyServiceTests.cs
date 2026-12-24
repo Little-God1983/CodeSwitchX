@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Threading;
 using CodeSwitchX.Hosting.Win32;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Shell;
@@ -145,7 +145,7 @@ public class HotkeyServiceTests
         await OnMinimisedShellAsync(harness, "Push to talk", window =>
         {
             harness.Shell.Raven.State.ShouldBe(RavenState.Listening);
-            PumpUntil(() => harness.Shell.Raven.PendingStart.IsCompleted); // the recorder starts off the UI thread
+            StaThread.PumpUntil(() => harness.Shell.Raven.PendingStart.IsCompleted); // the recorder starts off the UI thread
             harness.Recorder.Received(1).Start(headset.Id);
             window.WindowState.ShouldBe(WindowState.Minimized, "talking to Raven must not take the foreground from VS Code");
         });
@@ -171,7 +171,7 @@ public class HotkeyServiceTests
 
             press();
             raven.State.ShouldNotBe(RavenState.Listening, "the next press stops");
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
 
             press();
             raven.State.ShouldBe(RavenState.Listening);
@@ -199,7 +199,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             held = false;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         raven.Log.ShouldNotContain(l => l.Text == HotkeyService.UnseenReleaseNote);
@@ -225,7 +225,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             held = false;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         raven.Log.ShouldNotContain(l => l.Text == HotkeyService.UnseenReleaseNote);
@@ -254,7 +254,7 @@ public class HotkeyServiceTests
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             released = true;
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         harness.Recorder.Received(1).Stop();
@@ -273,7 +273,7 @@ public class HotkeyServiceTests
         await WithHotkeysAsync(harness, _ => false, elevated: false, TimeSpan.FromSeconds(1), press =>
         {
             press();
-            PumpUntil(() => raven.State == RavenState.Idle);
+            StaThread.PumpUntil(() => raven.State == RavenState.Idle);
         });
 
         harness.Recorder.Received(1).Stop();
@@ -318,7 +318,7 @@ public class HotkeyServiceTests
         Action<Action> body)
     {
         var binding = HotkeyService.PushToTalk;
-        return StaThread.RunAsync(() =>
+        return OnHotkeyThreadAsync(() =>
         {
             var window = HiddenWindow();
             var hwnd = new WindowInteropHelper(window).Handle;
@@ -339,25 +339,7 @@ public class HotkeyServiceTests
     private static void PumpFor(TimeSpan duration)
     {
         var until = DateTime.UtcNow + duration;
-        PumpUntil(() => DateTime.UtcNow >= until);
-    }
-
-    /// <summary>Runs the window thread's dispatcher (timers, awaited continuations) until the condition holds.</summary>
-    private static void PumpUntil(Func<bool> done)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!done())
-        {
-            DateTime.UtcNow.ShouldBeLessThan(deadline, "the condition never held");
-            var frame = new DispatcherFrame();
-            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (sender, _) =>
-            {
-                ((DispatcherTimer)sender!).Stop();
-                frame.Continue = false;
-            }, Dispatcher.CurrentDispatcher);
-            timer.Start();
-            Dispatcher.PushFrame(frame);
-        }
+        StaThread.PumpUntil(() => DateTime.UtcNow >= until);
     }
 
     [Fact]
@@ -365,7 +347,7 @@ public class HotkeyServiceTests
     {
         var harness = new ShellTestHarness();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
             var first = HiddenWindow();
             var second = HiddenWindow();
@@ -395,6 +377,156 @@ public class HotkeyServiceTests
         window.Show();
         return window;
     }
+
+    /// <summary>
+    /// Runs a body that registers global hotkeys on a thread of its own. The machine has one set of them, so two runs of
+    /// these tests beside each other take turns (#500): one would find its chords taken by the other.
+    /// </summary>
+    private static Task OnHotkeyThreadAsync(Action body) => InTurnAsync(body, @"Local\CodeSwitchX.Tests.GlobalHotkeys", Patience.Shared);
+
+    /// <summary>
+    /// The body once it has the turn, or without it when that does not come. A body that hangs, in the other run or in a
+    /// test before this one, keeps the turn for as long as a wait lasts, or for good. That is no fault of this test: it is
+    /// not to fail for it, nor are the waits after it to be short, so it waits for half of that time and tells nobody. What
+    /// the turn is for is lost then. Only the tests that need chords of their own would mind, and they ask for them first
+    /// (<see cref="SkipIfHeld"/>).
+    /// </summary>
+    /// <param name="turn">The name of the mutex the turn goes by.</param>
+    private static Task InTurnAsync(Action body, string turn, Patience patience) => StaThread.RunAsync(() =>
+    {
+        using var mutex = new Mutex(initiallyOwned: false, turn);
+        bool mine;
+        try
+        {
+            mine = mutex.WaitOne(patience.Limit / 2);
+        }
+        catch (AbandonedMutexException)
+        {
+            mine = true; // the other run was ended in the middle of its turn: this one has it now
+        }
+
+        try
+        {
+            body();
+        }
+        finally
+        {
+            if (mine)
+            {
+                mutex.ReleaseMutex();
+            }
+        }
+    });
+
+    /// <summary>A turn of a test's own: no other run waits for it.</summary>
+    private static string ATurn() => $@"Local\CodeSwitchX.Tests.{Guid.NewGuid():N}";
+
+    [Fact]
+    public async Task A_test_whose_turn_does_not_come_goes_on_without_it_and_the_later_waits_stay_long()
+    {
+        var turn = ATurn();
+        var patience = new Patience(longLimit: TimeSpan.FromMilliseconds(40), shortLimit: TimeSpan.FromMilliseconds(20));
+        using var has = new ManualResetEventSlim();
+        using var letGo = new ManualResetEventSlim();
+        var other = new Thread(() =>
+        {
+            using var mutex = new Mutex(initiallyOwned: true, turn);
+            has.Set();
+            letGo.Wait(Patience.Gate);
+            mutex.ReleaseMutex();
+        }) { IsBackground = true };
+        other.Start();
+        Patience.Shared.Within(limit => has.Wait(limit, TestContext.Current.CancellationToken), "the other never had its turn");
+        var ran = 0;
+
+        await Patience.Shared.WithinAsync(InTurnAsync(() => ran++, turn, patience));
+
+        ran.ShouldBe(1);
+        patience.Limit.ShouldBe(TimeSpan.FromMilliseconds(40), "no wait gave up");
+        letGo.Set();
+        Patience.Shared.Within(other.Join, "the other never ended");
+    }
+
+    [Fact]
+    public async Task A_turn_left_in_the_middle_is_taken_and_handed_on()
+    {
+        var turn = ATurn();
+        using var next = new Mutex(initiallyOwned: false, turn);
+        var ended = new Thread(() => new Mutex(initiallyOwned: false, turn).WaitOne()) { IsBackground = true };
+        ended.Start();
+        Patience.Shared.Within(ended.Join, "it takes the turn and ends with it");
+        var ran = 0;
+
+        await InTurnAsync(() => ran++, turn, new Patience(Patience.Long, Patience.Short));
+
+        ran.ShouldBe(1);
+        next.WaitOne(TimeSpan.Zero).ShouldBeTrue("let go of after the body, not left in the middle again");
+        next.ReleaseMutex();
+    }
+
+    /// <summary>
+    /// Ends a test that needs these chords itself as skipped while another program has one of them (#500): Windows gives a
+    /// chord to one program at a time, and a CodeSwitchX that runs has them all. To be asked before anything is registered.
+    /// </summary>
+    private static void SkipIfHeld(params string[] chords)
+    {
+        var window = HiddenWindow();
+        try
+        {
+            if (chords.Any(chord => IsHeld(window, chord)))
+            {
+                Assert.Skip("Another program holds the global hotkeys (a running CodeSwitchX does): this test needs them.");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <summary>Whether Windows refuses the chord to this window. There is no other way to ask: one it gives is let go of at once.</summary>
+    private static bool IsHeld(Window window, string chord)
+    {
+        if (!Registers(window, chord))
+        {
+            return true;
+        }
+
+        HotkeyInterop.Unregister(new WindowInteropHelper(window).Handle, ProbeId);
+        return false;
+    }
+
+    private const int ProbeId = 998;
+
+    private static bool Registers(Window window, string chord)
+    {
+        HotkeyChord.TryParse(chord, out var keys).ShouldBeTrue(chord);
+        return HotkeyInterop.Register(new WindowInteropHelper(window).Handle, ProbeId, keys.Modifiers | HotkeyModifiers.NoRepeat, keys.VirtualKey);
+    }
+
+    [Fact]
+    public Task A_chord_another_window_has_is_held_and_one_nobody_has_is_free_and_stays_so() => OnHotkeyThreadAsync(() =>
+    {
+        // Keys no keyboard has, so no program is set to one of them.
+        var chords = Enumerable.Range(13, 12).Select(n => $"Ctrl+Shift+Alt+F{n}").ToList();
+        var first = HiddenWindow();
+        var second = HiddenWindow();
+        try
+        {
+            var taken = chords.First(chord => Registers(first, chord));
+
+            IsHeld(second, taken).ShouldBeTrue("the first window has it");
+
+            var free = chords.First(chord => !IsHeld(second, chord));
+            HotkeyInterop.Unregister(new WindowInteropHelper(first).Handle, ProbeId);
+            Registers(first, free).ShouldBeTrue("asking for it did not take it");
+        }
+        finally
+        {
+            first.Close();
+            second.Close();
+        }
+    });
 
     [Theory]
     [InlineData("Ctrl+Alt+Y")] // no workspace was opened yet, so there is nothing to toggle to
@@ -434,7 +566,7 @@ public class HotkeyServiceTests
     private static Task OnMinimisedShellAsync(ShellTestHarness harness, string label, Action<Window> check)
     {
         var binding = HotkeyService.Bindings.Single(b => b.Label == label);
-        return StaThread.RunAsync(() =>
+        return OnHotkeyThreadAsync(() =>
         {
             var window = new Window
             {
@@ -472,8 +604,9 @@ public class HotkeyServiceTests
         await harness.Shell.Raven.PendingRefresh;
         var keys = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld(keys.Rows[2].Chord, keys.Rows[12].Chord, keys.Rows[5].Chord);
             var window = new Window
             {
                 WindowState = WindowState.Minimized, ShowInTaskbar = false, ShowActivated = false,
@@ -513,8 +646,9 @@ public class HotkeyServiceTests
         var keys = new ChatHotkeys();
         var theirs = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld([.. keys.Rows.Select(r => r.Chord), "Ctrl+Shift+F5", "Ctrl+Shift+Alt+F3"]);
             var first = HiddenWindow();
             var second = HiddenWindow();
             var holder = new HotkeyService(NullLogger<HotkeyService>.Instance, chatHotkeys: theirs);
@@ -553,8 +687,9 @@ public class HotkeyServiceTests
         var harness = new ShellTestHarness();
         var keys = new ChatHotkeys();
 
-        await StaThread.RunAsync(() =>
+        await OnHotkeyThreadAsync(() =>
         {
+            SkipIfHeld("Ctrl+Alt+Y");
             var window = HiddenWindow();
             var other = HiddenWindow();
             var hwnd = new WindowInteropHelper(window).Handle;

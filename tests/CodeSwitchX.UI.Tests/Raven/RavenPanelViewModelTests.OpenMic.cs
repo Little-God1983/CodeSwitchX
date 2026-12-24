@@ -746,8 +746,8 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.StartGate = new TaskCompletionSource();
         vm.MicMode = MicMode.OpenMic; // its Start blocks
 
-        await vm.TapMic(TalkInput.MicButton); // pause
-        await vm.TapMic(TalkInput.MicButton); // resume, while the first Start is still blocked
+        await WithinAsync(vm.TapMic(TalkInput.MicButton)); // pause
+        await WithinAsync(vm.TapMic(TalkInput.MicButton)); // resume, while the first Start is still blocked
         _openMic.StartGate.SetResult();
         await WithinAsync(vm.PendingOpenMic);
 
@@ -1206,7 +1206,7 @@ public sealed partial class RavenPanelViewModelTests
         var opening = vm.PendingOpenMic;
         await Until(() => _openMic.Opening);
 
-        await vm.TapMic(TalkInput.MicButton); // pause while it opens
+        await WithinAsync(vm.TapMic(TalkInput.MicButton)); // pause while it opens
         _openMic.StartGate.SetResult();
         await WithinAsync(opening);
 
