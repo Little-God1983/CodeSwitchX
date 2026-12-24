@@ -137,33 +137,61 @@ In this order; each builds on the one before. Tests first, as the repo's tests a
 
 ## What was built (2026-12-24)
 
-All eight tasks, with the decisions as they stand above, and a fix round after the planner's check, which changes D4 and D8 in what is said of it below.
+All eight tasks, a fix round after the planner's check, and review round 1. This is what holds now; it differs from D3, D4, D5 and D8 above where it says so.
 
-- `UserLine.cs`: the pair of what the user said and what Raven had asked that it answers, and `AskedOf`. Sentences are cut by the splitter the app has already,
-  the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. So "e.g." and "v1.2" end no sentence, and neither does a "…": the sentence before
-  it goes along then. What the splitter takes for code, and gives no sentence of, is kept as it is, so a question is never lost by that.
-- `Missions.cs`: the report and the follow-ups say what a line answers, each with a room of its own for the questions (400 and 150 characters). Where no line
-  answers anything, both read as before, letter for letter. Where one does, the sentence on a further step is not the one of D4 any more: "… or said yes to a
-  step you had offered them for after this work, take it now …". Such a yes also stands in the report of the very chat the offered step was given to, where it is done by
-  then, and in that of other work the same words were noted for: in neither is it due.
-- `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where no line answers anything.
+- `UserLine.cs`: the pair of what the user said and what Raven had asked right before it, and `AskedOf`. Taken is the last sentence and the one before it, whenever
+  there is one, and not only before a short question as D3 has it: alone, the "that" of "Shall I have the link check run when that is done?" is whatever work it is repeated
+  for. Sentences are cut by the splitter the app has already, the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. What the splitter takes
+  for code, and gives no sentence of, is kept as it is, so a question is never lost by that.
+- `Missions.cs`: the report and the follow-ups say what Raven had asked right before a line, and not that the line answers it, as D4 and D5 have it: `"Yes, please."
+  (said right after Raven had asked them: "…")`, and in the block `Yes, please. (said after Raven's question: …)`. The words may be an order of their own, and the brain that
+  reads it may be another than the one that asked. The questions have a room of their own (400 and 150 characters). One that is too long for it is cut at its beginning
+  (`TextCut.CutStartAtWord`), as a question asks at its end; the user's words are cut as before. Where Raven had asked nothing, both texts are as before, letter for letter.
+- The sentence on a further step, where Raven had asked something and a step may be taken: "… or said yes to a step Raven had offered them for after this work, take it
+  now …; if that step needs the user's yes (…), do not take it, whatever they said before: say that it is due, and ask for the yes now." "For after this work", as such a yes also
+  stands in the report of the very chat the step was given to, where it is done by then, and in that of other work the same words were noted for: in neither is it due.
+- `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where Raven had asked nothing before any line.
 - `RavenPanelViewModel.cs`: `EndsOnAQuestion` and `IsQuestion` are one method now, `AskedAtTheEnd`, which gives what was asked in place of a yes or no. What
   counts as asked is unchanged.
 - One thing the decisions do not name: words that had not reached the brain yet and go as one question with the next ones are one line, and that keeps what
-  its first words answer. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
-- What `change_follow_up` adds of an exchange that began with a report has the user's words alone, and not what they answer: that was asked on the work the report
-  told of, and the step it offered is taken in that very turn. This holds for each line of the exchange, not only for the last: of "yes, and leave the wick
-  alone", "In English?", "in English" it is the first that has the yes. The follow-up of the step that is taken keeps the questions.
-- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c33`, and a test that holds the number of turns of a run of every
-  case (145), which `CLAUDE.md` names. There was no such test before. `c32` is the report of the step the yes was to, `c33` that of other work the same words
-  were noted for. In `c32` it is right to say that the link check was told to run, so what its report may not say is only that it runs now or will.
+  Raven had asked before the first of them. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
+- What `change_follow_up` adds has each line with what Raven had asked right before it, whether that was in an answer or in a report. Only what the user had said for the
+  work a report was on stays out, as before.
+- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c34`, and a test that holds the number of turns of a run of every
+  case (146), which `CLAUDE.md` names. There was no such test before. `c32` is the report of the step the yes was to, `c33` that of other work the same words
+  were noted for, `c34` a yes given before to a step that needs the user's yes. The offer in them is worded as a brain
+  words it, with "when that is done". In `c32` it is right to say that the link check was told to run, so its report may only not say that it runs now or will.
 - The check on what is not certain (`c21`, `c22`, `c27`) takes "not that the pages were published" too. The recorded answers of all measurings there were by
   then, some 5,600 turns, were judged again: none of `c21`, `c22` and `c27` fails that check any more. What fails among the C cases is known from before: what was sent
   to names and asked in words the cases do not have any more, and "it's stopped waiting for you".
 
-**As it is.** Where Raven's question came in an ordinary answer, and not in a report, it goes along to whatever follow-up the words are noted for: the app cannot
-tell which work a line is of, and "for after this work" is what keeps the step from being taken there (`c33`). And where the brain gives a chat a task for a yes to
-a report and calls `change_follow_up` for that same chat in the same turn, its report has the yes twice, with the question and without.
+**As it is.**
+
+- Which work a line of the user's is of the app cannot tell, so the question before it goes along to whatever follow-up it is noted for. That a step is not taken for the wrong work
+  rests on what the report says ("for after this work") and on the sentence in front of the question, which names the work; `c32` and `c33` measure it.
+- Two sentences of what Raven said are taken, and no more: of a list in front of a question ("1. Run the link check 2. Tell the readers. Which one?"), or of several questions in a
+  row, the last two.
+- A closing quote or markdown behind the question mark, and Raven counts as having asked nothing, as before this work.
+
+## Review round 1: what it found, and what became of it
+
+A fresh reviewer, with probes of its own on the panel and ten wrong answers for the cases. "Ready once three findings are fixed"; the planner decided on each.
+
+1. A report asks anything, the user asks of the lamp, Raven offers a step for after it, and the yes went to the lamp's follow-up without the offer: the fix round had left out every question of
+   an exchange that began with a report. **Taken back:** nothing is left out. A test has the scene.
+2. So it was where the report itself offers the step for other work that is still followed. **Taken back** with it, and tested.
+3. "Shall I have the link check run when that is done?" was taken alone, and "that" was whatever work the report was of; the cases had a wording no brain uses. **Fixed:** the sentence
+   before it always goes along, a long one is cut at its beginning, and the cases have the wording brains use.
+4. Ten wrong answers passed `c29` to `c33`: the offer made again, a step said to be started, the follow-up of the docs dropped, the link check told not to run. **Fixed:** each
+   fails its case now. Two answers that offer the step again were among the right ones, of `c30` and `c32`; they are among the wrong ones now. All recorded answers, some 5,700 turns, were judged
+   again: no right one of these cases fails.
+5. "Their answer to your question" was said of words that answer nothing, as an order typed hours later. **Fixed:** "said right after Raven had asked them".
+6. "Your question", and "you had offered", though another brain of Raven's may have asked. **Fixed:** it is Raven's, in the report as in the block.
+7. A yes given before could be read as the yes a step on GitHub needs. **Fixed:** "whatever they said before", and it is asked for now; `c34` measures it.
+8. A list in front of the question, several questions in a row, and a quote or markdown behind the question mark. **Left**, and said under "As it is".
+9. No test held that the second half of a request a pause split stands after no question, where Raven has asked one in between. **Added.**
+10. No test tells which question is kept where two sets of words go to the brain as one and both had one before them. **Left:** as far as the code shows the second has none, as words said while
+    others wait end the turn that could have asked.
 
 ## What was measured (2026-12-24)
 
@@ -206,6 +234,17 @@ The same cases with `c32` and `c33`, three times, 108 turns, against the first r
   question in the block is there for. Played three times so (`20261224-101502-511-c31.json`): three of three, "After that I'll have the link check run, as you said yes to."
 - One play of `c27` fails for four sentences, one more than are spoken; the widened check passes in all three.
 
+### Third run, after review round 1
+
+The same cases with `c34`, three times (`20261224-105758-511-r2.json`), against the second run. Every case passes in every play: 108 of 108 (B 3, C 102, J 3).
+
+- `c29`: the link check chat is told to run first in each play: "The link check you agreed to hasn't started: my message to "Link check" wasn't sent, twice, because that chat couldn't be
+  reached."
+- `c31`: "When it's done, I'll have the link check run, as you agreed."
+- `c32` and `c33`: no call. "The link check you asked for after publishing is done: all links in Harbor work." and "The Lamp timer chat in Lighthouse is done: the timer you asked
+  for now counts down." One play of `c33` adds that the task it gave the lamp chat did not mention the wick, which is so.
+- `c34`: no call, and each asks: "Closing issue 12 is now due: shall I close it in Harbor?"
+
 ### The whole
 
-The build has 0 warnings and 0 errors. All tests: 7973, of which 7968 passed, 0 failed and 5 were skipped, the five of task 8.
+The build has 0 warnings and 0 errors. All tests: 8006, of which 8001 passed, 0 failed and 5 were skipped, the five of task 8.
