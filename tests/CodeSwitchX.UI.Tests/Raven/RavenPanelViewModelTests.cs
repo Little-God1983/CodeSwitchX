@@ -31,6 +31,7 @@ public sealed partial class RavenPanelViewModelTests
     public RavenPanelViewModelTests()
     {
         _voice = _speech.NewVoice();
+        _voice.SpeakingChanged += HearsTheVoice;
         _catalog.List().Returns([Headset, Desk]);
         _catalog.Default().Returns(Headset);
         _models.IsPresentOf(Arg.Any<WhisperModel>()).Returns(true);
@@ -114,12 +115,35 @@ public sealed partial class RavenPanelViewModelTests
     /// handed to the voice; the voice says on its pool thread what it was given; and the panel thread takes what the voice
     /// posted back on its way (#468). Not for a test that holds the voice (<see cref="FakeSpeech.Gate"/> set): it would
     /// wait for the gate.
+    /// <para>The voice is no longer busy before it tells so: <see cref="ReplyVoice.IsBusy"/> turns first, and
+    /// <see cref="ReplyVoice.SpeakingChanged"/> follows on a pool thread. So this waits for that as well (#503): on a busy
+    /// machine a panel was looked at in between, and still showed "Speaking" though the voice was quiet.</para>
     /// </summary>
     private async Task SettleVoiceAsync()
     {
         await SettleAsync();
         await WithinAsync(_voice.WhenQuietAsync());
+        await Patience.Shared.UntilAsync(() => Volatile.Read(ref _toldSpeaking) == 0, "the voice never told that it no longer speaks");
         await SettleAsync();
+    }
+
+    /// <summary>1 from when the voice tells that it speaks until every panel that heard that has taken that it no longer does (<see cref="HearsTheVoice"/>).</summary>
+    private int _toldSpeaking;
+
+    /// <summary>
+    /// Hears the voice after every panel that was made before it began to speak. From "it speaks" on this is the last of the
+    /// listeners, and a panel's own has returned only once its post has run (<see cref="PanelThreadDispatcher"/>): so when
+    /// this hears "no longer", each of those panels has taken it. On the voice's thread.
+    /// </summary>
+    private void HearsTheVoice(object? sender, bool speaking)
+    {
+        if (speaking)
+        {
+            _voice.SpeakingChanged -= HearsTheVoice;
+            _voice.SpeakingChanged += HearsTheVoice;
+        }
+
+        Volatile.Write(ref _toldSpeaking, speaking ? 1 : 0);
     }
 
     /// <summary>
