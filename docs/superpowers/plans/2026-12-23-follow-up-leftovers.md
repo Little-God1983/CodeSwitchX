@@ -469,3 +469,25 @@ is not, so all of a talk goes along again; only what a report was of does not. T
 
 **As it is, by decision:** a yes to a step Raven itself had offered, what the user said in the moment `change_follow_up` looks a given id up, the room a long talk
 has in front of a question, and a chat that leaves the Yard before its report. Each is among the known limits above; the first is for the user to decide.
+
+## After the merge with #500 (2026-12-24)
+
+`main` was merged with #500, the tests on a busy machine and the database library at 10.0.13: no conflict, and the build has no warning. The prompts are as
+measured, so nothing was measured again.
+
+The first full run on that state failed one test of the panel, `Next_question_with_no_card_open_waits_out_a_press_of_the_mic`: the panel showed "Speaking"
+where "Idle" was expected, with all that was written and asked as it should be. Alone the test passed 480 of 480 runs, twelve at a time. The cause is a gap in
+how the panel's tests wait for the voice, older than this work: `SettleVoiceAsync` waited until the voice is no longer busy, and the voice turns that first
+and tells its listeners that it no longer speaks afterwards, on a pool thread (read in the package: the flag under its lock, the event from a queue after it).
+A test that looked in between found the panel still speaking. With the panel told 40 ms late on purpose, three tests of the class failed, that one in both
+of its rows; with the wait mended and the 40 ms still in, all 1,138 pass. The wait now also waits until the voice has told that it no longer speaks, heard
+as the last of its listeners, so each panel has taken it by then. No code of the app is changed for it.
+
+| Run on the merged state | Total | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| before the wait was mended | 7894 | 7888 | 1 | 5 |
+| after it | 7894 | 7889 | 0 | 5 |
+| again | 7894 | 7889 | 0 | 5 |
+
+The five skipped ones are the three hotkey tests, which need the hotkeys a running CodeSwitchX holds, one that needs the right to make symbolic links, and the
+measuring, which only runs when asked.
