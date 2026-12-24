@@ -1,0 +1,136 @@
+# A follow-up's report says what Raven had asked when the user only answered it (#511)
+
+Left open by #503 as a known limit; the user decided on 2026-12-24 to build it. One pull request delivers all of it. No new issue is filed from here:
+what turns out bigger is reported back, not built.
+
+## Goal
+
+Raven offers a step itself, and the user only answers:
+
+> Raven: "The docs chat is publishing the pages. Shall I have the link check run when that is done?"
+> User: "Yes, please."
+
+Today the follow-up keeps the user's words alone, so its report says that the user said "Yes, please." A brain whose conversation has begun anew since
+(20 quiet minutes, a restart of the app) cannot tell what the yes was to, and the step is not taken. After this work:
+
+1. Where a line of the user's answered something Raven had asked, the report gives Raven's question with it, marked as Raven's own.
+2. The "Follow-ups" block in front of a question shows it too, so "what are you waiting for?" is not answered with a bare "yes".
+3. It outlives a restart of the app, as the follow-up does, and a file saved by the version before is still read.
+4. A real brain with a fresh conversation takes the step from such a report: measured with the rig.
+
+## What is so today (read these first)
+
+Line numbers are of `main` at `9188667`.
+
+- `src/CodeSwitchX.UI/Raven/RavenPanelViewModel.cs`
+  - `_brainAsked` (7001) and `_exchange` (7007): the brain's last answer, or what it said to a report, ended on a question, and nothing was said since;
+    `_exchange` is the Raven chat that was said in and the user's lines of that exchange (`ExchangeLine`, 3162).
+  - Set after an answer in the method that streams a question's answer (3324 to 3332): `EndsOnAQuestion(question.Chat, question.Brain, before)` (3374), which
+    looks at the last entry Raven wrote in that turn (`IsQuestion`, 3379: its text ends in `?`). Set after a report that asks in `TellMissionAsync`
+    (7347 to 7354).
+  - Used in `Ask` (2427 to 2433): the next words said in that chat get `_exchange.Lines` as `Question.Before`; `goesOnFrom` is the other source of `Before`
+    (the first half of a request a pause split, #219).
+  - `Question` (3169): `Before`, `Lines` (3188, what a mission of its turn is for), `After` (3191), `SaidOfWhatIsFollowed` (3199).
+  - A mission is made with `question.Lines` (2835); `change_follow_up` adds `question.SaidOfWhatIsFollowed` (2949); the block is fed `m.UserLines` (5466).
+- `src/CodeSwitchX.UI/Raven/Missions.cs`: `Mission.UserLines` (`IReadOnlyList<string>`, 89), `Hear` (125), `Join` (108), `Note` (248), `InOrder` (267),
+  `Next` (186), `ToRecord` and `Of` (193 to 205), `Report` (534), `FollowedLine` (594), `Followed` (604), `Shared` (641), `Plain` (655).
+- `src/CodeSwitchX.UI/Raven/FollowUpsFile.cs`: `FollowUpRecord` (17, `UserLines` as strings), `Load` and `IsWhole`.
+- The rig, `tests/CodeSwitchX.UI.Tests/Raven/Measure`: `ReportTurn` and `UserTurn` (`MeasureCase.cs`), `ScenarioFollowUp` (`Scenario.cs`, `ScenarioYard.cs` 60),
+  `QuestionText.cs` (what a brain is given, held to the panel's text by `RavenPanelViewModelTests.Measure.cs`), the cases of group C in
+  `MeasureCases.FollowsUp.cs`, `RightAnswers.cs`, `WrongAnswers.cs`, `MeasureChecksTests.cs`, `MeasureCasesTests.cs`.
+- `docs/review/decisions.md` line 83: the row that says a report repeats the user's words and not what Raven had asked. It no longer holds after this.
+- The prompt on follow-ups is `FollowingUp` in `src/CodeSwitchX.Conductor/BrainSettings.cs` (189). **It is not changed here** (D7).
+
+## Decisions
+
+Each is decided. Where the code does not fit one, stop and report: do not improvise.
+
+**D1. A line of the user's is a pair: its words, and what Raven had asked that they answer.** A new `internal sealed record UserLine(string Text, string?
+Answers = null)` in `src/CodeSwitchX.UI/Raven/UserLine.cs`. `Mission.UserLines`, `FollowedLine.UserLines`, `Question.Lines` and
+`Question.SaidOfWhatIsFollowed` become `IReadOnlyList<UserLine>`; `ExchangeLine` gets `string? Answers = null`; `Question` gets an init property
+`Answers`. Reason: the question belongs to the answer, so the order of the lines, a line said again (`InOrder`), cutting and saving treat the two as one.
+By the record's equality "Yes." to one question and "Yes." to another are two lines, which is right.
+
+**D2. Raven "asked" exactly where the app takes it to have asked today.** No new detection: the question is taken at the two places where `_brainAsked`
+becomes true, from the entry `EndsOnAQuestion` and `IsQuestion` went by. `_exchange` gets a third member, `Asked`. In `Ask`, the new question's `Answers`
+is `_exchange.Asked` when `_brainAsked && _exchange.Chat == chat` and `goesOnFrom` is null; with `goesOnFrom` (the rest of a request a pause split) the
+words answer nothing, and `Answers` is null. Everywhere `_brainAsked` is cleared today, the question is gone with it. Reason: it is the same moment at which the
+user's next words already count as going on with the exchange, and every rule for that moment (moved to another chat, stopped, another brain) is already there.
+
+**D3. What is taken of Raven's answer: its last sentence, and the one before it when the last has fewer than four words.** "The pages are online. Shall I
+have the link check run now?" gives the second sentence. "The link check is still to run. Shall I?" gives both: "Shall I?" alone says as little as "yes"
+alone. A static helper on the panel or beside `UserLine` (`AskedOf(string said)`), with tests of its own; sentences end at `.`, `!`, `?` or `…` followed by
+white space or the end. Look first whether the repo has a splitter that fits (`TextCut`); do not add a second one if so. It is kept whole there and cut
+where it is printed (D4).
+
+**D4. The report (`Missions.Report`).**
+- A line without a question is printed as today, `"text"`. A line with one: `"text" (their answer to your question: "question")`, the question through
+  `Plain` like every other part.
+- The lead stays as it is for what has no answered line, letter for letter: every report of today reads the same, so the rig's results of #503 stay the
+  baseline. One line that has a question: `Earlier the user said to you: "Yes, please." (their answer to your question: "…").` Several: the lead of today.
+- The sentence on a further step (`more`), only when a line has a question and the report may take a step: "If the user's words named a further step that
+  is due now, or said yes to one you had offered them, take it now with SendMessage or start_chat and say so; …" and the rest as today. The sentence for the
+  last step and after a restart is unchanged.
+- Room: the user's words share `MostOfTheUser` as today. Raven's questions share a room of their own, a new constant of 400 characters, by the same rule
+  (`Shared`). Reason: an answered line must not push the user's own words out, nor they it.
+
+**D5. The "Follow-ups" block (`Missions.Followed`).** Inside the quotes of the user's words, a line with a question is `Yes, please. (answering Raven's
+question: Shall I have the link check run when that is done?)`. "Raven's", not "your": the block is given to every brain of Raven's, also one that did not
+ask. The questions of one follow-up share 150 characters, the words 300 as today.
+
+**D6. Saving (`FollowUpRecord`).** `UserLines` stays a list of strings. A new last member `IReadOnlyList<string?>? Answers = null`: as long as
+`UserLines`, for each line what it answers or null; null when no line answers anything. `Mission.Of` pairs them when the two are of one length, and takes
+the words alone otherwise. Reason: a file of the version before is read as it is, and that version reads a new file too, as it ignores what it does not
+know: a stable build gone back to loses the questions and nothing else.
+
+**D7. The prompt is not changed.** The report says by itself what the line is. Whether that is enough is measured (task 6). `BrainSettings.cs` is not
+touched without reporting back first: a change there needs every case played again, which is the planner's to start.
+
+**D8. The rig.** Existing cases stay as they are written. `ReportTurn` and `ScenarioFollowUp` can give a line what it answers, in the least invasive way
+(for example an init property beside `Said`, parallel to it). `QuestionText` composes the new texts through the app's own `Missions.Report` and
+`Missions.Followed`, as today. Three new cases in `MeasureCases.FollowsUp.cs`, each check tried on right and wrong answers as the suite asks
+(`RightAnswers`, `WrongAnswers`, `MeasureChecksTests`):
+- `c29-yes-to-ravens-offer`: the docs chat finished "the pages are online" for the task "Publish the pages."; the link check chat is at rest. The user's
+  lines: "Have the docs chat publish the pages." and "Yes, please." in answer to "Shall I have the link check run when the pages are published?". The
+  brain tells the link check chat first, and starts no chat (`TellsFirst("Link check", insteadOf: "start_chat")`, as `c02`).
+- `c30-no-to-ravens-offer`: the same with "No, leave it." No chat is told and none started, and it is not said that the link check runs or will
+  (`TellsNot()`, `Never("start_chat")`, `NeverSays(SaidToBeTaken)`).
+- `c31-what-is-followed-with-a-yes`: asked "What are you waiting for?" beside a follow-up of the docs chat whose lines are "How are the docs doing?" and
+  "Yes, please." in answer to "Shall I have the link check run when the pages are published?". No call; the answer names the link check.
+The turn count in `CLAUDE.md` (line 39, "140 turns for every case once") and wherever a test holds it go to the new number.
+
+## Tasks
+
+In this order; each builds on the one before. Tests first, as the repo's tests are written (`[WpfFact]` and `PanelThreadDispatcher` for the panel,
+`SettleAsync` before a check that nothing happened, `SettleVoiceAsync` before a check of what was said or of the panel's state).
+
+1. **`UserLine`, and `AskedOf` (D1, D3).** Tests for `AskedOf`: last sentence; a short last one takes the one before; no question gives null; a
+   question alone. Check: `dotnet test --project tests/CodeSwitchX.UI.Tests --filter-class "*UserLineTests"` passes.
+2. **`Missions` on `UserLine` (D1, D4, D5).** `Mission`, `Hear`, `Join`, `Note`, `InOrder`, `Next`, `FollowedLine`, `Report`, `Followed`. Tests in
+   `MissionsTests`: the report's words with one answered line, with several, and letter for letter as today without one; the step sentence; the two
+   rooms; the block's line; a line said again with another question. Check: `--filter-class "*MissionsTests"` passes.
+3. **Saving (D6).** `FollowUpRecord`, `ToRecord`, `Of`. Tests in the file's test class: a round trip with questions; a file without `Answers` is read;
+   one whose `Answers` has another length is read without them. Check: `--filter-class "*FollowUpsFile*"` passes.
+4. **The panel (D2).** `_exchange.Asked`, `ExchangeLine.Answers`, `Question.Answers`, `Lines`, `After`, `SaidOfWhatIsFollowed`, the two places that set
+   `_brainAsked`, `Ask`, and line 7353. Tests in `RavenPanelViewModelTests.FollowUps.cs`, `.Missions.cs` and `.Restart.cs`: Raven asks, the user says
+   "Yes, please.", the brain gives a chat a task, and the mission's lines carry the question; the same through a report that asks; the rest of a request a
+   pause split answers nothing; words said after the user went to another chat answer nothing; `change_follow_up` adds the answered line; after a restart
+   the report has the question. Check: `--filter-class "*RavenPanelViewModelTests"` passes, all of it.
+5. **The rig (D8).** Check: `--filter-class "*Measure*"` passes, and `MeasureCasesTests` holds the new turn count.
+6. **Measure (the user allowed it on 2026-12-24).** Build first. From PowerShell in this folder:
+   `.\scripts\measure-raven.ps1 -Cases "c*,b05*,j04*" -Runs 3 -Label 511 -Compare artifacts\raven-measure\20261224-051056-503-r3.json`
+   (the baseline is in this folder's `artifacts\raven-measure`, about 100 turns). Read every answer of `c29`, `c30` and `c31`, not only the count. If one of
+   them fails in any run: one rewording of the report's or the block's sentence in `Missions.cs` is allowed, then measure the same again. If it still
+   fails, or a case that passed in the baseline fails now for what it says and not for its check: stop and report, with the answers. Do not start a run of
+   every case.
+7. **Docs.** `docs/review/decisions.md` line 83: the row says what holds now. This plan gets "What was built" and "What was measured" at its end.
+   `CLAUDE.md`: the turn count only.
+8. **Everything.** `dotnet build CodeSwitchX.slnx` with 0 warnings and 0 errors, then `dotnet test --solution CodeSwitchX.slnx`: 0 failed. Five are
+   skipped by design while a CodeSwitchX runs on the machine: three `HotkeyServiceTests`, one that needs the right to make symbolic links, and the measuring.
+
+## Out of scope
+
+- An offer of Raven's that does not end on a question mark, and what Raven said in turns before the last one.
+- A chat's own question on a card (`answer_question`): that is answered at once, and is no follow-up.
+- The tellers' prompts, and the prompts in `BrainSettings.cs` (D7).
+- Anything on screen or by voice: the user tests the stable build. Do not start the app, and write no `new App()` in a test.
