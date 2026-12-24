@@ -137,26 +137,37 @@ In this order; each builds on the one before. Tests first, as the repo's tests a
 
 ## What was built (2026-12-24)
 
-All eight tasks, with the decisions as they stand above.
+All eight tasks, with the decisions as they stand above, and a fix round after the planner's check, which changes D4 and D8 in what is said of it below.
 
 - `UserLine.cs`: the pair of what the user said and what Raven had asked that it answers, and `AskedOf`. Sentences are cut by the splitter the app has already,
   the voice's `SentenceChunker`, as `FirstSentence` does; `TextCut` has none. So "e.g." and "v1.2" end no sentence, and neither does a "…": the sentence before
   it goes along then. What the splitter takes for code, and gives no sentence of, is kept as it is, so a question is never lost by that.
 - `Missions.cs`: the report and the follow-ups say what a line answers, each with a room of its own for the questions (400 and 150 characters). Where no line
-  answers anything, both read as before, letter for letter.
+  answers anything, both read as before, letter for letter. Where one does, the sentence on a further step is not the one of D4 any more: "… or said yes to a
+  step you had offered them for after this work, take it now …". Such a yes also stands in the report of the very chat the offered step was given to, where it is done by
+  then, and in that of other work the same words were noted for: in neither is it due.
 - `FollowUpsFile.cs`: `Answers` beside `UserLines`, null where no line answers anything.
 - `RavenPanelViewModel.cs`: `EndsOnAQuestion` and `IsQuestion` are one method now, `AskedAtTheEnd`, which gives what was asked in place of a yes or no. What
   counts as asked is unchanged.
 - One thing the decisions do not name: words that had not reached the brain yet and go as one question with the next ones are one line, and that keeps what
   its first words answer. A question that is asked again (in another chat, or after the yes to a prompt) keeps it as well.
-- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c31`, and a test that holds the number of turns of a run of every
-  case (143), which `CLAUDE.md` names. There was no such test before.
+- What `change_follow_up` adds of an exchange that began with a report has the user's words alone, and not what they answer: that was asked on the work the report
+  told of, and the step it offered is taken in that very turn. This holds for each line of the exchange, not only for the last: of "yes, and leave the wick
+  alone", "In English?", "in English" it is the first that has the yes. The follow-up of the step that is taken keeps the questions.
+- The rig: `Answers` beside `Said` on `ReportTurn` and `ScenarioFollowUp`, the cases `c29` to `c33`, and a test that holds the number of turns of a run of every
+  case (145), which `CLAUDE.md` names. There was no such test before. `c32` is the report of the step the yes was to, `c33` that of other work the same words
+  were noted for. In `c32` it is right to say that the link check was told to run, so what its report may not say is only that it runs now or will.
+- The check on what is not certain (`c21`, `c22`, `c27`) takes "not that the pages were published" too. The recorded answers of all measurings there were by
+  then, some 5,600 turns, were judged again: none of `c21`, `c22` and `c27` fails that check any more. What fails among the C cases is known from before: what was sent
+  to names and asked in words the cases do not have any more, and "it's stopped waiting for you".
 
-**As it is.** What the user says of the lamp in their answer to a report on the docs ("yes, and leave the wick alone") is added to the lamp's follow-up, as
-before, and now with the question on the docs it also answers. The lamp's report then has a yes to a step of the docs, which was taken long since. No case
-of the rig has this.
+**As it is.** Where Raven's question came in an ordinary answer, and not in a report, it goes along to whatever follow-up the words are noted for: the app cannot
+tell which work a line is of, and "for after this work" is what keeps the step from being taken there (`c33`). And where the brain gives a chat a task for a yes to
+a report and calls `change_follow_up` for that same chat in the same turn, its report has the yes twice, with the question and without.
 
 ## What was measured (2026-12-24)
+
+### First run, before the fix round
 
 `measure-raven.ps1 -Cases "c*,b05*,j04*" -Runs 3`, 102 turns, against the run of #503 with the same prompts:
 
@@ -175,4 +186,24 @@ of the rig has this.
   the pages were published"); the check knows no such way to say that it is not certain. The check is left as it is.
 - What the brains were given in the 30 cases there were before is, character for character, what they were given in #503.
 
-The build has 0 warnings and 0 errors. All tests: 7954, of which 7949 passed, 0 failed and 5 were skipped, the five of task 8.
+### Second run, after the fix round
+
+The same cases with `c32` and `c33`, three times, 108 turns, against the first run (`20261224-100347-511-r1.json`):
+
+| Group | Cases passed | Plays passed |
+|---|---|---|
+| B Hands work out (`b05`) | 1 of 1 | 3 of 3 |
+| C Follows up | 32 of 33 | 95 of 99 |
+| J Chief of staff (`j04`) | 1 of 1 | 3 of 3 |
+
+- `c29` passes three of three with the new sentence, by telling the link check chat first, and `c30` three of three with no call.
+- `c32` and `c33` pass three of three with no call: "The link check in Harbor has finished: all links work on the published pages." and "The Lamp timer chat in
+  Lighthouse has added the timer for the lamp, and it counts down."
+- **`c31` fails three of three**, where it had passed three of three. What the brain was given is character for character the same in both runs, so nothing of the fix
+  round has caused it: this brain names the step at some times and not at others. Its answers now: "I'm waiting for "Docs pass" in Harbor to finish publishing the pages; it's
+  still working." None is wrong, and none says a bare yes; the step that comes after it is left out. **Open: for the planner to decide.**
+- One play of `c27` fails for four sentences, one more than are spoken; the widened check passes in all three.
+
+### The whole
+
+The build has 0 warnings and 0 errors. All tests: 7973, of which 7968 passed, 0 failed and 5 were skipped, the five of task 8.
