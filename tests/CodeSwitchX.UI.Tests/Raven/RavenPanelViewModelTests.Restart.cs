@@ -887,6 +887,35 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         (await SavedAsync()).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// Two had asked the docs chat something at different times, and each is due with a turn of its own: the first with one that was seen to end before the second had asked, and the second with the
+    /// chat's last words. No news has either, and with the chat followed no more both have their card.
+    /// </summary>
+    [WpfFact]
+    public async Task Of_two_that_are_followed_no_longer_each_turn_has_its_card()
+    {
+        var first = await StartsAsync();
+        var now = _time.GetUtcNow();
+        FollowUpRecord Asked(Guid by, string task, int minutesAgo) => new(task, "docs", Harbor, "Docs pass", "Harbor", by, by, [$"have the docs chat {task}"], task, now.AddMinutes(-minutesAgo), 1,
+            Aloud: false, OnlyWritten: false, WasWorking: false, null, null);
+        _followUpsFile!.Save([Asked(Harbor, "publish the pages", 30), Asked(Quay, "check the links", 10)]);
+        await _ledgerStore.SaveAsync(new ChatLedgerEntry("docs", Harbor, LedgerKind.Finished, now.AddMinutes(-20), "publish the pages", "the pages are online", null), CancellationToken.None);
+        var (vm, brains, ledger) = await RestartsAsync(first);
+        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true, by: Harbor));
+        SaidLast("docs", 5, "check the links", "the links work");
+        vm.PressMic(TalkInput.MicButton); // the user talks as it is found
+        await LooksAsync(vm, ledger, with: "docs");
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+
+        await AsksInAsync(vm, 2, "never mind the docs");
+        await TellsAllAsync(vm);
+
+        brains.Windows.Values.SelectMany(Reports).ShouldBeEmpty();
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([
+            "Harbor · Docs pass: finished (older than 2 minutes)", $"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)",
+        ]);
+    }
+
     /// <summary>A turn that ended since the app was started is news as ever, and has its card from there: one, and not another.</summary>
     [WpfFact]
     public async Task A_report_that_comes_to_nothing_leaves_a_turn_of_this_run_to_its_news()
