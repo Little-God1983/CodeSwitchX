@@ -119,7 +119,7 @@ Built on 2026-12-23. What differs from the plan, or was found on the way:
   GitHub put newer ones on it, and then the older ones went on top, for good, as the time of a test stands still. The class
   has a dispatcher now that runs one post after the other (`OneAtATimeDispatcher`, with tests of its own).
   `The_first_github_round_…`: the fake that holds the posts back went on holding those made after its `Release`; it lets
-  them through now. `Quiet` goes by the reads themselves, as decided (exact since review round 1), and a few tests that
+  them through now. `Quiet` goes by the reads themselves, as decided (exact since review round 2), and a few tests that
   went on from the first pill they saw wait for it too.
 - **Two faults the ticket does not name showed in full runs, and are mended:**
   - The first test of a run that reads where the keyboard is (`A_strip_button_that_closes_…`; alone, `The_down_arrow_past_…`).
@@ -220,8 +220,9 @@ second copy, once as the branch was reviewed and once as it is now, and taken ou
 - **H2. The host area told once too often went unseen.** The tests count after `PumpThrough` now, which lets the dispatcher
   run through what it holds, as `main` did: as the window shows, on its way down and on its way back up. An area told once
   more, a moment later, went unseen as the window shows and on its way back up, and turns the tests red now.
-- **H3. The look that tells whether the Yard is at rest is exact now.** It is a post, so no other runs beside it; it asks
-  first whether a read runs and then whether a post waits, and whatever follows from a read is posted before the read ends.
+- **H3. The look that tells whether the Yard is at rest is exact now for what it reads.** Not yet for what a timed round then
+  says of itself: that came with round 2 (K2). It is a post, so no other runs beside it; it asks first whether a read runs
+  and then whether a post waits, and whatever follows from a read is posted before the read ends.
   Counting the commands of git in flight in the fake would not have been exact: there are none between two commands of one
   read, nor between the last one and the read's post. Reads of GitHub that no line shows count too, for which the Yard has
   a new internal property (`IsReadingGitHub`); the detour one test took for them is gone. The look slowed down on purpose
@@ -230,12 +231,12 @@ second copy, once as the branch was reviewed and once as it is now, and taken ou
   such runs failed, and a read too many, which the old look let pass once in 40 runs, was seen in all 40.
 - **H4. One patience for the whole process** (`tests/Shared/Patience.cs`): a wait has a minute until one has given up, and
   ten seconds from then on. All helpers with the longer limit use it, `StaThread.RunAsync` twice of it. A failure says how long
-  it waited, so the one that waited a minute can be told from those after it. With the Yard not listening to GitHub at all,
-  73 of the 123 tests of `YardGitHubTests` fail in 13 minutes and not in 73.
-- **H5.** The hotkey tests name an earlier test of the same run among those that may hold the hotkeys. `YardViewModel.UiTimeout`
-  has the long limit in `YardGitHubTests`; so has `YardGitJobs.CheckTimeout`, which became an internal property for that, as
-  the other one is. `OriginLookupTests` is out of the collection of the tests that change the environment. The line on
-  `CLAUDE.md` above is put right.
+  it waited (every one since round 2, K3), so the one that waited a minute can be told from those after it. With the Yard
+  not listening to GitHub at all, 73 of the 123 tests of `YardGitHubTests` fail in 13 minutes and not in 73.
+- **H5.** The hotkey tests name an earlier test of the same run among those that may hold the hotkeys (since round 2 they go on
+  without their turn instead, K1). `YardViewModel.UiTimeout` has the long limit in `YardGitHubTests`; so has
+  `YardGitJobs.CheckTimeout`, which became an internal property for that, as the other one is. `OriginLookupTests` is out of
+  the collection of the tests that change the environment. The line on `CLAUDE.md` above is put right.
 
 ### The rounds after the review
 
