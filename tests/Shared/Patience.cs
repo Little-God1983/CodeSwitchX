@@ -36,12 +36,20 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
     /// <summary>Until <paramref name="condition"/> holds. It is looked at where the caller runs: on the panel's thread in the panel's tests.</summary>
     public Task UntilAsync(Func<bool> condition, string otherwise = "the condition never came true") => UntilAsync(() => Task.FromResult(condition()), otherwise);
 
+    /// <summary>The same for a condition another thread looks at. A look that does not come back has the limit too, from its own beginning.</summary>
     public async Task UntilAsync(Func<Task<bool>> condition, string otherwise = "the condition never came true")
     {
         var limit = Limit;
         var waited = Stopwatch.StartNew();
-        while (!await condition())
+        while (true)
         {
+            var look = condition();
+            await EndAsync(look, limit, otherwise, ": the last look at it did not come back");
+            if (await look)
+            {
+                return;
+            }
+
             GiveUpAfter(limit, waited, otherwise);
             await Task.Delay(BetweenLooks, TestContext.Current.CancellationToken);
         }
@@ -61,18 +69,7 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
 
     /// <summary>For the end of <paramref name="task"/>, whose own failure is thrown as it is.</summary>
     /// <param name="waits">How often the limit, for a task that waits by it itself: a wait within gives up first and says what never came.</param>
-    public async Task WithinAsync(Task task, int waits = 1)
-    {
-        var limit = waits * Limit;
-        try
-        {
-            await task.WaitAsync(limit, TestContext.Current.CancellationToken);
-        }
-        catch (TimeoutException) when (!task.IsCompleted)
-        {
-            throw GivenUp(limit, "the task did not end");
-        }
-    }
+    public Task WithinAsync(Task task, int waits = 1) => EndAsync(task, waits * Limit, "the task did not end");
 
     public async Task<T> WithinAsync<T>(Task<T> task)
     {
@@ -81,16 +78,25 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
     }
 
     /// <summary>For a wait that blocks its thread (an event, a thread to join): it gets the limit and says whether what it waited for came.</summary>
-    /// <returns>As <paramref name="wait"/>: the caller says what is missing.</returns>
-    public bool Within(Func<TimeSpan, bool> wait)
+    public void Within(Func<TimeSpan, bool> wait, string otherwise)
     {
-        if (wait(Limit))
+        var limit = Limit;
+        if (!wait(limit))
         {
-            return true;
+            throw GivenUp(limit, otherwise);
         }
+    }
 
-        _gaveUp = true;
-        return false;
+    private async Task EndAsync(Task task, TimeSpan limit, string otherwise, string more = "")
+    {
+        try
+        {
+            await task.WaitAsync(limit, TestContext.Current.CancellationToken);
+        }
+        catch (TimeoutException) when (!task.IsCompleted)
+        {
+            throw GivenUp(limit, otherwise + more);
+        }
     }
 
     private void GiveUpAfter(TimeSpan limit, Stopwatch waited, string otherwise)
@@ -101,7 +107,7 @@ internal sealed class Patience(TimeSpan longLimit, TimeSpan shortLimit)
         }
     }
 
-    /// <summary>With how long it waited: among many failures of a run, one with the long limit tells what is broken.</summary>
+    /// <summary>Every wait gives up here, and says how long it waited: among many failures of a run, one with the long limit tells what is broken.</summary>
     private ShouldAssertException GivenUp(TimeSpan limit, string otherwise)
     {
         var rest = limit < longLimit ? ": a wait before it in this run had given up, so the rest are short" : string.Empty;

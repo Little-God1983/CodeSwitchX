@@ -28,21 +28,21 @@ public class OneAtATimeDispatcherTests
         using var begun = new ManualResetEventSlim();
         using var goOn = new ManualResetEventSlim();
         var ran = new List<string>();
-        var wasLetGo = false;
         var first = Task.Run(() => ui.Post(() =>
         {
             begun.Set();
-            wasLetGo = Patience.Shared.Within(limit => goOn.Wait(limit, ct));
+            goOn.Wait(Patience.Gate, ct);
             ran.Add("first");
             ui.Post(() => ran.Add("made by the first"));
         }), ct);
-        Patience.Shared.Within(limit => begun.Wait(limit, ct)).ShouldBeTrue("the first post runs");
+        Patience.Shared.Within(limit => begun.Wait(limit, ct), "the first post never ran");
 
-        ui.Post(() => ran.Add("second")); // returns, though the first still runs
+        var second = new Thread(() => ui.Post(() => ran.Add("second"))) { IsBackground = true };
+        second.Start();
+        Patience.Shared.Within(second.Join, "the second's poster waits until the first has run");
 
         goOn.Set();
         await Patience.Shared.WithinAsync(first);
-        wasLetGo.ShouldBeTrue("the second's poster waited until the first gave up");
         ran.ShouldBe(["first", "second", "made by the first"], "in the order they were made, by the thread that was at it");
     }
 
@@ -57,7 +57,7 @@ public class OneAtATimeDispatcherTests
             waiting.Add(ui.HasWaiting);
             var other = new Thread(() => ui.Post(() => waiting.Add(ui.HasWaiting))) { IsBackground = true };
             other.Start();
-            Patience.Shared.Within(other.Join).ShouldBeTrue("its poster does not wait");
+            Patience.Shared.Within(other.Join, "its poster waits");
             waiting.Add(ui.HasWaiting);
         });
 

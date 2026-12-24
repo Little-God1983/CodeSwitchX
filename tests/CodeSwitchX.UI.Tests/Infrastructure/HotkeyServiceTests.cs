@@ -382,16 +382,27 @@ public class HotkeyServiceTests
     /// Runs a body that registers global hotkeys on a thread of its own. The machine has one set of them, so two runs of
     /// these tests beside each other take turns (#500): one would find its chords taken by the other.
     /// </summary>
-    private static Task OnHotkeyThreadAsync(Action body) => StaThread.RunAsync(() =>
+    private static Task OnHotkeyThreadAsync(Action body) => InTurnAsync(body, @"Local\CodeSwitchX.Tests.GlobalHotkeys", Patience.Shared);
+
+    /// <summary>
+    /// The body once it has the turn, or without it when that does not come. A body that hangs, in the other run or in a
+    /// test before this one, keeps the turn for as long as a wait lasts, or for good. That is no fault of this test: it is
+    /// not to fail for it, nor are the waits after it to be short, so it waits for half of that time and tells nobody. What
+    /// the turn is for is lost then. Only the tests that need chords of their own would mind, and they ask for them first
+    /// (<see cref="SkipIfHeld"/>).
+    /// </summary>
+    /// <param name="turn">The name of the mutex the turn goes by.</param>
+    private static Task InTurnAsync(Action body, string turn, Patience patience) => StaThread.RunAsync(() =>
     {
-        using var turn = new Mutex(initiallyOwned: false, @"Local\CodeSwitchX.Tests.GlobalHotkeys");
+        using var mutex = new Mutex(initiallyOwned: false, turn);
+        bool mine;
         try
         {
-            Patience.Shared.Within(turn.WaitOne).ShouldBeTrue("the hotkeys were not handed on: by a test of this run before this one, whose body hangs, or by another run of these tests");
+            mine = mutex.WaitOne(patience.Limit / 2);
         }
         catch (AbandonedMutexException)
         {
-            // That run was ended in the middle of its turn: this one has it now.
+            mine = true; // the other run was ended in the middle of its turn: this one has it now
         }
 
         try
@@ -400,9 +411,58 @@ public class HotkeyServiceTests
         }
         finally
         {
-            turn.ReleaseMutex();
+            if (mine)
+            {
+                mutex.ReleaseMutex();
+            }
         }
     });
+
+    /// <summary>A turn of a test's own: no other run waits for it.</summary>
+    private static string ATurn() => $@"Local\CodeSwitchX.Tests.{Guid.NewGuid():N}";
+
+    [Fact]
+    public async Task A_test_whose_turn_does_not_come_goes_on_without_it_and_the_later_waits_stay_long()
+    {
+        var turn = ATurn();
+        var patience = new Patience(longLimit: TimeSpan.FromMilliseconds(40), shortLimit: TimeSpan.FromMilliseconds(20));
+        using var has = new ManualResetEventSlim();
+        using var letGo = new ManualResetEventSlim();
+        var other = new Thread(() =>
+        {
+            using var mutex = new Mutex(initiallyOwned: true, turn);
+            has.Set();
+            letGo.Wait(Patience.Gate);
+            mutex.ReleaseMutex();
+        }) { IsBackground = true };
+        other.Start();
+        Patience.Shared.Within(limit => has.Wait(limit, TestContext.Current.CancellationToken), "the other never had its turn");
+        var ran = 0;
+
+        await Patience.Shared.WithinAsync(InTurnAsync(() => ran++, turn, patience));
+
+        ran.ShouldBe(1);
+        patience.Limit.ShouldBe(TimeSpan.FromMilliseconds(40), "no wait gave up");
+        letGo.Set();
+        Patience.Shared.Within(other.Join, "the other never ended");
+    }
+
+    [Fact]
+    public async Task A_turn_left_in_the_middle_is_taken_and_handed_on()
+    {
+        var turn = ATurn();
+        using var next = new Mutex(initiallyOwned: false, turn);
+        var ended = new Thread(() => new Mutex(initiallyOwned: false, turn).WaitOne()) { IsBackground = true };
+        ended.Start();
+        Patience.Shared.Within(ended.Join, "it takes the turn and ends with it");
+        var ran = 0;
+
+        await InTurnAsync(() => ran++, turn, new Patience(Patience.Long, Patience.Short));
+
+        ran.ShouldBe(1);
+        next.WaitOne(TimeSpan.Zero).ShouldBeTrue("let go of after the body, not left in the middle again");
+        next.ReleaseMutex();
+    }
 
     /// <summary>
     /// Ends a test that needs these chords itself as skipped while another program has one of them (#500): Windows gives a

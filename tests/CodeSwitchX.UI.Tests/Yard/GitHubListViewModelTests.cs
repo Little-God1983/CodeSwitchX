@@ -129,9 +129,14 @@ public partial class GitHubListViewModelTests
 
     private static Task Eventually(Func<bool> condition) => Patience.Shared.UntilAsync(condition);
 
+    /// <summary>For every task of the panel: its gh answers a list only when the test says so, and a panel that waits for one it should not is to fail its test, not to hang it (#500).</summary>
+    private static Task WithinAsync(Task task) => Patience.Shared.WithinAsync(task);
+
+    private static Task<T> WithinAsync<T>(Task<T> task) => Patience.Shared.WithinAsync(task);
+
     /// <summary>Until gh was asked for a list: it is, on a thread of its own.</summary>
     private void GhIsAskedForAList() =>
-        Patience.Shared.Within(limit => _gh.ListAsked.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("gh was never asked for the list");
+        Patience.Shared.Within(limit => _gh.ListAsked.Wait(limit, TestContext.Current.CancellationToken), "gh was never asked for the list");
 
     private GitHubBrowsers Browsers(Func<ProcessStartInfo, bool>? start = null) =>
         new(new BrowserCatalog(new FakeSource()), Substitute.For<ISettingsStore>(), start ?? (info => _start(info)), NullLogger<GitHubBrowsers>.Instance);

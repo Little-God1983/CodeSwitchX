@@ -13,17 +13,28 @@ public class PatienceTests
     {
         var patience = new Patience(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(10));
         var given = new List<double>();
-        bool Waits(bool comes) => patience.Within(limit =>
+        string? Waits(bool comes)
         {
-            given.Add(limit.TotalSeconds);
-            return comes;
-        });
+            try
+            {
+                patience.Within(limit =>
+                {
+                    given.Add(limit.TotalSeconds);
+                    return comes;
+                }, "it never came");
+                return null;
+            }
+            catch (ShouldAssertException gaveUp)
+            {
+                return gaveUp.Message;
+            }
+        }
 
-        Waits(comes: true).ShouldBeTrue();
-        Waits(comes: true).ShouldBeTrue();
-        Waits(comes: false).ShouldBeFalse();
-        Waits(comes: true).ShouldBeTrue();
-        Waits(comes: false).ShouldBeFalse();
+        Waits(comes: true).ShouldBeNull();
+        Waits(comes: true).ShouldBeNull();
+        Waits(comes: false).ShouldBe("it never came (waited 60 s)");
+        Waits(comes: true).ShouldBeNull();
+        Waits(comes: false).ShouldBe("it never came (waited 10 s: a wait before it in this run had given up, so the rest are short)");
 
         given.ShouldBe([60, 60, 60, 10, 10]);
     }
@@ -36,7 +47,9 @@ public class PatienceTests
         {
             "until a condition holds" => patience.UntilAsync(() => false, "it never came"),
             "until an awaited condition holds" => patience.UntilAsync(async () => await Task.FromResult(false), "it never came"),
+            "until a look at a condition comes back" => patience.UntilAsync(() => new TaskCompletionSource<bool>().Task, "it never came"),
             "until a condition holds, on this thread" => Task.Run(() => patience.Until(() => false, () => Thread.Sleep(1), "it never came"), ct),
+            "for a blocked thread" => Task.Run(() => patience.Within(_ => false, "it never came"), ct),
             "for a task" => patience.WithinAsync(new TaskCompletionSource().Task),
             "for a task's result" => patience.WithinAsync(new TaskCompletionSource<int>().Task),
             "for a task with two waits in it" => patience.WithinAsync(new TaskCompletionSource().Task, waits: 2),
@@ -56,7 +69,9 @@ public class PatienceTests
     [Theory]
     [InlineData("until a condition holds")]
     [InlineData("until an awaited condition holds")]
+    [InlineData("until a look at a condition comes back")]
     [InlineData("until a condition holds, on this thread")]
+    [InlineData("for a blocked thread")]
     [InlineData("for a task")]
     [InlineData("for a task's result")]
     public async Task A_wait_that_gives_up_says_how_long_it_waited_and_changes_the_limit_of_those_after_it(string way)
@@ -71,13 +86,15 @@ public class PatienceTests
     [Theory]
     [InlineData("until a condition holds")]
     [InlineData("until an awaited condition holds")]
+    [InlineData("until a look at a condition comes back")]
     [InlineData("until a condition holds, on this thread")]
+    [InlineData("for a blocked thread")]
     [InlineData("for a task")]
     [InlineData("for a task's result")]
     public async Task A_wait_after_one_that_gave_up_has_the_short_limit_and_says_so(string way)
     {
         var patience = new Patience(longLimit: Never, shortLimit: Soon);
-        patience.Within(_ => false);
+        await SaysAsItGivesUpAsync(patience, "for a blocked thread");
 
         (await SaysAsItGivesUpAsync(patience, way)).ShouldEndWith(" (waited 0.02 s: a wait before it in this run had given up, so the rest are short)");
     }
@@ -98,6 +115,7 @@ public class PatienceTests
 
         await patience.UntilAsync(() => ++looks == 3);
         patience.Until(() => ++looks == 5, () => { });
+        patience.Within(_ => true, "it never came");
         (await patience.WithinAsync(Task.FromResult(7))).ShouldBe(7);
         var failed = await Should.ThrowAsync<TimeoutException>(() => patience.WithinAsync(Task.FromException(new TimeoutException("the app gave up"))));
 

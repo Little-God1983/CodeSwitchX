@@ -377,7 +377,7 @@ public partial class YardGitHubTests
             return git(args);
         };
         yard.RefreshGitOf(tile);
-        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the menu's read asks git");
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken), "the menu's read never asked git");
 
         // Asked twice meanwhile: one read follows.
         yard.ReadGitOfCheckout(tile.RootPath);
@@ -421,10 +421,10 @@ public partial class YardGitHubTests
         };
         File.WriteAllText(Path.Combine(app.RootPath, ".git", "HEAD"), "ref: refs/heads/main\n");
         var round = yard.RefreshGitAsync(CancellationToken.None);
-        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the round compares the line with GitHub's commit as it was");
+        Patience.Shared.Within(limit => entered.Wait(limit, TestContext.Current.CancellationToken), "the round never compared the line with GitHub's commit as it was");
         var moved = new string('b', 40);
         _gh.DefaultHead = moved;
-        await _activity!.RefreshAsync([app.RootPath], TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(_activity!.RefreshAsync([app.RootPath], TestContext.Current.CancellationToken));
         release.Set();
         await round;
 

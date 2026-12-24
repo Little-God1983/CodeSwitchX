@@ -160,7 +160,7 @@ public partial class YardGitHubTests : IDisposable
     {
         if (period == YardViewModel.GitRefreshInterval)
         {
-            Patience.Shared.Within(limit => read.Wait(limit, TestContext.Current.CancellationToken)).ShouldBeTrue("the read never ended");
+            Patience.Shared.Within(limit => read.Wait(limit, TestContext.Current.CancellationToken), "the read never ended");
         }
     };
 
@@ -1007,7 +1007,7 @@ public partial class YardGitHubTests : IDisposable
         try
         {
             ui.Start();
-            Patience.Shared.Within(ui.Join).ShouldBeTrue("a slow git held up the UI thread");
+            Patience.Shared.Within(ui.Join, "a slow git held up the UI thread");
             (await Patience.Shared.WithinAsync(lookup.Task)).ShouldNotBe(ui.ManagedThreadId);
         }
         finally
