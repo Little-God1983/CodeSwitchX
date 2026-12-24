@@ -3,6 +3,7 @@ using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -43,7 +44,7 @@ public sealed class FollowUpsFileTests : IDisposable
         var first = Record("write the pages") with { CallId = "t0", UserLines = ["schreib die Übersicht", "die \"neue\""] };
         IReadOnlyList<FollowUpRecord> followed =
         [
-            Record(replaced: Record("and check them", replaced: first), letGo: letGo),
+            Record(replaced: Record("and check them", replaced: first) with { UserLines = ["check them", "ja"], Answers = [null, "Soll ich \"alle\" prüfen?"] }, letGo: letGo),
             new(null, "render", Guid.NewGuid(), "Render [2]", "Quay", AskedIn: null, WrittenIn: Harbor, ["tell me when it is done"], Sent: null, Noted.AddHours(1), Step: 3, Aloud: false,
                 OnlyWritten: true, WasWorking: false, LetGo: null, Replaced: null),
         ];
@@ -59,8 +60,67 @@ public sealed class FollowUpsFileTests : IDisposable
     }
 
     /// <summary>All of it, with what it took the place of: a record by itself compares its lines by the list they are in.</summary>
-    private static string AsText(FollowUpRecord record) => $"{record with { UserLines = null!, Replaced = null }} {string.Join('|', record.UserLines)}"
+    private static string AsText(FollowUpRecord record) => $"{record with { UserLines = null!, Replaced = null, Answers = null }} {string.Join('|', record.UserLines)}"
+        + (record.Answers is { } answers ? $" in answer to {string.Join('|', answers.Select(a => a ?? "nothing"))}" : "")
         + (record.Replaced is { } replaced ? $" in place of {AsText(replaced)}" : "");
+
+    private const string LinksThen = "Shall I have the link check run when that is done?";
+
+    /// <summary>What the next start follows of it: the user's lines, and what they answer.</summary>
+    private static IReadOnlyList<UserLine> Followed(FollowUpRecord record)
+    {
+        var harbor = RavenChat.Of(Harbor, 2, "Harbor");
+        var missions = new Missions(new FakeTimeProvider(Noted.AddMinutes(1)));
+        return missions.Restore([record], _ => harbor, _ => new FakeBrain()).ShouldHaveSingleItem().UserLines;
+    }
+
+    /// <summary>"Yes, please." is followed again with what it is a yes to (#511): it is after a restart that the brain knows nothing of that.</summary>
+    [Fact]
+    public async Task What_the_user_answered_is_followed_again_with_what_Raven_had_asked()
+    {
+        UserLine[] lines = [new("publish them"), new("Yes, please.", LinksThen)];
+        var mission = new Missions.Mission("t1", "docs", Harbor, "Docs pass", "Harbor", new FakeBrain(), RavenChat.Of(Harbor, 2, "Harbor"), lines, "publish the pages", Noted, Step: 1,
+            Aloud: true, WasWorking: false);
+        _file.Save([mission.ToRecord()]);
+        await _file.FlushAsync();
+
+        var found = Next().ShouldHaveSingleItem();
+
+        found.Answers.ShouldBe([null, LinksThen]);
+        Followed(found).ShouldBe(lines);
+        (mission with { UserLines = UserLineTests.Said("publish them", "the docs one") }).ToRecord().Answers.ShouldBeNull("no line answers anything");
+    }
+
+    /// <summary>As the version before wrote it: a stable build is updated with something followed.</summary>
+    [Fact]
+    public void A_file_that_knows_of_no_questions_is_read_as_it_is()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(InFile)!);
+        File.WriteAllText(InFile, $$"""
+            [{"CallId":"t1","SessionId":"docs","WorkspaceId":"{{Harbor}}","Title":"Docs pass","Workspace":"Harbor","AskedIn":"{{Harbor}}","WrittenIn":null,
+              "UserLines":["publish them","Yes, please."],"Sent":"publish the pages","NotedAt":"2026-12-23T14:03:05.12+01:00","Step":1,"Aloud":true,"OnlyWritten":false,"WasWorking":true,
+              "LetGo":null,"Replaced":null}]
+            """);
+
+        var found = Next().ShouldHaveSingleItem();
+
+        found.Answers.ShouldBeNull();
+        Followed(found).ShouldBe(UserLineTests.Said("publish them", "Yes, please."));
+        _log.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>Changed by hand: which question is of which line is not known then, and a wrong one would have the user say yes to what they never did.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task Questions_that_do_not_fit_the_lines_are_left_out_and_the_lines_are_not(int questions)
+    {
+        _file.Save([Record() with { UserLines = ["publish them", "Yes, please."], Answers = [.. Enumerable.Repeat(LinksThen, questions)] }]);
+        await _file.FlushAsync();
+
+        Followed(Next().ShouldHaveSingleItem()).ShouldBe(UserLineTests.Said("publish them", "Yes, please."));
+    }
 
     [Fact]
     public async Task With_nothing_followed_any_more_the_next_start_finds_nothing()

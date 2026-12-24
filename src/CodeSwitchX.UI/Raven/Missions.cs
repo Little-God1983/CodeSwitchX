@@ -200,18 +200,24 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
 
         /// <summary>The mission as it is saved (#503).</summary>
         internal FollowUpRecord ToRecord() => new(CallId, SessionId, WorkspaceId, Title, Workspace, AskedIn.WorkspaceId, Chat.WorkspaceId,
-            [.. UserLines.Select(l => l.Text)], Sent, NotedAt, Step, Aloud, OnlyWritten, WasWorking, LetGo, Replaced?.ToRecord());
+            [.. UserLines.Select(l => l.Text)], Sent, NotedAt, Step, Aloud, OnlyWritten, WasWorking, LetGo, Replaced?.ToRecord(),
+            UserLines.Any(l => l.Answers is not null) ? [.. UserLines.Select(l => l.Answers)] : null);
 
         /// <summary>The mission that was saved so, to be followed again; null when the Raven chat it was asked in is gone, and its brain with it.</summary>
         /// <param name="chatOf">As for <see cref="Missions.Restore"/>.</param>
         /// <param name="brainOf">As for <see cref="Missions.Restore"/>.</param>
         internal static Mission? Of(FollowUpRecord record, Func<Guid?, RavenChat?> chatOf, Func<RavenChat, IConductorBrain> brainOf) => chatOf(record.AskedIn) is not { } askedIn ? null
             : new Mission(record.CallId, record.SessionId, record.WorkspaceId, record.Title, record.Workspace, brainOf(askedIn), chatOf(record.WrittenIn) ?? askedIn,
-                [.. record.UserLines.Select(l => new UserLine(l))], record.Sent, record.NotedAt, record.Step, record.Aloud, record.WasWorking)
+                LinesOf(record), record.Sent, record.NotedAt, record.Step, record.Aloud, record.WasWorking)
             {
                 AskedIn = askedIn, OnlyWritten = record.OnlyWritten, LetGo = record.LetGo, Restored = true,
                 Replaced = record.Replaced is { } replaced ? Of(replaced, chatOf, brainOf) : null,
             };
+
+        /// <summary>The user's lines, each with what it answers (#511). Without that where the two do not fit together: which question is whose would be a guess.</summary>
+        private static IReadOnlyList<UserLine> LinesOf(FollowUpRecord record) => record.Answers is { } answers && answers.Count == record.UserLines.Count
+            ? [.. record.UserLines.Zip(answers, (text, question) => new UserLine(text, question))]
+            : [.. record.UserLines.Select(l => new UserLine(l))];
     }
 
     /// <summary>What is followed now, to be saved (#503). Not what a brain has the report of: asked with it again after a restart, it would tell the user twice.</summary>
