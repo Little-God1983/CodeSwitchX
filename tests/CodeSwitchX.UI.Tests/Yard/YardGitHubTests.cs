@@ -247,7 +247,7 @@ public partial class YardGitHubTests : IDisposable
     {
         foreach (var yard in _yards)
         {
-            yard.Dispose();
+            _ui.Post(yard.Dispose); // as the app closes it, on the UI thread: beside a post that follows the open panel, it takes the panel away from under it
         }
 
         // A git round a pull's end started (#407) can still be reading a .git\HEAD here: the delete waits for it.
@@ -312,7 +312,12 @@ public partial class YardGitHubTests : IDisposable
     /// Waits until the Yard has read all it was about to, so what is counted or changed next is no race with a round still running. Told by the reads
     /// themselves and not by a while without one, which a busy machine can make as long as it likes (#500).
     /// </summary>
-    private Task Quiet(YardViewModel yard) => Patience.Shared.UntilAsync(() => IsAtRestAsync(yard), "the Yard never came to rest");
+    private async Task Quiet(YardViewModel yard)
+    {
+        await Patience.Shared.UntilAsync(() => IsAtRestAsync(yard), "the Yard never came to rest");
+        // The look's own turn can last a moment longer than its answer: a post made in it waits, and has not run when Post returns.
+        await Patience.Shared.UntilAsync(() => !_ui.IsBusy, "the look's turn never ended");
+    }
 
     /// <summary>
     /// Whether the Yard reads neither git nor GitHub for its tiles, nor is about to, and what the timer's last round of GitHub says of itself is said.
@@ -450,7 +455,7 @@ public partial class YardGitHubTests : IDisposable
         var app = Add("App", Repo("app"));
         var yard = Yard(true, app);
         _gh.Hang = true;
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
 
         await Eventually(() => _gh.Reads >= 1);
 
@@ -974,7 +979,7 @@ public partial class YardGitHubTests : IDisposable
         var app = Add("App", Repo("app"));
         var yard = Yard(true, app);
         _gh.Hang = true;
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
         await Eventually(() => _gh.Reads >= 1);
 
         await Patience.Shared.WithinAsync(yard.RefreshGitAsync(CancellationToken.None));

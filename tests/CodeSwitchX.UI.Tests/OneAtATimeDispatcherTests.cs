@@ -125,6 +125,41 @@ public class OneAtATimeDispatcherTests
         waiting.ToArray().ShouldBe([false, true, false], "none was made yet; the other thread's; and none behind that one");
     }
 
+    /// <summary>As another thread is about to run those that waited, the dispatcher is not free: a post made then would run beside them, or before.</summary>
+    [Fact]
+    public async Task A_post_made_as_those_that_waited_are_handed_over_comes_after_them()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var ran = new ConcurrentQueue<string>();
+        ui.Post(() => PostedByAnother(ui, () => ran.Enqueue("waited")));
+
+        ui.Post(() => ran.Enqueue("made after it"));
+
+        await Patience.Shared.UntilAsync(() => ran.Count == 2);
+        ran.ToArray().ShouldBe(["waited", "made after it"]);
+    }
+
+    /// <summary>The dispatcher says whether a post made now would wait: by that a test knows that the turn of a post it awaited is over too.</summary>
+    [Fact]
+    public async Task It_is_busy_as_long_as_a_post_runs_or_one_that_waited_is_about_to()
+    {
+        var ui = new OneAtATimeDispatcher();
+        using var goOn = new ManualResetEventSlim();
+        var busy = new ConcurrentQueue<bool>();
+        busy.Enqueue(ui.IsBusy);
+
+        ui.Post(() =>
+        {
+            busy.Enqueue(ui.IsBusy);
+            PostedByAnother(ui, () => goOn.Wait(Patience.Gate));
+        });
+        busy.Enqueue(ui.IsBusy);
+        goOn.Set();
+
+        await Patience.Shared.UntilAsync(() => !ui.IsBusy);
+        busy.ToArray().ShouldBe([false, true, true], "before; in a post; and while the one that waited behind it has its turn");
+    }
+
     [Fact]
     public void A_post_that_throws_does_so_at_its_poster_and_the_next_one_runs()
     {
@@ -132,6 +167,7 @@ public class OneAtATimeDispatcherTests
         var ran = false;
 
         Should.Throw<InvalidOperationException>(() => ui.Post(() => throw new InvalidOperationException("boom")));
+        ui.RunsHere.ShouldBeFalse("its turn is over");
         ui.Post(() => ran = true);
 
         ran.ShouldBeTrue();

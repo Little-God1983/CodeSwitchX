@@ -34,6 +34,18 @@ public sealed class OneAtATimeDispatcher : IUiDispatcher
         }
     }
 
+    /// <summary>Whether a post runs, or one that waited is about to: one made now would wait.</summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _busy;
+            }
+        }
+    }
+
     /// <summary>Whether the calling thread runs a post: in the app, whether it is the UI thread.</summary>
     public bool RunsHere
     {
