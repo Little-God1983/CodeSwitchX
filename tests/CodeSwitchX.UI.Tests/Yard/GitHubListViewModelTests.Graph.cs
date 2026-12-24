@@ -49,7 +49,7 @@ public partial class GitHubListViewModelTests
     {
         var model = await OpenWithGraph();
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.IsGraphShown.ShouldBeTrue();
         model.IsListShown.ShouldBeFalse();
@@ -75,7 +75,7 @@ public partial class GitHubListViewModelTests
     public async Task The_graph_is_read_each_time_its_tab_is_picked_and_not_before()
     {
         var model = await OpenWithGraph(PanelTab.Changes);
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         _historyReads.ShouldBe(0);
 
         model.ShowGraphCommand.Execute(null);
@@ -98,7 +98,7 @@ public partial class GitHubListViewModelTests
     public async Task A_commit_made_outside_the_panel_reads_the_graph_again_only_while_it_is_in_front()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.FollowGraph("main", "c2");
         model.FollowGraph(null, null);
@@ -119,7 +119,7 @@ public partial class GitHubListViewModelTests
     public async Task A_pull_that_ended_reads_the_graph_again()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.PullCommand.Execute(null);
 
@@ -153,7 +153,7 @@ public partial class GitHubListViewModelTests
     public async Task The_graph_tab_shows_its_rows_in_place_of_the_lists()
     {
         var model = await OpenWithGraph();
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {

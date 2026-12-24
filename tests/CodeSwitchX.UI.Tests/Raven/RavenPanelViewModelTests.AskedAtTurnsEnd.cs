@@ -577,7 +577,7 @@ public sealed partial class RavenPanelViewModelTests
         await PressesAsNextIsLookedForAsync(vm);
         var board = _yard.Gate = new TaskCompletionSource();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await SettleAsync();
         var words = new TaskCompletionSource<WhisperTranscript>();
         if (toAnotherChat)
@@ -638,7 +638,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Gate = new TaskCompletionSource();
         _brain.IgnoresCancel = true; // an answer cut off takes a while to end
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await Until(() => _brain.Sent.Count == 1);
 
         Type(vm, "what time is it");
@@ -756,7 +756,7 @@ public sealed partial class RavenPanelViewModelTests
         await PressesAsNextIsLookedForAsync(vm);
         var board = _yard.Gate = new TaskCompletionSource();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await SettleAsync();
         _time.Advance(TimeSpan.FromSeconds(2));
         await SettleAsync();

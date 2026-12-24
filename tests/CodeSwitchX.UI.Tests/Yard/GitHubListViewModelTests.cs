@@ -146,7 +146,7 @@ public partial class GitHubListViewModelTests
     {
         var activity = new GitHubActivity(_gh, new GitHubReader(_gh), (_, _) => Task.FromResult(new OriginLookup("https://github.com/acme/app.git")),
             NullLogger<GitHubActivity>.Instance);
-        await activity.RefreshAsync(["app"], TestContext.Current.CancellationToken);
+        await WithinAsync(activity.RefreshAsync(["app"], TestContext.Current.CancellationToken));
         return (activity, new GitHubPill(activity.ForFolder("app")!, kind));
     }
 
@@ -165,7 +165,7 @@ public partial class GitHubListViewModelTests
         var load = list.LoadAsync(TestContext.Current.CancellationToken);
         list.Rows.Count.ShouldBe(1);
         _gh.List.SetResult(ListOf(3));
-        await load;
+        await WithinAsync(load);
 
         list.Rows.Select(r => r.NumberText).ShouldBe(["#1", "#2", "#3"]);
         list.Rows[0].AgeText.ShouldBe("updated today");
@@ -210,7 +210,7 @@ public partial class GitHubListViewModelTests
         model.Issues.Count.ShouldBe(12);
         _gh.List.SetResult(ListOf(19));
 
-        await model.Issues.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.Issues.LoadAsync(TestContext.Current.CancellationToken));
 
         model.Issues.Count.ShouldBe(19);
     }
@@ -235,11 +235,11 @@ public partial class GitHubListViewModelTests
         _gh.List.SetResult(ListOf(3));
         _gh.PullRequestList.SetResult(PullRequestsOf(2));
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         _gh.Asked.ShouldBe(["issue"], "the other tab may never be looked at");
 
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         _gh.Asked.ShouldBe(["issue", "pr"]);
         model.PullRequests.Rows.Count.ShouldBe(2);
@@ -257,7 +257,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => _gh.Asked.Count == 2);
         _gh.List.SetResult(ListOf(3));
         _gh.PullRequestList.SetResult(PullRequestsOf(2));
-        await load;
+        await WithinAsync(load);
     }
 
     [Fact]
@@ -270,9 +270,9 @@ public partial class GitHubListViewModelTests
         await Eventually(() => _gh.Asked.Count == 2);
 
         _gh.List.SetResult(ListOf(4));
-        await load;
+        await WithinAsync(load);
         _gh.PullRequestList.SetResult(PullRequestsOf(2));
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         activity.ForFolder("app")!.OpenIssues.ShouldBe(4);
         activity.ForFolder("app")!.OpenPullRequests.ShouldBe(2);
@@ -296,12 +296,12 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         _gh.List.SetResult(ListOf(3));
         _gh.PullRequestList.SetResult(PullRequestsOf(2));
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
 
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
         model.ShowCommand.Execute(GitHubItemKind.Issue);
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         _gh.Asked.ShouldBe(["issue", "pr"]);
     }
@@ -314,9 +314,9 @@ public partial class GitHubListViewModelTests
         _gh.List.SetResult(ListOf(4));
         _gh.PullRequestList.SetResult(PullRequestsOf(2));
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         activity.ForFolder("app")!.OpenIssues.ShouldBe(4);
         activity.ForFolder("app")!.OpenPullRequests.ShouldBe(2);
@@ -331,9 +331,9 @@ public partial class GitHubListViewModelTests
         _gh.List.SetResult(ListOf(3));
         _gh.PullRequestList.SetResult(null);
 
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         model.Issues.LoadMessage.ShouldBeNull();
         model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
@@ -345,14 +345,14 @@ public partial class GitHubListViewModelTests
         var (activity, pill) = await PillAsync();
         var model = Open(activity, pill);
         _gh.List.SetResult(ListOf(3));
-        await model.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.LoadAsync(TestContext.Current.CancellationToken));
         model.ShowCommand.Execute(GitHubItemKind.PullRequest);
         await Eventually(() => _gh.Asked.Count == 2);
 
         model.CloseCommand.Execute(null);
         _gh.ListToken.IsCancellationRequested.ShouldBeTrue();
         _gh.PullRequestList.SetResult(PullRequestsOf(5)); // an answer that was already on its way
-        await model.PullRequests.Loaded;
+        await WithinAsync(model.PullRequests.Loaded);
 
         model.PullRequests.Rows.Count.ShouldBe(1);
         activity.ForFolder("app")!.OpenPullRequests.ShouldBe(1);
@@ -366,7 +366,7 @@ public partial class GitHubListViewModelTests
         // one odd row and nothing else: two or more with none read is a failed read (GitHubReader.Split)
         _gh.PullRequestList.SetResult(PullRequestsOf(1).Replace("\"number\":1,", "\"number\":\"1\",", StringComparison.Ordinal));
 
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
 
         model.PullRequests.Rows.ShouldBeEmpty();
         model.PullRequests.SkippedMessage.ShouldBe("1 row could not be shown.");
@@ -411,7 +411,7 @@ public partial class GitHubListViewModelTests
         model.PullRequests.EmptyText.ShouldBeNull("still loading");
 
         _gh.PullRequestList.SetResult("[]");
-        await load;
+        await WithinAsync(load);
 
         model.PullRequests.EmptyText.ShouldBe("No open pull requests.");
         model.Issues.EmptyText.ShouldBeNull("it has rows");
@@ -463,7 +463,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(4));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         activity.ForFolder("app")!.OpenIssues.ShouldBe(4);
     }
@@ -476,7 +476,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(null);
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
         list.Rows.Select(r => r.NumberText).ShouldBe(["#1"]);
@@ -593,7 +593,7 @@ public partial class GitHubListViewModelTests
         _start = _ => false;
 
         model.OpenRowCommand.Execute(list.Rows[0]);
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         model.OpenMessage.ShouldStartWith("Couldn't open");
         list.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
@@ -611,7 +611,7 @@ public partial class GitHubListViewModelTests
         model.OpenRowCommand.Execute(list.Rows[0]);
         _gh.List.SetResult(ListOf(3));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.LoadMessage.ShouldBeNull();
         model.OpenMessage.ShouldStartWith("Couldn't open");
@@ -629,7 +629,7 @@ public partial class GitHubListViewModelTests
         model.CloseCommand.Execute(null);
         _gh.ListToken.IsCancellationRequested.ShouldBeTrue("the gh run is not left to run out its timeout");
         _gh.List.SetResult(ListOf(3)); // an answer that was already on its way
-        await load;
+        await WithinAsync(load);
 
         _closedLists.ShouldBe([model]);
         list.Rows.Count.ShouldBe(1);
@@ -651,7 +651,7 @@ public partial class GitHubListViewModelTests
 
         token.IsCancellationRequested.ShouldBeTrue();
         _gh.List.SetResult(ListOf(3));
-        await first.Loaded;
+        await WithinAsync(first.Loaded);
     }
 
     [Fact]
@@ -661,7 +661,7 @@ public partial class GitHubListViewModelTests
         {
             var gh = new FakeGh();
             var activity = new GitHubActivity(gh, new GitHubReader(gh), (_, _) => Task.FromResult(new OriginLookup("https://github.com/acme/app.git")), NullLogger<GitHubActivity>.Instance);
-            await activity.RefreshAsync(["app"], TestContext.Current.CancellationToken);
+            await WithinAsync(activity.RefreshAsync(["app"], TestContext.Current.CancellationToken));
             var list = new GitHubPanelViewModel(activity.ForFolder("app")!, GitHubItemKind.Issue, new GitHubReader(gh), activity, Browsers(),
                 _clipboard, new ImmediateDispatcher(), _time, NullLogger.Instance, _closedLists.Add).Shown;
             list.LoadingMessage.ShouldBe("Loading the full list...");
@@ -669,7 +669,7 @@ public partial class GitHubListViewModelTests
             var load = list.LoadAsync(TestContext.Current.CancellationToken);
             list.LoadingMessage.ShouldBe("Loading the full list...");
             end(gh);
-            await load;
+            await WithinAsync(load);
 
             list.LoadingMessage.ShouldBeNull();
         }
@@ -686,7 +686,7 @@ public partial class GitHubListViewModelTests
 
         stop.Cancel();
         _gh.List.SetCanceled(stop.Token);
-        await load;
+        await WithinAsync(load);
 
         list.LoadingMessage.ShouldBeNull();
     }
@@ -699,9 +699,9 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         var load = list.LoadAsync(TestContext.Current.CancellationToken);
         _gh.IssueTotal = 20;
-        await activity.RefreshAsync(["app"], TestContext.Current.CancellationToken); // a round stores a newer result while the list is read
+        await WithinAsync(activity.RefreshAsync(["app"], TestContext.Current.CancellationToken)); // a round stores a newer result while the list is read
         _gh.List.SetResult(ListOf(3));
-        await load;
+        await WithinAsync(load);
 
         list.Rows.Select(r => r.NumberText).ShouldBe(["#1", "#2", "#3"]);
         list.Count.ShouldBe(3);
@@ -720,7 +720,7 @@ public partial class GitHubListViewModelTests
 
         stop.Cancel();
         _gh.List.SetCanceled(stop.Token);
-        await load;
+        await WithinAsync(load);
 
         list.Rows.Count.ShouldBe(1);
         list.LoadMessage.ShouldBeNull();
@@ -735,7 +735,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetException(new InvalidOperationException("boom"));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
         list.Rows.Select(r => r.NumberText).ShouldBe(["#1"]);
@@ -757,7 +757,7 @@ public partial class GitHubListViewModelTests
         second.Shown.Count.ShouldBe(1);
         // The earlier load finishes now and finds its panel gone.
         _gh.List.SetResult(ListOf(3));
-        await first.Loaded;
+        await WithinAsync(first.Loaded);
         yard.GitHubPanel.ShouldBeSameAs(second);
         first.Shown.Rows.Count.ShouldBe(1);
     }
@@ -772,7 +772,7 @@ public partial class GitHubListViewModelTests
 
         yard.Dispose();
         _gh.List.SetResult(ListOf(3));
-        await list.Loaded;
+        await WithinAsync(list.Loaded);
 
         yard.GitHubPanel.ShouldBeNull();
         list.Shown.Rows.Count.ShouldBe(1, "a load that finishes later leaves the closed list alone");
@@ -846,8 +846,8 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         _gh.List.SetResult(ListOf(300));
         _gh.PullRequestList.SetResult(PullRequestsOf(300));
-        await model.Issues.LoadAsync(TestContext.Current.CancellationToken);
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.Issues.LoadAsync(TestContext.Current.CancellationToken));
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {
@@ -1182,7 +1182,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(3));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {
@@ -1270,7 +1270,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(3));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {
@@ -1293,7 +1293,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(3));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {
@@ -1316,7 +1316,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(GitHubList.Limit));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.Count.ShouldBe(1500);
         list.CountText.ShouldBe("999+");
@@ -1334,7 +1334,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(GitHubList.Limit));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.Count.ShouldBe(1000);
         list.CutShortMessage.ShouldBeNull();
@@ -1349,7 +1349,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(GitHubList.Limit).Replace("\"number\":2,", "\"number\":\"2\",", StringComparison.Ordinal));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.Count.ShouldBe(1000);
         list.CutShortMessage.ShouldBeNull();
@@ -1364,7 +1364,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(999));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.Count.ShouldBe(999);
         list.CutShortMessage.ShouldBeNull();
@@ -1379,7 +1379,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(3).Replace("\"number\":2,", "\"number\":\"2\",", StringComparison.Ordinal));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.Rows.Select(r => r.NumberText).ShouldBe(["#1", "#3"]);
         list.Count.ShouldBe(3, "gh returned every row, the odd one included: that is the count");
@@ -1396,7 +1396,7 @@ public partial class GitHubListViewModelTests
         var list = model.Shown;
         _gh.List.SetResult(ListOf(4).Replace("\"number\":2,", "\"number\":\"2\",", StringComparison.Ordinal).Replace("\"number\":3,", "\"number\":\"3\",", StringComparison.Ordinal));
 
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         list.SkippedMessage.ShouldBe("2 rows could not be shown.");
 
@@ -1412,7 +1412,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(rows));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
         return model;
     }
 
@@ -1606,7 +1606,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(null);
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         model.CopyAllLinksCommand.Execute(null);
 
@@ -1620,7 +1620,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(3).Replace("\"number\":2,", "\"number\":\"2\",", StringComparison.Ordinal));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
 
         model.CopyAllLinksCommand.Execute(null);
 
@@ -1669,7 +1669,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(GitHubList.Limit).Replace("\"number\":2,", "\"number\":\"2\",", StringComparison.Ordinal));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
         return model;
     }
 
@@ -1791,7 +1791,7 @@ public partial class GitHubListViewModelTests
         var model = Open(activity, pill);
         var list = model.Shown;
         _gh.List.SetResult(ListOf(GitHubList.Limit));
-        await list.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(list.LoadAsync(TestContext.Current.CancellationToken));
         return model;
     }
 

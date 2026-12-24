@@ -124,7 +124,7 @@ public partial class GitHubListViewModelTests
         first.PullCommand.Execute(null);
 
         first.CloseCommand.Execute(null);
-        var second = await OpenOnLine(jobs: jobs);
+        var second = await WithinAsync(OpenOnLine(jobs: jobs)); // the pull holds nothing up
         second.IsBusy.ShouldBeTrue("one pull of a checkout at a time");
         second.PullText.ShouldBe("Pulling main…");
         second.CloseCommand.Execute(null);

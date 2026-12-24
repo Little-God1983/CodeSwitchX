@@ -463,7 +463,7 @@ public partial class YardGitHubTests : IDisposable
         var ui = new HoldingDispatcher(_ui);
         var yard = Yard(true, ui, app);
 
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
 
         await Eventually(() => _gh.Reads >= 1);
         ui.Release();
@@ -555,7 +555,7 @@ public partial class YardGitHubTests : IDisposable
         await Eventually(() => _gh.Reads == before + 1);
 
         yard.RefreshButtonText.ShouldBe("Refreshing…");
-        await yard.RefreshCommand.ExecuteAsync(null);
+        await Patience.Shared.WithinAsync(yard.RefreshCommand.ExecuteAsync(null)); // one that was not ignored would wait for the gate
 
         _gh.Gate.SetResult();
         await running;
@@ -753,10 +753,10 @@ public partial class YardGitHubTests : IDisposable
             release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
         await Eventually(() => Volatile.Read(ref lookups) >= 1);
         _bus.Publish(new WorkspaceUnregistered(app.Id));
-        await yard.RefreshGitAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.RefreshGitAsync(CancellationToken.None));
         release.Set();
         await Eventually(() => _activity!.Knows(app.RootPath)); // the round that was in flight wrote its mapping back
         await yard.RefreshGitAsync(CancellationToken.None); // the next pass sweeps it
@@ -782,12 +782,12 @@ public partial class YardGitHubTests : IDisposable
             release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
         await Eventually(() => Volatile.Read(ref lookups) >= 1);
         _bus.Publish(new WorkspaceUnregistered(app.Id));
         _bus.Publish(new WorkspaceRegistered(app));
         await Eventually(() => yard.FindTile(app.Id)?.GitLines[0].Branch == "main");
-        await yard.RefreshGitAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.RefreshGitAsync(CancellationToken.None));
 
         release.Set();
 
@@ -868,12 +868,12 @@ public partial class YardGitHubTests : IDisposable
             release.Wait(Patience.Gate, TestContext.Current.CancellationToken);
             return origin(path);
         };
-        await yard.InitializeAsync(CancellationToken.None);
+        await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
         await Eventually(() => Volatile.Read(ref lookups) >= 1);
 
         for (var i = 0; i < 3; i++)
         {
-            await yard.RefreshGitAsync(CancellationToken.None);
+            await Patience.Shared.WithinAsync(yard.RefreshGitAsync(CancellationToken.None));
         }
 
         release.Set();
@@ -916,7 +916,7 @@ public partial class YardGitHubTests : IDisposable
         await Eventually(() => late.Blocked);
         _gh.Issues = 5;
 
-        await _activity!.RefreshAsync([app.RootPath], CancellationToken.None);
+        await Patience.Shared.WithinAsync(_activity!.RefreshAsync([app.RootPath], CancellationToken.None));
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues!.Count == 5);
         late.Release();
         await pass;

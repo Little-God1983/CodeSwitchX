@@ -1,5 +1,6 @@
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -65,7 +66,7 @@ public partial class YardGitHubTests
         var line = yard.FindTile(one.Id)!.GitLines[0];
         _gh.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await yard.GitJobs.MergeAsync(line.Path!, "app", line.GitHub!.Repo, "me", 9, "main", pullBranch: null, () => false);
+        await Patience.Shared.WithinAsync(yard.GitJobs.MergeAsync(line.Path!, "app", line.GitHub!.Repo, "me", 9, "main", pullBranch: null, () => false));
 
         await Eventually(() => BusyOf(yard, one).IsReadingGitHub && BusyOf(yard, two).IsReadingGitHub);
         BusyOf(yard, two).JobText.ShouldBeNull("the merge was the other clone's");

@@ -246,7 +246,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         Speak();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.First(e => e.Kind == RavenLogKind.Raven).Text.ShouldEndWith("(interrupted)");
@@ -272,7 +272,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         Speak();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         await WithinAsync(vm.PendingAnswers);
 
         vm.Log.First(e => e.Kind == RavenLogKind.Raven).Text.ShouldBe("Chat CodeSwitchX needs you: Claude needs your input.");

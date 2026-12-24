@@ -760,7 +760,7 @@ public sealed partial class RavenPanelViewModelTests
             _ledgerTeller.Gate = null;
             await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online", seconds: 10);
             _time.Advance(Hold);
-            await vm.ReleaseMicAsync(TalkInput.MicButton);
+            await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         }
 
         await TellsAllAsync(vm);
@@ -933,7 +933,7 @@ public sealed partial class RavenPanelViewModelTests
         await SettleVoiceAsync();
         Said().ShouldBeEmpty();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await TellsAllAsync(vm);
 
         Said().ShouldBe("Chat Harbor finished: the pages are online.");
@@ -1822,7 +1822,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("docs", SessionState.Working, SessionState.Idle);
         _time.Advance(ChatLedger.Settle);
         await Until(() => inTheMaking ? ledger.InTheMaking.Count == 1 : ledger.Of("docs")?.Asked == "publish the pages");
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await TellsAllAsync(vm);
         Reports(harbor).Count.ShouldBe(inTheMaking ? 0 : 1, "what is not known yet is waited for, and what is known is told");
 
@@ -2283,7 +2283,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         await WithinAsync(vm.PendingAnswers);
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
     }
 
     /// <summary>A question the user asks as the report is on its way goes before it, and the report is told after the answer.</summary>

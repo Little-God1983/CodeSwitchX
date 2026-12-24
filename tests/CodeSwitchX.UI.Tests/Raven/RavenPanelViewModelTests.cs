@@ -61,7 +61,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PressMic(TalkInput.MicButton);
         Speak();
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
     }
 
     /// <summary>Holds and releases the mic <paramref name="count"/> times, each once the last capture has stopped; the
@@ -762,7 +762,7 @@ public sealed partial class RavenPanelViewModelTests
         var release = vm.ReleaseMicAsync(TalkInput.MicButton);
 
         vm.PressMic(TalkInput.MicButton);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         vm.PressMic(TalkInput.MicButton);
 
         vm.Log.Where(l => l.Kind == RavenLogKind.Note).Select(l => l.Text)
@@ -897,7 +897,7 @@ public sealed partial class RavenPanelViewModelTests
         Speak();
         dispatcher.RunAll(); // the captured blocks reach the panel through the UI thread
         _time.Advance(Hold);
-        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // no later post runs
         vm.Log.Single().Kind.ShouldBe(RavenLogKind.You);
     }
 
@@ -1833,7 +1833,7 @@ public sealed partial class RavenPanelViewModelTests
         });
         var vm = await NewVmAsync();
         vm.PressMic(TalkInput.MicButton);
-        await vm.ReleaseMicAsync(TalkInput.MicButton); // a tap: latched while the start still runs
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // a tap: latched while the start still runs
         vm.State.ShouldBe(RavenState.Listening);
 
         hold.Set();

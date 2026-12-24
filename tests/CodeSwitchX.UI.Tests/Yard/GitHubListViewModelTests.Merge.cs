@@ -357,7 +357,7 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
 
         _gh.PullRequestList.SetResult(PullRequestsOf(3).Replace("\"number\":3", "\"number\":9", StringComparison.Ordinal));
-        await load;
+        await WithinAsync(load);
 
         model.PullRequests.Rows.Select(r => r.NumberText).ShouldBe(["#1", "#2"]);
         model.PullRequests.Count.ShouldBe(2);
@@ -384,7 +384,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false));
 
         ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the Yard reads GitHub again: it may have merged");
         ended[0].Merged.ShouldBeNull();
@@ -399,7 +399,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 236, "main", null, () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 236, "main", null, () => false));
 
         ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the Yard reads GitHub again: it may have merged (#469)");
         ended[0].Message.ShouldBe("Can't merge #236: GitHub had a problem on its side. If the pull request is still listed, merge again.");
@@ -465,7 +465,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false));
 
         ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub.");
         ended[0].ChangedGitHub.ShouldBeTrue();
@@ -500,7 +500,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false));
 
         ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub. Nothing was pulled.");
         _git.Ran.ShouldBeEmpty();
@@ -515,7 +515,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false));
 
         _merge.Runs.ShouldHaveSingleItem();
         ended.ShouldHaveSingleItem().Message.ShouldBe("#9 may or may not be merged: something went wrong. See the log and GitHub.");
@@ -532,7 +532,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false, headSha: "old");
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false, headSha: "old"));
 
         ended.ShouldHaveSingleItem().Message.ShouldStartWith("Can't merge #9: ");
         ended[0].Message.ShouldNotContain("pulled");
@@ -546,7 +546,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false);
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false));
 
         ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeFalse("no read of GitHub for nothing");
     }
@@ -597,7 +597,7 @@ public partial class GitHubListViewModelTests
         var model = await OpenForMerge("b", head: "looked-at");
         model.OpenMergeCommand.Execute(Row(model));
         _gh.PullRequestList.SetResult(PullRequestNine("pushed-since"));
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
 
         model.MergeOnlyCommand.Execute(null);
 
@@ -656,7 +656,7 @@ public partial class GitHubListViewModelTests
         var ended = new List<GitJobOutcome>();
         jobs.Ended += (outcome, _) => ended.Add(outcome);
 
-        await jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, headSha: "old");
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, headSha: "old"));
 
         ended.ShouldHaveSingleItem().ChangedGitHub.ShouldBeTrue("the tile's preview holds the old head too");
         ended[0].Reread.ShouldBeTrue();
@@ -677,9 +677,9 @@ public partial class GitHubListViewModelTests
         model.ActionMessage.ShouldBe("Reading the pull requests again. Merge when the list is there.");
         // both reads get gh's answer, which carries the new head (the fake answers every list read alike)
         _gh.PullRequestList.SetResult(PullRequestNine("new"));
-        await Task.WhenAll(first, again);
+        await WithinAsync(Task.WhenAll(first, again));
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
-        await Patience.Shared.WithinAsync(model.PullRequests.Loaded);
+        await WithinAsync(model.PullRequests.Loaded);
 
         model.ActionMessage.ShouldBeNull("the read the line spoke of has ended (#469)");
         Row(model).Item.HeadSha.ShouldBe("new");
@@ -694,9 +694,9 @@ public partial class GitHubListViewModelTests
 
         var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         _gh.PullRequestList.SetResult(PullRequestsOf(1));
-        await again;
+        await WithinAsync(again);
 
-        await Patience.Shared.WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -718,21 +718,21 @@ public partial class GitHubListViewModelTests
         if (firstLoadAnswersFirst)
         {
             firstLoad.SetResult(PullRequestsOf(7));
-            await first;
+            await WithinAsync(first);
             Row(model).Item.Number.ShouldBe(9, "a newer read is on its way: the older list waits for what that one says");
             model.PullRequests.IsRereading.ShouldBeTrue();
             readAgain.SetResult(null);
-            await again;
+            await WithinAsync(again);
         }
         else
         {
             readAgain.SetResult(null);
-            await again;
+            await WithinAsync(again);
             Row(model).Item.Number.ShouldBe(9, "nothing but the tile's preview has been read yet");
             model.PullRequests.IsRereading.ShouldBeFalse("Merge is not held back by a read that has ended");
             model.PullRequests.LoadingMessage.ShouldBe("Loading the full list...", "the first load is still on its way, and its list will replace the rows");
             firstLoad.SetResult(PullRequestsOf(7));
-            await first;
+            await WithinAsync(first);
         }
 
         await Eventually(() => !model.PullRequests.IsRereading && !model.PullRequests.IsLoading);
@@ -753,11 +753,11 @@ public partial class GitHubListViewModelTests
         var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         await Eventually(() => _gh.AskedCount("pr") == 2);
         readAgain.SetResult(null);
-        await again;
+        await WithinAsync(again);
         model.PullRequests.IsLoading.ShouldBeTrue("the first load may still bring the list");
 
         firstLoad.SetResult(null);
-        await first;
+        await WithinAsync(first);
 
         await Eventually(() => !model.PullRequests.IsLoading);
         Row(model).Item.Number.ShouldBe(9, "nothing was read: the tile's preview stays");
@@ -777,16 +777,16 @@ public partial class GitHubListViewModelTests
         var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         await Eventually(() => _gh.AskedCount("pr") == 2);
         readAgain.SetResult(PullRequestsOf(3));
-        await again;
+        await WithinAsync(again);
         model.PullRequests.Rows.Count.ShouldBe(3);
         var onceMore = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         await Eventually(() => _gh.AskedCount("pr") == 3);
         readOnceMore.SetResult(null);
-        await onceMore;
+        await WithinAsync(onceMore);
         model.PullRequests.IsLoading.ShouldBeFalse("the first load is older than the rows: nothing it brings will be shown");
 
         firstLoad.SetResult(PullRequestsOf(7)); // read before the three that are shown
-        await first;
+        await WithinAsync(first);
 
         model.PullRequests.Rows.Count.ShouldBe(3, "the rows are from a later read than this list");
         model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
@@ -805,14 +805,14 @@ public partial class GitHubListViewModelTests
         var again = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         await Eventually(() => _gh.AskedCount("pr") == 2);
         firstLoad.SetResult(PullRequestsOf(7)); // kept: the read again is still on its way
-        await first;
+        await WithinAsync(first);
         readAgain.SetResult(PullRequestsOf(3));
-        await again;
+        await WithinAsync(again);
         var onceMore = model.PullRequests.RereadAsync(TestContext.Current.CancellationToken);
         await Eventually(() => _gh.AskedCount("pr") == 3);
 
         readOnceMore.SetResult(null);
-        await onceMore;
+        await WithinAsync(onceMore);
 
         model.PullRequests.Rows.Count.ShouldBe(3, "the first load's list was given up when a newer one came through");
         model.PullRequests.LoadMessage.ShouldBe("Couldn't load the latest list. Showing what was last read.");
@@ -836,7 +836,7 @@ public partial class GitHubListViewModelTests
         var model = await OpenForMerge("b");
         model.OpenMergeCommand.Execute(Row(model));
         _gh.PullRequestList.SetResult("""[{"number":9,"title":"Ninth","url":"https://github.com/acme/app/pull/9","updatedAt":"2026-09-23T06:00:00Z","labels":[{"name":"x","color":"ffffff"}],"headRefName":"b","author":{"login":"me"}}]""");
-        await model.PullRequests.LoadAsync(TestContext.Current.CancellationToken);
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
 
         await StaThread.RunAsync(() =>
         {
