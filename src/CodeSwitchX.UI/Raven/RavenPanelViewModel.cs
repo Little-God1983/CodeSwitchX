@@ -5450,7 +5450,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         var making = ledger.InTheMaking;
-        bool HasEnded(Missions.Mission m) => m.Due is not null || making.Any(e => e.SessionId == m.SessionId && e.Kind != LedgerKind.Stopped && e.At > m.WaitsSince);
+        // Not one there will be no report of, as its chat has left the Yard in this run: that is told as off it.
+        bool HasEnded(Missions.Mission m) => !IsGone(m, chats)
+            && (m.Due is not null || making.Any(e => e.SessionId == m.SessionId && e.Kind != LedgerKind.Stopped && e.At > m.WaitsSince));
         return Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
             TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Missions.StandingOf(HasEnded(m), m.SessionId, chats),
             m.AskedIn == chat ? null : m.AskedIn == YardChat ? "chat 0" : $"chat {m.AskedIn.Number} {m.AskedIn.Name}"))], now);

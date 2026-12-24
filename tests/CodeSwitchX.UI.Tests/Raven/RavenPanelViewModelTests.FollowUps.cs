@@ -673,6 +673,30 @@ public sealed partial class RavenPanelViewModelTests
         Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
     }
 
+    /// <summary>
+    /// The chat's turn has ended, and its tab is closed before that is told: no report comes of it in this run (#489), so none is promised. One from before a restart is told of all the same.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false, "its chat is not on the Yard now")]
+    [InlineData(true, "its report is next")]
+    public async Task A_report_is_said_to_be_next_only_where_one_is_to_come(bool restarted, string stands)
+    {
+        var run = restarted ? await RestartsAsync(await PublishingAsTheAppClosesAsync()) : await PublishingAsTheAppClosesAsync();
+        var harbor = (FakeBrain)run.Brains.For(Harbor);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says("The pages are online.") : Says("The docs.");
+        Is("docs", SessionState.Working);
+        run.Vm.PressMic(TalkInput.MicButton); // the user talks as it ends
+        await EndsAskedAsync(run.Ledger, "docs", "publish the pages", "the pages are online");
+        _yard.Gone("docs");
+        await run.Vm.ReleaseMicAsync(TalkInput.MicButton);
+
+        await AsksInAsync(run.Vm, 2, "what are you waiting for?");
+        await TellsAllAsync(run.Vm);
+
+        FollowUpsIn(harbor.Asked.Last(q => q.EndsWith("what are you waiting for?", StringComparison.Ordinal))).ShouldContain($"\"{ThenTheReaders}\"; {stands}.]");
+        Reports(harbor).Count.ShouldBe(restarted ? 1 : 0);
+    }
+
     /// <summary>The brain is told which there are, and changes none of them on a guess; and what is not followed is said to be that.</summary>
     [WpfFact]
     public async Task What_is_meant_has_to_be_one_that_is_followed()
