@@ -1260,9 +1260,9 @@ public sealed class MissionsTests
 
     /// <summary>What it says of a further step where one of the lines answers a question of Raven's.</summary>
     internal const string NextStepOrYes =
-        "If the user's words named a further step that is due now, or said yes to a step Raven had offered them for after this work, take it now with SendMessage or start_chat and say so; "
-        + "if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it, whatever they said before: say that it is due, and ask "
-        + "for the yes now. Take no other step. ";
+        "If the user's words named a further step, or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet, take it now with SendMessage or "
+        + "start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it, even if they said yes to it before: "
+        + "say that it is due, and ask for the yes now. Take no other step. ";
 
     private const string PublishedThem =
         "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. " + Tell;

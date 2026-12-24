@@ -542,8 +542,9 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// the app was last closed (<see cref="Mission.Restored"/>). Of more than one line of theirs the later
     /// holds, and it says so there (#503): "publish them, then check the links" and "forget the links" stood side by side, and the first named a step to take, or one that is still
     /// to do where none is taken. Where Raven had asked something right before a line, that stands with it, as Raven's own (#511): "Yes, please." names no step to a brain that does not
-    /// know what was offered. Not as what the line answers, nor as "you": the user may have gone on to other things, and another brain of Raven's may have asked. And a step it had offered
-    /// for after this work only: in the report of the chat that step was given to, or of other work the same words were noted for, it is not due.
+    /// know what was offered. Not as what the line answers, nor as "you": the user may have gone on to other things, and another brain of Raven's may have asked. And a yes is an order
+    /// only to a step that was offered for after this work, is due now and is not taken yet: it is none after work that failed, nor in the report of the chat that step was given to, of a later task
+    /// of the same chat, or of other work the same words were noted for.
     /// What is not known it says too: whether the work ran to its end, when nobody saw it end; and after a restart, of any, that the app did not see all the chat did. Whether the turn was
     /// the task's can hardly ever be told by then: the ledger has what a turn was asked while it knows who asked, and Claude Code's record of a brain goes with its process.
     /// </summary>
@@ -564,10 +565,9 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         var asked = lines.Exists(l => l.Answers is not null);
         var more = mission.IsLastStep || mission.Restored
             ? "Take no further step now, whatever the request named: say what is still to do, and let the user decide."
-            : $"If the user's words named a further step that is due now{(asked ? ", or said yes to a step Raven had offered them for after this work" : "")}, "
-                + "take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything that changes something on "
-                + $"GitHub, closing or compacting a chat), do not take it{(asked ? ", whatever they said before" : "")}: say that it is due, and ask for the yes{(asked ? " now" : "")}. "
-                + "Take no other step.";
+            : $"If the user's words named a further step{(asked ? ", or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet" : " that is due now")}, "
+                + "take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), "
+                + $"do not take it{(asked ? ", even if they said yes to it before" : "")}: say that it is due, and ask for the yes{(asked ? " now" : "")}. Take no other step.";
         var repeated = string.Join("; ", lines.Select(l => $"\"{l.Text}\"" + (l.Answers is { } question ? $" (said right after Raven had asked them: \"{question}\")" : "")));
         var said = lines.Count == 1 ? $"Earlier the user {(asked ? "said to" : "asked")} you: {repeated}." : $"Earlier the user said to you, in this order: {repeated}."
             + $" Where two of these differ, the later holds: a step they called off is {(mission.IsLastStep || mission.Restored ? "no longer to do" : "not taken, and not offered")}.";
