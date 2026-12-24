@@ -129,8 +129,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"and when that is done, run the tests too\".");
         report.ShouldEndWith(MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);
-        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing. The step will wait for the "
-            + "user's yes, as CodeSwitchX was restarted in between."]);
+        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing. A step still to be taken then "
+            + "waits for the user's yes, as CodeSwitchX was restarted in between."]);
     }
 
     /// <summary>The user says yes in one word, and from there on the request is as any: it goes on from what they asked before the restart, and a step after that is taken.</summary>
@@ -250,7 +250,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
     /// <summary>What a report says of a turn nobody saw end, whose last words came so many minutes ago.</summary>
     private static string NotSeenToEnd(int minutesAgo, string came) =>
-        $"That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came {minutesAgo} minutes ago: {came}." + RanToItsEnd;
+        $"That chat's turn was not seen to end: its last words came {minutesAgo} minutes ago: {came}." + RanToItsEnd;
 
     /// <summary>The docs chat is given the pages to publish, by the brain of Harbor's chat, and the app is closed.</summary>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> PublishingAsTheAppClosesAsync(string words = ThenTheReaders)
@@ -445,7 +445,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(
-            "That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came 1 minute ago: the pages are online." + RanToItsEnd + MissionsTests.Tell);
+            "That chat's turn was not seen to end: its last words came 1 minute ago: the pages are online." + RanToItsEnd + MissionsTests.Tell);
     }
 
     /// <summary>
@@ -765,16 +765,16 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     /// </summary>
     /// <param name="ended">What the card says of the turn: whether it was seen to end, before the app was closed.</param>
     [WpfTheory]
-    [InlineData("the user talks", LastHeardOf)]
-    [InlineData("it fails", LastHeardOf)]
-    [InlineData("it does not take it", LastHeardOf)]
+    [InlineData("the user talks", EndNotSeen)]
+    [InlineData("it fails", EndNotSeen)]
+    [InlineData("it does not take it", EndNotSeen)]
     [InlineData("it fails", "finished")]
     [InlineData("it fails", "failed")]
-    [InlineData("it fails", LastHeardOf, 0)]
-    [InlineData("it does not take it", LastHeardOf, 0)]
+    [InlineData("it fails", EndNotSeen, 0)]
+    [InlineData("it does not take it", EndNotSeen, 0)]
     public async Task A_report_after_a_restart_that_comes_to_nothing_leaves_a_card(string how, string ended, int saidMinutesAgo = 5)
     {
-        var unseen = ended == LastHeardOf;
+        var unseen = ended == EndNotSeen;
         var first = await PublishingAsTheAppClosesAsync();
         if (!unseen)
         {
@@ -819,7 +819,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         (await SavedAsync()).ShouldBeEmpty();
     }
 
-    private const string LastHeardOf = "was last heard of while CodeSwitchX was closed";
+    private const string EndNotSeen = "was not seen to end its turn";
 
     /// <summary>
     /// Two Raven chats follow the docs, and one turn ended both: it has one card, once both reports have come to nothing, and none where one of them told of it.
@@ -846,7 +846,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         brains.Windows.Values.Sum(b => Reports(b).Count).ShouldBe(2);
-        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe(firstTells ? [] : [$"Harbor · Docs pass: {LastHeardOf} (older than 2 minutes)"]);
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe(firstTells ? [] : [$"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)"]);
     }
 
     /// <summary>
@@ -882,7 +882,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
         brains.Windows.Values.SelectMany(Reports).ShouldBeEmpty();
-        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([$"Harbor · Docs pass: {LastHeardOf} (older than 2 minutes)"]);
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([$"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)"]);
         Said().ShouldBe("Noted.");
         (await SavedAsync()).ShouldBeEmpty();
     }
@@ -928,7 +928,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         await WithinAsync(vm.RestoreFollowUpsAsync());
 
-        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
         (await SavedAsync()).ShouldBe(["docs"]);
     }
 }

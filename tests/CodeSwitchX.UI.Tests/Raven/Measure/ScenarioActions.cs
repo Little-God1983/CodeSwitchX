@@ -105,7 +105,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         {
             yard.Follow(id, drop);
             return Done("change_follow_up", [title, drop ? "dropped" : null],
-                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false));
+                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false));
         }
 
         var other = chat is null ? null : yard.Chats.FirstOrDefault(c => IsMeant(c.Id));
@@ -180,7 +180,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                 lines.Add($"New in chat {window.Number}, {window.Name}{(window.Number == scenario.In ? " (the chat the user is in)" : "")}:");
                 foreach (var chat in news)
                 {
-                    var what = entries[chat.Id].Kind switch { LedgerKind.Failed => "failed", LedgerKind.Unseen => ChatNewsLine.LastHeardOf, _ => "finished" };
+                    var what = entries[chat.Id].Kind switch { LedgerKind.Failed => "failed", LedgerKind.Unseen => ChatNewsLine.NotSeenToEnd, _ => "finished" };
                     var said = entries[chat.Id].Said;
                     lines.Add($"- {chat.Window}, chat \"{chat.Title}\" (chat id {chat.Id}): {what}{(said is null ? "" : $": {said}")}");
                     told.Add(chat.Id);
@@ -244,7 +244,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         }
 
         var asked = turn.Asked is { } task ? $"It was asked \"{task}\", and " : "It ";
-        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", LedgerKind.Unseen => ChatNewsLine.LastHeardOf, _ => "finished" };
+        var ended = turn.Kind switch { LedgerKind.Failed => "failed", LedgerKind.Stopped => "was stopped", LedgerKind.Unseen => ChatNewsLine.NotSeenToEnd, _ => "finished" };
         var came = turn.Outcome is { } outcome ? $": {outcome}" : "";
         var asks = turn.Ask is { } ask ? $" {char.ToUpperInvariant(ask[0])}{ask[1..]}." : "";
         return $"{asked}{ended}{came}.{asks}";

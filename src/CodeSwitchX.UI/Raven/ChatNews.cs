@@ -26,11 +26,11 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>Nobody saw the turn end, as the app was closed (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
     public bool Unseen { get; init; }
 
-    /// <summary>What is said of a chat whose turn nobody saw end (<see cref="Unseen"/>).</summary>
-    internal const string LastHeardOf = "was last heard of while CodeSwitchX was closed";
+    /// <summary>What is said of a chat whose turn nobody saw end (<see cref="Unseen"/>). Not why: that comes to be with the app closed, and with a Stop that was lost while it is open.</summary>
+    internal const string NotSeenToEnd = "was not seen to end its turn";
 
     /// <summary>What happened, as the card and Raven say it ("finished", "needs you").</summary>
-    public string What => Unseen ? LastHeardOf : Kind switch
+    public string What => Unseen ? NotSeenToEnd : Kind switch
     {
         ChatNewsKind.Finished => "finished",
         ChatNewsKind.NeedsYou => "needs you",

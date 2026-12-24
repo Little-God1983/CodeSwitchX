@@ -586,6 +586,17 @@ public sealed class BriefingTests
         }
     }
 
+    /// <summary>So they do with one that is stopped in the middle of its turn, which has a card: it is answered there, and not with a message.</summary>
+    [Fact]
+    public void The_prompts_name_a_chat_that_is_stopped_in_its_turn_by_what_the_briefing_says_of_it()
+    {
+        Chat(Harbor, "00000001", "Docs pass", SessionState.Waiting);
+
+        ForYard(Harbor).ShouldContain("(id 00000001) waits for the user.");
+        BrainSettings.SystemPrompt.ShouldContain("to ask something or to get permission (the briefing says it \"waits for the user\"), ");
+        BrainSettings.OverviewPrompt.ShouldContain("a question or permission prompt that a chat is stopped on (the briefing says it \"waits for the user\") ");
+    }
+
     [Theory]
     [InlineData(0, "just now")]
     [InlineData(0.98, "just now")]

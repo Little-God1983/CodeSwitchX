@@ -1088,8 +1088,8 @@ public sealed class MissionsTests
     [Theory]
     [InlineData(SessionState.Working, false, false, "still at work")]
     [InlineData(SessionState.Starting, false, false, "still at work")]
-    [InlineData(SessionState.Waiting, true, false, "it waits for the user")]
-    [InlineData(SessionState.Working, true, false, "it waits for the user")]
+    [InlineData(SessionState.Waiting, true, false, "it can't go on until the user has answered it")]
+    [InlineData(SessionState.Working, true, false, "it can't go on until the user has answered it")]
     [InlineData(SessionState.Idle, false, false, "not at work now, and what came of it is not known yet")]
     [InlineData(SessionState.Errored, false, false, "not at work now, and what came of it is not known yet")]
     [InlineData(SessionState.Working, false, true, "its report is next")]
@@ -1254,6 +1254,18 @@ public sealed class MissionsTests
         CodeSwitchX.Conductor.BrainSettings.OverviewPrompt.ShouldContain(named);
     }
 
+    /// <summary>So they do with what is followed: begun otherwise here alone, "with none there, nothing is followed" would be said to every question.</summary>
+    [Fact]
+    public void The_prompts_name_what_is_followed_by_how_it_begins()
+    {
+        const string named = "What is followed stands in front of a question under \"Follow-ups\", with each chat's id; with none there, nothing is followed. ";
+
+        Followed(Line()).ShouldStartWith("[Follow-ups: ");
+
+        CodeSwitchX.Conductor.BrainSettings.SystemPrompt.ShouldContain(named);
+        CodeSwitchX.Conductor.BrainSettings.OverviewPrompt.ShouldContain(named);
+    }
+
     /// <summary>What a request may set off without a word of the user's in between ends somewhere: at the third step they are asked.</summary>
     [Theory]
     [InlineData(1, false)]
@@ -1286,7 +1298,7 @@ public sealed class MissionsTests
     /// <summary>What a report says of any that is followed since before a restart of the app, after what its chat was given.</summary>
     internal const string Restarted = "CodeSwitchX was restarted in between and did not see all that chat did since: what follows is its last turn as far as the app knows. ";
 
-    private const string Unseen = "That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came 30 minutes ago";
+    private const string Unseen = "That chat's turn was not seen to end: its last words came 30 minutes ago";
     private const string RanToItsEnd = " Whether the work ran to its end is not known.";
 
     /// <summary>

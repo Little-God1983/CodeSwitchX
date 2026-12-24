@@ -117,7 +117,7 @@ public sealed partial class RavenPanelViewModelTests
 
         FollowUpsIn(harbor.Asked[1]).ShouldStartWith(MissionsTests.FollowUps + "\n\"Pages online\" in Harbor (id docs): ");
         harbor.Asked[1..].Select(a => FollowUpsIn(a)[(FollowUpsIn(a).LastIndexOf("\"; ", StringComparison.Ordinal) + 3)..]).ShouldBe([
-            "not at work now, and what came of it is not known yet.]\n", "it waits for the user.]\n", "whether it is still at work is not known.]\n",
+            "not at work now, and what came of it is not known yet.]\n", "it can't go on until the user has answered it.]\n", "whether it is still at work is not known.]\n",
         ]);
         FollowUpsIn(harbor.Asked[3]).ShouldContain("\n\"Docs pass\" in Harbor (id docs): ");
     }
@@ -145,7 +145,7 @@ public sealed partial class RavenPanelViewModelTests
             + "\"have the docs published and the lamp lit\"; its chat is not on the Yard now.\n\"Lamp timer\" in Lighthouse (id lamp): ");
         (await ChangesAsync()).ShouldBe([
             "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.",
-            "Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.",
+            "Noted for the Docs pass chat, but that is not on the Yard now: no report of it comes, and no step is taken, unless it is there again. Say so. This call tells the chat itself nothing.",
             "No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.",
             null,
         ], "it is on no Yard, and followed no more");
@@ -851,13 +851,16 @@ public sealed partial class RavenPanelViewModelTests
         Reports(harbor).ShouldBeEmpty("that turn is let go");
     }
 
+    /// <summary>What the tool adds where there is nothing to change: a step for when a chat is through with work of its own needs that chat watched.</summary>
+    private const string WatchInstead = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
+
     /// <summary>The brain is told which there are, and changes none of them on a guess; and what is not followed is said to be that.</summary>
     [WpfFact]
     public async Task What_is_meant_has_to_be_one_that_is_followed()
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
-        const string nothing = "Nothing is followed now.";
+        const string nothing = "Nothing is followed now." + WatchInstead;
         harbor.Answer = AnswersEach(ChangesFollowUp(vm, null, by: Harbor), ChangesFollowUp(vm, "crane", drop: true, by: Harbor), [.. Gives("docs", "publish the pages"), .. Gives("lamp", "light the lamp")],
             ChangesFollowUp(vm, null, by: Harbor), ChangesFollowUp(vm, null, drop: true, by: Harbor), ChangesFollowUp(vm, "crane", by: Harbor),
             ChangesFollowUp(vm, "pier", by: Harbor));
@@ -873,7 +876,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "and the pier");
 
         const string which = "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.";
-        (await ChangesAsync()).ShouldBe([which, which, "The Crane log chat is not followed.", null], "the last is on no Yard, and nobody follows it: the tool says so");
+        (await ChangesAsync()).ShouldBe([which, which, "The Crane log chat is not followed." + WatchInstead, null], "the last is on no Yard, and nobody follows it: the tool says so");
         Notes(vm).ShouldNotContain(n => n.Text.Contains("what you said now") || n.Text.StartsWith("No longer"));
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
@@ -899,7 +902,7 @@ public sealed partial class RavenPanelViewModelTests
 
         (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldNotBeNull().ShouldStartWith("No longer followed: the Docs pass chat.");
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following the \"Docs pass\" chat."));
-        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
     }
 
     /// <summary>
@@ -943,6 +946,6 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 1, "what are you waiting for?");
 
         FollowUpsIn(_brain.Asked.ShouldHaveSingleItem()).ShouldBeEmpty();
-        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now.");
+        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
     }
 }

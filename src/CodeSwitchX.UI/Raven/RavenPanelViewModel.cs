@@ -2950,14 +2950,20 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         NoteFollowUp($"The \"{title}\" chat is followed with what you said now.", question.Chat, question);
-        return FollowUpNotedLine(Briefing.TitleOf(title), its.Any(m => m.Restored));
+        return FollowUpNotedLine(Briefing.TitleOf(title), its.Any(m => m.Restored), gone: its.All(m => IsGone(m, chats)));
     }
 
     // What change_follow_up answers: the measuring of the prompts (#502) gives its brains the same.
 
-    internal const string NothingFollowedLine = "Nothing is followed now.";
+    internal const string NothingFollowedLine = "Nothing is followed now." + WatchInstead;
 
-    internal static string NotFollowedLine(string title) => $"The {title} chat is not followed.";
+    internal static string NotFollowedLine(string title) => $"The {title} chat is not followed." + WatchInstead;
+
+    /// <summary>
+    /// What to call where there is nothing to change. "When the render chat is done, have the link check run", of a chat Raven gave nothing, reads like a word on what is followed; with no more than
+    /// that nothing is, the brain had no way on, and the step came to nothing.
+    /// </summary>
+    private const string WatchInstead = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
 
     internal static string SeveralFollowedLine(IEnumerable<(string Title, string Id)> chats) =>
         $"Several chats are followed: {string.Join("; ", chats.Select(c => $"{c.Title} (id {Briefing.Short(c.Id)})"))}. Call this again with the id of the one the user means, "
@@ -2966,9 +2972,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     internal static string FollowedNoLongerLine(string title) => $"No longer followed: the {title} chat. What its turn comes to is told as any chat's news.";
 
     /// <param name="restored">It is followed since before a restart of the app: its report leaves any step to the user (<see cref="Missions.Mission.Restored"/>).</param>
-    internal static string FollowUpNotedLine(string title, bool restored) =>
-        $"Noted for the {title} chat: its report will repeat what the user said now. This call tells the chat itself nothing."
-            + (restored ? " The step will wait for the user's yes, as CodeSwitchX was restarted in between." : "");
+    /// <param name="gone">Its chat has left the Yard in this run: no report comes of it as long as that is so (<see cref="IsGone"/>).</param>
+    internal static string FollowUpNotedLine(string title, bool restored, bool gone) =>
+        (gone ? $"Noted for the {title} chat, but that is not on the Yard now: no report of it comes, and no step is taken, unless it is there again. Say so."
+            : $"Noted for the {title} chat: its report will repeat what the user said now.")
+            + " This call tells the chat itself nothing."
+            + (restored ? " A step still to be taken then waits for the user's yes, as CodeSwitchX was restarted in between." : "");
 
     /// <summary>Writes that Raven follows up on the chat (#489).</summary>
     /// <param name="question">As for <see cref="NoteFollowUp"/>.</param>
@@ -7303,7 +7312,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             mission.IsBeingTold = asked = true;
             chat = ReportedIn(mission);
             var now = _time.GetUtcNow();
-            var report = InFront(mission.AskedIn, mission.Brain, chats, reported: mission) + Missions.Report(mission, ended, now);
+            var report = InFront(mission.AskedIn, mission.Brain, chats, reported: mission) + Missions.Report(mission, ended, now, TitleNow(mission, chats));
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
                 mission.SessionId, mission.Workspace, mission.Step, (now - ended.At).TotalSeconds);
             if (!mission.OnlyWritten)
@@ -7361,7 +7370,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 // Not counted when the user took the floor: nothing is wrong with the brain then.
                 _missions.GiveUp(mission);
                 LeaveCard(mission, chats);
-                AddEntry(RavenLogKind.Warning, $"Raven could not tell what came of the \"{mission.Title}\" chat: its news card has it.", chat);
+                AddEntry(RavenLogKind.Warning, $"Raven could not tell what came of the \"{TitleNow(mission, chats)}\" chat: its news card has it.", chat);
             }
 
             spoken?.Complete();

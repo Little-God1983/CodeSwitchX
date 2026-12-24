@@ -530,9 +530,10 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// What is not known it says too: whether the work ran to its end, when nobody saw it end; and after a restart, of any, that the app did not see all the chat did. Whether the turn was
     /// the task's can hardly ever be told by then: the ledger has what a turn was asked while it knows who asked, and Claude Code's record of a brain goes with its process.
     /// </summary>
-    internal static string Report(Mission mission, ChatLedgerEntry entry, DateTimeOffset now)
+    /// <param name="title">What the Yard calls its chat now, as the briefing in front of the report does; null for what it was called as it was handed the task.</param>
+    internal static string Report(Mission mission, ChatLedgerEntry entry, DateTimeOffset now, string? title = null)
     {
-        var chat = $"the chat \"{Plain(mission.Title)}\" in {Plain(mission.Workspace)}";
+        var chat = $"the chat \"{Plain(Briefing.TitleOf(title ?? mission.Title))}\" in {Plain(mission.Workspace)}";
         var given = (mission.Sent is { } task ? $"You gave {chat} this task: \"{TextCut.CutAtWord(Plain(task), MostOfTheTask)}\"." : $"You are watching {chat} for them.")
             + (mission.Restored ? " CodeSwitchX was restarted in between and did not see all that chat did since: what follows is its last turn as far as the app knows." : "");
         var unseen = entry.Kind == LedgerKind.Unseen;
@@ -540,7 +541,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         var stop = came[^1] is '.' or '!' or '?' or '…' ? "" : ".";
         var ago = Briefing.Ago(now - entry.At);
         var ended = unseen
-            ? $"That chat's turn was not seen to end, as CodeSwitchX was closed: its last words came {ago}{came}{stop} Whether the work ran to its end is not known."
+            ? $"That chat's turn was not seen to end: its last words came {ago}{came}{stop} Whether the work ran to its end is not known."
             : $"That chat's turn has ended: it {(entry.Kind == LedgerKind.Failed ? "failed" : "finished")} {ago}{came}{stop}";
         var more = mission.IsLastStep || mission.Restored
             ? "Take no further step now, whatever the request named: say what is still to do, and let the user decide."
@@ -621,7 +622,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
                 + line.Stands switch
                 {
                     Standing.Ended => "its report is next",
-                    Standing.WaitsForUser => "it waits for the user",
+                    Standing.WaitsForUser => "it can't go on until the user has answered it",
                     Standing.Works => "still at work",
                     Standing.AtRest => "not at work now, and what came of it is not known yet",
                     Standing.OffTheYard => "its chat is not on the Yard now",

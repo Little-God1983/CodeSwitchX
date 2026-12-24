@@ -157,6 +157,30 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
+    /// A chat Raven has just started is called by the start of its task, and has a title of its own later. The report names it as the briefing in front of it does, and cut as there: told of two
+    /// names, a brain takes them for two chats. The line on a report that could not be told has the title the user sees.
+    /// </summary>
+    [WpfTheory]
+    [InlineData("Settings in the dark", "Settings in the dark")]
+    [InlineData("light light light light light light light light light light light light", "light light light light light light light light light light…")]
+    public async Task A_report_names_its_chat_as_the_Yard_does_now(string title, string named)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers(Gives("docs", "publish the pages"));
+        await AsksInAsync(vm, 2, "have the docs published");
+        _yard.Titled("docs", title);
+        harbor.FailsBeforeSent = true;
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        Reports(harbor)[0].ShouldContain($"\nHarbor: \"{named}\" (id docs, ");
+        Reports(harbor)[0].ShouldContain($"You gave the chat \"{named}\" in Harbor this task: \"publish the pages\".");
+        vm.Log.Last(e => e.Kind == RavenLogKind.Warning).Text.ShouldBe($"Raven could not tell what came of the \"{title}\" chat: its news card has it.");
+    }
+
+    /// <summary>
     /// People say what they want done afterwards at the end of a long request, and that end was what a report left out: it then asked for the further step
     /// they had named and did not say which.
     /// </summary>

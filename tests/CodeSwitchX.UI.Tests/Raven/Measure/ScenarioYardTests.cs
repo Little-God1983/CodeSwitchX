@@ -330,7 +330,8 @@ public sealed class ScenarioYardTests : IDisposable
 
         (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe($"Several chats are followed: Docs pass (id {Docs.Id[..8]}); Lamp timer (id {Lamp.Id[..8]}). Call this again "
             + "with the id of the one the user means, or ask them.");
-        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed.");
+        const string watch = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
+        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed." + watch);
         (await Should.ThrowAsync<McpException>(() => tools.ChangeFollowUp("nobody", cancellationToken: Ct))).Message
             .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
         (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.");
@@ -338,7 +339,7 @@ public sealed class ScenarioYardTests : IDisposable
         yard.Close(Docs.Id);
         (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.", "off the board too");
         (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");
-        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now.");
+        (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now." + watch);
 
         yard.FollowedIn(2).ShouldBeEmpty();
         Acts.ShouldBe([

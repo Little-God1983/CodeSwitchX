@@ -781,7 +781,7 @@ public class ShellViewModelTests
     /// <summary>#503: so is what the user says later of it. This panel has no ledger, and follows nothing.</summary>
     [Fact]
     public async Task A_follow_up_is_changed_by_the_panel() =>
-        (await ((IRavenShell)_h.Shell).ChangeFollowUpAsync(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now.");
+        (await ((IRavenShell)_h.Shell).ChangeFollowUpAsync(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, null, drop: true)).ShouldNotBeNull().ShouldStartWith("Nothing is followed now. ");
 
     [Fact]
     public async Task Choosing_a_raven_chat_does_not_open_its_window()
