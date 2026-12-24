@@ -650,6 +650,60 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The report on the chat's last words is on its way, to a brain that has only just started and takes its time, and the turn's true end is announced in that moment. What the report has it was made
+    /// with, so the end is the chat's news. Taken for what the report is to tell, it was told by neither.
+    /// </summary>
+    [WpfFact]
+    public async Task The_true_end_that_comes_while_the_report_on_the_last_words_is_on_its_way_is_news()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        vm.IsMuted = false;
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([], Says("It was at the second page when I last heard of it."));
+        SaidLast("docs", 5, "publish the pages", "it is at the second page");
+        await LooksAsync(vm, ledger, with: "docs");
+        harbor.BeforeSent = new TaskCompletionSource();
+        await TellingBeginsAsync(vm, () => Reports(harbor).Count == 1);
+        _saidAt.Clear();
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await SettleAsync();
+        harbor.BeforeSent.SetResult();
+        await TellsAllAsync(vm);
+        await TellsAllAsync(vm);
+
+        Reports(harbor).ShouldHaveSingleItem().ShouldContain("its last words came 5 minutes ago: it is at the second page.");
+        Said().ShouldBe("It was at the second page when I last heard of it. Chat Harbor finished: the pages are online.");
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).ShouldHaveSingleItem().Lines.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("Harbor · Docs pass: finished");
+    }
+
+    /// <summary>The user talks before that report gets to its brain, so it is still to be told; and the turn's true end has come by the time it is. Then it tells of that.</summary>
+    [WpfFact]
+    public async Task A_report_on_the_last_words_that_did_not_get_to_its_brain_is_on_the_true_end_when_it_is_told_again()
+    {
+        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var harbor = (FakeBrain)brains.For(Harbor);
+        SaidLast("docs", 5, "publish the pages", "it is at the second page");
+        await LooksAsync(vm, ledger, with: "docs");
+        harbor.BeforeSent = new TaskCompletionSource();
+        await TellingBeginsAsync(vm, () => Reports(harbor).Count == 1);
+        vm.PressMic(TalkInput.MicButton);
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        harbor.BeforeSent = null;
+        _saidAt.Clear();
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        _time.Advance(Hold);
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+        await TellsAllAsync(vm);
+
+        Reports(harbor).Count.ShouldBe(2);
+        Reports(harbor)[1].ShouldContain("That chat's turn has ended: it finished just now: the pages are online. ");
+    }
+
+    /// <summary>
     /// A message is refused while the panel still looks, a minute apart, for what that had taken the place of: the look goes on as it was, and no other is begun beside it. With two of them the
     /// chat was looked at twice as often, and one gave up what the other was about to find.
     /// </summary>
@@ -793,6 +847,44 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         brains.Windows.Values.Sum(b => Reports(b).Count).ShouldBe(2);
         vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe(firstTells ? [] : [$"Harbor · Docs pass: {LastHeardOf} (older than 2 minutes)"]);
+    }
+
+    /// <summary>
+    /// The user wants to hear no more of what is followed as its report is next, on a turn no news of this run has. Its brain is told that what the turn comes to is told as any chat's news, and so it has its
+    /// card then: one, where two Raven chats had followed it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_followed_no_longer_has_its_card_though_no_news_has_the_turn(bool byTwo)
+    {
+        var first = await StartsAsync();
+        Is("docs", SessionState.Working);
+        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
+        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
+        await AsksInAsync(first.Vm, 2, "have the docs published");
+        if (byTwo)
+        {
+            await AsksInAsync(first.Vm, 3, "and the links checked");
+        }
+
+        Is("docs", SessionState.Idle);
+        var (vm, brains, ledger) = await RestartsAsync(first);
+        vm.IsMuted = false;
+        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true, by: Harbor));
+        SaidLast("docs", 5, "publish the pages", "the pages are online");
+        vm.PressMic(TalkInput.MicButton); // the user talks as it is found
+        await LooksAsync(vm, ledger, with: "docs");
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+
+        await AsksInAsync(vm, 2, "never mind the docs");
+        await TellsAllAsync(vm);
+
+        (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
+        brains.Windows.Values.SelectMany(Reports).ShouldBeEmpty();
+        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([$"Harbor · Docs pass: {LastHeardOf} (older than 2 minutes)"]);
+        Said().ShouldBe("Noted.");
+        (await SavedAsync()).ShouldBeEmpty();
     }
 
     /// <summary>A turn that ended since the app was started is news as ever, and has its card from there: one, and not another.</summary>

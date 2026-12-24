@@ -378,17 +378,29 @@ public sealed partial class RavenPanelViewModelTests
         UserSaid(Reports(quay).ShouldHaveSingleItem()).ShouldBe("Earlier the user asked you: \"Have the cranes logged.\".");
     }
 
-    /// <summary>A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request.</summary>
-    [WpfFact]
-    public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with()
+    /// <summary>
+    /// A window is removed while the words said in its chat wait for their brain: chat 0's gets them with what the user says there next, as one request. Where they answer what Raven had asked, what
+    /// they had said before goes along too: "log them" alone names neither the cranes nor the step after it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(null, "have the cranes logged")]
+    [InlineData("see to the cranes, and then tell the readers", "log them")]
+    public async Task Words_a_removed_window_s_chat_left_waiting_are_of_the_request_they_go_along_with(string? before, string words)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Says("Log them, or move them?"));
+        if (before is not null)
+        {
+            await AsksInAsync(vm, 2, before);
+        }
+
         harbor.BeforeSent = new TaskCompletionSource();
         _brain.Answer = Answers(Gives("crane", "log the cranes"));
         vm.SelectedChat = ChatNumbered(vm, 2);
-        Type(vm, "have the cranes logged");
-        await Until(() => harbor.Asked.Count == 1);
+        var asked = harbor.Asked.Count;
+        Type(vm, words);
+        await Until(() => harbor.Asked.Count > asked);
 
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Quay, 3, "Quay")]);
         Type(vm, "and be quick");
@@ -396,7 +408,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"have the cranes logged\"; \"and be quick\".");
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder([.. before is null ? Array.Empty<string>() : [before], words, "and be quick"]));
     }
 
     /// <summary>Said in chat 2, and known only once chat 3's brain has asked something back: the words answer nothing there, and are a request of their own.</summary>

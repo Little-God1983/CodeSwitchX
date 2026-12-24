@@ -127,6 +127,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
             UserLines = InOrder(UserLines, lines);
             Step = 1;
             (Aloud, OnlyWritten) = (aloud, onlyWritten);
+            Replaced?.Hear(lines, aloud, onlyWritten); // it may get its place back, should this one's message be refused
         }
 
         /// <summary>Raven is muted now: what is still to come of it is quiet, and so is the one it took the place of, which may get that back.</summary>
@@ -156,6 +157,9 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
 
         /// <summary>A turn that ended since then may be the one it waits for: since it was handed out, or since the one that was let go.</summary>
         internal DateTimeOffset WaitsSince => LetGo?.At ?? NotedAt;
+
+        /// <summary>Its report is on its way to its brain. That tells of the turn it was made with, and one that ends meanwhile is news (<see cref="EndOf"/>).</summary>
+        internal bool IsBeingTold { get; set; }
 
         /// <summary>How often its brain was asked with the report and did not take it.</summary>
         public int Tries { get; set; }
@@ -339,11 +343,12 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// a turn for it, told from one the user began in between by what it was asked. So is a turn that was asked a task whose place this one took: two
     /// messages sent in one go find the chat at rest both, the first begins the turn, and the second comes into it. One whose prompt could not be
     /// read counts. A watch takes the next turn to end. One from before a restart takes that too, whatever it was asked (<see cref="Mission.Restored"/>); and due with a
-    /// chat's last words, as nobody saw their turn end (<see cref="LedgerKind.Unseen"/>), it takes a later one: what they were said in may have gone on.
+    /// chat's last words, as nobody saw their turn end (<see cref="LedgerKind.Unseen"/>), it takes a later one: what they were said in may have gone on. None is taken while the
+    /// report on another is on its way (<see cref="Mission.IsBeingTold"/>): taken, it was in no report and in no news.
     /// </summary>
     private static ChatLedgerEntry? EndOf(Mission mission, ChatLedgerEntry entry)
     {
-        if (entry.SessionId != mission.SessionId || entry.At <= mission.NotedAt || entry.At <= (mission.Due ?? mission.LetGo)?.At)
+        if (mission.IsBeingTold || entry.SessionId != mission.SessionId || entry.At <= mission.NotedAt || entry.At <= (mission.Due ?? mission.LetGo)?.At)
         {
             return null;
         }

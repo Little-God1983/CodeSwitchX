@@ -493,13 +493,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>
-    /// The exchange began with other work, for which the docs chat was given a task, and the user calls off a step of the lamp's as they answer what Raven asked on it. What they had said for
-    /// the docs, in however many sentences, is not said of the lamp; said of the docs once more it is.
+    /// The exchange began with other work, for which the docs chat was given a task, and the user calls off a step of the lamp's as they answer what Raven asked on it. What they had said before
+    /// goes along, whichever chat had a task for it: which of their lines is of which work the app cannot tell. A line too many in a report is seen, and one that is missing is not.
     /// </summary>
     [WpfTheory]
-    [InlineData("lamp", "light the lamp", false)]
-    [InlineData("docs", "publish the pages", true)]
-    public async Task What_the_user_had_said_for_a_task_of_another_chat_is_not_added(string changed, string task, bool all)
+    [InlineData("lamp", "light the lamp", "have the lamp lit, and then the wick cut")]
+    [InlineData("docs", "publish the pages")]
+    public async Task What_the_user_had_said_before_it_is_added_whichever_chat_had_a_task_for_it(string changed, string task, params string[] asked)
     {
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
@@ -515,7 +515,137 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, changed, task, "it is done");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(all ? InThisOrder(said) : InThisOrder("have the lamp lit, and then the wick cut", said[^1]));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder([.. asked, .. said]));
+    }
+
+    /// <summary>A message that was refused gave nobody a task, and Raven asks whether it is to go out later. "Yes" alone would say nothing of what.</summary>
+    [WpfFact]
+    public async Task What_the_user_had_said_for_a_message_that_was_refused_is_added()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("lamp", "light the lamp"),
+            [.. Gives("docs", "publish the pages", failed: true), .. Says("I could not reach the docs chat. Shall I have it done once the lamp is lit?")], ChangesFollowUp(vm, "lamp", by: Harbor));
+        string[] said = ["have the lamp lit", "have the docs published", "yes"];
+        foreach (var words in said)
+        {
+            await AsksInAsync(vm, 2, words);
+        }
+
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+    }
+
+    /// <summary>One sentence has a task for the site and a step for after other work, and Raven asks which work that is. "After the docs" alone does not say what is to be done then.</summary>
+    [WpfFact]
+    public async Task A_step_named_in_one_breath_with_a_task_for_another_chat_is_added()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.Show("site", "Harbor", "Site build", sendName: "site-1a");
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("lamp", "light the lamp")],
+            [.. Gives("site", "build the site"), .. Says("The site chat is on it. After the docs, or after the lamp?")], ChangesFollowUp(vm, "docs", by: Harbor));
+        string[] said = ["have the docs published and the lamp lit", "have the site built, and when that other one is through, tell the readers too", "after the docs"];
+        foreach (var words in said)
+        {
+            await AsksInAsync(vm, 2, words);
+        }
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+    }
+
+    /// <summary>The first thing said calls a step of the docs off, the answer to what Raven asked of it has a task for the site too, and Raven asks once more. None of it is lost on the way.</summary>
+    [WpfFact]
+    public async Task What_calls_a_step_off_is_added_though_another_chat_had_a_task_since()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        _yard.Show("site", "Harbor", "Site build", sendName: "site-1a");
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), Says("Which step?"),
+            [.. Gives("site", "build the site"), .. Says("The site chat is on it. The links between the pages, or those to other sites?")], ChangesFollowUp(vm, "docs", by: Harbor));
+        string[] said = ["publish the pages, then check the links", "forget a step of the docs", "the links, and have the site built", "those to other sites"];
+        foreach (var words in said)
+        {
+            await AsksInAsync(vm, 2, words);
+        }
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+    }
+
+    /// <summary>
+    /// Open mic, and a breath in the middle of a sentence: "Raven, have the docs published." "Once the lamp is lit." The brain has begun to act on the first half by then, and notes the whole for after
+    /// the lamp. Whether the message of that half never went out or the docs chat has it: without it the lamp's report has "once the lamp is lit", and not what is to be done then.
+    /// </summary>
+    /// <param name="isOut">The message has gone out as the user goes on.</param>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_first_half_of_a_sentence_is_added_though_the_brain_had_begun_to_act_on_it(bool isOut)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true, openMic: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("lamp", "light the lamp"), Gives("docs", "publish the pages"), ChangesFollowUp(vm, "lamp", by: Harbor));
+        await AsksInAsync(vm, 2, "have the lamp lit");
+        vm.SelectedChat = ChatNumbered(vm, 2);
+        await ToOpenMicAsync(vm);
+        var said = "Raven, have the docs published.";
+        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
+        var calls = vm.Log.Count(e => e.Kind == RavenLogKind.Action);
+        var goesOn = new TaskCompletionSource();
+        harbor.Pause = isOut ? null : goesOn;
+        harbor.Ending = isOut ? goesOn : null;
+        await TurnAsync(vm, answered: false);
+        await Until(() => isOut ? Following(vm).Count == 2 : vm.Log.Count(e => e.Kind == RavenLogKind.Action) > calls);
+
+        said = "Once the lamp is lit.";
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+        await TurnAsync(vm, answered: false);
+        goesOn.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        harbor.Asked[^1].ShouldContain("[After a pause the user goes on from what they asked just before: \"Have the docs published.\"]");
+        Following(vm).Count.ShouldBe(isOut ? 2 : 1);
+        await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("have the lamp lit", "Have the docs published.", "Once the lamp is lit."));
+    }
+
+    /// <summary>
+    /// In one turn the docs chat is told something more and a step of its is called off, in either order, and the message is refused. What it had taken the place of is followed again, and has what the
+    /// user said with it.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_calls_a_step_off_outlives_a_message_that_was_refused_beside_it(bool messageFirst)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        var message = AnotherCall("send more", Gives("docs", "mend the footer", failed: true)).ToList();
+        var change = ChangesFollowUp(vm, "docs", by: Harbor);
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), messageFirst ? message.Take(1).Concat(change).Concat(message.Skip(1)) : change.Concat(message));
+        _yard.Now("docs", SessionState.Working);
+        string[] said = ["publish the pages, then check the links", "have the footer mended too, and forget the links"];
+        foreach (var words in said)
+        {
+            await AsksInAsync(vm, 2, words);
+        }
+
+        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for the Docs pass chat");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
     }
 
     /// <summary>
@@ -695,6 +825,30 @@ public sealed partial class RavenPanelViewModelTests
 
         FollowUpsIn(harbor.Asked.Last(q => q.EndsWith("what are you waiting for?", StringComparison.Ordinal))).ShouldContain($"\"{ThenTheReaders}\"; {stands}.]");
         Reports(harbor).Count.ShouldBe(restarted ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The chat was at work as it was given the task. The turn it was in ends, and it has begun another as the user asks, which may be the task's own: the panel lets the first go as its report is to be told,
+    /// and waits for the end of the second. So no report is next, and the chat is at work.
+    /// </summary>
+    [WpfFact]
+    public async Task No_report_is_said_to_be_next_of_a_chat_that_has_begun_the_turn_that_may_be_the_task_s()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach(Gives("docs", "publish the pages"), Says("The docs."));
+        _yard.Now("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.PressMic(TalkInput.MicButton); // the user begins to talk as the turn ends
+        await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
+        IsInAnotherTurn("docs");
+        await vm.ReleaseMicAsync(TalkInput.MicButton);
+
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        await TellsAllAsync(vm);
+
+        FollowUpsIn(harbor.Asked[^1]).ShouldEndWith("\"have the docs published\"; still at work.]\n");
+        Reports(harbor).ShouldBeEmpty("that turn is let go");
     }
 
     /// <summary>The brain is told which there are, and changes none of them on a guess; and what is not followed is said to be that.</summary>

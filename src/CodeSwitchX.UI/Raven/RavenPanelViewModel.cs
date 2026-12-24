@@ -2930,6 +2930,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _missions.Forget(m => m.SessionId == first.SessionId);
             NoteFollowUp($"No longer following the \"{title}\" chat.", question?.Chat ?? first.Chat, question);
             ScheduleNews(); // a turn that was passed over for its report is news again
+            foreach (var due in its.DistinctBy(m => m.Due?.At))
+            {
+                LeaveCard(due, chats); // of a turn there is no news of, which its report was to tell
+            }
+
             return FollowedNoLongerLine(Briefing.TitleOf(title));
         }
 
@@ -2941,7 +2946,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var mutedSince = question.Mutes != _mutes; // then it is only written, as whatever was asked for before a mute (Missions.Mission.OnlyWritten)
         foreach (var mission in its)
         {
-            _missions.Add(mission, question.SaidOf(mission.SessionId), aloud: question.Aloud && !mutedSince, onlyWritten: mutedSince);
+            _missions.Add(mission, question.SaidOfWhatIsFollowed, aloud: question.Aloud && !mutedSince, onlyWritten: mutedSince);
         }
 
         NoteFollowUp($"The \"{title}\" chat is followed with what you said now.", question.Chat, question);
@@ -3145,14 +3150,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// The exchange began with a report, and it is what they had said for the work that told of (#503). A step that is taken now goes on with that request, and has it; what they say of
     /// something else that is followed has nothing to do with it.
     /// </param>
-    private sealed record ExchangeLine(string Text, bool OfReport = false)
-    {
-        /// <summary>The chats that were given a task for it, or are watched for it; none for a line that led to no such thing.</summary>
-        public IReadOnlyList<string> Given { get; init; } = [];
-
-        /// <summary>It may be of the work of that chat: it led to none, or to that.</summary>
-        public bool MayBeOf(string sessionId) => !OfReport && (Given.Count == 0 || Given.Contains(sessionId));
-    }
+    private sealed record ExchangeLine(string Text, bool OfReport = false);
 
     /// <summary>
     /// A question on its way to the brain: <see cref="Sent"/> once the brain says it has it (<see cref="BrainQuestionSent"/>),
@@ -3180,16 +3178,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// </summary>
         public IReadOnlyList<string> Lines => [.. Before.Select(b => b.Text), Text];
 
-        /// <summary>What the user says next goes on from: all of these lines, and what its turn has given out so far was for each of them.</summary>
-        public IReadOnlyList<ExchangeLine> After =>
-            [.. Before.Append(new ExchangeLine(Text)).Select(l => l with { Given = [.. l.Given.Union(HandedOut.Select(m => m.SessionId))] })];
+        /// <summary>What the user says next goes on from: all of these lines.</summary>
+        public IReadOnlyList<ExchangeLine> After => [.. Before, new ExchangeLine(Text)];
 
         /// <summary>
-        /// What the user says with it of the work of a chat that is followed (<see cref="ChangeFollowUp"/>, #503): its words, and those before it in the same exchange but what they had said
-        /// for other work. "Yes, and leave the wick of the lamp alone" answers what Raven asked on the docs, and what they had asked of the docs stood in the lamp's report then, with a step
-        /// of its own.
+        /// What the user says with it of work that is followed (<see cref="ChangeFollowUp"/>, #503): its words, and those before it in the same exchange but what a report was on. "Yes, and leave
+        /// the wick of the lamp alone" answers what Raven asked on the docs, and what they had asked of the docs stood in the lamp's report then, with a step of its own. What they had said before goes
+        /// along though another chat was given a task for it: which of their lines is of which work the app cannot tell. Left out, "have the docs published" was gone from "once the lamp is lit", with
+        /// the brain told that all was noted: a line too many in a report is seen, and one that is missing is not.
         /// </summary>
-        public IReadOnlyList<string> SaidOf(string sessionId) => [.. Before.Where(l => l.MayBeOf(sessionId)).Select(l => l.Text), Text];
+        public IReadOnlyList<string> SaidOfWhatIsFollowed => [.. Before.Where(l => !l.OfReport).Select(l => l.Text), Text];
 
         /// <summary>The chat its answer goes to: the one it was asked in, or another once Raven moved the user with it (<see cref="FollowWork"/>).</summary>
         public RavenChat Chat { get; set; } = chat;
@@ -5450,8 +5448,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         var making = ledger.InTheMaking;
-        // Not one there will be no report of, as its chat has left the Yard in this run: that is told as off it.
-        bool HasEnded(Missions.Mission m) => !IsGone(m, chats)
+        // Not one there will be no report of, as its chat has left the Yard in this run: that is told as off it. Nor one whose chat has begun a turn since that may be the task's own: the one
+        // it is due with is let go as its report is to be told (TellMissionAsync), and that turn is waited for.
+        bool IsLetGo(Missions.Mission m) => m is { IsInDoubt: true, Due: { } due } && chats?.FirstOrDefault(c => c.Id == m.SessionId) is { } there && IsInTurnSince(there, due);
+        bool HasEnded(Missions.Mission m) => !IsGone(m, chats) && !IsLetGo(m)
             && (m.Due is not null || making.Any(e => e.SessionId == m.SessionId && e.Kind != LedgerKind.Stopped && e.At > m.WaitsSince));
         return Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
             TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Missions.StandingOf(HasEnded(m), m.SessionId, chats),
@@ -7300,7 +7300,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             _missions.TakeIn(mission, begunSince);
-            asked = true;
+            mission.IsBeingTold = asked = true;
             chat = ReportedIn(mission);
             var now = _time.GetUtcNow();
             var report = InFront(mission.AskedIn, mission.Brain, chats, reported: mission) + Missions.Report(mission, ended, now);
@@ -7350,6 +7350,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            mission.IsBeingTold = false;
             if (asked && !told && !_missions.IsDue(mission))
             {
                 _missions.GiveUp(mission); // its brain had the report, and not a word of it came
