@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.UI.Tests;
@@ -27,41 +28,101 @@ public class OneAtATimeDispatcherTests
         var ui = new OneAtATimeDispatcher();
         using var begun = new ManualResetEventSlim();
         using var goOn = new ManualResetEventSlim();
-        var ran = new List<string>();
+        var ran = new ConcurrentQueue<string>();
         var first = Task.Run(() => ui.Post(() =>
         {
             begun.Set();
             goOn.Wait(Patience.Gate, ct);
-            ran.Add("first");
-            ui.Post(() => ran.Add("made by the first"));
+            ran.Enqueue("first");
+            ui.Post(() => ran.Enqueue("made by the first"));
         }), ct);
         Patience.Shared.Within(limit => begun.Wait(limit, ct), "the first post never ran");
 
-        var second = new Thread(() => ui.Post(() => ran.Add("second"))) { IsBackground = true };
-        second.Start();
-        Patience.Shared.Within(second.Join, "the second's poster waits until the first has run");
+        PostedByAnother(ui, () => ran.Enqueue("second"));
 
         goOn.Set();
         await Patience.Shared.WithinAsync(first);
-        ran.ShouldBe(["first", "second", "made by the first"], "in the order they were made, by the thread that was at it");
+        await Patience.Shared.UntilAsync(() => ran.Count == 3);
+        ran.ToArray().ShouldBe(["first", "second", "made by the first"], "in the order they were made");
+    }
+
+    /// <summary>A post made by a thread of its own, which has gone on once this returns.</summary>
+    private static void PostedByAnother(OneAtATimeDispatcher ui, Action post)
+    {
+        var poster = new Thread(() => ui.Post(post)) { IsBackground = true };
+        poster.Start();
+        Patience.Shared.Within(poster.Join, "the poster waits for its turn");
+    }
+
+    /// <summary>In the app the UI thread runs them, and whoever posts goes on: a test must not be caught by a post of the app that never ends.</summary>
+    [Fact]
+    public async Task Nobody_who_posts_is_held_up_by_a_post_that_waited_behind_theirs()
+    {
+        var ui = new OneAtATimeDispatcher();
+        using var goOn = new ManualResetEventSlim();
+        var mine = 0;
+
+        await Patience.Shared.WithinAsync(Task.Run(() => ui.Post(() =>
+        {
+            PostedByAnother(ui, () => goOn.Wait(Patience.Gate));
+            mine = Environment.CurrentManagedThreadId;
+        }), TestContext.Current.CancellationToken));
+
+        mine.ShouldNotBe(0, "it has run when Post returns, as ever");
+        goOn.Set();
     }
 
     [Fact]
-    public void A_post_can_tell_whether_another_waits_behind_it()
+    public async Task A_post_that_waited_and_throws_is_kept_and_the_next_one_runs()
     {
         var ui = new OneAtATimeDispatcher();
-        var waiting = new List<bool>();
+        using var ran = new ManualResetEventSlim();
 
         ui.Post(() =>
         {
-            waiting.Add(ui.HasWaiting);
-            var other = new Thread(() => ui.Post(() => waiting.Add(ui.HasWaiting))) { IsBackground = true };
-            other.Start();
-            Patience.Shared.Within(other.Join, "its poster waits");
-            waiting.Add(ui.HasWaiting);
+            PostedByAnother(ui, () => throw new InvalidOperationException("boom"));
+            PostedByAnother(ui, ran.Set);
         });
 
-        waiting.ShouldBe([false, true, false], "none was made yet; the other thread's; and none behind that one");
+        await Patience.Shared.UntilAsync(() => ran.IsSet);
+        Should.Throw<InvalidOperationException>(() => ui.Failure.ShouldNotBeNull().Throw()).Message.ShouldBe("boom");
+    }
+
+    [Fact]
+    public async Task A_thread_can_tell_whether_a_post_runs_on_it()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var runs = new ConcurrentQueue<bool>();
+        runs.Enqueue(ui.RunsHere);
+
+        ui.Post(() =>
+        {
+            runs.Enqueue(ui.RunsHere);
+            var beside = new Thread(() => runs.Enqueue(ui.RunsHere)) { IsBackground = true };
+            beside.Start();
+            Patience.Shared.Within(beside.Join, "it only asks");
+            PostedByAnother(ui, () => runs.Enqueue(ui.RunsHere));
+        });
+
+        await Patience.Shared.UntilAsync(() => runs.Count == 4);
+        runs.ToArray().ShouldBe([false, true, false, true], "before; in a post; on a thread beside it; in one that waited");
+    }
+
+    [Fact]
+    public async Task A_post_can_tell_whether_another_waits_behind_it()
+    {
+        var ui = new OneAtATimeDispatcher();
+        var waiting = new ConcurrentQueue<bool>();
+
+        ui.Post(() =>
+        {
+            waiting.Enqueue(ui.HasWaiting);
+            PostedByAnother(ui, () => waiting.Enqueue(ui.HasWaiting));
+            waiting.Enqueue(ui.HasWaiting);
+        });
+
+        await Patience.Shared.UntilAsync(() => waiting.Count == 3);
+        waiting.ToArray().ShouldBe([false, true, false], "none was made yet; the other thread's; and none behind that one");
     }
 
     [Fact]

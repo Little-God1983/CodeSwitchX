@@ -252,6 +252,7 @@ public partial class YardGitHubTests : IDisposable
 
         // A git round a pull's end started (#407) can still be reading a .git\HEAD here: the delete waits for it.
         Patience.Shared.Until(() => !Directory.Exists(_tempRoot), DeleteTempRoot, "a file in the test's folder is still open");
+        _ui.Failure?.Throw();
     }
 
     private void DeleteTempRoot()
@@ -466,7 +467,7 @@ public partial class YardGitHubTests : IDisposable
         await Patience.Shared.WithinAsync(yard.InitializeAsync(CancellationToken.None));
 
         await Eventually(() => _gh.Reads >= 1);
-        ui.Release();
+        await Patience.Shared.WithinAsync(Task.Run(ui.Release, TestContext.Current.CancellationToken)); // beside the test: these posts are the app's
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
     }
 
@@ -992,15 +993,15 @@ public partial class YardGitHubTests : IDisposable
         await Eventually(() => yard.FindTile(app.Id)!.GitLines[0].Issues is not null);
         await Quiet(yard);
 
-        // From here git blocks as it does on a folder on an offline share. The timer posts to the UI thread: here a thread
-        // of its own, whose id no task can borrow. It has the turn while the time passes, so every post made meanwhile runs on it.
+        // From here git blocks as it does on a folder on an offline share. The timer posts to the UI thread: the time passes in a
+        // post on a thread of its own, which a round that asks git right there would hold up, or else the posts after it.
         using var release = new ManualResetEventSlim();
-        var lookup = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var origin = _originOf;
         _originOf = path =>
         {
-            lookup.TrySetResult(Environment.CurrentManagedThreadId);
-            release.Wait(Patience.Gate, TestContext.Current.CancellationToken); // longer than the join below waits for the thread it would hold up
+            lookup.TrySetResult(_ui.RunsHere);
+            release.Wait(Patience.Gate, TestContext.Current.CancellationToken); // longer than the waits below for what it would hold up
             return origin(path);
         };
         var ui = new Thread(() => _ui.Post(() => _time.Advance(YardViewModel.GitHubRefreshInterval))) { IsBackground = true, Name = "test-ui" };
@@ -1009,7 +1010,8 @@ public partial class YardGitHubTests : IDisposable
         {
             ui.Start();
             Patience.Shared.Within(ui.Join, "a slow git held up the UI thread");
-            (await Patience.Shared.WithinAsync(lookup.Task)).ShouldNotBe(ui.ManagedThreadId);
+            (await Patience.Shared.WithinAsync(lookup.Task)).ShouldBeFalse("git is asked off the UI thread");
+            await Patience.Shared.UntilAsync(() => _ui.InvokeAsync(() => true, Timeout.InfiniteTimeSpan), "a slow git held up the UI thread");
         }
         finally
         {
