@@ -204,7 +204,7 @@ public sealed partial class RavenPanelViewModelTests
         var noted = at;
         _yard.Now("docs", SessionState.Working);
         _time.Advance(TimeSpan.FromMinutes(5));
-        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", ["have the pages published and the cranes logged"], "publish the pages", noted, Missions.Standing.Works, null);
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", UserLineTests.Said("have the pages published and the cranes logged"), "publish the pages", noted, Missions.Standing.Works, null);
         var crane = docs with { Title = "Crane log", Workspace = "Quay", SessionId = "crane", Sent = "log the cranes", Stands = Missions.Standing.AtRest };
 
         await AsksInAsync(vm, 2, "what are you waiting for?");
@@ -222,6 +222,36 @@ public sealed partial class RavenPanelViewModelTests
         harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at, followed: [crane]), 2,
             new ReportTurn("Docs pass", ["have the pages published and the cranes logged"], "publish the pages"), harbor));
         harbor.Reported[0].ShouldContain("[Follow-ups: ");
+    }
+
+    /// <summary>A yes to what Raven had offered goes with that, in front of a question and in the report (#511).</summary>
+    [WpfFact]
+    public async Task The_Measure_tells_of_what_the_user_answered_as_the_panel_does()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        DateTimeOffset at = default;
+        await SaysYesToTheLinkCheckAsync(vm, harbor);
+        var noted = _time.GetUtcNow();
+        harbor.Answer = _ =>
+        {
+            at = _time.GetUtcNow();
+            return Says("The docs.");
+        };
+        _yard.Now("docs", SessionState.Working);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        string[] said = ["have the pages published", "Yes, please."];
+        string?[] answers = [null, LinksThen];
+
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+
+        harbor.Asked[^1].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [new Missions.FollowedLine("Docs pass", "Harbor", "docs", QuestionText.LinesOf(said, answers),
+            "publish the pages", noted, Missions.Standing.Works, null)]), 2, "what are you waiting for?", []));
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, new ReportTurn("Docs pass", said, "publish the pages") { Answers = answers }, harbor));
+        harbor.Reported[0].ShouldContain($"\"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\")");
     }
 
     /// <summary>A watch hands no task out, and a request on its last step leaves no room for another: both are said in the report.</summary>

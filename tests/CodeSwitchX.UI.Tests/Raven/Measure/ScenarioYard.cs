@@ -27,7 +27,7 @@ internal sealed class ScenarioYard : IYardDirectory
     private int _started;
 
     /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
-    private sealed record FollowUp(YardChat Of, int AskedIn, IReadOnlyList<string> Said, string? Task, DateTimeOffset At, bool Ended)
+    private sealed record FollowUp(YardChat Of, int AskedIn, IReadOnlyList<UserLine> Said, string? Task, DateTimeOffset At, bool Ended)
     {
         public string Id => Of.Id;
     }
@@ -57,7 +57,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
 
         Cards = cards;
-        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), f.AskedIn, f.Said, f.Task, now.AddMinutes(-f.Ago), f.Ended)));
+        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), f.AskedIn, QuestionText.LinesOf(f.Said, f.Answers), f.Task, now.AddMinutes(-f.Ago), f.Ended)));
     }
 
     /// <summary>The windows on it, in the order of their numbers.</summary>
@@ -146,7 +146,8 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    private IReadOnlyList<string> WithSaying(IReadOnlyList<string> said) => [.. said.Where(l => l != Saying), Saying];
+    /// <summary>With what is said now, which is noted with no question of Raven's: the panel would note what Raven had asked in the turn before (#511), and no case has what is said then noted yet.</summary>
+    private IReadOnlyList<UserLine> WithSaying(IReadOnlyList<UserLine> said) => [.. said.Where(l => l != new UserLine(Saying)), new UserLine(Saying)];
 
     /// <summary>All the chats there have been on it, those closed since too: the id of each, and the name it is told something by.</summary>
     public IReadOnlyCollection<(string Id, string? SendName)> Everyone

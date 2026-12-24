@@ -276,9 +276,9 @@ public sealed class ScenarioYardTests : IDisposable
             ],
         });
 
-        var docs = new Missions.FollowedLine("Docs pass", "Harbor", Docs.Id, ["have the pages published", "the docs one"], "Publish the pages.", _time.GetUtcNow().AddMinutes(-6),
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", Docs.Id, UserLineTests.Said("have the pages published", "the docs one"), "Publish the pages.", _time.GetUtcNow().AddMinutes(-6),
             Missions.Standing.Works, null);
-        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, ["tell me when the lamp is done"], null, _time.GetUtcNow().AddMinutes(-9), Missions.Standing.Ended, "chat 0");
+        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, UserLineTests.Said("tell me when the lamp is done"), null, _time.GetUtcNow().AddMinutes(-9), Missions.Standing.Ended, "chat 0");
         string Told(int chat) => Missions.Followed(yard.FollowedIn(chat), _time.GetUtcNow());
 
         Told(2).ShouldBe(Missions.Followed([docs, lamp], _time.GetUtcNow()));
@@ -305,7 +305,7 @@ public sealed class ScenarioYardTests : IDisposable
         await tools.WatchChat(Docs.Id, Ct);
         await tools.WatchChat(Lamp.Id, Ct);
 
-        yard.FollowedIn(2).Select(f => (f.Title, string.Join(" / ", f.UserLines), f.Sent, f.AskedElsewhere)).ShouldBe([
+        yard.FollowedIn(2).Select(f => (f.Title, string.Join(" / ", f.UserLines.Select(l => l.Text)), f.Sent, f.AskedElsewhere)).ShouldBe([
             ("Lamp timer", "watch the lamp", null, "chat 0"), ("Docs pass", "have the pages published / tell me when they are done", null, null),
             ("Lamp timer", "tell me when they are done", null, null),
         ]);
@@ -335,7 +335,7 @@ public sealed class ScenarioYardTests : IDisposable
         (await Should.ThrowAsync<McpException>(() => tools.ChangeFollowUp("nobody", cancellationToken: Ct))).Message
             .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
         (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.");
-        yard.FollowedIn(2).Select(f => string.Join(" / ", f.UserLines)).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
+        yard.FollowedIn(2).Select(f => string.Join(" / ", f.UserLines.Select(l => l.Text))).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
         yard.Close(Docs.Id);
         (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.", "off the board too");
         (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");

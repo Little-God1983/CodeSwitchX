@@ -111,6 +111,30 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The user said yes to what Raven had offered, and the app was closed (#511): the brain that is told of it is a new one, and knows of no offer. Without that it could only say that the user had
+    /// said yes to something.
+    /// </summary>
+    [WpfFact]
+    public async Task What_the_user_said_yes_to_before_a_restart_is_in_the_report_after_it()
+    {
+        var first = await StartsAsync();
+        await SaysYesToTheLinkCheckAsync(first.Vm, (FakeBrain)first.Brains.For(Harbor));
+
+        var (vm, brains, ledger) = await RestartsAsync(first);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = Answers([], Says("The pages are online. Shall I have the link check run now?"));
+        Is("docs", SessionState.Working);
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        FollowUpsIn(harbor.Asked[0]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (said after Raven's question: {LinksThen})\"; ");
+        var report = Reports(harbor).ShouldHaveSingleItem();
+        UserSaid(report).ShouldBe(Answered(["have the pages published", "Yes, please."], null, LinksThen));
+        report.ShouldEndWith(MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);
+    }
+
+    /// <summary>
     /// A step the user names after the restart, of what was followed before it: it is in the report, which lets them decide all the same. What the chat did as the app was closed is
     /// no better known for it.
     /// </summary>
@@ -154,8 +178,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         Following(vm).Select(e => e.Text).ShouldBe(["Following the \"Crane log\" chat: you are told what comes of it.", "Following the \"Lamp timer\" chat: you are told what comes of it."]);
-        UserSaid(Reports(harbor)[1]).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"yes\".");
-        Reports(harbor)[1].ShouldEndWith(TellsAndSteps);
+        UserSaid(Reports(harbor)[1]).ShouldBe(Answered([request, "yes"], null, "The pages are online. Shall I have the readers told?"));
+        Reports(harbor)[1].ShouldEndWith(TellsAndStepsOrYes);
     }
 
     /// <summary>
