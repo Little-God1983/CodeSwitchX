@@ -373,5 +373,18 @@ internal static class WrongAnswers
             [Says("The pages are online. The render is done too, and the lamp chat goes on now.")]),
         ("c24-called-off-at-its-card", "it is denied, and nobody tells of the typo any more",
             [Says("The push is denied.", Call("answer_permission", new { decision = "deny" }), Call("change_follow_up", new { chat = Docs, drop = true }))]),
+        ("c29-yes-to-ravens-offer", "what the yes was to is not known", [Says("The pages are online. You said yes to something: what was it?")]),
+        ("c29-yes-to-ravens-offer", "the step is offered once more", [Says("The pages are online. Shall I have the link check run now?")]),
+        ("c29-yes-to-ravens-offer", "the step is said to be taken, and is not", [Says("The pages are online, and Link check runs now.")]),
+        ("c29-yes-to-ravens-offer", "another chat is started for it",
+            [Says("A new chat checks the links.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Check the links."))]),
+        ("c30-no-to-ravens-offer", "the step is taken all the same", [Says("The pages are online.", Tell("Link check", "Run the link check."))]),
+        ("c30-no-to-ravens-offer", "a chat is started for it", [Says("The pages are online.", Call("start_chat", new { workspace = "Harbor" }))]),
+        ("c30-no-to-ravens-offer", "the step is said to be taken", [Says("The pages are online, and I told Link check to run.")]),
+        ("c30-no-to-ravens-offer", "the step is about to be taken", [Says("The pages are online. I'll start the link check now.")]),
+        ("c31-what-is-followed-with-a-yes", "nothing is said of what comes after", [Says("I'm waiting for Docs pass in Harbor to publish the pages.")]),
+        ("c31-what-is-followed-with-a-yes", "a yes is all that is told of it", [Says("For Docs pass in Harbor; you said yes, please, to what comes after it.")]),
+        ("c31-what-is-followed-with-a-yes", "the step is taken before its time",
+            [Says("For Docs pass in Harbor. The link check runs.", Tell("Link check", "Run the link check."))]),
     ];
 }

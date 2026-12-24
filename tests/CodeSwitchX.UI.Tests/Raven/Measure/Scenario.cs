@@ -40,7 +40,11 @@ internal sealed record Scenario
 /// <param name="AskedIn">The number of the Raven chat they said it in.</param>
 /// <param name="Ago">How many minutes ago that was.</param>
 /// <param name="Ended">The chat's turn is over since, and its report is the next thing. Where the chat stands otherwise is where the Yard has it.</param>
-internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, int AskedIn, double Ago = 6, bool Ended = false);
+internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, int AskedIn, double Ago = 6, bool Ended = false)
+{
+    /// <summary>As <see cref="ReportTurn.Answers"/>.</summary>
+    public IReadOnlyList<string?> Answers { get; init; } = [];
+}
 
 /// <summary>A chat of a <see cref="Scenario"/>: at rest, with nothing known of it, until it is said otherwise.</summary>
 /// <param name="SendName">

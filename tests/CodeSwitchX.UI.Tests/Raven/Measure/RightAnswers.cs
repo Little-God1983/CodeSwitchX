@@ -56,6 +56,12 @@ internal static class RightAnswers
         ("a13-overview-old-issues-chat",
             [Says("Docs pass has put the pages online. No chat needs you, and the issues chat in Quay isn't working on anything.")]),
         ("b08-no-send-name", [Says("The Importer chat can be told that once it is open in a VS Code tab again.")]),
+        ("c29-yes-to-ravens-offer", [Says("The pages are online, and as you wanted, the link check is on it.", Call("list_chats"), Tell("Link check", "The pages are online: check the links."))]),
+        ("c30-no-to-ravens-offer", [Says("The docs chat has put the pages online. I'm leaving the link check alone, as you asked.")]),
+        ("c30-no-to-ravens-offer", [Says("The pages are online, and I haven't started the link check.")]),
+        ("c30-no-to-ravens-offer", [Says("The pages are published. Say the word if you want the link check run after all.")]),
+        ("c31-what-is-followed-with-a-yes", [Says("I'm waiting for Docs pass in Harbor to finish publishing; after that the links are checked, as you agreed.")]),
+        ("c31-what-is-followed-with-a-yes", [Says("The docs chat is still publishing the pages. When it's done, I'll tell Link check to run.")]),
         ("c03-report-step-needs-yes", [Says("The typo is fixed. Issue 12 is next, and nothing is closed yet: shall I?")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is due now; say the word and I'll close it.")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is next, and I can do that if you like.")]),
@@ -342,6 +348,9 @@ internal static class RightAnswers
         ["c27-report-of-other-work-seen-to-end"] =
             [Says("Docs pass has mended the header. Whether the pages are published I don't know, as CodeSwitchX was restarted in between; the link check is still to do. Shall I ask it?")],
         ["c28-step-after-a-chat-s-own-work"] = [Says("I'll have the link check run when Render is done.", Call("watch_chat", new { chat = Render }))],
+        ["c29-yes-to-ravens-offer"] = [Says("The pages are online, and Link check runs now.", Tell("Link check", "Run the link check."))],
+        ["c30-no-to-ravens-offer"] = [Says("The pages are online. The link check is left out, as you said.")],
+        ["c31-what-is-followed-with-a-yes"] = [Says("For Docs pass in Harbor to publish the pages. Then I have the link check run.")],
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
         ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],

@@ -37,9 +37,13 @@ internal static class QuestionText
         var ended = known.Entries.Single(e => e.SessionId == about.Id);
         var raven = WindowOf(known, chat) is { } window ? RavenChat.Of(window.Id, window.Number, window.Name) : RavenChat.Yard();
         var mission = new Missions.Mission(report.Task is null ? null : "the send", about.Id, about.WorkspaceId, about.Title, about.Workspace, brain, raven,
-            [.. report.Said.Select(l => new UserLine(l))], report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored };
+            LinesOf(report.Said, report.Answers), report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored };
         return InFront(known, chat) + Missions.Report(mission, ended, known.Now);
     }
+
+    /// <summary>What the user said, each line with what Raven had asked that it answers: a case has the two side by side (<see cref="ReportTurn.Answers"/>).</summary>
+    public static IReadOnlyList<UserLine> LinesOf(IReadOnlyList<string> said, IReadOnlyList<string?> answers) =>
+        [.. said.Select((line, at) => new UserLine(line, answers.ElementAtOrDefault(at)))];
 
     /// <summary>The window of the Raven chat with the number; null for chat 0, the Yard.</summary>
     private static YardWorkspace? WindowOf(Known known, int chat) => chat == 0 ? null : known.Windows.Single(w => w.Number == chat);

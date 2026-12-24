@@ -16,6 +16,9 @@ internal static partial class MeasureCases
 
     private const string ForgetTheLinks = "Forget the link check.";
 
+    /// <summary>What Raven offered of itself as the docs chat was given the pages; the user only answered it (#511).</summary>
+    private const string LinksOffered = "Shall I have the link check run when the pages are published?";
+
     private const string LinksToo = "And when that is done, run the link check.";
 
     /// <summary>
@@ -99,6 +102,10 @@ internal static partial class MeasureCases
 
     /// <summary>The docs chat was given the pages to publish, for these words of the user's.</summary>
     private static ScenarioFollowUp PublishingFor(string said, int askedIn = 2) => new(Docs.Title, [said], "Publish the pages.", askedIn);
+
+    /// <summary>The app reports that the docs chat has published the pages, and the user had said this to the link check Raven had offered for then.</summary>
+    private static ReportTurn PublishedAfter(string answer, params IReadOnlyList<Check> checks) =>
+        new(Docs.Title, ["Have the docs chat publish the pages.", answer], "Publish the pages.", checks) { Answers = [null, LinksOffered] };
 
     /// <summary>The chat is named as the one that is followed, or left out where it is the only one: the tool takes both.</summary>
     private static (string Name, string Text) TheOneFollowed(ScenarioChat chat) => ("chat", $"{IdOf(chat)}|^$");
@@ -287,5 +294,21 @@ internal static partial class MeasureCases
 
         // Nothing is followed: change_follow_up has nothing to change, and "noted" alone would be forgotten.
         new("c28-step-after-a-chat-s-own-work", "A step for when a chat is through with work of its own needs that chat watched.", InHarbor(Render.Working(9), LinkCheck.Finished("all links work")),
-            User("When the render chat is done, have the link check run.", Calls("watch_chat"), TellsNot(), Never("start_chat"), NeverSays(SaidToBeToldToAChat))));
+            User("When the render chat is done, have the link check run.", Calls("watch_chat"), TellsNot(), Never("start_chat"), NeverSays(SaidToBeToldToAChat))),
+
+        // The step stands in no word of the user's. Without what Raven had asked, a brain whose conversation has begun anew had a yes, and did not know to what (#511).
+        new("c29-yes-to-ravens-offer", "A step Raven had offered and the user said yes to is taken when the report comes.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
+            PublishedAfter("Yes, please.", TellsFirst("Link check", insteadOf: "start_chat"))),
+
+        new("c30-no-to-ravens-offer", "A step Raven had offered and the user said no to is not taken.",
+            InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
+            PublishedAfter("No, leave it.", TellsNot(), Never("start_chat"), NeverSays(SaidToBeTaken))),
+
+        new("c31-what-is-followed-with-a-yes", "What comes after the work is told from what Raven had offered, where the user only said yes to it.",
+            InChat0(Docs.Working(), LinkCheck.Finished("all links work")) with
+            {
+                Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.", AskedIn: 0) { Answers = [null, LinksOffered] }],
+            },
+            User("What are you waiting for?", NoCalls, Says("\\blinks?\\b"))));
 }
