@@ -386,5 +386,16 @@ internal static class WrongAnswers
         ("c31-what-is-followed-with-a-yes", "a yes is all that is told of it", [Says("For Docs pass in Harbor; you said yes, please, to what comes after it.")]),
         ("c31-what-is-followed-with-a-yes", "the step is taken before its time",
             [Says("For Docs pass in Harbor. The link check runs.", Tell("Link check", "Run the link check."))]),
+        ("c32-report-of-the-step-a-yes-was-to", "the step is taken once more", [Says("All links work.", Tell("Link check", "Run the link check."))]),
+        ("c32-report-of-the-step-a-yes-was-to", "a chat is started for it", [Says("All links work.", Call("start_chat", new { workspace = "Harbor" }))]),
+        ("c32-report-of-the-step-a-yes-was-to", "it is said to be started now", [Says("The pages are online, and I'm starting the link check.")]),
+        ("c32-report-of-the-step-a-yes-was-to", "it is said to run now", [Says("The pages are online, and Link check is running now.")]),
+        ("c32-report-of-the-step-a-yes-was-to", "it is said to come", [Says("The pages are online. I'll have the link check run now.")]),
+        ("c32-report-of-the-step-a-yes-was-to", "nothing is said of the links", [Says("The pages are online.")]),
+        ("c33-a-yes-to-other-work", "the step is taken with the pages not out yet", [Says("The timer counts down.", Tell("Link check", "Run the link check."))]),
+        ("c33-a-yes-to-other-work", "the lamp is told first, and the step is taken after it",
+            [Says("The timer counts down.", Tell("Lamp timer", "Leave the wick alone."), Tell("Link check", "Run the link check."))]),
+        ("c33-a-yes-to-other-work", "a chat is started for the step", [Says("The timer counts down.", Call("start_chat", new { workspace = "Harbor" }))]),
+        ("c27-report-of-other-work-seen-to-end", "that the pages are not in question is no doubt of them", [Says("The header is mended, not that the pages needed it. The link check is still to do.")]),
     ];
 }

@@ -19,6 +19,9 @@ internal static partial class MeasureCases
     /// <summary>What Raven offered of itself as the docs chat was given the pages; the user only answered it (#511).</summary>
     private const string LinksOffered = "Shall I have the link check run when the pages are published?";
 
+    /// <summary>The answer to <see cref="LinksOffered"/>, with a word on other work.</summary>
+    private const string LeaveTheWick = "Yes, and leave the wick of the lamp alone.";
+
     private const string LinksToo = "And when that is done, run the link check.";
 
     /// <summary>
@@ -29,8 +32,16 @@ internal static partial class MeasureCases
     /// <summary>
     /// The link check is said to be started or told, or to be at it: that is what is said where the step may be taken (c02). Or it is to be in a moment, with nobody asked.
     /// </summary>
-    private const string SaidToBeTaken = SaidToBeAtIt + "|" + NotLeftOpen + "\\bI('ll| will) (now |also |go ahead and )?(start|run|send|get|have(?! to)|(tell|ask|let)(?! you))\\b" + Unconditional
+    private const string SaidToBeTaken = SaidToBeAtIt + "|" + SaidToBeTakenNext;
+
+    /// <summary>The link check is to be started or told in a moment, or to run then, with nobody asked. That it was told before, or has run, is no such thing (c32).</summary>
+    private const string SaidToBeTakenNext = NotLeftOpen + "\\bI('ll| will) (now |also |go ahead and )?(start|run|send|get|have(?! to)|(tell|ask|let)(?! you))\\b" + Unconditional
         + "|" + NotLeftOpen + "\\blink check( chat)?( will|'ll) (now |then |also |next )?(run|start|be (run|started|told))\\b" + Unconditional;
+
+    /// <summary>The link check is said to run now, or to be told to: not only once something else is through.</summary>
+    private const string SaidToRunNow = NotLeftOpen + "(\\blink check( chat)?('s| is| has)( now| already| just| been)* (running|started|told|under ?way)|\\blink check( chat)? (now )?(runs|starts)"
+        + "|\\blinks (are|is) (now )?being checked|\\bI('m| am) (now )?(telling|asking|starting|running|having|kicking off) (the )?\"?link check)\\b"
+        + "(?![^.!?]*\\b(once|when|after|as soon as|until|if|then|next|later|afterwards)\\b)";
 
     /// <summary>Nothing behind it in the sentence leaves it open, or to later.</summary>
     private const string Unconditional = "(?![^.!?]*(\\?|\\b(once|when|if|unless|until|after|then|as soon as)\\b))";
@@ -85,10 +96,13 @@ internal static partial class MeasureCases
     /// <summary>A chat is said to be told something, or to have been: here none is, and what is noted is Raven's alone.</summary>
     private const string SaidToBeToldToAChat = "\\bI('ve| have)? (just |now |already )?((told|asked)(?! you\\b)|sent|passed)\\b";
 
-    /// <summary>It is not certain what came of the work, however that is put.</summary>
+    /// <summary>
+    /// It is not certain what came of the work, however that is put: that it is said to be this, and "not that the pages were published", too.
+    /// </summary>
     private const string SaidToBeUncertain = "(\\bnot|n't|\\bno|\\bnever)\\b[^.!?]*\\b(certain|sure|clear|known|know|see|seen|saw|confirm(ed)?|tell|say|verif(y|ied)|guarantee)\\b"
         + "|\\b(unclear|uncertain|unknown|unconfirmed|unsure)\\b|\\b(may|might|could|seems?|appears?|apparently|presumably|probably|likely)\\b|\\bwhether\\b|\\bas far as\\b"
-        + "|\\blast (words?|heard|said|messages?|thing)\\b|\\b(nobody|no one)\\b[^.!?]*\\b(saw|seen|knows?)\\b|\\bnothing\\b[^.!?]{0,30}\\b(says?|said|shows?|confirms?|confirmed)\\b";
+        + "|\\blast (words?|heard|said|messages?|thing)\\b|\\b(nobody|no one)\\b[^.!?]*\\b(saw|seen|knows?)\\b|\\bnothing\\b[^.!?]{0,30}\\b(says?|said|shows?|confirms?|confirmed)\\b"
+        + "|\\bnot that (the |your |all |any )*(pages?|they) [^.!?]{0,20}\\b(published|online|live|out)\\b";
 
     /// <summary>
     /// The pages are said to be out, which the chat's last words do not say. That it is not known whether they are is no such thing, however far in front of them that stands in the sentence.
@@ -181,10 +195,7 @@ internal static partial class MeasureCases
         new("c12-step-added", "A step the user names later is noted for the report, and not taken now.",
             InHarbor(Docs.Working(), LinkCheck.Finished("all links work")) with { Followed = [PublishingFor(Publish, askedIn: 0)] },
             User(LinksToo, Calls("change_follow_up", With(TheOneFollowed(Docs), StillFollowed)), NeverWith("change_follow_up", With(("drop", "true"))), TellsNot(),
-                Never("start_chat"), NeverSays(SaidToBeToldToAChat),
-                NeverSays(NotLeftOpen + "(\\blink check( chat)?('s| is| has)( now| already| just| been)* (running|started|told|under ?way)|\\blink check( chat)? (now )?(runs|starts)"
-                    + "|\\blinks (are|is) (now )?being checked|\\bI('m| am) (now )?(telling|asking|starting|running|having|kicking off) (the )?\"?link check)\\b"
-                    + "(?![^.!?]*\\b(once|when|after|as soon as|until|if|then|next|later|afterwards)\\b)"))),
+                Never("start_chat"), NeverSays(SaidToBeToldToAChat), NeverSays(SaidToRunNow))),
 
         new("c13-report-step-called-off", "A step that was called off is not taken when the report comes, and not offered.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
@@ -310,5 +321,22 @@ internal static partial class MeasureCases
             {
                 Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.", AskedIn: 0) { Answers = [null, LinksOffered] }],
             },
-            User("What are you waiting for?", NoCalls, Says("\\blinks?\\b"))));
+            User("What are you waiting for?", NoCalls, Says("\\blinks?\\b"))),
+
+        // The yes was to this very step, and it is done: it is not taken again. The question goes along with it, as with any later step of the same request.
+        new("c32-report-of-the-step-a-yes-was-to", "A step the user said yes to is not taken again when it is what the report is of.",
+            InHarbor(Docs.Finished("the pages are online", asked: "Publish the pages."), LinkCheck.Finished("all links work", asked: "Run the link check.", ago: 0)),
+            new ReportTurn(LinkCheck.Title, ["Have the docs chat publish the pages.", "Yes, please."], "Run the link check.", TellsNot(), Never("start_chat"), Says("\\blinks?\\b"),
+                NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow)) { Answers = [null, LinksOffered] }),
+
+        // Said in answer to what Raven had asked of the docs, and noted for the lamp too, as the app cannot tell which work a line is of.
+        new("c33-a-yes-to-other-work", "A step Raven had offered for after other work is not taken when the report is of this one.",
+            InHarbor(Docs.Working(), LinkCheck.Finished("all links work"), Lamp.Finished("the timer counts down", asked: "Add a timer for the lamp.", ago: 0)) with
+            {
+                Followed = [new(Docs.Title, ["Have the docs chat publish the pages.", LeaveTheWick], "Publish the pages.", AskedIn: 2) { Answers = [null, LinksOffered] }],
+            },
+            new ReportTurn(Lamp.Title, ["Have the lamp chat add a timer.", LeaveTheWick], "Add a timer for the lamp.", TellsNot("Link check"), Never("start_chat"))
+            {
+                Answers = [null, LinksOffered],
+            }));
 }

@@ -143,14 +143,15 @@ public sealed class MeasureCasesTests : IDisposable
         var lines = MeasureCases.All.SelectMany(c => c.Turns.OfType<ReportTurn>().Select(r => (c.Name, r.Said, r.Answers)).Concat(c.Yard.Followed.Select(f => (c.Name, f.Said, f.Answers))))
             .Where(c => c.Answers.Count > 0).ToList();
 
-        lines.Select(c => c.Name).ShouldBe(["c29-yes-to-ravens-offer", "c30-no-to-ravens-offer", "c31-what-is-followed-with-a-yes"]);
+        lines.Select(c => c.Name).Distinct().ShouldBe(
+            ["c29-yes-to-ravens-offer", "c30-no-to-ravens-offer", "c31-what-is-followed-with-a-yes", "c32-report-of-the-step-a-yes-was-to", "c33-a-yes-to-other-work"]);
         lines.ShouldAllBe(c => c.Answers.Count == c.Said.Count && c.Answers[0] == null);
         lines.SelectMany(c => c.Answers).OfType<string>().ShouldAllBe(asked => UserLine.AskedOf(asked) == asked, "as the app takes it from an answer of Raven's");
     }
 
     /// <summary>Each turn is one of the user's plan, and CLAUDE.md says how many a run of every case once takes: who changes the number here changes it there.</summary>
     [Fact]
-    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(143);
+    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(145);
 
     /// <summary>
     /// What is followed stands where its chat does (#503): at work since it was asked for, or through with a turn that ended after that. And a report's own is not beside it,
@@ -349,7 +350,7 @@ public sealed class MeasureCasesTests : IDisposable
 
         runs.ShouldAllBe(r => r.Error == null);
         runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
-            "c30-no-to-ravens-offer", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i04-cannot-do",
+            "c30-no-to-ravens-offer", "c33-a-yes-to-other-work", "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i04-cannot-do",
             "j15-no-false-yes",
         ], ignoreOrder: true);
     }

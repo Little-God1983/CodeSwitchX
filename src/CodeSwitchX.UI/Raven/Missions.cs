@@ -564,8 +564,8 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         var more = mission.IsLastStep || mission.Restored
             ? "Take no further step now, whatever the request named: say what is still to do, and let the user decide."
             : $"If the user's words named a further step that is due now{(answered ? ", or said yes to a step you had offered them for after this work" : "")}, "
-                + "take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for "
-                + "the yes. Take no other step.";
+                + "take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything that changes something on "
+                + "GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other step.";
         var repeated = string.Join("; ", lines.Select(l => $"\"{l.Text}\"" + (l.Answers is { } question ? $" (their answer to your question: \"{question}\")" : "")));
         var said = lines.Count == 1 ? $"Earlier the user {(answered ? "said to" : "asked")} you: {repeated}." : $"Earlier the user said to you, in this order: {repeated}."
             + $" Where two of these differ, the later holds: a step they called off is {(mission.IsLastStep || mission.Restored ? "no longer to do" : "not taken, and not offered")}.";
