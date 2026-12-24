@@ -25,6 +25,9 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>How a report ends while the request has a step left.</summary>
     private const string TellsAndSteps = MissionsTests.Tell + MissionsTests.NextStep + MissionsTests.Ended;
 
+    /// <summary>The same where one of the user's lines answers a question of Raven's (#511).</summary>
+    private const string TellsAndStepsOrYes = MissionsTests.Tell + MissionsTests.NextStepOrYes + MissionsTests.Ended;
+
     /// <summary>As <see cref="BriefedVmAsync"/>, with news and a note, and each chat in a tab: SendMessage reaches it as "docs-1a".</summary>
     private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> MissionsVmAsync(bool muted = false, bool sounds = false,
         Func<string, bool>? stopped = null, ILogger<RavenPanelViewModel>? log = null, bool openMic = false)
@@ -222,7 +225,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "do it", "it is done");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"{answer}\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered([request, answer], null, askedBack));
     }
 
     /// <summary>Raven's answer asked nothing, or the user went elsewhere in between: what they say then is a request of its own.</summary>
@@ -264,7 +267,8 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("publish them", "all the pages", "no", "the docs one", "now"));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(
+            Answered(["publish them", "all the pages", "no", "the docs one", "now"], null, "Which pages?", "The old ones too?", "In which chat?", "Now or tonight?"));
     }
 
     /// <summary>Each step after a yes of the user's: the fourth yes had taken the place of the request once, and the report knew of no step still to come.</summary>
@@ -274,9 +278,10 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
         var harbor = (FakeBrain)brains.For(Harbor);
         const string request = "fix the typo, push it, open a pull request, merge it, close issue 231 and then tell the readers";
+        const string GoOn = "Shall I go on?";
         string[] tasks = ["fix the typo", "push it", "open a pull request", "merge it", "close issue 231"];
         var (questions, reports) = (0, 0);
-        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says($"Done: {tasks[reports++]}. Shall I go on?") : Gives("docs", tasks[questions++]);
+        harbor.Answer = text => text.Contains("[Report from CodeSwitchX") ? Says($"Done: {tasks[reports++]}. {GoOn}") : Gives("docs", tasks[questions++]);
 
         foreach (var task in tasks)
         {
@@ -285,7 +290,9 @@ public sealed partial class RavenPanelViewModelTests
             await TellsAllAsync(vm);
         }
 
-        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([InThisOrder(request, "yes", "yes", "yes"), InThisOrder(request, "yes", "yes", "yes", "yes")]);
+        Reports(harbor).Select(UserSaid).TakeLast(2).ShouldBe([
+            Answered([request, "yes", "yes", "yes"], null, GoOn, GoOn, GoOn), Answered([request, "yes", "yes", "yes", "yes"], null, GoOn, GoOn, GoOn, GoOn),
+        ]);
     }
 
     /// <summary>
@@ -326,7 +333,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"{answer}\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered([ThenTheReaders, answer], null, "The docs chat or the pier chat?"));
     }
 
     /// <summary>
@@ -368,8 +375,8 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages with the new names", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: " + (before is null ? "" : $"\"{before}\"; ")
-            + $"\"{firstHalf}\"; \"Use the new names.\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(before is null ? InThisOrder(firstHalf, "Use the new names.")
+            : Answered([before, firstHalf, "Use the new names."], null, "The docs chat or the pier chat?"), "the second half answers nothing itself");
     }
 
     /// <summary>The user goes to chat 3 in the pause, and what they say there is no rest of what they said in chat 2: its brain is told of no first half, nor is the report.</summary>
@@ -432,7 +439,8 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log the cranes", "the cranes are logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder([.. before is null ? Array.Empty<string>() : [before], words, "and be quick"]));
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(before is null ? InThisOrder(words, "and be quick")
+            : Answered([before, words, "and be quick"], null, "Log them, or move them?"));
     }
 
     /// <summary>Said in chat 2, and known only once chat 3's brain has asked something back: the words answer nothing there, and are a request of their own.</summary>
@@ -512,7 +520,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "log it", "it is logged");
         await TellsAllAsync(vm);
 
-        const string both = $"Earlier the user said to you, in this order: \"{request}\"; \"yes\".";
+        var both = Answered([request, "yes"], null, "Shall I close issue 231?");
         Reports(harbor).Select(UserSaid).ShouldBe([$"Earlier the user asked you: \"{request}\".", both, both]);
     }
 
@@ -2903,7 +2911,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "Run gh issue close 231 here", "issue 231 is closed");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"yes\".");
+        UserSaid(Reports(OfChat(heardIn)).ShouldHaveSingleItem()).ShouldBe(Answered([request, "yes"], null, "Closing issue 231 is due: shall I?"));
     }
 
     /// <summary>Its first words were a question, and it looked something up and answered it itself: the last it said asks nothing, and "chat three" is for the app.</summary>
@@ -2947,7 +2955,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log it", "it is logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain)[^1]).ShouldBe($"Earlier the user said to you, in this order: \"{request}\"; \"{answer}\".");
+        UserSaid(Reports(_brain)[^1]).ShouldBe(Answered([request, answer], null, "Shall I have it logged in chat 1 or chat 3?"));
     }
 
     /// <summary>Chat 0's brain tells the user in chat 2, and asks nothing: what chat 2's brain had asked them before is still what they answer.</summary>
@@ -2968,7 +2976,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "log the old cranes", "they are logged");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe("Earlier the user said to you, in this order: \"have the cranes logged\"; \"the old ones\".");
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(["have the cranes logged", "the old ones"], null, "Which cranes?"));
     }
 
     /// <summary>

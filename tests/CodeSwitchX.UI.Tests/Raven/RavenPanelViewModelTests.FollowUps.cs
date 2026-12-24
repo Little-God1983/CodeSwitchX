@@ -296,8 +296,8 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor)[1..].Select(UserSaid).ShouldBe([
-            "Earlier the user said to you, in this order: \"have the lamp lit, and then the wick cut\"; \"yes, and leave the wick alone\"; \"in English\".",
-            $"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"yes, and leave the wick alone\"; \"in English\".",
+            Answered(["have the lamp lit, and then the wick cut", "yes, and leave the wick alone", "in English"], null, "Shall I have the readers told?", "In English?"),
+            Answered([ThenTheReaders, "yes, and leave the wick alone", "in English"], null, "Shall I have the readers told?", "In English?"),
         ]);
     }
 
@@ -327,13 +327,78 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         UserSaid(Reports(harbor)[^1]).ShouldBe(
-            "Earlier the user said to you, in this order: \"have the lamp lit, and then the wick cut\"; \"no, leave them and leave the wick alone\".");
+            Answered(["have the lamp lit, and then the wick cut", "no, leave them and leave the wick alone"], null, "Shall I have the readers told?"));
+    }
+
+    private const string LinksThen = "Shall I have the link check run when that is done?";
+
+    /// <summary>The docs chat is publishing, Raven offers what may come next, and the user says yes to that: it is noted for the report.</summary>
+    private async Task SaysYesToTheLinkCheckAsync(RavenPanelViewModel vm, FakeBrain harbor)
+    {
+        harbor.Answer = AnswersEach([.. Gives("docs", "publish the pages"), .. Says($"The docs chat is publishing the pages. {LinksThen}")], ChangesFollowUp(vm, "docs", by: Harbor),
+            Says("The docs."));
+        await AsksInAsync(vm, 2, "have the pages published");
+        await AsksInAsync(vm, 2, "Yes, please.");
+    }
+
+    /// <summary>
+    /// Raven offered the step itself, and all the user said to it is yes (#511). The report had the yes alone: a brain whose conversation had begun anew could not tell to what, and the step was
+    /// not taken. Now what Raven had asked goes with it, in front of a question too.
+    /// </summary>
+    [WpfFact]
+    public async Task A_yes_to_what_Raven_offered_is_in_the_report_with_what_it_had_offered()
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        await SaysYesToTheLinkCheckAsync(vm, harbor);
+
+        await AsksInAsync(vm, 2, "what are you waiting for?");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        FollowUpsIn(harbor.Asked[2]).ShouldContain($"for the user's words \"have the pages published / Yes, please. (answering Raven's question: {LinksThen})\"; ");
+        var report = Reports(harbor).ShouldHaveSingleItem();
+        UserSaid(report).ShouldBe(Answered(["have the pages published", "Yes, please."], null, LinksThen));
+        report.ShouldContain("a further step that is due now, or said yes to one you had offered them, take it now with SendMessage or start_chat");
+    }
+
+    /// <summary>
+    /// Raven asked, and what the user says next is no answer to it: they had gone to another chat, or the answer after it asked nothing. What they say then stands in the report by itself.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_user_says_later_answers_nothing_once_they_have_moved_on(bool leaves)
+    {
+        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = (FakeBrain)brains.For(Harbor);
+        harbor.Answer = AnswersEach([[.. Gives("docs", "publish the pages"), .. Says($"On it. {LinksThen}")], .. leaves ? [] : new[] { Says("It is noon.") }, ChangesFollowUp(vm, "docs", by: Harbor)]);
+        await AsksInAsync(vm, 2, "have the pages published");
+        if (leaves)
+        {
+            vm.SelectedChat = ChatNumbered(vm, 3);
+        }
+        else
+        {
+            await AsksInAsync(vm, 2, "what time is it?");
+        }
+
+        await AsksInAsync(vm, 2, "and in English");
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await TellsAllAsync(vm);
+
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder("have the pages published", "and in English"));
     }
 
     private const string PublishCheckTell = "have the pages published, then the links checked, and then the readers told";
 
     /// <summary>What the report says of what the user said, each of these in its order.</summary>
-    private static string InThisOrder(params IEnumerable<string> said) => $"Earlier the user said to you, in this order: {string.Join("; ", said.Select(s => $"\"{s}\""))}.";
+    private static string InThisOrder(params IEnumerable<string> said) => Answered([.. said]);
+
+    /// <summary>The same with what Raven had asked, where they answered that (#511).</summary>
+    /// <param name="questions">For each of what they said in its order, the question it answers or null; the rest answer nothing.</param>
+    private static string Answered(string[] said, params string?[] questions) => "Earlier the user said to you, in this order: "
+        + string.Join("; ", said.Select((s, at) => $"\"{s}\"" + (questions.ElementAtOrDefault(at) is { } question ? $" (their answer to your question: \"{question}\")" : ""))) + ".";
 
     /// <summary>
     /// A long talk, as each answer of Raven's ends on a question: the second thing said calls a step of the first off. With the first line and the last ones kept alone, "forget the links" was
@@ -360,7 +425,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(said, [null, .. Enumerable.Repeat("Noted. Anything else?", 4)]));
     }
 
     /// <summary>
@@ -416,7 +481,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder(["have the lamp lit, and then the wick cut", .. added]));
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(Answered(["have the lamp lit, and then the wick cut", .. added], null, "Shall I have the readers told?"));
     }
 
     /// <summary>Nor when they say it in Open mic with a breath in the middle: the second half goes on from the first, and so from what that answered (#219).</summary>
@@ -451,7 +516,8 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor)[^1]).ShouldBe(InThisOrder("have the lamp lit, and then the wick cut", "Leave the wick alone.", "And dim it."));
+        UserSaid(Reports(harbor)[^1]).ShouldBe(Answered(["have the lamp lit, and then the wick cut", "Leave the wick alone.", "And dim it."], null, "Shall I have the readers told?"),
+            "the second half answers nothing itself");
     }
 
     /// <summary>The same events of a call with this id: <see cref="Gives"/> has one id for each chat.</summary>
@@ -489,7 +555,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "crane", "tell the readers", "the readers know");
         await TellsAllAsync(vm);
 
-        Reports(harbor).Select(UserSaid).ShouldBe([InThisOrder(said), InThisOrder([.. said, "yes"])]);
+        Reports(harbor).Select(UserSaid).ShouldBe([Answered(said, null, null, "Which step?"), Answered([.. said, "yes"], null, null, "Which step?", null, "Shall I have the readers told?")]);
     }
 
     /// <summary>
@@ -515,7 +581,8 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, changed, task, "it is done");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder([.. asked, .. said]));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(
+            Answered([.. asked, .. said], [.. asked.Select(_ => (string?)null), null, "Publish them, or rewrite them?", "On it. In English?"]));
     }
 
     /// <summary>A message that was refused gave nobody a task, and Raven asks whether it is to go out later. "Yes" alone would say nothing of what.</summary>
@@ -535,7 +602,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(said, null, null, "Shall I have it done once the lamp is lit?"));
     }
 
     /// <summary>One sentence has a task for the site and a step for after other work, and Raven asks which work that is. "After the docs" alone does not say what is to be done then.</summary>
@@ -556,7 +623,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(said, null, null, "After the docs, or after the lamp?"));
     }
 
     /// <summary>The first thing said calls a step of the docs off, the answer to what Raven asked of it has a task for the site too, and Raven asks once more. None of it is lost on the way.</summary>
@@ -577,7 +644,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(said));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(said, null, null, "Which step?", "The links between the pages, or those to other sites?"));
     }
 
     /// <summary>
@@ -667,8 +734,9 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "check the links", "it is done");
         await TellsAllAsync(vm);
 
-        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(InThisOrder("have the links checked", ThenTheReaders, "yes, and leave that step alone"));
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(ThenTheReaders, "yes, and leave that step alone"));
+        UserSaid(Reports(_brain).ShouldHaveSingleItem()).ShouldBe(
+            Answered(["have the links checked", ThenTheReaders, "yes, and leave that step alone"], null, null, "On it. In English?"));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered([ThenTheReaders, "yes, and leave that step alone"], null, "On it. In English?"));
     }
 
     /// <summary>The tool reads the Yard for the chats' names, and the user goes on in that moment: their next words take the floor, and the turn is broken off. What they had said of the work counts.</summary>
@@ -752,8 +820,8 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing."]);
-        UserSaid(Reports(lighthouse).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"have the docs published\"; \"forget a step of the docs\"; \"the last\".");
-        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldEndWith("in this order: \"and the links checked\"; \"forget a step of the docs\"; \"the last\".");
+        UserSaid(Reports(lighthouse).ShouldHaveSingleItem()).ShouldBe(Answered(["have the docs published", "forget a step of the docs", "the last"], null, null, "Which step?"));
+        UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(Answered(["and the links checked", "forget a step of the docs", "the last"], null, null, "Which step?"));
         Notes(vm).ShouldContain((ChatNumbered(vm, 3), "The \"Docs pass\" chat is followed with what you said now."), "where the user said it");
     }
 

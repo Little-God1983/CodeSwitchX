@@ -1258,7 +1258,8 @@ public sealed class MissionsTests
             + "\"yes\". " + LaterHolds + "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are "
             + "online. " + Tell + NextStep + Ended);
 
-    private const string NextStepOrYes =
+    /// <summary>What it says of a further step where one of the lines answers a question of Raven's.</summary>
+    internal const string NextStepOrYes =
         "If the user's words named a further step that is due now, or said yes to one you had offered them, take it now with SendMessage or start_chat and say so; if that step needs the "
         + "user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other step. ";
 
