@@ -169,4 +169,31 @@ public sealed class ConversationFileTests : IDisposable
 
         Ids(file.ReadNew()).ShouldBe(["u1"]);
     }
+
+    /// <summary>A chat just opened has no transcript until its first prompt, and nobody knows its folder before.</summary>
+    [Fact]
+    public void A_file_not_there_yet_is_looked_for_until_it_is()
+    {
+        string? found = null;
+        var file = new ConversationFile(() => found);
+        file.ReadNewest().Items.ShouldBeEmpty();
+        file.ReadNew().Items.ShouldBeEmpty();
+        file.ReadOlder().Items.ShouldBeEmpty();
+
+        var path = Path.Combine(Path.GetTempPath(), "csx-late-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        File.WriteAllLines(path, [Lines.Prompt("Hello")]);
+        try
+        {
+            found = path;
+            file.ReadNew().Items.ShouldHaveSingleItem();
+
+            found = null;
+            File.AppendAllLines(path, [Lines.Answer("Hi")]);
+            file.ReadNew().Items.ShouldHaveSingleItem("once found, it is not looked for again");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

@@ -55,6 +55,9 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
 
     public string SessionId { get; }
 
+    /// <summary>Nothing is read any more.</summary>
+    public bool IsClosed => _closed.IsCancellationRequested;
+
     public ObservableCollection<ChatItemViewModel> Items { get; } = [];
 
     /// <summary>Shows the newest page and follows the chat from then on. Never throws for a file that cannot be read: <see cref="Problem"/> says it.</summary>

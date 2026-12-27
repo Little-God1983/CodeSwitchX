@@ -259,7 +259,8 @@
         <ControlTemplate TargetType="ItemsControl">
           <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" Focusable="True"
                         FocusVisualStyle="{x:Null}">
-            <ItemsPresenter Margin="18,8,22,14" />
+            <!-- not wider than is good to read; it stands in the middle of a wide window -->
+            <ItemsPresenter Margin="18,8,22,14" MaxWidth="960" />
           </ScrollViewer>
         </ControlTemplate>
       </ItemsControl.Template>
@@ -271,8 +272,8 @@
     </ItemsControl>
 
     <TextBlock Text="{Binding Problem}" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="40"
-               Visibility="{Binding Problem, Converter={StaticResource Collapsed}}" />
-    <TextBlock Text="Reading the conversation…" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Visible}}" />
+               Visibility="{Binding Problem, Converter={StaticResource Collapsed}, FallbackValue=Collapsed}" />
+    <TextBlock Text="Reading the conversation…" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Visible}, FallbackValue=Collapsed}" />
 
     <Button x:Name="NewMessages" Content="New messages ↓" Click="OnNewMessages" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
             Padding="12,5" Cursor="Hand" />

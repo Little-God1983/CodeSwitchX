@@ -277,4 +277,49 @@ public sealed class ShellProjectTests
         _h.Shell.BackToYard();
         _h.Shell.Raven.IsListFolded.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task Open_in_VS_Code_opens_the_Cab_at_this_chat()
+    {
+        await StartAsync();
+        Chat("one");
+        _h.VsCodeWindowAppears();
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
+
+        Project.OpenInVsCodeCommand.Execute(null);
+        await CodeSwitchX.Tests.Patience.Shared.UntilAsync(() => _h.VsCode.Shown.Count > 0);
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+        _h.Shell.ActiveWorkspaceId.ShouldBe(_h.App.Id);
+        _h.VsCode.Shown.ShouldBe([(_h.App.Name, "one")]);
+        Project.Chat.ShouldBeNull("nothing is read while it is off the screen");
+    }
+
+    [Fact]
+    public async Task Back_leads_to_the_Yard()
+    {
+        await StartAsync();
+        await _h.Shell.JumpToAsync(1);
+
+        Project.BackCommand.Execute(null);
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+    }
+
+    [Fact]
+    public async Task Answer_opens_Ravens_panel_on_this_window()
+    {
+        await StartAsync();
+        Chat("one", SessionState.Waiting);
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
+        _h.Shell.Settings.RavenVoiceSetupShown = true; // offered once, as the panel opens for the first time
+        _h.Shell.Raven.IsOpen = false;
+        _h.Shell.Raven.SelectedChat = _h.Shell.Raven.YardChat;
+
+        Project.AnswerCommand.Execute(null);
+
+        _h.Shell.Raven.IsOpen.ShouldBeTrue();
+        _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id);
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+    }
 }

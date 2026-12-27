@@ -6,6 +6,7 @@
         xmlns:shell="clr-namespace:CodeSwitchX.UI.Shell"
         xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
         xmlns:cab="clr-namespace:CodeSwitchX.UI.Cab"
+        xmlns:project="clr-namespace:CodeSwitchX.UI.Project"
         xmlns:settings="clr-namespace:CodeSwitchX.UI.Settings"
         xmlns:telemetry="clr-namespace:CodeSwitchX.UI.Telemetry"
         xmlns:raven="clr-namespace:CodeSwitchX.UI.Raven"
@@ -40,6 +41,8 @@
                    Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Yard}" />
     <cab:CabView x:Name="CabView" Grid.Row="0" Grid.Column="1" DataContext="{Binding Cab}"
                  Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Cab}" />
+    <project:ProjectView x:Name="ProjectView" Grid.Row="0" Grid.Column="1" DataContext="{Binding Project}"
+                         Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Project}" />
     <settings:SettingsView Grid.Row="0" Grid.Column="1" DataContext="{Binding Settings}"
                            Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Settings}" />
 

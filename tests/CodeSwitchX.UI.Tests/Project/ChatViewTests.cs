@@ -283,6 +283,16 @@ public sealed class ChatViewTests : IDisposable
         Of<TextBox>(rig.View).Where(t => t.IsVisible).Select(t => t.Text).ShouldContain("0 errors");
     });
 
+    [Fact]
+    public Task Without_a_chat_it_says_nothing() => StaThread.RunAsync(() =>
+    {
+        var view = new ChatView { Width = 800, Height = 600 };
+        using var window = KeyboardFocusCollection.NewWindow(view);
+        Rig.Settle();
+
+        Of<TextBlock>(view).Where(t => t.IsVisible).Select(t => t.Text).ShouldBeEmpty();
+    });
+
     private static IEnumerable<T> Of<T>(DependencyObject under)
         where T : DependencyObject
     {

@@ -12,7 +12,8 @@ public sealed record ConversationPage(IReadOnlyList<ChatItem> Items, bool HasOld
 /// A chat's transcript, read from its end (#516): the newest page first, older ones on demand, and what is written on. A transcript reaches
 /// hundreds of MB, so it is never read whole. Reads the disk where it is called, and is not thread-safe: one call at a time, off the UI thread.
 /// </summary>
-public sealed class ConversationFile(string path, int pageBytes = 4 * 1024 * 1024)
+/// <param name="find">Where the file is; null while there is none. Asked until it is known.</param>
+public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 1024 * 1024)
 {
     /// <summary>The fewest items a page has, unless the file has no more or <see cref="MostBytes"/> were read for it.</summary>
     internal const int FewestItems = 30;
@@ -23,12 +24,19 @@ public sealed class ConversationFile(string path, int pageBytes = 4 * 1024 * 102
     /// <summary>How much before <see cref="_next"/> is compared to tell that the file is still the one that was read.</summary>
     private const int MarkBytes = 256;
 
+    private string? _path;
+
     private ConversationReader _reader = new();
 
     /// <summary>What was read is from <see cref="_first"/> up to <see cref="_next"/>, both at the start of a line.</summary>
     private long _first, _next;
 
     private byte[] _mark = [];
+
+    public ConversationFile(string path, int pageBytes = 4 * 1024 * 1024)
+        : this(() => path, pageBytes)
+    {
+    }
 
     /// <summary>The newest page; begins anew, whatever was read before.</summary>
     public ConversationPage ReadNewest()
@@ -80,7 +88,7 @@ public sealed class ConversationFile(string path, int pageBytes = 4 * 1024 * 102
             }
         }
 
-        var tail = TranscriptTailer.ReadNewLines(path, _next);
+        var tail = TranscriptTailer.ReadNewLines(_path!, _next);
         if (tail.Truncated)
         {
             return ReadNewest() with { Reset = true };
@@ -145,6 +153,11 @@ public sealed class ConversationFile(string path, int pageBytes = 4 * 1024 * 102
 
     private FileStream? Open()
     {
+        if ((_path ??= find()) is not { } path)
+        {
+            return null;
+        }
+
         try
         {
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

@@ -90,6 +90,13 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Yard.BeforeRemove = MayRemoveAsync;
         Cab.BackRequested += BackToYard;
         Cab.SwitchRequested += id => _ = EnterCabAsync(id);
+        Project.BackRequested += BackToYard;
+        Project.VsCodeRequested += (id, chat) => _ = EnterCabAsync(id, chat);
+        Project.AnswerRequested += id =>
+        {
+            Raven.ShowChatOf(id); // the card stands in the window's chat
+            Raven.IsOpen = true;
+        };
         Project.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ProjectViewModel.ChatId))
@@ -552,6 +559,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     partial void OnModeChanged(ShellMode value)
     {
+        Project.IsOnScreen = value == ShellMode.Project;
         TellHostWhereTheCabWaits();
         TellYardWhichChatShows();
         Fold();
