@@ -7,7 +7,9 @@
              xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
              mc:Ignorable="d" Background="#111827"
              d:DataContext="{d:DesignInstance project:ProjectViewModel}">
-  <Grid>
+  <!-- The tile's coloured frame, which it grows out of. -->
+  <Border BorderThickness="2" BorderBrush="{Binding Tile.AccentColor, Converter={StaticResource HexBrush}, FallbackValue={x:Null}}">
+  <Grid x:Name="Body">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
@@ -71,7 +73,8 @@
           <TextBlock Text="{Binding Footer}" Foreground="#9CA3AF" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
         </DockPanel>
       </Border>
-      <project:ChatView DataContext="{Binding Chat}" />
+      <project:ChatView x:Name="Conversation" DataContext="{Binding Chat}" />
     </DockPanel>
   </Grid>
+  </Border>
 </UserControl>

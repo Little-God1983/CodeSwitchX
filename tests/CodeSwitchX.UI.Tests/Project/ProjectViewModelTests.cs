@@ -120,12 +120,13 @@ public sealed class ProjectViewModelTests : IDisposable
         await ReadsAsync(_project.Chat);
 
         _project.IsOnScreen = false;
-        _project.Chat.ShouldBeNull();
         _opened[0].IsClosed.ShouldBeTrue();
+        _project.Chat.ShouldNotBeNull().Items.Count.ShouldBe(2, "its words stand while the view shrinks into its tile");
 
         _project.IsOnScreen = true;
         await ReadsAsync(_project.Chat);
         _project.ChatId.ShouldBe("one");
+        _project.Chat!.IsClosed.ShouldBeFalse();
     }
 
     [Fact]

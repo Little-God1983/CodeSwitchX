@@ -9,4 +9,7 @@ public partial class ProjectView : UserControl
     {
         InitializeComponent();
     }
+
+    /// <summary>The keyboard scrolls the conversation.</summary>
+    internal void TakeKeyboard() => Conversation.Scroller.Focus();
 }

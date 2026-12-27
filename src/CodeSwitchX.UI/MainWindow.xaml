@@ -37,7 +37,7 @@
       </raven:RavenPanelView.Style>
     </raven:RavenPanelView>
 
-    <yard:YardView Grid.Row="0" Grid.Column="1" DataContext="{Binding Yard}"
+    <yard:YardView x:Name="YardView" Grid.Row="0" Grid.Column="1" DataContext="{Binding Yard}"
                    Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Yard}" />
     <cab:CabView x:Name="CabView" Grid.Row="0" Grid.Column="1" DataContext="{Binding Cab}"
                  Visibility="{Binding DataContext.Mode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumVisible}, ConverterParameter=Cab}" />

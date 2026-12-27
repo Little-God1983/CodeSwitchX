@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace CodeSwitchX.UI.Yard;
 
@@ -241,5 +242,43 @@ public partial class YardView : UserControl
         }
 
         return _dragPath;
+    }
+
+    /// <summary>Where the workspace's tile stands, seen from <paramref name="relativeTo"/>; null when it has none, or it is scrolled out of sight (#516).</summary>
+    internal Rect? BoundsOf(Guid workspaceId, Visual relativeTo)
+    {
+        if (TileOf(Board, workspaceId) is not { } tile || !tile.IsDescendantOf(Board) || PresentationSource.FromVisual(relativeTo) is null)
+        {
+            return null;
+        }
+
+        Rect Seen(FrameworkElement element) => element.TransformToVisual(relativeTo).TransformBounds(new Rect(element.RenderSize));
+        var place = Seen(tile);
+        return place.IntersectsWith(Seen(Board)) ? place : null;
+    }
+
+    /// <summary>The tile's frame, the outermost of what is drawn for it.</summary>
+    private static Border? TileOf(DependencyObject under, Guid workspaceId)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(under); i++)
+        {
+            var child = VisualTreeHelper.GetChild(under, i);
+            if (child is Border { DataContext: WorkspaceTileViewModel tile } border)
+            {
+                if (tile.Id == workspaceId)
+                {
+                    return border;
+                }
+
+                continue; // no tile stands within another
+            }
+
+            if (TileOf(child, workspaceId) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 }

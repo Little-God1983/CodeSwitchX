@@ -292,7 +292,7 @@ public sealed class ShellProjectTests
         _h.Shell.Mode.ShouldBe(ShellMode.Cab);
         _h.Shell.ActiveWorkspaceId.ShouldBe(_h.App.Id);
         _h.VsCode.Shown.ShouldBe([(_h.App.Name, "one")]);
-        Project.Chat.ShouldBeNull("nothing is read while it is off the screen");
+        Project.Chat.ShouldNotBeNull().IsClosed.ShouldBeTrue("nothing is read while it is off the screen");
     }
 
     [Fact]

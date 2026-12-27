@@ -32,7 +32,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere))]
     private ChatRowViewModel? _selectedChat;
 
-    /// <summary>The conversation of the chat shown; null for none, and while the project is not on screen.</summary>
+    /// <summary>The conversation of the chat shown; null for none. Closed while the project is not on screen.</summary>
     [ObservableProperty]
     private ChatViewModel? _chat;
 
@@ -128,13 +128,25 @@ public sealed partial class ProjectViewModel : ObservableObject
     /// <summary>Reads the chat shown, while the project is on screen; the one before is closed. One that is read already goes on.</summary>
     private void Read()
     {
-        var chat = IsOnScreen ? ChatId : null;
-        if (Chat?.SessionId == chat)
+        var chat = ChatId;
+        if (!IsOnScreen && Chat?.SessionId == chat)
+        {
+            Chat?.Dispose(); // what it says stands on while the view goes
+            return;
+        }
+
+        if (Chat?.SessionId == chat && Chat is not { IsClosed: true })
         {
             return;
         }
 
         Chat?.Dispose();
+        if (!IsOnScreen)
+        {
+            Chat = null;
+            return;
+        }
+
         Chat = chat is null ? null : _open(chat);
         TellAtWork();
         _ = Chat?.LoadAsync(CancellationToken.None); // it says itself what went wrong
