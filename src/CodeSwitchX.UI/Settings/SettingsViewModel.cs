@@ -195,6 +195,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The most chat rows a tile shows (#295): one of <see cref="MaxChatsChoices"/>; the rest are a "+N more" line.</summary>
     [ObservableProperty] private int _yardMaxChats = Yard.YardViewModel.DefaultMaxChats;
 
+    /// <summary>Where a project opens (#516): VS Code until the user picks the app's own view.</summary>
+    [ObservableProperty] private Project.ProjectPlace _yardOpenProjectsIn;
+
+    /// <summary>The places a project can open in, as the Yard page offers them.</summary>
+    public IReadOnlyList<Project.ProjectPlaceChoice> ProjectPlaceChoices => Project.ProjectPlaceChoice.All;
+
     /// <summary>The most chats a tile can show, as the Yard page offers them.</summary>
     public IReadOnlyList<SettingChoice> MaxChatsChoices { get; } =
         [.. Yard.YardViewModel.MaxChatsChoices.Select(n => new SettingChoice(n, MaxChatsText(n)))];
@@ -607,6 +613,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 && Yard.YardViewModel.KeepClosedMinutesChoices.Contains(keep) ? keep : 0;
             YardHideIdleHours = await LoadOrDefaultAsync<int?>(SettingKeys.YardHideIdleHours, "when an idle chat is hidden", ct) is { } hide
                 && Yard.YardViewModel.HideIdleHoursChoices.Contains(hide) ? hide : 0;
+            YardOpenProjectsIn = await LoadOrDefaultAsync<string?>(SettingKeys.YardOpenProjectsIn, "where projects open", ct) == nameof(Project.ProjectPlace.CodeSwitchX)
+                ? Project.ProjectPlace.CodeSwitchX : Project.ProjectPlace.VsCode;
             YardMaxChats = await LoadOrDefaultAsync<int?>(SettingKeys.YardMaxChats, "the most chats on a tile", ct) is { } most
                 && Yard.YardViewModel.MaxChatsChoices.Contains(most) ? most : Yard.YardViewModel.DefaultMaxChats;
             RavenCatchUp = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenCatchUp, "whether Raven catches up on switching chats", ct) ?? true;
@@ -1074,6 +1082,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnYardKeepClosedMinutesChanged(int value) => Persist(SettingKeys.YardKeepClosedMinutes, value);
 
     partial void OnYardHideIdleHoursChanged(int value) => Persist(SettingKeys.YardHideIdleHours, value);
+
+    partial void OnYardOpenProjectsInChanged(Project.ProjectPlace value) => Persist(SettingKeys.YardOpenProjectsIn, value.ToString());
 
     partial void OnYardMaxChatsChanged(int value) => Persist(SettingKeys.YardMaxChats, value);
 

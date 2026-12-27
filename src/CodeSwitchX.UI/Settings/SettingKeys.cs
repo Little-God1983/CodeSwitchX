@@ -9,6 +9,8 @@ public static class SettingKeys
     public const string GitHubBrowsers = "github.browsers";
     public const string TileScale = "yard.tileScale";
     public const string FontScale = "yard.fontScale";
+    /// <summary>Where a project opens (#516): the name of a <see cref="Project.ProjectPlace"/>.</summary>
+    public const string YardOpenProjectsIn = "yard.openProjectsIn";
     public const string YardMaxChats = "yard.maxChats";
     public const string YardKeepClosedMinutes = "yard.keepClosedMinutes";
     public const string YardHideIdleHours = "yard.hideIdleHours";
