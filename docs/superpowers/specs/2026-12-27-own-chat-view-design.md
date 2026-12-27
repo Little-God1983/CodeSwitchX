@@ -251,6 +251,25 @@ design: if one fails, stop and come back to the user.
 8. Whether Claude Code's idle compaction works for a hosted chat.
 9. `SendMessage` from a brain reaches a hosted chat, idle and at work, and arrives marked as another session's message.
 
+### Results, 2026-12-27
+
+Throwaway scripts that drove Claude Code 2.1.358 as the host will, in scratch projects.
+
+| # | Result |
+|---|---|
+| 1 | A question and permission prompts reached the host and took the answers; a refused file was not written. The wait of an hour: still running as this was written |
+| 2 | A chat ran the swap of the app itself: the old app ended, the new one started and found the host, the chat's turn ran to its end. The app was a stand-in, closed and started the way `build.ps1` does it. When the host was killed, the chat's `claude` and its running command ended with it, and the app stayed |
+| 3 | A stop during a command ended the turn within 0.1 s and the command with it; the chat went on |
+| 4 | Output style, plugins, skills, MCP servers, hooks, the global and the project's CLAUDE.md, and the project's own settings, hook and skill were loaded; the user's permission mode `auto` works. Not loaded: the CLAUDE.md of a project inside the Windows temp folder, twice; the same file in an ordinary folder was |
+| 5 | Another model and another permission mode took effect at the next message and the chat still knew what was said; the first message on another model writes most of the cache anew. A change of effort was accepted; that it has an effect was not checked |
+| 6 | `/compact` ran in the chat in 6 s and read the warm cache (45,000 tokens read, 1,900 paid anew) |
+| 7 | The prompt cache is written for one hour, and a chat started again with `--resume` read all of it |
+| 8 | Not checked: it needs a chat of 100,000 tokens and more that is idle for an hour. To be watched in step 2 |
+| 9 | Another session's `SendMessage` reached a hosted chat and came marked as another session's. The other cases (at work, at rest) are for step 5 |
+
+Learned for the build: an app or host started from inside a chat inherits some twenty of Claude Code's own environment
+variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `VSCODE_*`). The host starts its chats without them.
+
 ## Steps
 
 One milestone, one issue and one pull request each, in this order. Until step 6 a setting on Settings > Yard, "Open
