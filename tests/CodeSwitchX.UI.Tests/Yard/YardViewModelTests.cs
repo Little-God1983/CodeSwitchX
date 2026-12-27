@@ -75,12 +75,12 @@ public partial class YardViewModelTests : IDisposable
 
     /// <summary>A Yard over the same stores, engine and bus, with its own git runner and logger, and what the store says of the windows' last use.</summary>
     private YardViewModel Yard(Func<string, string, CancellationToken, Task<string?>> runGit, ILogger<YardViewModel>? logger = null, IUiDispatcher? ui = null,
-        Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null)
+        Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null, ISettingsStore? settings = null)
     {
         var pricing = Substitute.For<IPricingProvider>();
         pricing.Pricing.Returns(PricingTable.Default);
         return new YardViewModel(_store, _registry, _engine, pricing, new GitInspector(runGit), _bus, ui ?? new ImmediateDispatcher(), _time,
-            logger ?? NullLogger<YardViewModel>.Instance, storedLastUse: storedLastUse);
+            logger ?? NullLogger<YardViewModel>.Instance, storedLastUse: storedLastUse, settings: settings);
     }
 
     private static Task<string?> NoGit(string root, string args, CancellationToken ct) => Task.FromResult<string?>(null);
@@ -143,7 +143,7 @@ public partial class YardViewModelTests : IDisposable
 
         yard.Groups[(int)LastUse.ThisWeek].Tiles.Select(t => t.Name).ShouldBe(["App"]);
         yard.Groups[(int)LastUse.Older].Tiles.Select(t => t.Name).ShouldBe(["Shop"]);
-        yard.FindTile(_shop.Id)!.LastUsedAt.ShouldBe(now - TimeSpan.FromDays(30), "Older goes newest first after a restart too");
+        yard.FindTile(_shop.Id)!.LastUsedAt.ShouldBe(now - TimeSpan.FromDays(30), "a window comes into Older by its last use after a restart too");
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public partial class YardViewModelTests : IDisposable
 
         _time.Advance(TimeSpan.FromDays(6));
         _yard.Tick(_time.GetUtcNow());
-        Names(LastUse.Older).ShouldBe(["Shop", "App"], "used a week ago is newer than never");
+        Names(LastUse.Older).ShouldBe(["App", "Shop"], "App was there first");
     }
 
     [Fact]
@@ -225,28 +225,6 @@ public partial class YardViewModelTests : IDisposable
 
         _yard.FindTile(_shop.Id)!.Knows("s1").ShouldBeFalse();
         Names(LastUse.Today).ShouldBe(["Shop"]);
-    }
-
-    [Fact]
-    public async Task Inside_a_group_the_newest_last_use_comes_first_and_working_tiles_lead_by_name()
-    {
-        var cli = new Workspace { Name = "Cli", RootPath = @"c:\repo\cli", TrackId = _general.Id };
-        var zed = new Workspace { Name = "Zed", RootPath = @"c:\repo\zed", TrackId = _general.Id };
-        _store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Workspace>>([_app, _shop, cli, zed]));
-        await _yard.InitializeAsync(CancellationToken.None);
-        var now = _time.GetUtcNow();
-
-        Used("a", _app.Id, now - TimeSpan.FromHours(5));
-        Used("s", _shop.Id, now - TimeSpan.FromHours(1));
-        Names(LastUse.Today).ShouldBe(["Shop", "App"]);
-
-        _bus.Publish(new SessionChanged(null, Snapshot("z", zed.Id, SessionState.Working) with { LastEventAt = now - TimeSpan.FromHours(2), LastUseAt = now - TimeSpan.FromHours(2) }));
-        _bus.Publish(new SessionChanged(null, Snapshot("c", cli.Id, SessionState.Working)));
-        Names(LastUse.Today).ShouldBe(["Cli", "Zed", "Shop", "App"]);
-
-        _time.Advance(TimeSpan.FromSeconds(5));
-        _bus.Publish(new SessionChanged(null, Snapshot("z", zed.Id, SessionState.Working)));
-        Names(LastUse.Today).ShouldBe(["Cli", "Zed", "Shop", "App"], "two working tiles do not swap with each event");
     }
 
     /// <summary>#276 review: a tile does not slide under a click aimed at another; a pointer at rest holds nothing.</summary>
@@ -267,7 +245,7 @@ public partial class YardViewModelTests : IDisposable
         _bus.Publish(new SessionChanged(null, Snapshot("a1", _app.Id, SessionState.Working)));
         Names(LastUse.Today).ShouldBe(["Shop"]);
         _yard.ReleaseOrder();
-        Names(LastUse.Today).ShouldBe(["App", "Shop"], "the pointer left the board");
+        Names(LastUse.Today).ShouldBe(["Shop", "App"], "the pointer left the board");
     }
 
     /// <summary>#276 review: the tiles keep their places while a tile's menu is open, however long.</summary>
@@ -385,7 +363,8 @@ public partial class YardViewModelTests : IDisposable
 
         _engine.Apply(Hook("s1", "SessionEnd", SessionSignal.SessionEnd, @"c:\repo\app"));
         app.Chats.ShouldBeEmpty("a session that never held a conversation is not a chat");
-        app.AttentionRank.ShouldBe(2);
+        app.NeedsAttention.ShouldBeFalse();
+        app.IsWorking.ShouldBeFalse();
     }
 
     [Fact]
@@ -401,7 +380,7 @@ public partial class YardViewModelTests : IDisposable
         var row = app.Chats.ShouldHaveSingleItem("the prompt shows the chat before its reply");
         row.State.ShouldBe(SessionState.Working);
         row.Title.ShouldBe("fix the build");
-        app.AttentionRank.ShouldBe(1);
+        app.IsWorking.ShouldBeTrue();
     }
 
     [Fact]
@@ -461,10 +440,10 @@ public partial class YardViewModelTests : IDisposable
         var extra = new Workspace { Name = "Extra", RootPath = @"c:\repo\extra", TrackId = _general.Id };
 
         _bus.Publish(new WorkspaceRegistered(extra));
-        Names(LastUse.Older).ShouldBe(["App", "Extra", "Shop"]);
+        Names(LastUse.Older).ShouldBe(["App", "Shop", "Extra"], "a new tile is the last one");
 
         _bus.Publish(new WorkspaceUnregistered(_app.Id));
-        Names(LastUse.Older).ShouldBe(["Extra", "Shop"]);
+        Names(LastUse.Older).ShouldBe(["Shop", "Extra"]);
     }
 
     [Fact]

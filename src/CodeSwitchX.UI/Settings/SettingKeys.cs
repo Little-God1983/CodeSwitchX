@@ -12,6 +12,8 @@ public static class SettingKeys
     public const string YardMaxChats = "yard.maxChats";
     public const string YardKeepClosedMinutes = "yard.keepClosedMinutes";
     public const string YardHideIdleHours = "yard.hideIdleHours";
+    /// <summary>The windows of each group of the Yard, in the order their tiles are shown in.</summary>
+    public const string YardOrder = "yard.order";
     public const string RavenPanelOpen = "raven.panelOpen";
     public const string RavenMicrophone = "raven.microphone";
     public const string RavenSpeaker = "raven.speaker";
