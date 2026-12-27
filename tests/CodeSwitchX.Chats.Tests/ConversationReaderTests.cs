@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.Chats.Tests;
 

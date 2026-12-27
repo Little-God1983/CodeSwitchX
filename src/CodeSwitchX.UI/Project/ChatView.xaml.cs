@@ -1,0 +1,240 @@
+using System.Collections.Specialized;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Navigation;
+using System.Windows.Threading;
+using CodeSwitchX.UI.Infrastructure;
+
+namespace CodeSwitchX.UI.Project;
+
+/// <summary>
+/// A conversation that scrolls (#516): it follows its end while the user is there, and otherwise what they read stays where it is, whatever
+/// comes above or below. Only the items in view are built, so the height of the others is a guess of WPF's that changes as they are met:
+/// a place is kept by its item, never by its distance from the top.
+/// </summary>
+public partial class ChatView : UserControl
+{
+    /// <summary>Older items are fetched this far before the user reaches the first.</summary>
+    private const double Ahead = 900;
+
+    /// <summary>How often a place is set again: what is laid out on the way to it changes what WPF guessed.</summary>
+    private const int MostTries = 8;
+
+    private readonly WpfTextClipboard _clipboard = new();
+    private ChatViewModel? _chat;
+    private bool _follows = true;
+    private bool _placing;
+    private bool _keeping;
+
+    public ChatView()
+    {
+        InitializeComponent();
+        List.ApplyTemplate();
+        Scroller = (ScrollViewer)List.Template.FindName("Scroller", List);
+        Scroller.ScrollChanged += OnScrolled;
+        // What the user does says that they leave the end: scrolled up, the distance from the top may well grow, as taller items come than WPF guessed.
+        Scroller.AddHandler(MouseWheelEvent, new MouseWheelEventHandler((_, e) => _follows &= e.Delta <= 0), handledEventsToo: true);
+        Scroller.AddHandler(ScrollBar.ScrollEvent, new ScrollEventHandler((_, _) => _follows = false), handledEventsToo: true);
+        Scroller.PreviewKeyDown += (_, e) => _follows &= e.Key is not (Key.Up or Key.PageUp or Key.Home);
+        CommandBindings.Add(new CommandBinding(MarkdownDocument.CopyCode, (_, e) => _clipboard.TrySetText((string)e.Parameter)));
+        DataContextChanged += (_, e) => Show(e.NewValue as ChatViewModel);
+    }
+
+    internal ScrollViewer Scroller { get; }
+
+    /// <summary>Off, nothing older is fetched as the user nears the top; for tests.</summary>
+    internal bool LoadsOlder { get; set; } = true;
+
+    private bool IsAtEnd => Scroller.VerticalOffset >= Scroller.ScrollableHeight - 2;
+
+    private void Show(ChatViewModel? chat)
+    {
+        if (_chat is not null)
+        {
+            _chat.Items.CollectionChanged -= OnItemsChanged;
+        }
+
+        _chat = chat;
+        if (_chat is not null)
+        {
+            _chat.Items.CollectionChanged += OnItemsChanged;
+        }
+
+        NewMessages.Visibility = Visibility.Collapsed;
+        GoToEnd();
+    }
+
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_follows)
+        {
+            GoToEnd();
+            return;
+        }
+
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewStartingIndex == _chat!.Items.Count - 1)
+        {
+            NewMessages.Visibility = Visibility.Visible;
+        }
+        else if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            GoToEnd(); // the file was written anew: the place may be gone
+        }
+        else if (!_keeping && FirstInView() is var (item, top))
+        {
+            // Before the layout knows of the change, and set again right after all of it: nothing is drawn in between.
+            _keeping = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+            {
+                _keeping = false;
+                Keep(item, top);
+            });
+        }
+    }
+
+    private void OnScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource != Scroller || _placing)
+        {
+            return;
+        }
+
+        if (IsAtEnd)
+        {
+            _follows = true;
+            NewMessages.Visibility = Visibility.Collapsed;
+        }
+        else if (e.VerticalChange < 0)
+        {
+            _follows = false;
+        }
+        else if (_follows)
+        {
+            GoToEnd(); // it grew, or turned out taller than WPF guessed
+        }
+
+        if (LoadsOlder && _chat is { HasOlder: true } chat && Scroller.VerticalOffset < Ahead)
+        {
+            _ = chat.LoadOlderAsync();
+        }
+    }
+
+    /// <summary>Goes to the end, and stays there as the chat writes on.</summary>
+    private void GoToEnd()
+    {
+        _follows = true;
+        if (_placing)
+        {
+            return;
+        }
+
+        _placing = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            try
+            {
+                for (var i = 0; i < MostTries; i++)
+                {
+                    Scroller.ScrollToEnd();
+                    UpdateLayout();
+                    if (IsAtEnd)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _placing = false;
+            }
+
+            if (LoadsOlder && _chat is { HasOlder: true } chat && Scroller.VerticalOffset < Ahead)
+            {
+                _ = chat.LoadOlderAsync(); // the page does not fill the view
+            }
+        });
+    }
+
+    /// <summary>Puts the item back to where it stood.</summary>
+    private void Keep(ChatItemViewModel item, double top)
+    {
+        if (_chat is null || _chat.Items.IndexOf(item) is not (>= 0 and var index))
+        {
+            return;
+        }
+
+        _placing = true;
+        try
+        {
+            for (var i = 0; i < MostTries; i++)
+            {
+                UpdateLayout();
+                if (List.ItemContainerGenerator.ContainerFromIndex(index) is FrameworkElement shown && shown.IsDescendantOf(Scroller))
+                {
+                    var off = TopOf(shown) - top;
+                    if (Math.Abs(off) < 0.5)
+                    {
+                        break;
+                    }
+
+                    Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + off);
+                }
+                else
+                {
+                    Panel?.BringIndexIntoViewPublic(index);
+                }
+            }
+        }
+        finally
+        {
+            _placing = false;
+        }
+    }
+
+    private VirtualizingPanel? Panel => FirstChild(Scroller, o => o as VirtualizingPanel);
+
+    private (ChatItemViewModel Item, double Top)? FirstInView()
+    {
+        if (Panel is not { } panel)
+        {
+            return null;
+        }
+
+        // The panel's children are the few that are built, some of them just outside the view or kept for another item.
+        var first = InternalChildren(panel).Where(c => c.IsVisible && List.ItemContainerGenerator.ItemFromContainer(c) is ChatItemViewModel)
+            .Select(c => (Shown: c, Top: TopOf(c))).Where(c => c.Top + c.Shown.ActualHeight > 0).OrderBy(c => c.Top).FirstOrDefault();
+        return first.Shown is null ? null : ((ChatItemViewModel)List.ItemContainerGenerator.ItemFromContainer(first.Shown), first.Top);
+    }
+
+    private double TopOf(FrameworkElement shown) => shown.TransformToAncestor(Scroller).Transform(default).Y;
+
+    private static IEnumerable<FrameworkElement> InternalChildren(Panel panel) =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(panel)).Select(i => VisualTreeHelper.GetChild(panel, i)).OfType<FrameworkElement>();
+
+    private static T? FirstChild<T>(DependencyObject under, Func<DependencyObject, T?> find)
+        where T : class
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(under); i++)
+        {
+            var child = VisualTreeHelper.GetChild(under, i);
+            if ((find(child) ?? FirstChild(child, find)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnNewMessages(object sender, RoutedEventArgs e) => GoToEnd();
+
+    private void OnLink(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        ShellStart.TryStart(new ProcessStartInfo(e.Uri.AbsoluteUri)); // a web address: MarkdownDocument makes no other link
+    }
+}

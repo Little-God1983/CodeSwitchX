@@ -1,4 +1,5 @@
 using System.Text;
+using CodeSwitchX.Tests;
 
 namespace CodeSwitchX.Chats.Tests;
 

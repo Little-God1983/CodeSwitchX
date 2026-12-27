@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace CodeSwitchX.Chats.Tests;
+namespace CodeSwitchX.Tests;
 
 /// <summary>Lines as Claude Code writes them to a transcript (2.1.358), with made-up words.</summary>
 internal static class Lines

@@ -1,0 +1,234 @@
+using CodeSwitchX.Chats;
+using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Project;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CodeSwitchX.UI.Tests.Project;
+
+/// <summary>A chat's conversation as it is shown (#516).</summary>
+public sealed class ChatViewModelTests : IDisposable
+{
+    private const string RavensSocket = @"\\.\pipe\LOCAL\cc-msg-raven";
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "csx-chat-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-12-27T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+    private readonly string _path;
+
+    public ChatViewModelTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _path = Path.Combine(_folder, "s1.jsonl");
+    }
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private ChatViewModel Chat(int pageBytes = 4 * 1024 * 1024) => new("s1", new ConversationFile(_path, pageBytes), socket => socket == RavensSocket,
+        new OneAtATimeDispatcher(), _time, NullLogger<ChatViewModel>.Instance);
+
+    private void Write(params string[] lines) => File.AppendAllLines(_path, lines);
+
+    private static IEnumerable<string> Many(int from, int count) => Enumerable.Range(from, count).Select(i => Lines.Prompt("line " + i, "u" + i));
+
+    private static string[] TextsOf(ChatViewModel chat) => [.. chat.Items.Select(i => i.Text)];
+
+    /// <summary>A tick after another until it holds: one is passed over while the last still reads.</summary>
+    private Task TickUntilAsync(Func<bool> condition) => Patience.Shared.UntilAsync(() =>
+    {
+        _time.Advance(ChatViewModel.LookInterval);
+        return condition();
+    });
+
+    [Fact]
+    public async Task The_newest_page_is_shown_and_older_ones_on_demand()
+    {
+        Write([.. Many(0, 200)]);
+        using var chat = Chat(pageBytes: 8 * 1024);
+
+        await chat.LoadAsync(CancellationToken.None);
+
+        chat.IsLoading.ShouldBeFalse();
+        chat.HasOlder.ShouldBeTrue();
+        TextsOf(chat)[^1].ShouldBe("line 199");
+        var shown = chat.Items.Count;
+        shown.ShouldBeLessThan(200);
+
+        await chat.LoadOlderAsync();
+
+        chat.Items.Count.ShouldBeGreaterThan(shown);
+        TextsOf(chat).ShouldBe([.. Enumerable.Range(200 - chat.Items.Count, chat.Items.Count).Select(i => "line " + i)], "in the order of the conversation");
+
+        while (chat.HasOlder)
+        {
+            await chat.LoadOlderAsync();
+        }
+
+        chat.Items.Count.ShouldBe(200);
+        await chat.LoadOlderAsync();
+        chat.Items.Count.ShouldBe(200);
+    }
+
+    [Fact]
+    public async Task What_the_chat_writes_on_comes_within_a_tick()
+    {
+        Write(Lines.Prompt("Fix the lamp"));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+
+        Write(Lines.Answer("It is on."));
+        await TickUntilAsync(() => chat.Items.Count == 2);
+
+        TextsOf(chat).ShouldBe(["Fix the lamp", "It is on."]);
+    }
+
+    [Fact]
+    public async Task A_step_done_changes_in_place()
+    {
+        Write(Lines.Bash("t1", "dotnet build", "Build it"), Lines.Answer("Meanwhile."));
+        using var chat = Chat();
+        chat.IsAtWork = true;
+        await chat.LoadAsync(CancellationToken.None);
+        var step = chat.Items[0];
+        step.State.ShouldBe(StepState.Running);
+        step.IsExpanded = true;
+
+        Write(Lines.Result("t1", "0 errors"));
+        await TickUntilAsync(() => step.State == StepState.Done);
+
+        chat.Items.Count.ShouldBe(2);
+        chat.Items[0].ShouldBeSameAs(step);
+        step.Result.ShouldBe("0 errors");
+        step.IsExpanded.ShouldBeTrue("what the user opened stays open");
+    }
+
+    /// <summary>A chat stopped in the middle of a step never writes its end.</summary>
+    [Fact]
+    public async Task A_step_without_an_end_runs_only_while_its_chat_is_at_work()
+    {
+        Write(Lines.Bash("t1", "dotnet build"));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        chat.Items[0].State.ShouldBeNull();
+
+        chat.IsAtWork = true;
+        chat.Items[0].State.ShouldBe(StepState.Running);
+
+        chat.IsAtWork = false;
+        chat.Items[0].State.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_cut_file_is_shown_as_it_is_now()
+    {
+        Write(Lines.Prompt("one", "u1"), Lines.Prompt("two", "u2"), Lines.Prompt("three", "u3"));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        var first = chat.Items[0];
+
+        File.WriteAllLines(_path, [Lines.Prompt("one", "u1"), Lines.Prompt("other", "u4")]);
+        await TickUntilAsync(() => chat.Items.Count == 2);
+
+        TextsOf(chat).ShouldBe(["one", "other"]);
+        chat.Items[0].ShouldBeSameAs(first);
+    }
+
+    [Fact]
+    public async Task A_chat_with_no_conversation_says_so_until_it_has_one()
+    {
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        chat.Problem.ShouldBe("This chat has no conversation yet.");
+
+        Write(Lines.Prompt("Hello"));
+        await TickUntilAsync(() => chat.Items.Count == 1);
+
+        chat.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_read_is_said_and_tried_again()
+    {
+        Write(Lines.Prompt("Hello"));
+        using var chat = Chat();
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await chat.LoadAsync(CancellationToken.None);
+            chat.Problem.ShouldNotBeNull().ShouldStartWith("The conversation could not be read");
+            chat.IsLoading.ShouldBeFalse();
+        }
+
+        await TickUntilAsync(() => chat.Items.Count == 1);
+        chat.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Closed_while_it_loads_it_shows_nothing()
+    {
+        Write(Lines.Prompt("Hello"));
+        var ui = new HeldDispatcher();
+        var chat = new ChatViewModel("s1", new ConversationFile(_path), _ => false, ui, _time, NullLogger<ChatViewModel>.Instance);
+
+        var loading = chat.LoadAsync(CancellationToken.None);
+        await Patience.Shared.UntilAsync(() => ui.Held > 0);
+        chat.Dispose();
+        ui.Release();
+        await Patience.Shared.WithinAsync(loading);
+
+        chat.Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Ravens_messages_are_named_as_Ravens()
+    {
+        Write(Lines.Prompt("mine"), Lines.FromOther("from Raven", RavensSocket, "p1"), Lines.FromOther("from a chat", id: "p2"));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+
+        chat.Items.Select(i => i.Sender).ShouldBe(["You", "Raven", "Another chat"]);
+        chat.Items.Select(i => i.IsMine).ShouldBe([true, false, false]);
+    }
+
+    [Fact]
+    public async Task A_change_shows_twelve_lines_of_its_diff_and_all_on_a_click()
+    {
+        Write(Lines.Tool("t1", "Edit", new { file_path = @"C:\repo\Lamp.cs", old_string = "a", new_string = "b" }),
+            Lines.Result("t1", "done", toolUseResult: new
+            {
+                filePath = @"C:\repo\Lamp.cs",
+                structuredPatch = new[] { new { oldStart = 1, oldLines = 20, newStart = 1, newLines = 20, lines = Enumerable.Range(0, 20).Select(i => (i % 2 == 0 ? "+" : "-") + i).ToArray() } },
+            }));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        var change = chat.Items.ShouldHaveSingleItem();
+
+        change.FileName.ShouldBe("Lamp.cs");
+        change.Counts.ShouldBe("+10 −10");
+        change.DiffLines.Count.ShouldBe(12);
+        change.MoreLines.ShouldBe("Show all 20 lines");
+
+        change.ToggleCommand.Execute(null);
+
+        change.DiffLines.Count.ShouldBe(20);
+        change.MoreLines.ShouldBe("Show less");
+    }
+
+    /// <summary>Keeps what is posted until it is let go.</summary>
+    private sealed class HeldDispatcher : CodeSwitchX.UI.Infrastructure.IUiDispatcher
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _held = new();
+
+        public int Held => _held.Count;
+
+        public void Post(Action action) => _held.Enqueue(action);
+
+        public void Post<T>(Action<T> action, T state) => _held.Enqueue(() => action(state));
+
+        public void Release()
+        {
+            while (_held.TryDequeue(out var action))
+            {
+                action();
+            }
+        }
+    }
+}

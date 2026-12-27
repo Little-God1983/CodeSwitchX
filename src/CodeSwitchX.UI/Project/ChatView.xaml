@@ -1,0 +1,280 @@
+<UserControl x:Class="CodeSwitchX.UI.Project.ChatView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:infra="clr-namespace:CodeSwitchX.UI.Infrastructure"
+             xmlns:project="clr-namespace:CodeSwitchX.UI.Project"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance project:ChatViewModel}">
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="Visible" />
+    <infra:NullToCollapsedConverter x:Key="Collapsed" />
+
+    <!-- Text that can be marked, without the look and the scroll bars of a box to type in. -->
+    <Style x:Key="PlainText" TargetType="TextBoxBase">
+      <Setter Property="IsReadOnly" Value="True" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#E5E7EB" />
+      <Setter Property="SelectionBrush" Value="#4C9AFF" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="project:ReadOnlyText.IsInList" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBoxBase">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" Background="{TemplateBinding Background}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Words" TargetType="TextBox" BasedOn="{StaticResource PlainText}">
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="Output" TargetType="TextBox" BasedOn="{StaticResource Words}">
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#B8C0CC" />
+    </Style>
+    <Style x:Key="Dim" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#9CA3AF" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <!-- One line that opens on a click. -->
+    <Style x:Key="LineButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="#D1D5DB" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Back" Background="Transparent" CornerRadius="4" Padding="6,3">
+              <ContentPresenter />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="#14FFFFFF" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="#22FFFFFF" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- How a step stands: blue while it runs, green done, red failed, grey when it never ended. -->
+    <Style x:Key="StateDot" TargetType="Ellipse">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="7" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="#6B7280" />
+      <Setter Property="ToolTip" Value="No result was written" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Running">
+          <Setter Property="Fill" Value="#7DB7FF" />
+          <Setter Property="ToolTip" Value="Running" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Done">
+          <Setter Property="Fill" Value="#22C55E" />
+          <Setter Property="ToolTip" Value="Done" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Failed">
+          <Setter Property="Fill" Value="#F87171" />
+          <Setter Property="ToolTip" Value="Failed" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <project:ChatItemTemplates x:Key="Templates">
+      <project:ChatItemTemplates.Prompt>
+        <DataTemplate>
+          <StackPanel Margin="60,10,0,10" HorizontalAlignment="Right">
+            <TextBlock HorizontalAlignment="Right" Margin="0,0,4,3">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Dim}" />
+              </TextBlock.Style>
+              <Run Text="{Binding Sender, Mode=OneWay}" />
+              <Run Text="{Binding At, Mode=OneWay}" />
+            </TextBlock>
+            <!-- The user's own words in blue; another's, Raven's too, never look like them. -->
+            <Border CornerRadius="10" Padding="12,8" HorizontalAlignment="Right" BorderThickness="1">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="Background" Value="#2A2440" />
+                  <Setter Property="BorderBrush" Value="#5B4B8A" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMine}" Value="True">
+                      <Setter Property="Background" Value="#1E3A5F" />
+                      <Setter Property="BorderBrush" Value="#2F5687" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <StackPanel>
+                <TextBox Text="{Binding Text, Mode=OneWay}">
+                  <TextBox.Style>
+                    <Style TargetType="TextBox" BasedOn="{StaticResource Words}">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Text}" Value="">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBox.Style>
+                </TextBox>
+                <TextBlock Text="{Binding Pictures}" Style="{StaticResource Dim}" Visibility="{Binding Pictures, Converter={StaticResource Collapsed}}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </DataTemplate>
+      </project:ChatItemTemplates.Prompt>
+
+      <project:ChatItemTemplates.Answer>
+        <DataTemplate>
+          <RichTextBox Style="{StaticResource PlainText}" IsDocumentEnabled="True" Margin="6,6,0,6" project:ReadOnlyText.Markdown="{Binding Text}" />
+        </DataTemplate>
+      </project:ChatItemTemplates.Answer>
+
+      <project:ChatItemTemplates.Step>
+        <DataTemplate>
+          <StackPanel>
+            <Button Style="{StaticResource LineButton}" Command="{Binding ToggleCommand}">
+              <DockPanel>
+                <Ellipse Style="{StaticResource StateDot}" />
+                <TextBlock Text="{Binding Tool}" FontSize="12" FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding About}" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding About}" />
+              </DockPanel>
+            </Button>
+            <Border Visibility="{Binding IsExpanded, Converter={StaticResource Visible}}" Background="#14FFFFFF" CornerRadius="4" Padding="10,6" Margin="21,2,0,6">
+              <StackPanel>
+                <TextBox Text="{Binding Result, Mode=OneWay}" Style="{StaticResource Output}" Visibility="{Binding Result, Converter={StaticResource Collapsed}}" />
+                <TextBlock Text="No output.">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Result}" Value="{x:Null}">
+                          <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </DataTemplate>
+      </project:ChatItemTemplates.Step>
+
+      <project:ChatItemTemplates.Change>
+        <DataTemplate>
+          <Border BorderBrush="#374151" BorderThickness="1" CornerRadius="6" Margin="0,6">
+            <StackPanel>
+              <DockPanel Margin="10,6" ToolTip="{Binding FilePath}">
+                <Ellipse Style="{StaticResource StateDot}" />
+                <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#E5E7EB" />
+                <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="10,0,0,0" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Text="{Binding Problem}" Foreground="#F87171" FontSize="12" TextWrapping="Wrap" Margin="10,0,10,8" Visibility="{Binding Problem, Converter={StaticResource Collapsed}}" />
+              <ItemsControl ItemsSource="{Binding DiffLines}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type project:DiffLine}">
+                    <TextBlock Text="{Binding Text}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="10,0" TextWrapping="Wrap">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#9CA3AF" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Kind}" Value="+">
+                              <Setter Property="Background" Value="#1F22C55E" />
+                              <Setter Property="Foreground" Value="#B6E8C6" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Kind}" Value="-">
+                              <Setter Property="Background" Value="#1FF87171" />
+                              <Setter Property="Foreground" Value="#F3C0C0" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Style="{StaticResource LineButton}" Command="{Binding ToggleCommand}" Margin="4,2" HorizontalAlignment="Left"
+                      Visibility="{Binding MoreLines, Converter={StaticResource Collapsed}}">
+                <TextBlock Text="{Binding MoreLines}" Foreground="#7DB7FF" FontSize="12" />
+              </Button>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </project:ChatItemTemplates.Change>
+
+      <project:ChatItemTemplates.Ask>
+        <DataTemplate>
+          <Border BorderBrush="#80F59E0B" Background="#14F59E0B" BorderThickness="1" CornerRadius="6" Margin="0,8" Padding="12,8">
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Margin="0,0,0,8">
+                      <TextBlock Text="{Binding Text}" FontWeight="SemiBold" FontSize="13.5" Foreground="#E5E7EB" TextWrapping="Wrap" />
+                      <ItemsControl ItemsSource="{Binding Options}" Focusable="False" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,1">
+                              <Run Text="•" />
+                              <Run Text="{Binding Mode=OneWay}" />
+                            </TextBlock>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Foreground="#B6E8C6" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Answer, Converter={StaticResource Collapsed}}">
+                        <Run Text="Answered:" />
+                        <Run Text="{Binding Answer, Mode=OneWay}" />
+                      </TextBlock>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="Waits for your answer, in VS Code or by voice." Foreground="#F59E0B" FontSize="12" Visibility="{Binding WaitsForAnswer, Converter={StaticResource Visible}}" />
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </project:ChatItemTemplates.Ask>
+
+      <project:ChatItemTemplates.Note>
+        <DataTemplate>
+          <TextBlock Text="{Binding Text}" Style="{StaticResource Dim}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8" />
+        </DataTemplate>
+      </project:ChatItemTemplates.Note>
+    </project:ChatItemTemplates>
+  </UserControl.Resources>
+
+  <Grid>
+    <ItemsControl x:Name="List" ItemsSource="{Binding Items}" ItemTemplateSelector="{StaticResource Templates}" Focusable="False"
+                  ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel" Hyperlink.RequestNavigate="OnLink">
+      <ItemsControl.Template>
+        <ControlTemplate TargetType="ItemsControl">
+          <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" Focusable="True"
+                        FocusVisualStyle="{x:Null}">
+            <ItemsPresenter Margin="18,8,22,14" />
+          </ScrollViewer>
+        </ControlTemplate>
+      </ItemsControl.Template>
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+
+    <TextBlock Text="{Binding Problem}" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="40"
+               Visibility="{Binding Problem, Converter={StaticResource Collapsed}}" />
+    <TextBlock Text="Reading the conversation…" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Visible}}" />
+
+    <Button x:Name="NewMessages" Content="New messages ↓" Click="OnNewMessages" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
+            Padding="12,5" Cursor="Hand" />
+  </Grid>
+</UserControl>
