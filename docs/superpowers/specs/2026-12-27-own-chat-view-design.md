@@ -206,7 +206,8 @@ VS Code tab today counts the list of hosted chats beside it:
   must let a hosted chat's pass at once: the host marks its processes with an environment variable, and `csx-hook` leaves
   at the mark for the `Ask` and permission entries.
 - **Who tells of a prompt.** As today: Raven reads it out only while Raven's panel is open and that project is not the one on
-  screen, and only where the settings allow it. With the project on screen, or the panel folded, it is shown and not read:
+  screen, and only where the settings allow it. (Until the chat view has the card, in step 1, Raven reads it out with the
+  project on screen too: it could not be answered there.) With the project on screen, or the panel folded, it is shown and not read:
   the card in the chat, the mark in the chat list and on the number, and today's sound for a waiting chat.
 
 ### Chats that are not hosted
@@ -227,6 +228,9 @@ kind a chat is. For a hosted chat, stopping works in the middle of a step and co
 the note that they approve no permission prompt (`RavenMessages`), and the ledger and the follow-ups tell the two apart.
 So the brain goes on sending with Claude Code's own `SendMessage`, which reaches a hosted chat as any other Claude Code on
 the machine. A chat at rest is started first, so that it can be reached. What Raven may do without asking does not change.
+
+**What a chat wrote never reaches a brain that acts.** A question about a chat is answered by a model without tools that
+reads its conversation; showing a place and reading an answer aloud are done by the app itself.
 
 
 ### Libraries
@@ -265,24 +269,27 @@ Throwaway scripts that drove Claude Code 2.1.358 as the host will, in scratch pr
 | 6 | `/compact` ran in the chat in 6 s and read the warm cache (45,000 tokens read, 1,900 paid anew) |
 | 7 | The prompt cache is written for one hour, and a chat started again with `--resume` read all of it |
 | 8 | Not checked: it needs a chat of 100,000 tokens and more that is idle for an hour. To be watched in step 2 |
-| 9 | Another session's `SendMessage` reached a hosted chat and came marked as another session's. The other cases (at work, at rest) are for step 5 |
+| 9 | Another session's `SendMessage` reached a hosted chat and came marked as another session's. The other cases (at work, at rest) are for step 2 |
 
 Learned for the build: an app or host started from inside a chat inherits some twenty of Claude Code's own environment
 variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `VSCODE_*`). The host starts its chats without them.
 
 ## Steps
 
-One milestone, one issue and one pull request each, in this order. Until step 6 a setting on Settings > Yard, "Open
+One milestone, one issue and one pull request each (step 1 has two), in this order. Raven comes along in every step, not at
+the end: the user asked on 2026-12-27 for the best Raven possible in each. Until step 6 a setting on Settings > Yard, "Open
 projects in", keeps VS Code as the default, so every step can be used and judged beside today's way.
 
 1. **The project view, to read.** A tile grows into it; chats, their conversations from the transcripts, the numbers as the
-   way between projects.
+   way between projects. As an issue of its own: Raven knows which chat is on screen, answers questions about what was said
+   in a chat, shows the place, and reads an answer aloud.
 2. **Chats that run here.** The host; New chat, writing, Stop, Close chat, questions and permission prompts; a rebuild
-   leaves them running; the Exit question; rest.
+   leaves them running; the Exit question; rest. Raven starts, messages, stops and closes them, and answers their prompts,
+   which wait without a limit.
 3. **Everything for a day's work.** Pictures, model, effort, permission mode, context, Compact, Keep warm, commands,
-   Earlier chats, Continue here.
+   Earlier chats, Continue here. Raven compacts a chat in place, and changes its model, effort and permission mode.
 4. **Project files.** The tree, the file view, changes, file names in chats, the VS Code button.
-5. **Two chats side by side, and Raven.** Raven starts, stops, compacts and closes hosted chats.
+5. **Two chats side by side.** Raven puts them there.
 6. **The switch.** The project view is the default. Settings show Claude Code's version and say when it is out of date.
 7. **Docking goes.** After at least two weeks of daily use, and only when the user says so: the Cab, window docking, hiding
    and the companion's start and compaction of chats are removed; opening VS Code as an ordinary window stays.
