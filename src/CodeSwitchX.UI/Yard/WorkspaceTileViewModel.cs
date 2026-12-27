@@ -277,10 +277,10 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         Recompute();
     }
 
-    /// <summary>0 = waiting on the user, 1 = working, 2 = everything else. Used by "Needs me first".</summary>
-    public int AttentionRank => NeedsAttention ? 0 : IsWorking ? 1 : 2;
+    /// <summary>A chat works, and not only on the app's own ping (#386): what puts the tile in Now &amp; today before its use is known.</summary>
+    internal bool IsInUse => Chats.Any(c => Works(c) && !c.WorksOnPing);
 
-    /// <summary>A chat that works: what ranks a tile second under "Needs me first", and marks its Raven chat (#182).</summary>
+    /// <summary>A chat that works, on whatever: it marks its window's Raven chat (#182).</summary>
     private static bool Works(ChatRowViewModel chat) => chat.State == SessionState.Working;
 
     /// <summary>
@@ -565,7 +565,6 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         HasInferredChats = Chats.Any(c => c.Inferred && c.IsLive);
         IsWorking = Chats.Any(Works);
         IsFinished = _turns.ContainsValue(Turn.Finished);
-        OnPropertyChanged(nameof(AttentionRank));
     }
 
     [RelayCommand]

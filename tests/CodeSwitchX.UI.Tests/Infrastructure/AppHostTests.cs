@@ -361,7 +361,7 @@ public class AppHostTests
         {
             var record = new FollowUpRecord("t1", "docs", Guid.NewGuid(), "Docs pass", "Harbor", null, null, ["publish them"], "Publish the pages.", TimeProvider.System.GetUtcNow(), 1,
                 Aloud: true, OnlyWritten: false, WasWorking: false, LetGo: null, Replaced: null);
-            using (var host = Builder(paths).Build())
+            using (var host = WithoutLedgerReads(Builder(paths)).Build())
             {
                 var file = host.Services.GetRequiredService<FollowUpsFile>();
                 file.Save([record]);
@@ -369,7 +369,7 @@ public class AppHostTests
             }
 
             File.ReadAllText(Path.Combine(paths.RavenDirectory, "follow-ups.json")).ShouldContain("Publish the pages.");
-            using var next = Builder(paths).Build();
+            using var next = WithoutLedgerReads(Builder(paths)).Build();
             var panel = next.Services.GetRequiredService<RavenPanelViewModel>();
             panel.SetWorkspaces([(record.WorkspaceId, 1, "Harbor")]);
             await panel.RestoreFollowUpsAsync();
@@ -540,6 +540,72 @@ public class AppHostTests
         }
     }
 
+    /// <summary>
+    /// The Yard takes the settings as an optional parameter: without them the tiles would silently change places with each start. Through the real
+    /// database, as the app puts them together.
+    /// </summary>
+    [Fact]
+    public async Task The_app_s_Yard_shows_its_tiles_after_a_restart_in_the_order_they_came_in()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("csx-order-").FullName;
+        try
+        {
+            HostApplicationBuilder AppBuilder()
+            {
+                var builder = WithoutLedgerReads(Builder(new AppPaths(Path.Combine(root, "app"))));
+                builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
+                return builder;
+            }
+
+            using (var host = AppBuilder().Build())
+            {
+                host.Services.GetRequiredService<AppPaths>().EnsureCreated();
+                await host.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(ct);
+                var store = host.Services.GetRequiredService<IWorkspaceStore>();
+                var track = (await store.GetTracksAsync(ct))[0];
+                foreach (var name in new[] { "Harbor", "Quay", "Wharf" })
+                {
+                    await store.AddAsync(new Workspace { Name = name, RootPath = Path.Combine(root, name), TrackId = track.Id }, ct);
+                }
+
+                var yard = host.Services.GetRequiredService<YardViewModel>();
+                await yard.InitializeAsync(ct);
+                var now = TimeProvider.System.GetUtcNow();
+                foreach (var name in new[] { "Wharf", "Harbor" })
+                {
+                    yard.Apply(new SessionSnapshot
+                    {
+                        SessionId = name, WorkspaceId = yard.Tiles.Single(t => t.Name == name).Id, State = SessionState.Working, StartedAt = now, LastEventAt = now, StateSince = now,
+                        LastUseAt = now,
+                    });
+                }
+
+                yard.Groups[(int)LastUse.Today].Tiles.Select(t => t.Name).ShouldBe(["Wharf", "Harbor"]);
+                await yard.CurrentOrderSave;
+            }
+
+            using var next = AppBuilder().Build();
+            var order = await next.Services.GetRequiredService<ISettingsStore>().GetAsync<Dictionary<LastUse, Guid[]>>(SettingKeys.YardOrder, ct);
+            var after = next.Services.GetRequiredService<YardViewModel>();
+            next.Services.GetRequiredService<SessionEngine>().Restore([.. order!.ShouldNotBeNull()[LastUse.Today].Reverse().Select(id => new SessionSnapshot
+            {
+                SessionId = id.ToString(), WorkspaceId = id, State = SessionState.Waiting, StartedAt = TimeProvider.System.GetUtcNow(), LastEventAt = TimeProvider.System.GetUtcNow(),
+                StateSince = TimeProvider.System.GetUtcNow(), LastUseAt = TimeProvider.System.GetUtcNow(),
+            })]);
+
+            await after.InitializeAsync(ct);
+
+            after.Groups[(int)LastUse.Today].Tiles.Select(t => t.Name).ShouldBe(["Wharf", "Harbor"]);
+            after.Groups[(int)LastUse.Older].Tiles.Select(t => t.Name).ShouldBe(["Quay"]);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>A constructor parameter without a registration otherwise shows up only as "CodeSwitchX failed to start" at the next manual run.</summary>
     [Fact]
     public void Every_registered_service_can_be_built()
@@ -574,6 +640,18 @@ public class AppHostTests
         // The WPF dispatcher exists only inside a running Application; the flows are the same with a synchronous one.
         builder.Services.Replace(ServiceDescriptor.Singleton<IUiDispatcher>(new ImmediateDispatcher()));
         builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
+        return builder;
+    }
+
+    /// <summary>
+    /// The ledger reads its entries on a pool thread as it is made, and nothing tells when it is done: a test that deletes its folder with the database
+    /// in it could find the file open. This one reads none.
+    /// </summary>
+    private static HostApplicationBuilder WithoutLedgerReads(HostApplicationBuilder builder)
+    {
+        var store = Substitute.For<IChatLedgerStore>();
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
+        builder.Services.Replace(ServiceDescriptor.Singleton(store));
         return builder;
     }
 

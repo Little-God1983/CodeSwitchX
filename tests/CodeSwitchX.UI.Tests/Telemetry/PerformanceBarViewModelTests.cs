@@ -176,7 +176,6 @@ public class PerformanceBarViewModelTests
         var tile = yard.FindTile(_h.App.Id)!;
         tile.Chats.ShouldBeEmpty();
         tile.NeedsAttention.ShouldBeFalse();
-        tile.AttentionRank.ShouldBe(2);
         tile.IsWorking.ShouldBeFalse();
         bar.ActiveSessions.ShouldBe(0, "an idle session that was never prompted is not a chat yet");
         bar.WaitingSessions.ShouldBe(0);
@@ -184,7 +183,6 @@ public class PerformanceBarViewModelTests
         _h.Engine.Apply(new HookEvent { SessionId = "ghost", EventName = "UserPromptSubmit", Signal = SessionSignal.PromptSubmit, At = _h.Time.GetUtcNow(), Cwd = _h.App.RootPath });
 
         tile.Chats.ShouldHaveSingleItem();
-        tile.AttentionRank.ShouldBe(1);
         tile.IsWorking.ShouldBeTrue("a chat of the window works (#182)");
         bar.ActiveSessions.ShouldBe(1, "the prompt makes it a chat");
     }

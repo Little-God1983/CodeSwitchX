@@ -193,6 +193,7 @@ public sealed partial class ChatRowViewModel : ObservableObject
         // The app's own ping (#386) is no turn of the user's: a row it set working stays where it was. One working already (a
         // background job) counts from when that began, as ever.
         var pingSetWorking = snapshot.KeepAliveTurn && snapshot.TurnStartedAt is { } ping && snapshot.StateSince >= ping;
+        WorksOnPing = snapshot.State == SessionState.Working && pingSetWorking;
         LastTurnAt = snapshot.State == SessionState.Working && !pingSetWorking ? snapshot.StateSince : snapshot.LastUseAt ?? snapshot.StartedAt;
         Inferred = snapshot.Inferred;
         LastToolName = snapshot.LastToolName;
@@ -203,6 +204,9 @@ public sealed partial class ChatRowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLive));
         OnPropertyChanged(nameof(NeedsUser));
     }
+
+    /// <summary>The chat works on the app's own ping (#386) and on nothing of the user's.</summary>
+    internal bool WorksOnPing { get; private set; }
 
     /// <summary>The row was clicked: the workspace's VS Code comes up with this chat's tab in front.</summary>
     [RelayCommand]

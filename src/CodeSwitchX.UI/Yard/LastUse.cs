@@ -20,11 +20,11 @@ public static class YardGroups
 
     /// <summary>
     /// The group of a window last used at <paramref name="lastUsed"/> (null: no chat of it was ever seen). One whose chat
-    /// works is in Now &amp; today whatever its last event; so is one whose chat waits on the user, under Needs me first.
+    /// works is in Now &amp; today whatever its last event.
     /// </summary>
-    public static LastUse Of(DateTimeOffset? lastUsed, bool working, bool waiting, bool needsMeFirst, DateTimeOffset now)
+    public static LastUse Of(DateTimeOffset? lastUsed, bool working, DateTimeOffset now)
     {
-        if (working || (waiting && needsMeFirst))
+        if (working)
         {
             return LastUse.Today;
         }
@@ -46,7 +46,7 @@ public static class YardGroups
     };
 }
 
-/// <summary>One group of the Yard: its tiles, the newest first. The view hides a group without tiles.</summary>
+/// <summary>One group of the Yard: its tiles, in the order they came into it (<see cref="YardOrder"/>). The view hides a group without tiles.</summary>
 public sealed class LastUseGroupViewModel(LastUse group)
 {
     public LastUse Group { get; } = group;

@@ -197,6 +197,12 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private bool _needsMeFirst;
 
+    /// <summary>Each window's group and its place there, kept over a restart (UI thread).</summary>
+    private readonly YardOrder _order;
+
+    /// <summary>The save of the tiles' order that runs, or the last one: the exit waits for it, and tests do.</summary>
+    internal Task CurrentOrderSave => _order.Saving;
+
     /// <summary>How long the tiles keep their places after the pointer last moved over the board (#276 review).</summary>
     internal static readonly TimeSpan HoldOrderFor = TimeSpan.FromSeconds(2);
 
@@ -322,7 +328,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null, GitHubActivity? gitHub = null,
         GitHubReader? gitHubReader = null, GitHubBrowsers? gitHubBrowsers = null, ITextClipboard? clipboard = null, IChatRowMenu? rowMenu = null,
         GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null,
-        ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null)
+        ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null, ISettingsStore? settings = null)
     {
         _ledger = ledger;
         RowMenu = rowMenu;
@@ -350,6 +356,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _ui = ui;
         _time = time;
         _logger = logger;
+        _order = new YardOrder(settings, logger);
     }
 
     /// <summary>Now &amp; today, This week and Older, in that order and always all three; the view hides one without tiles.</summary>
@@ -402,7 +409,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
 
         await ReadStoredUseAsync(ct);
-        Resort();
+        await _order.LoadAsync(ct);
         TilesChanged?.Invoke();
 
         // Subscribe first, then read the current snapshots: a change published in between would otherwise be lost
@@ -430,8 +437,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
         foreach (var snapshot in _engine.Snapshots)
         {
-            Apply(snapshot);
+            Show(snapshot);
         }
+
+        // Only now, with all that is known of each window's last use: a tile put into Older before its chats came in would lose its saved place.
+        Resort();
 
         if (_openTabs is not null)
         {
@@ -1908,6 +1918,13 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// </summary>
     internal void Apply(SessionSnapshot snapshot)
     {
+        Show(snapshot);
+        Resort();
+    }
+
+    /// <summary>Puts the chat's row on its tile and takes it off every other; the tiles stay where they are.</summary>
+    private void Show(SessionSnapshot snapshot)
+    {
         if (IsClosed(snapshot))
         {
             return;
@@ -1926,8 +1943,6 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             row.VoiceLabel = _voiceLabels.GetValueOrDefault(snapshot.SessionId);
             row.LastTurnTip = LastTurnTipOf(snapshot.SessionId);
         }
-
-        Resort();
     }
 
     internal void Apply(HostStateChanged change)
@@ -1967,7 +1982,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
 
         // Straight into its group: the pointer may hold the order, and a tile should not land in Older to move later.
-        GroupOf(YardGroups.Of(tile.LastUsedAt, tile.IsWorking, tile.NeedsAttention, NeedsMeFirst, Now)).Tiles.Add(tile);
+        _order.PutLast(tile.Id, BelongsIn(tile, Now));
+        _order.Save();
+        GroupOf(ShownIn(tile)).Tiles.Add(tile);
         Resort();
         TilesChanged?.Invoke();
         _ = RefreshGitAsync(CancellationToken.None);
@@ -2032,6 +2049,8 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             {
                 group.Tiles.Remove(tile);
                 tile.Removed = true;
+                _order.Remove(workspaceId);
+                _order.Save();
                 _comfy?.Retain(PacksOf(Tiles.SelectMany(t => t.GitLines)));
                 // Not left to the next git pass: the workspace added again within 30 s must not show the old counts, nor wait for a round asked for before.
                 if (_gitHub is not null)
@@ -2053,11 +2072,20 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The group the tile's last use puts it in now.</summary>
+    private static LastUse BelongsIn(WorkspaceTileViewModel tile, DateTimeOffset now) => YardGroups.Of(tile.LastUsedAt, tile.IsInUse, now);
+
+    /// <summary>Under Needs me first a tile that waits on the user leads Now &amp; today, whatever its group.</summary>
+    private bool Leads(WorkspaceTileViewModel tile) => NeedsMeFirst && tile.NeedsAttention;
+
+    /// <summary>The group the tile is shown in: its own (<see cref="_order"/>), or Now &amp; today while it <see cref="Leads"/>.</summary>
+    private LastUse ShownIn(WorkspaceTileViewModel tile) => Leads(tile) ? LastUse.Today : _order.GroupOf(tile.Id) ?? LastUse.Older;
+
     /// <summary>
-    /// Puts each tile in its group (<see cref="YardGroups.Of"/>), unless the pointer holds the order (<see cref="HoldOrder"/>),
-    /// and orders each group: under Needs me first a tile waiting on
-    /// the user leads, then one that works; then the newest last use first. Working tiles count as used now, so two of them
-    /// keep their places by name rather than swap with each event; one that stops goes by when it stopped.
+    /// Moves the tiles that belong in another group now (<see cref="YardGroups.Of"/>) to the end of it, unless the pointer holds
+    /// the order (<see cref="HoldOrder"/>). All others keep their places, whatever their chats did: a tile that jumped to the
+    /// front with each prompt was never where the user had last seen it. Needs me first only lifts the waiting ones to the front
+    /// while they wait; their own places stay theirs.
     /// </summary>
     private void Resort()
     {
@@ -2068,16 +2096,31 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
         var now = Now;
 
+        // Several at once (the first start, or what changed while the pointer held the order): the one used the longest ago goes in first.
+        var moved = Tiles.Where(t => _order.GroupOf(t.Id) != BelongsIn(t, now))
+            .OrderBy(t => t.LastUsedAt ?? DateTimeOffset.MinValue)
+            .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var tile in moved)
+        {
+            _order.PutLast(tile.Id, BelongsIn(tile, now));
+        }
+
+        if (moved.Count > 0)
+        {
+            _order.Save();
+        }
+
         var changed = false;
         foreach (var group in Groups)
         {
             foreach (var tile in group.Tiles.ToList())
             {
-                var belongs = YardGroups.Of(tile.LastUsedAt, tile.IsWorking, tile.NeedsAttention, NeedsMeFirst, now);
-                if (belongs != group.Group)
+                var shownIn = ShownIn(tile);
+                if (shownIn != group.Group)
                 {
                     group.Tiles.Remove(tile);
-                    GroupOf(belongs).Tiles.Add(tile);
+                    GroupOf(shownIn).Tiles.Add(tile);
                     changed = true;
                 }
             }
@@ -2085,9 +2128,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
         foreach (var group in Groups)
         {
-            var ordered = group.Tiles.OrderBy(t => NeedsMeFirst ? t.AttentionRank : 0)
-                .ThenByDescending(t => t.IsWorking ? DateTimeOffset.MaxValue : t.LastUsedAt ?? DateTimeOffset.MinValue)
-                .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            var ordered = group.Tiles.OrderBy(t => Leads(t) ? 0 : 1)
+                .ThenBy(t => _order.GroupOf(t.Id))
+                .ThenBy(t => _order.PlaceOf(t.Id))
                 .ToList();
             for (var i = 0; i < ordered.Count; i++)
             {
