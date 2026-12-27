@@ -1,3 +1,4 @@
+using CodeSwitchX.Core.Transcripts;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Paths;

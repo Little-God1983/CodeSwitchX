@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace CodeSwitchX.Ingest.Transcripts;
+namespace CodeSwitchX.Core.Transcripts;
 
 /// <param name="Lines">Complete lines read in this pass.</param>
 /// <param name="NewOffset">Byte offset to resume from.</param>

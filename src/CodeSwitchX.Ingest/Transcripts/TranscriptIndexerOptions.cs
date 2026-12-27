@@ -1,3 +1,5 @@
+using CodeSwitchX.Core.Transcripts;
+
 namespace CodeSwitchX.Ingest.Transcripts;
 
 public sealed class TranscriptIndexerOptions

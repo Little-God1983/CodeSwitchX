@@ -1,7 +1,7 @@
 using System.Text;
-using CodeSwitchX.Ingest.Transcripts;
+using CodeSwitchX.Core.Transcripts;
 
-namespace CodeSwitchX.Ingest.Tests.Transcripts;
+namespace CodeSwitchX.Core.Tests.Transcripts;
 
 public class TranscriptTailerTests : IDisposable
 {
