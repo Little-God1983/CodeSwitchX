@@ -27,6 +27,7 @@ using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Cab;
 using CodeSwitchX.UI.GitHub;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Shell;
@@ -370,6 +371,7 @@ public partial class App : Application
             (Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>)(ct =>
                 sp.GetRequiredService<ISessionStore>().GetLastUseByWorkspaceAsync(ct))));
         services.AddSingleton<CabViewModel>();
+        services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();
         services.AddSingleton<IStableRootSetting, StableRootSetting>(); // the folder of the stable builds, for every app's scripts (#478)

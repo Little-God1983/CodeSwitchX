@@ -130,7 +130,7 @@ public sealed class ShellTestHarness
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
             ledger: ledger, followUps: followUps);
         IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
-        Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
+        Shell = new ShellViewModel(yard, cab, new Project.ProjectViewModel(), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
 
     private static IChatBrains ABrainForEveryChat()

@@ -740,6 +740,19 @@ public sealed class RavenActionsTests
         error.Message.ShouldBe("Diffusion-Full could not be opened: VS Code did not start.");
     }
 
+    /// <summary>#516: where projects open in the app itself, the shell shows the chat, and VS Code is not asked.</summary>
+    [Fact]
+    public async Task Where_projects_open_here_the_shell_is_given_the_chat_and_VS_Code_is_left_alone()
+    {
+        _shell.OpensHere = true;
+
+        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
+
+        _shell.Opened.ShouldBe([Diffusion.Id]);
+        _shell.OpenedAt.ShouldBe([AChat.Id]);
+        _sequence.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_workspace_that_takes_too_long_to_show_is_said()
     {
@@ -776,9 +789,15 @@ public sealed class RavenActionsTests
         /// <summary>The showing itself, when a test holds it up; else it is done at once, with <see cref="OpenProblem"/>.</summary>
         public Task<string?>? Showing { get; set; }
 
-        public Task<string?> OpenInCabAsync(Guid workspaceId)
+        public bool OpensHere { get; set; }
+
+        /// <summary>The chat each open named.</summary>
+        public List<string?> OpenedAt { get; } = [];
+
+        public Task<string?> OpenProjectAsync(Guid workspaceId, string? chat)
         {
             Opened.Add(workspaceId);
+            OpenedAt.Add(chat);
             return Showing ?? Task.FromResult(OpenProblem);
         }
 

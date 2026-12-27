@@ -153,7 +153,7 @@ public partial class MainWindow : Window, IShellWindow
     /// <summary>Mouse "back" button (XButton1) returns to the Yard, as the spec asks.</summary>
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.XButton1 && _shell.Mode == ShellMode.Cab)
+        if (e.ChangedButton == MouseButton.XButton1 && _shell.ShowsProject)
         {
             _shell.BackToYard();
             e.Handled = true;

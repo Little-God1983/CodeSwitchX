@@ -266,6 +266,16 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     [ObservableProperty]
     private bool _isFinished;
 
+    /// <summary>The project view shows the chat (#516): what finished in it is seen.</summary>
+    public void Seen(string sessionId)
+    {
+        if (_turns.TryGetValue(sessionId, out var turn) && turn == Turn.Finished)
+        {
+            _turns.Remove(sessionId);
+            Recompute();
+        }
+    }
+
     /// <summary>The Cab shows the workspace (#287): what finished there is seen.</summary>
     public void Seen()
     {
@@ -329,7 +339,7 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
             case SessionState.Waiting when now.HeldConversation:
                 _turns[id] = Turn.Running;
                 break;
-            case SessionState.Idle when running && now.HookSeen && !_owner.InCab(Id):
+            case SessionState.Idle when running && now.HookSeen && !_owner.IsLookedAt(Id, id):
                 _turns[id] = Turn.Finished;
                 break;
             case SessionState.Idle or SessionState.Ended or SessionState.Errored when !running:

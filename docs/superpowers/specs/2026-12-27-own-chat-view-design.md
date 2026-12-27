@@ -261,7 +261,7 @@ Throwaway scripts that drove Claude Code 2.1.358 as the host will, in scratch pr
 
 | # | Result |
 |---|---|
-| 1 | A question and permission prompts reached the host and took the answers; a refused file was not written. The wait of an hour: still running as this was written |
+| 1 | A question and permission prompts reached the host and took the answers; a refused file was not written. A question left waiting for 63 minutes was not given up, and its answer was taken |
 | 2 | A chat ran the swap of the app itself: the old app ended, the new one started and found the host, the chat's turn ran to its end. The app was a stand-in, closed and started the way `build.ps1` does it. When the host was killed, the chat's `claude` and its running command ended with it, and the app stayed |
 | 3 | A stop during a command ended the turn within 0.1 s and the command with it; the chat went on |
 | 4 | Output style, plugins, skills, MCP servers, hooks, the global and the project's CLAUDE.md, and the project's own settings, hook and skill were loaded; the user's permission mode `auto` works. Not loaded: the CLAUDE.md of a project inside the Windows temp folder, twice; the same file in an ordinary folder was |

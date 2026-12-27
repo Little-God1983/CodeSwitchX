@@ -742,8 +742,22 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Whether the Cab shows the workspace to the user right now (#287).</summary>
-    internal bool InCab(Guid workspaceId) => _cabShowing == workspaceId;
+    /// <summary>The chat the project view shows the user (#516), null while it shows none. UI thread.</summary>
+    private (Guid Workspace, string Chat)? _chatShowing;
+
+    /// <summary>The project view shows this chat now, or none: what finished in it is seen, and nothing of the project's other chats (#516). UI thread.</summary>
+    public void ChatShows(Guid? workspaceId, string? chat)
+    {
+        _chatShowing = workspaceId is { } id && chat is not null ? (id, chat) : null;
+        if (_chatShowing is { } shown)
+        {
+            FindTile(shown.Workspace)?.Seen(shown.Chat);
+        }
+    }
+
+    /// <summary>Whether the user has the chat in front of them right now: its workspace in the Cab (#287), or itself in the project view (#516).</summary>
+    internal bool IsLookedAt(Guid workspaceId, string chat) => _cabShowing == workspaceId
+        || (_chatShowing is { } shown && shown.Workspace == workspaceId && string.Equals(shown.Chat, chat, StringComparison.OrdinalIgnoreCase));
 
     public void RequestOpenChat(Guid workspaceId, string sessionId) => OpenChatRequested?.Invoke(workspaceId, sessionId);
 

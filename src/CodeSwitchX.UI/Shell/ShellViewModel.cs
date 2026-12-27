@@ -6,6 +6,7 @@ using CodeSwitchX.Hosting.Win32;
 using CodeSwitchX.Ingest.Hooks;
 using CodeSwitchX.UI.Cab;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Telemetry;
@@ -17,7 +18,7 @@ using Microsoft.Extensions.Logging;
 namespace CodeSwitchX.UI.Shell;
 
 /// <summary>
-/// Owns the Yard/Cab/Settings mode switch and drives the HostManager for the active workspace. It is also the window
+/// Owns the Yard/Cab/Project/Settings mode switch and drives the HostManager for the active workspace. It is also the window
 /// Raven's actions act on (<see cref="IRavenShell"/>).
 /// </summary>
 public sealed partial class ShellViewModel : ObservableObject, IRavenShell
@@ -63,7 +64,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// <summary>Ends the showing of a chat (#115) the user has moved on from: another open, or back to the Yard.</summary>
     private CancellationTokenSource? _chatShow;
 
-    public ShellViewModel(YardViewModel yard, CabViewModel cab, SettingsViewModel settings, PerformanceBarViewModel performanceBar,
+    public ShellViewModel(YardViewModel yard, CabViewModel cab, ProjectViewModel project, SettingsViewModel settings, PerformanceBarViewModel performanceBar,
         RavenPanelViewModel raven, ChatSettings chats, IssueChats issueChats, HostManager host, ILogger<ShellViewModel> logger, IVsCodeChats? vsCode = null)
     {
         _vsCode = vsCode;
@@ -71,13 +72,14 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         _issueChats = issueChats;
         Yard = yard;
         Cab = cab;
+        Project = project;
         Settings = settings;
         PerformanceBar = performanceBar;
         Raven = raven;
         _host = host;
         _logger = logger;
-        Yard.OpenRequested += id => _ = EnterCabAsync(id);
-        Yard.OpenChatRequested += (id, chat) => _ = EnterCabAsync(id, chat);
+        Yard.OpenRequested += id => _ = OpenProjectAsync(id);
+        Yard.OpenChatRequested += (id, chat) => _ = OpenProjectAsync(id, chat);
         Yard.TileRemoved += OnTileRemoved;
         Yard.HostStopped += OnHostStopped;
         Yard.TilesChanged += () =>
@@ -88,6 +90,13 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Yard.BeforeRemove = MayRemoveAsync;
         Cab.BackRequested += BackToYard;
         Cab.SwitchRequested += id => _ = EnterCabAsync(id);
+        Project.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ProjectViewModel.ChatId))
+            {
+                TellYardWhichChatShows();
+            }
+        };
     }
 
     /// <summary>The window title: the only place on screen that tells a stable build from a Debug build of the same version.</summary>
@@ -95,6 +104,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     public YardViewModel Yard { get; }
     public CabViewModel Cab { get; }
+    public ProjectViewModel Project { get; }
     public SettingsViewModel Settings { get; }
     public PerformanceBarViewModel PerformanceBar { get; }
     public RavenPanelViewModel Raven { get; }
@@ -171,7 +181,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.ChatRequested += (_, line) => OpenNewsChat(line);
         // As the brain opens a workspace: the window comes forward, from behind VS Code or minimised. A click on a window's
         // chat in Raven's list or on the strip comes here too (#311), and a click on chat 0 goes back to the Yard.
-        Raven.CabRequested += (_, workspaceId) => _ = ((IRavenShell)this).OpenInCabAsync(workspaceId);
+        Raven.CabRequested += (_, workspaceId) => _ = ((IRavenShell)this).OpenProjectAsync(workspaceId, null);
         Raven.YardRequested += (_, _) => BackToYard();
         _ = Raven.RefreshMicrophonesAsync(); // listed off the UI thread: a slow endpoint must not hold up the first frame
         if (Raven.Speakers is { } speakers)
@@ -284,7 +294,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         ActiveWorkspaceId = null;
         StatusMessage = null;
         Cab.Clear();
-        if (Mode == ShellMode.Cab)
+        Project.Clear();
+        if (ShowsProject)
         {
             LeaveCab();
         }
@@ -316,6 +327,50 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
                 _logger.LogWarning(ex, "Auto-start of {Workspace} failed", tile.Name);
             }
         }
+    }
+
+    /// <summary>A project is on screen: its VS Code in the Cab, or the app's own view of it.</summary>
+    public bool ShowsProject => Mode is ShellMode.Cab or ShellMode.Project;
+
+    /// <summary>
+    /// Opens the project where the user has projects open (#516): the one way in from a tile, a chat row, a hotkey, Raven's numbers,
+    /// a news line and by voice.
+    /// </summary>
+    /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
+    public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
+    {
+        if (Settings.YardOpenProjectsIn == ProjectPlace.VsCode)
+        {
+            return EnterCabAsync(workspaceId, chat);
+        }
+
+        ShowProject(workspaceId, chat);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Shows the project in the app's own view. No VS Code is started for it, and one shown so far goes away.</summary>
+    private void ShowProject(Guid workspaceId, string? chat)
+    {
+        if (Yard.FindTile(workspaceId) is not { } tile)
+        {
+            return;
+        }
+
+        _openAttempt++; // an open in the Cab still on its way reports nowhere
+        LeaveChatShow();
+        _host.HideAll();
+        StatusMessage = null;
+        Project.Show(tile, chat);
+        Mode = ShellMode.Project; // before the workspace: the Cab is not to wait for its VS Code
+        ActiveWorkspaceId = workspaceId;
+        Raven.ShowChatOf(workspaceId); // the project opened is the one the user talks about
+    }
+
+    /// <summary>The chat in front of the user is seen, and no other of its project (#516).</summary>
+    private void TellYardWhichChatShows()
+    {
+        var shows = !_shellMinimized && Mode == ShellMode.Project;
+        Yard.ChatShows(shows ? Project.Tile?.Id : null, shows ? Project.ChatId : null);
     }
 
     [RelayCommand]
@@ -498,6 +553,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     partial void OnModeChanged(ShellMode value)
     {
         TellHostWhereTheCabWaits();
+        TellYardWhichChatShows();
         Fold();
     }
 
@@ -521,7 +577,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     }
 
     /// <summary>
-    /// In the Cab on a narrow window Raven's list folds to its numbers so VS Code keeps its width. In Settings on a narrow
+    /// In the Cab and the project view on a narrow window Raven's list folds to its numbers so the project keeps its width. In Settings on a narrow
     /// window, the list and then the sidebar fold so the page keeps room to read (<see cref="NarrowLayout"/>).
     /// </summary>
     private void Fold()
@@ -529,7 +585,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         var (list, sidebar) = Mode switch
         {
             ShellMode.Settings => NarrowLayout.Folds(_width, Raven.IsOpen, ScrollBar),
-            ShellMode.Cab => (NarrowLayout.FoldsInCab(_width, Raven.IsOpen), false),
+            ShellMode.Cab or ShellMode.Project => (NarrowLayout.FoldsInCab(_width, Raven.IsOpen), false),
             _ => (false, false),
         };
         Raven.IsListFolded = list;
@@ -737,21 +793,30 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             return;
         }
 
-        _ = EnterCabAsync(line.WorkspaceId, line.SessionId);
+        _ = OpenProjectAsync(line.WorkspaceId, line.SessionId);
     }
 
-    async Task<string?> IRavenShell.OpenInCabAsync(Guid workspaceId)
+    bool IRavenShell.OpensHere => Settings.YardOpenProjectsIn == ProjectPlace.CodeSwitchX;
+
+    async Task<string?> IRavenShell.OpenProjectAsync(Guid workspaceId, string? chat)
     {
         if (Yard.FindTile(workspaceId) is null)
         {
             return "it is not on the Yard any more.";
         }
 
+        if (Settings.YardOpenProjectsIn == ProjectPlace.CodeSwitchX)
+        {
+            ShowProject(workspaceId, chat);
+            ForwardRequested?.Invoke();
+            return null;
+        }
+
         // Forward once the Cab has switched to it, which it does before it waits for VS Code (and shows a VS Code that runs
         // already): forward before that, the shell's activation raised the VS Code the Cab showed so far, which flashed up
         // first (#224); forward after the wait, nothing showed while VS Code started, and an open that finished late took the
         // keyboard from whatever came since.
-        var entering = EnterCabAsync(workspaceId);
+        var entering = EnterCabAsync(workspaceId, chat);
         ForwardRequested?.Invoke(); // never throws (MainWindow), so the open is always awaited and said
         await entering;
         return Mode == ShellMode.Cab && ActiveWorkspaceId == workspaceId && StatusMessage is null ? null : StatusMessage ?? "VS Code did not show it.";
@@ -804,7 +869,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.SelectedChat = Raven.YardChat;
     }
 
-    /// <summary>Shows the Yard instead of the Cab; Raven's panel stays on its chat. Also when the window shown went away.</summary>
+    /// <summary>Shows the Yard instead of the project; Raven's panel stays on its chat. Also when the window shown went away.</summary>
     private void LeaveCab()
     {
         LeaveChatShow();
@@ -815,23 +880,23 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     [RelayCommand]
     public void ToggleMode()
     {
-        if (Mode == ShellMode.Cab)
+        if (ShowsProject)
         {
             BackToYard();
         }
         else if (ActiveWorkspaceId is { } id)
         {
-            _ = EnterCabAsync(id);
+            _ = OpenProjectAsync(id);
         }
     }
 
-    /// <summary>Opens workspace number <paramref name="number"/> in the Cab, wherever its tile is; nothing when no workspace has it.</summary>
+    /// <summary>Opens workspace number <paramref name="number"/>, wherever its tile is; nothing when no workspace has it.</summary>
     [RelayCommand]
     public async Task JumpToAsync(int number)
     {
         if (number > 0 && Yard.Tiles.FirstOrDefault(t => t.Number == number) is { } tile)
         {
-            await EnterCabAsync(tile.Id);
+            await OpenProjectAsync(tile.Id);
         }
     }
 
@@ -875,6 +940,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         _shellMinimized = minimized;
         _restoring = !minimized;
         TellHostWhereTheCabWaits();
+        TellYardWhichChatShows();
         if (Mode != ShellMode.Cab)
         {
             return;
