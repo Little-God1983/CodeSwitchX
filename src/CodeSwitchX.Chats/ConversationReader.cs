@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Transcripts;
@@ -10,7 +11,7 @@ namespace CodeSwitchX.Chats;
 /// Turns the lines Claude Code writes of a chat into what is shown of it (#516), in the order they are given. A step comes twice: as it begins, and
 /// again under the same id with what came of it. What it does not know, or cannot read, gives nothing. Not thread-safe.
 /// </summary>
-public sealed class ConversationReader
+public sealed partial class ConversationReader
 {
     internal const int MaxAbout = 200, MaxResult = 4_000;
 
@@ -32,7 +33,7 @@ public sealed class ConversationReader
 
         try
         {
-            using var document = JsonDocument.Parse(line);
+            using var document = JsonDocument.Parse(WithoutHalves(line));
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || Is(root, "isSidechain"))
             {
@@ -53,9 +54,18 @@ public sealed class ConversationReader
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
-            return []; // not JSON, or a string that is not text (half an emoji)
+            return []; // not JSON, or not as Claude Code writes it
         }
     }
+
+    /// <summary>A text cut in the middle of an emoji ends with half of one, which is no text to .NET: a mark takes its place, and the rest can be read.</summary>
+    private static string WithoutHalves(string line) => line.Contains("\\ud", StringComparison.OrdinalIgnoreCase)
+        ? Escapes.Replace(line, m => m.Length == 6 ? "\\ufffd" : m.Value)
+        : line;
+
+    /// <summary>A backslash that is written, a whole emoji, or half of one: only the last has six characters.</summary>
+    [GeneratedRegex(@"\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[dD][89a-fA-F][0-9a-fA-F]{2}", RegexOptions.CultureInvariant)]
+    private static partial Regex Escapes { get; }
 
     private IReadOnlyList<ChatItem> UserLine(JsonElement root, JsonElement content, string id, DateTimeOffset? at)
     {

@@ -37,9 +37,10 @@ public partial class ChatView : UserControl
         Scroller = (ScrollViewer)List.Template.FindName("Scroller", List);
         Scroller.ScrollChanged += OnScrolled;
         // What the user does says that they leave the end: scrolled up, the distance from the top may well grow, as taller items come than WPF guessed.
-        Scroller.AddHandler(MouseWheelEvent, new MouseWheelEventHandler((_, e) => _follows &= e.Delta <= 0), handledEventsToo: true);
-        Scroller.AddHandler(ScrollBar.ScrollEvent, new ScrollEventHandler((_, _) => _follows = false), handledEventsToo: true);
-        Scroller.PreviewKeyDown += (_, e) => _follows &= e.Key is not (Key.Up or Key.PageUp or Key.Home);
+        Scroller.AddHandler(MouseWheelEvent, new MouseWheelEventHandler((_, e) => GoesUp(e.Delta > 0)), handledEventsToo: true);
+        Scroller.AddHandler(ScrollBar.ScrollEvent, new ScrollEventHandler(OnBar), handledEventsToo: true);
+        Scroller.PreviewKeyDown += (_, e) => GoesUp(e.Key is Key.Up or Key.PageUp || (e.Key == Key.Home && e.KeyboardDevice.Modifiers == ModifierKeys.Control));
+        List.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnClick), handledEventsToo: true);
         CommandBindings.Add(new CommandBinding(MarkdownDocument.CopyCode, (_, e) => _clipboard.TrySetText((string)e.Parameter)));
         DataContextChanged += (_, e) => Show(e.NewValue as ChatViewModel);
     }
@@ -50,6 +51,41 @@ public partial class ChatView : UserControl
     internal bool LoadsOlder { get; set; } = true;
 
     private bool IsAtEnd => Scroller.VerticalOffset >= Scroller.ScrollableHeight - 2;
+
+    /// <summary>At the top there is no way up: a chat that fits the view is at its end whatever is pressed.</summary>
+    private void GoesUp(bool up) => _follows &= !up || Scroller.VerticalOffset <= 0;
+
+    private void OnBar(object sender, ScrollEventArgs e)
+    {
+        switch (e.ScrollEventType)
+        {
+            case ScrollEventType.EndScroll:
+                _follows = IsAtEnd; // let go of: where it was drawn to counts
+                break;
+            case ScrollEventType.SmallIncrement or ScrollEventType.LargeIncrement or ScrollEventType.Last:
+                break;
+            default:
+                GoesUp(true);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The user opens or closes an item: they read that one now, so it stays where it is, though they stood at the end. Closed from its foot, far below its
+    /// beginning, it goes to the top of the view, else they would be left somewhere behind it.
+    /// </summary>
+    private void OnClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not ButtonBase { DataContext: ChatItemViewModel item } button || button.Command != item.ToggleCommand
+            || List.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement shown)
+        {
+            return;
+        }
+
+        var top = item.IsExpanded ? Math.Max(0, TopOf(shown)) : TopOf(shown);
+        _follows = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Keep(item, top)); // the command runs after the click
+    }
 
     private void Show(ChatViewModel? chat)
     {
@@ -193,6 +229,8 @@ public partial class ChatView : UserControl
         {
             _placing = false;
         }
+
+        _follows |= IsAtEnd; // what was closed left them there
     }
 
     private VirtualizingPanel? Panel => FirstChild(Scroller, o => o as VirtualizingPanel);

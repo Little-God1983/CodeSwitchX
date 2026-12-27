@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -116,6 +117,39 @@ public sealed class ChatViewTests : IDisposable
             }
         }
 
+        /// <summary>The key as it comes to the element that has the keyboard; whether anyone took it before that element would.</summary>
+        public bool Press(UIElement on, Key key)
+        {
+            KeyEventArgs Args(RoutedEvent e) => new(Keyboard.PrimaryDevice, _window, Environment.TickCount, key) { RoutedEvent = e };
+            var preview = Args(UIElement.PreviewKeyDownEvent);
+            on.RaiseEvent(preview);
+            if (!preview.Handled && on == View.Scroller)
+            {
+                on.RaiseEvent(Args(UIElement.KeyDownEvent));
+            }
+
+            Settle();
+            return preview.Handled;
+        }
+
+        public void Drag(ScrollEventType type)
+        {
+            var bar = Of<ScrollBar>(View.Scroller).First(b => b.Orientation == Orientation.Vertical && b.TemplatedParent == View.Scroller);
+            bar.RaiseEvent(new ScrollEventArgs(type, bar.Value) { RoutedEvent = ScrollBar.ScrollEvent });
+            Settle();
+        }
+
+        public bool IsBuilt(string id) => View.List.ItemContainerGenerator.ContainerFromItem(Chat.Items.First(i => i.Id == id)) is FrameworkElement { IsVisible: true };
+
+        /// <summary>A click on what opens and closes the item.</summary>
+        public void Click(string id)
+        {
+            var item = Chat.Items.First(i => i.Id == id);
+            var button = Of<Button>(View.List.ItemContainerGenerator.ContainerFromItem(item)).First(b => b.Command == item.ToggleCommand);
+            ((System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(button)).Invoke();
+            Settle();
+        }
+
         public void Dispose()
         {
             Chat.Dispose();
@@ -159,7 +193,7 @@ public sealed class ChatViewTests : IDisposable
         rig.First().Top.ShouldBe(top, 1);
         rig.View.NewMessages.Visibility.ShouldBe(Visibility.Visible);
 
-        rig.View.NewMessages.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        rig.View.NewMessages.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Rig.Settle();
         rig.IsAtEnd.ShouldBeTrue();
         rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
@@ -310,4 +344,154 @@ public sealed class ChatViewTests : IDisposable
             }
         }
     }
+
+    /// <summary>A click into a text gives it the keyboard, and it would keep the keys for a caret that nobody sees.</summary>
+    [Fact]
+    public Task The_keys_scroll_the_conversation_from_within_a_text_too() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+        var answer = Of<RichTextBox>(rig.View).First();
+        var (id, top) = rig.First();
+
+        rig.Press(answer, Key.Up).ShouldBeTrue();
+        rig.TopOf(id).ShouldBe(top + 16, 1);
+        rig.Press(answer, Key.Down).ShouldBeTrue();
+        rig.TopOf(id).ShouldBe(top, 1);
+
+        rig.Press(answer, Key.PageUp).ShouldBeTrue();
+        rig.IsAtEnd.ShouldBeFalse();
+        rig.Press(Of<RichTextBox>(rig.View).First(), Key.PageDown).ShouldBeTrue();
+        rig.IsAtEnd.ShouldBeTrue();
+
+        rig.Press(Of<RichTextBox>(rig.View).First(), Key.Left).ShouldBeFalse("the text's own");
+    });
+
+    /// <summary>The bar tells of its end after the scroll that came of it, or before.</summary>
+    [Fact]
+    public Task Dragged_back_to_the_end_it_follows_again() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+        rig.Wheel(12);
+
+        rig.Drag(ScrollEventType.ThumbTrack);
+        rig.View.Scroller.ScrollToEnd();
+        Rig.Settle();
+        rig.IsAtEnd.ShouldBeTrue();
+        rig.Drag(ScrollEventType.EndScroll);
+        Write(Talk(120, 10));
+        rig.TickUntil(() => rig.Chat.Items.Count == 130);
+        Rig.Settle();
+
+        rig.IsAtEnd.ShouldBeTrue();
+        rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
+    });
+
+    [Theory]
+    [InlineData("the arrow down of the bar")]
+    [InlineData("Home without Ctrl, which moves nothing")]
+    [InlineData("Page down")]
+    public Task At_the_end_what_does_not_leave_it_goes_on_following(string what) => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+
+        switch (what[0])
+        {
+            case 't':
+                rig.Drag(ScrollEventType.SmallIncrement);
+                break;
+            case 'H':
+                rig.Press(rig.View.Scroller, Key.Home);
+                break;
+            default:
+                rig.Press(rig.View.Scroller, Key.PageDown);
+                break;
+        }
+
+        Write(Talk(120, 10));
+        rig.TickUntil(() => rig.Chat.Items.Count == 130);
+        Rig.Settle();
+
+        rig.IsAtEnd.ShouldBeTrue();
+    });
+
+    /// <summary>A short chat cannot be scrolled up: nobody left its end.</summary>
+    [Fact]
+    public Task A_chat_that_fits_the_view_follows_once_it_does_not() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 3));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 3);
+        Rig.Settle();
+        rig.Wheel(2);
+        rig.Press(rig.View.Scroller, Key.PageUp);
+
+        Write(Talk(3, 60));
+        rig.TickUntil(() => rig.Chat.Items.Count == 63);
+        Rig.Settle();
+
+        rig.IsAtEnd.ShouldBeTrue();
+    });
+
+    private static IEnumerable<string> LongStep(string id) =>
+        [Lines.Bash(id, "dotnet test"), Lines.Result(id, string.Join('\n', Enumerable.Range(0, 100).Select(i => $"line {i}")))];
+
+    private static IEnumerable<string> LongChange(string id, int lines) =>
+        [Lines.Tool(id, "Write", new { file_path = @"C:\repo\Lamp.cs", content = "x" }),
+            Lines.Result(id, "done", toolUseResult: new { content = string.Join('\n', Enumerable.Range(0, lines).Select(i => $"line {i}")), structuredPatch = Array.Empty<object>() })];
+
+    [Fact]
+    public Task What_the_user_opens_at_the_end_stays_where_they_clicked() => StaThread.RunAsync(() =>
+    {
+        Write([.. Talk(0, 120), .. LongStep("long")]);
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 121);
+        Rig.Settle();
+        var top = rig.TopOf("long");
+
+        rig.Click("long");
+        rig.Chat.Items[^1].IsExpanded.ShouldBeTrue();
+        rig.TopOf("long").ShouldBe(top, 1);
+        rig.IsAtEnd.ShouldBeFalse();
+
+        rig.Click("long");
+        rig.IsAtEnd.ShouldBeTrue();
+        Write(Talk(120, 10));
+        rig.TickUntil(() => rig.Chat.Items.Count == 131);
+        Rig.Settle();
+        rig.IsAtEnd.ShouldBeTrue("closed again, the user is at the end as before");
+    });
+
+    /// <summary>The button that closes a long change stands below it, far from its beginning.</summary>
+    [Fact]
+    public Task A_long_change_closed_from_its_foot_is_still_in_view() => StaThread.RunAsync(() =>
+    {
+        Write([.. Talk(0, 60), .. LongChange("long", 300), .. Talk(60, 60)]);
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 121);
+        Rig.Settle();
+        for (var i = 0; i < 200 && !(rig.IsBuilt("long") && rig.TopOf("long") > 0); i++)
+        {
+            rig.Wheel(1);
+        }
+
+        var top = rig.TopOf("long");
+        rig.Click("long");
+        rig.TopOf("long").ShouldBe(top, 1);
+
+        rig.View.Scroller.ScrollToVerticalOffset(rig.View.Scroller.VerticalOffset + 4300); // near its foot
+        Rig.Settle();
+        rig.TopOf("long").ShouldBeLessThan(-1000);
+        rig.Click("long");
+
+        rig.TopOf("long").ShouldBe(0, 1);
+    });
 }

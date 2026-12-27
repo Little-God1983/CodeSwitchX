@@ -126,4 +126,27 @@ public sealed class MarkdownDocumentTests
     /// <summary>Deeper than a person writes, and what a runaway answer may hold.</summary>
     [Fact]
     public Task Quotes_nested_a_thousand_deep_are_shown_as_text() => On(new string('>', 1000) + " x", blocks => blocks.ShouldNotBeEmpty());
+
+    /// <summary>Each level is an element within the one before: some thousand of them end the app, as nothing can catch a full stack.</summary>
+    [Theory]
+    [InlineData("*a ", "a* ")]
+    [InlineData("~~a ", "a~~ ")]
+    [InlineData("![", "](x)")]
+    public Task Styles_nested_a_thousand_deep_keep_their_words(string open, string close) => On(
+        string.Concat(Enumerable.Repeat(open, 1000)) + "middle" + string.Concat(Enumerable.Repeat(close, 1000)), blocks =>
+        {
+            TextOf(blocks.ShouldHaveSingleItem()).ShouldContain("middle");
+            DepthOf(InlinesOf(blocks[0])).ShouldBeLessThan(40);
+        });
+
+    private static int DepthOf(IEnumerable<Inline> inlines) => inlines.Select(i => i is Span span ? 1 + DepthOf(span.Inlines) : 1).DefaultIfEmpty().Max();
+
+    [Fact]
+    public Task Words_past_the_deepest_style_come_in_their_order() => On(
+        string.Concat(Enumerable.Range(0, 60).Select(i => $"*{i} ")) + "m" + string.Concat(Enumerable.Range(0, 60).Select(i => $" {i}*")), blocks =>
+            TextOf(blocks[0]).ShouldBe(string.Join(' ', [.. Enumerable.Range(0, 60).Select(i => $"{i}"), "m", .. Enumerable.Range(0, 60).Select(i => $"{i}")])));
+
+    [Fact]
+    public Task A_table_of_more_than_two_hundred_rows_is_shown_as_code() => On("| A |\n|---|\n" + string.Concat(Enumerable.Range(0, 201).Select(i => $"| {i} |\n")), blocks =>
+        blocks.ShouldHaveSingleItem().ShouldBeOfType<Section>());
 }

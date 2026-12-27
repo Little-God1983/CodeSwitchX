@@ -7,8 +7,8 @@ using System.Windows.Media;
 namespace CodeSwitchX.UI.Project;
 
 /// <summary>
-/// Text in a conversation that can be marked and copied (#516). A text box is a scroll area of its own, which would keep the wheel for itself
-/// and pull the list to its caret at every click: both are left to the list it stands in.
+/// Text in a conversation that can be marked and copied (#516). A text box is a scroll area of its own, which would keep the wheel and the
+/// keys that scroll for itself, and pull the list to its caret at every click: all of that is left to the list it stands in.
 /// </summary>
 public static class ReadOnlyText
 {
@@ -31,10 +31,12 @@ public static class ReadOnlyText
     {
         var text = (TextBoxBase)o;
         text.PreviewMouseWheel -= PassOn;
+        text.PreviewKeyDown -= PassOn;
         text.RequestBringIntoView -= StayPut;
         if (e.NewValue is true)
         {
             text.PreviewMouseWheel += PassOn;
+            text.PreviewKeyDown += PassOn;
             text.RequestBringIntoView += StayPut;
         }
     }
@@ -45,6 +47,26 @@ public static class ReadOnlyText
         {
             e.Handled = true;
             around.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = sender });
+        }
+    }
+
+    /// <summary>The caret these keys would move is not to be seen. With Shift they mark text, and stay its own.</summary>
+    private static void PassOn(object sender, KeyEventArgs e)
+    {
+        var scroll = (e.KeyboardDevice.Modifiers, e.Key) switch
+        {
+            (ModifierKeys.None, Key.Up) => ScrollBar.LineUpCommand,
+            (ModifierKeys.None, Key.Down) => ScrollBar.LineDownCommand,
+            (ModifierKeys.None, Key.PageUp) => ScrollBar.PageUpCommand,
+            (ModifierKeys.None, Key.PageDown) => ScrollBar.PageDownCommand,
+            (ModifierKeys.Control, Key.Home) => ScrollBar.ScrollToTopCommand,
+            (ModifierKeys.Control, Key.End) => ScrollBar.ScrollToBottomCommand,
+            _ => null,
+        };
+        if (scroll is not null && VisualTreeHelper.GetParent((DependencyObject)sender) is IInputElement around)
+        {
+            e.Handled = true;
+            scroll.Execute(null, around); // from around it: within the text it would be the text's own scroll area that hears it
         }
     }
 

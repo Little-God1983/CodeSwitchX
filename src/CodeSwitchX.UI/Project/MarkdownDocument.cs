@@ -34,6 +34,12 @@ internal static class MarkdownDocument
     /// <summary>Quotes and lists nested deeper than this go on at the same depth: each takes width, until none is left.</summary>
     private const int MostDepth = 8;
 
+    /// <summary>A table longer than this is shown as it was written: WPF lays all of it out at once, which takes seconds.</summary>
+    private const int MostRows = 200;
+
+    /// <summary>Styles within styles (bold in italic in a link) go no deeper than this. Each is an element in the one before, and a full stack ends the app.</summary>
+    private const int MostStyles = 16;
+
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml().UsePipeTables().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough).UseAutoLinks().UseTaskLists().Build();
 
@@ -78,7 +84,7 @@ internal static class MarkdownDocument
                 case ThematicBreakBlock:
                     to.Add(new Paragraph { BorderBrush = Line, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 8, 0, 8), FontSize = 1 });
                     break;
-                case MarkdownTable table when table.OfType<MarkdownTableRow>().Max(r => r.Count) <= MostColumns:
+                case MarkdownTable table when table.Count <= MostRows && table.OfType<MarkdownTableRow>().Max(r => r.Count) <= MostColumns:
                     to.Add(TableOf(table, source, depth));
                     break;
                 case MarkdownTable table:
@@ -127,7 +133,7 @@ internal static class MarkdownDocument
             paragraph.FontSize = s;
         }
 
-        AddWords(words, paragraph.Inlines);
+        AddWords(words, paragraph.Inlines, 0);
         return paragraph;
     }
 
@@ -248,15 +254,22 @@ internal static class MarkdownDocument
         }
     }
 
-    private static void AddWords(ContainerInline? from, InlineCollection to)
+    private static void AddWords(ContainerInline? from, InlineCollection to, int depth)
     {
-        foreach (var inline in from ?? Enumerable.Empty<MarkdownInline>())
+        if (from is null)
         {
-            to.Add(WordsOf(inline));
+            return;
+        }
+
+        // Too deep, only the words are taken: found without going into each level by a call.
+        IEnumerable<MarkdownInline> inlines = depth < MostStyles ? from : from.Descendants<LeafInline>();
+        foreach (var inline in inlines)
+        {
+            to.Add(WordsOf(inline, depth));
         }
     }
 
-    private static Inline WordsOf(MarkdownInline inline) => inline switch
+    private static Inline WordsOf(MarkdownInline inline, int depth) => inline switch
     {
         LiteralInline literal => new Run(literal.Content.ToString()),
         LineBreakInline { IsHard: true } => new LineBreak(),
@@ -266,18 +279,18 @@ internal static class MarkdownDocument
         HtmlEntityInline entity => new Run(entity.Transcoded.ToString()),
         AutolinkInline { IsEmail: false } link when WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, new Run(link.Url)),
         AutolinkInline link => new Run(link.Url),
-        LinkInline { IsImage: false } link when WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, link),
-        EmphasisInline { DelimiterChar: '~' } struck => Within(new Span { TextDecorations = TextDecorations.Strikethrough }, struck),
-        EmphasisInline { DelimiterCount: >= 2 } bold => Within(new Span { FontWeight = FontWeights.SemiBold }, bold),
-        EmphasisInline italic => Within(new Span { FontStyle = FontStyles.Italic }, italic),
-        ContainerInline container => Within(new Span(), container),
+        LinkInline { IsImage: false } link when WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, link, depth),
+        EmphasisInline { DelimiterChar: '~' } struck => Within(new Span { TextDecorations = TextDecorations.Strikethrough }, struck, depth),
+        EmphasisInline { DelimiterCount: >= 2 } bold => Within(new Span { FontWeight = FontWeights.SemiBold }, bold, depth),
+        EmphasisInline italic => Within(new Span { FontStyle = FontStyles.Italic }, italic, depth),
+        ContainerInline container => Within(new Span(), container, depth),
         HtmlInline html => new Run(html.Tag),
         _ => new Run(inline.ToString() ?? ""),
     };
 
-    private static Span Within(Span span, ContainerInline words)
+    private static Span Within(Span span, ContainerInline words, int depth)
     {
-        AddWords(words, span.Inlines);
+        AddWords(words, span.Inlines, depth + 1);
         return span;
     }
 

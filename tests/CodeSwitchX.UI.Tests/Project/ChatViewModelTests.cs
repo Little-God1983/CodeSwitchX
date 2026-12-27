@@ -212,6 +212,23 @@ public sealed class ChatViewModelTests : IDisposable
         change.MoreLines.ShouldBe("Show less");
     }
 
+    /// <summary>A minified file, or a log pasted whole: laid out in full, each would hold the app for seconds.</summary>
+    [Fact]
+    public async Task Very_long_texts_are_cut_and_say_so()
+    {
+        Write(Lines.Prompt(new string('p', 60_000)), Lines.Tool("t1", "Write", new { file_path = @"C:\repo\lamp.min.js", content = "x" }),
+            Lines.Result("t1", "done", toolUseResult: new { content = new string('m', 100_000), structuredPatch = Array.Empty<object>() }));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+
+        chat.Items[0].Text.Length.ShouldBeLessThan(50_100);
+        chat.Items[0].Text.ShouldEndWith("⋯ 10,000 more characters");
+        var line = chat.Items[1].DiffLines.ShouldHaveSingleItem();
+        line.Text.Length.ShouldBeLessThan(2_100);
+        line.Text.ShouldEndWith("⋯ 98,001 more characters");
+        line.Kind.ShouldBe('+');
+    }
+
     /// <summary>Keeps what is posted until it is let go.</summary>
     private sealed class HeldDispatcher : CodeSwitchX.UI.Infrastructure.IUiDispatcher
     {

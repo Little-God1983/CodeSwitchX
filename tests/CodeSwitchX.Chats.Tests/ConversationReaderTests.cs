@@ -193,9 +193,19 @@ public sealed class ConversationReaderTests
     [InlineData("")]
     [InlineData("""{"type":"user","message":{"content":"cut o""")]
     [InlineData("[1,2]")]
-    [InlineData("""{"type":"user","uuid":"u","message":{"content":"half \ud83d"}}""")]
     [InlineData("""{"type":"user","message":7}""")]
     [InlineData("""{"type":"assistant","message":{"content":[{"type":"tool_use"},7,{"type":"text"}]}}""")]
     [InlineData("""{"type":"something new","uuid":"x"}""")]
     public void A_line_it_cannot_read_gives_nothing_and_throws_nothing(string line) => _reader.Read(line).ShouldBeEmpty();
+
+    /// <summary>A text cut in the middle of an emoji is no reason to leave it out, or to leave its step without an end.</summary>
+    [Fact]
+    public void Half_an_emoji_is_shown_as_unreadable_and_the_rest_as_it_is()
+    {
+        One<PromptItem>("""{"type":"user","uuid":"u","message":{"content":"half \ud83d, whole \ud83d\ude00, lone \ude00, written \\ud83d"}}""").Text
+            .ShouldBe("half \ufffd, whole \U0001F600, lone \ufffd, written \\ud83d");
+
+        _reader.Read(Lines.Bash("t1", "dotnet build"));
+        One<StepItem>(Lines.Result("t1", "cut HERE").Replace("HERE", "\\ud83d")).Result.ShouldBe("cut \ufffd");
+    }
 }
