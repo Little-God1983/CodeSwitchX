@@ -200,7 +200,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>Each window's group and its place there, kept over a restart (UI thread).</summary>
     private readonly YardOrder _order;
 
-    /// <summary>The save of the tiles' order that runs, or the last one; tests await it.</summary>
+    /// <summary>The save of the tiles' order that runs, or the last one: the exit waits for it, and tests do.</summary>
     internal Task CurrentOrderSave => _order.Saving;
 
     /// <summary>How long the tiles keep their places after the pointer last moved over the board (#276 review).</summary>
@@ -2073,7 +2073,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The group the tile's last use puts it in now.</summary>
-    private static LastUse BelongsIn(WorkspaceTileViewModel tile, DateTimeOffset now) => YardGroups.Of(tile.LastUsedAt, tile.IsWorking, now);
+    private static LastUse BelongsIn(WorkspaceTileViewModel tile, DateTimeOffset now) => YardGroups.Of(tile.LastUsedAt, tile.IsInUse, now);
 
     /// <summary>Under Needs me first a tile that waits on the user leads Now &amp; today, whatever its group.</summary>
     private bool Leads(WorkspaceTileViewModel tile) => NeedsMeFirst && tile.NeedsAttention;

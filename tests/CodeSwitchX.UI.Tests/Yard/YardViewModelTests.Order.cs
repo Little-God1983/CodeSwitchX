@@ -162,6 +162,25 @@ public partial class YardViewModelTests
         Names(LastUse.Today).ShouldBe(["Shop", "App"]);
     }
 
+    /// <summary>The ping that keeps a chat warm (#386) is the app's own turn: nobody used the window.</summary>
+    [Fact]
+    public async Task A_ping_that_keeps_a_chat_warm_moves_no_tile_and_a_prompt_after_it_does()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        var days = _time.GetUtcNow() - TimeSpan.FromDays(3);
+        Used("s", _shop.Id, days);
+        Used("a", _app.Id, days);
+        var ping = Snapshot("s", _shop.Id, SessionState.Working) with { LastUseAt = days, KeepAliveTurn = true, TurnStartedAt = _time.GetUtcNow() };
+
+        _bus.Publish(new SessionChanged(null, ping));
+        Names(LastUse.ThisWeek).ShouldBe(["Shop", "App"]);
+        _bus.Publish(new SessionChanged(ping, ping with { State = SessionState.Idle }));
+        Names(LastUse.ThisWeek).ShouldBe(["Shop", "App"]);
+
+        _bus.Publish(new SessionChanged(null, Snapshot("s", _shop.Id, SessionState.Working) with { LastUseAt = days }));
+        Names(LastUse.Today).ShouldBe(["Shop"], "work that is no ping's counts before its use is known");
+    }
+
     [Fact]
     public async Task A_new_workspace_goes_to_the_end_of_its_group()
     {

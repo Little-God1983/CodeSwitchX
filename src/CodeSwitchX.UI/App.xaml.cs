@@ -422,7 +422,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token));
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -441,6 +441,22 @@ public partial class App : Application
         // Last: until the host has stopped, this process still holds the pipe and the database.
         _instance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>A tile that changed groups right before the exit: its new place must reach the database before the host stops.</summary>
+    private async Task FlushYardOrderAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<YardViewModel>() is { } yard)
+            {
+                await yard.CurrentOrderSave.WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Saving the order of the Yard's tiles before the exit failed");
+        }
     }
 
     /// <summary>A setting changed right before the exit is still on the Settings view's save queue; it must reach the database before the host stops.</summary>

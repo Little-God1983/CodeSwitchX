@@ -14,7 +14,7 @@ internal sealed class YardOrder(ISettingsStore? settings, ILogger logger)
 {
     private readonly Dictionary<LastUse, List<Guid>> _windows = Enum.GetValues<LastUse>().ToDictionary(g => g, _ => new List<Guid>());
 
-    /// <summary>The save that runs, or the last one; never faults. Tests await it.</summary>
+    /// <summary>The save that runs, or the last one; never faults.</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
 
     /// <summary>The group the window is in, null for one that is in none yet.</summary>

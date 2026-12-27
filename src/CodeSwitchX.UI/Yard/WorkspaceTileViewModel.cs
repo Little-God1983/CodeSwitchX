@@ -277,7 +277,10 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         Recompute();
     }
 
-    /// <summary>A chat that works: what puts its tile in Now &amp; today, and marks its Raven chat (#182).</summary>
+    /// <summary>A chat works, and not only on the app's own ping (#386): what puts the tile in Now &amp; today before its use is known.</summary>
+    internal bool IsInUse => Chats.Any(c => Works(c) && !c.WorksOnPing);
+
+    /// <summary>A chat that works, on whatever: it marks its window's Raven chat (#182).</summary>
     private static bool Works(ChatRowViewModel chat) => chat.State == SessionState.Working;
 
     /// <summary>
