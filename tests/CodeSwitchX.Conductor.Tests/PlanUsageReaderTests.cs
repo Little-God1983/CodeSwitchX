@@ -76,6 +76,61 @@ public sealed class PlanUsageReaderTests
     }
 
     [Fact]
+    public async Task An_account_without_a_5_hour_limit_is_told_once_and_is_no_warning()
+    {
+        // Claude Code prints no session line then, and there is nothing to read (#526).
+        _claude.Answer = "Current week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)\nCurrent week (Fable): 4% used · resets Nov 9, 6am (Europe/Berlin)";
+        var reader = Reader();
+
+        var reading = await reader.ReadAsync(Ct);
+        await reader.ReadAsync(Ct);
+
+        reading.Limits!.Week!.Percent.ShouldBe(38);
+        _log.Warnings.ShouldBe(0);
+        _log.Informations.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_week_that_can_no_longer_be_read_is_a_warning_also_after_the_missing_5_hour_limit_was_told()
+    {
+        // The app runs for days: the week's text changes under it, and its bar must not go without a word (#526).
+        _claude.Answer = "Current week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)";
+        var reader = Reader();
+        await reader.ReadAsync(Ct);
+        _claude.Answer = "Current week (all models): 2% used · resets soon (Europe/Berlin)";
+
+        await reader.ReadAsync(Ct);
+
+        _log.Informations.ShouldBe(1);
+        _log.Warnings.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("Current 5-hour window: 54% used · resets Nov 3, 10pm (Europe/Berlin)")]
+    [InlineData("Current Session: 54% used · resets Nov 3, 10pm (Europe/Berlin)")]
+    public async Task A_line_beside_the_weeks_that_the_reader_does_not_know_is_a_warning(string line)
+    {
+        // It may be the 5-hour limit under another name.
+        _claude.Answer = line + "\nCurrent week (all models): 38% used · resets Nov 9, 6am (Europe/Berlin)";
+
+        await Reader().ReadAsync(Ct);
+
+        _log.Warnings.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("Current session: 54% used · resets Nov 3, 10pm (Europe/Berlin)")] // the week's line is missing
+    [InlineData("Current week (all models): 38% used · resets soon (Europe/Berlin)")] // no session line, and a week it cannot read
+    public async Task A_missing_week_is_a_warning(string answer)
+    {
+        _claude.Answer = answer;
+
+        await Reader().ReadAsync(Ct);
+
+        _log.Warnings.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_limit_read_without_its_reset_is_logged_once()
     {
         // A reset worded anew is a part the reader passes over: the percent stands, and only the log tells that the text changed (#465).
@@ -179,6 +234,8 @@ public sealed class PlanUsageReaderTests
     {
         public int Warnings { get; private set; }
 
+        public int Informations { get; private set; }
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -188,6 +245,10 @@ public sealed class PlanUsageReaderTests
             if (logLevel == LogLevel.Warning)
             {
                 Warnings++;
+            }
+            else if (logLevel == LogLevel.Information)
+            {
+                Informations++;
             }
         }
     }

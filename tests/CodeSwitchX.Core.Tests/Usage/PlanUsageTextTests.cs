@@ -4,7 +4,8 @@ namespace CodeSwitchX.Core.Tests.Usage;
 
 /// <summary>
 /// Pins the text of <c>claude -p "/usage"</c>, which is written for people and may change (#370). The samples are captured
-/// from Claude Code 2.1.316, and <see cref="WithTimePassed"/> from 2.1.345 with its days moved to fit <see cref="Now"/>.
+/// from Claude Code 2.1.316, <see cref="WithTimePassed"/> from 2.1.345 with its days moved to fit <see cref="Now"/>, and
+/// <see cref="NextYear"/> from 2.1.358.
 /// </summary>
 public class PlanUsageTextTests
 {
@@ -38,6 +39,16 @@ public class PlanUsageTextTests
         Current session: 10% used · 17m of 5h · resets Nov 5, 12:20am (Europe/Berlin)
         Current week (all models): 29% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
         Current week (Fable): 32% used · resets Nov 9, 6am (Europe/Berlin)
+
+        What's contributing to your usage?
+        """;
+
+    /// <summary>A reset in the next year has its year, and an account without a 5-hour limit has no line for one (#526).</summary>
+    private const string NextYear = """
+        You are currently using your subscription to power your Claude Code usage
+
+        Current week (all models): 7% used · day 1 of 7 · resets Jan 4, 2027, 6am (Europe/Berlin)
+        Current week (Fable): 4% used · resets Jan 4, 2027, 6am (Europe/Berlin)
 
         What's contributing to your usage?
         """;
@@ -144,6 +155,25 @@ public class PlanUsageTextTests
     }
 
     [Fact]
+    public void A_reset_in_the_next_year_is_read_with_its_year()
+    {
+        var limits = PlanUsageText.Parse(NextYear, Utc(2026, 12, 28, 23));
+
+        limits.Week.ShouldBe(new PlanLimit(7, Utc(2027, 1, 4, 5)));
+        limits.FiveHour.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("Jan 4, 2027, 5:59am", 2027, 4, 59)] // with minutes
+    [InlineData("Jan 4, 2026, 6am", 2026, 5, 0)] // the year of the text, not the one that is nearest
+    public void A_year_in_the_text_is_taken_as_it_stands(string reset, int year, int hour, int minute)
+    {
+        var limits = PlanUsageText.Parse($"Current week (all models): 7% used · day 1 of 7 · resets {reset} (Europe/Berlin)", Utc(2026, 12, 28, 23));
+
+        limits.Week!.ResetsAt.ShouldBe(Utc(year, 1, 4, hour, minute));
+    }
+
+    [Fact]
     public void A_reset_just_passed_over_New_Year_stays_in_the_old_year()
     {
         var limits = PlanUsageText.Parse("Current session: 5% used · resets Dec 31, 11pm (Europe/Berlin)", Utc(2027, 1, 1, 0));
@@ -171,6 +201,9 @@ public class PlanUsageTextTests
     [Theory]
     [InlineData("Current session: about half used")] // no percent
     [InlineData("Current session: 54% used · resets soon (Europe/Berlin)")] // a time it cannot read
+    [InlineData("Current session: 54% used · resets Feb 29, 2027, 10pm (Europe/Berlin)")] // a day its year does not have
+    [InlineData("Current session: 54% used · resets Nov 4, 2029, 10pm (Europe/Berlin)")] // a year no reset can be in
+    [InlineData("Current session: 54% used · resets Jan 1, 0001, 12am (Europe/Berlin)")] // a time before the calendar begins, in UTC
     [InlineData("Current session: 54% used · resets Nov 4, 10pm")] // no zone
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Mars/Olympus)")] // a zone it cannot read
     [InlineData("Current session: 54% left · resets Nov 4, 10pm (Europe/Berlin)")] // says something else

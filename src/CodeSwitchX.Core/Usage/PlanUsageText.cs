@@ -10,8 +10,9 @@ namespace CodeSwitchX.Core.Usage;
 /// Current session: 54% used · resets Nov 3, 10:39pm (Europe/Berlin)
 /// Current week (all models): 38% used · day 5 of 7 · resets Nov 9, 6am (Europe/Berlin)
 /// </code>
-/// The minutes are left out on the hour. The text has no year, and its zone is an IANA name in brackets. Its time can be a
-/// minute before the real reset, so it says about when, not exactly when.
+/// The minutes are left out on the hour. The year is there only when it is not the current one ("resets Jan 4, 2027, 6am",
+/// #526), and the zone is an IANA name in brackets. The time can be a minute before the real reset, so it says about when,
+/// not exactly when. An account without a 5-hour limit has no line for one.
 /// <para>
 /// A line is parts set apart by a dot, and only the percent and the reset are read. Claude Code adds parts for people as
 /// it sees fit (2.1.345 says how far the window is: "64% used · 2h 49m of 5h · resets …", "… · day 5 of 7 · resets …"),
@@ -23,6 +24,7 @@ namespace CodeSwitchX.Core.Usage;
 public static partial class PlanUsageText
 {
     private static readonly string[] ResetFormats = ["yyyy MMM d, h:mmtt", "yyyy MMM d, htt"];
+    private static readonly string[] ResetFormatsWithYear = ["MMM d, yyyy, h:mmtt", "MMM d, yyyy, htt"];
 
     public static PlanLimits Parse(string text, DateTimeOffset now)
     {
@@ -90,7 +92,11 @@ public static partial class PlanUsageText
         return ResetOf(part[Word.Length..open].Trim(), part[(open + 1)..^1], now);
     }
 
-    /// <summary>The text has no year: of the years it can be in, the one that puts it nearest to now, so a reset across New Year lands in the next year and one just passed stays in the old one.</summary>
+    /// <summary>
+    /// A year in the text is taken as it stands, and one that no reset can be in gives no time. Without one: of the years it
+    /// can be in, the one that puts it nearest to now, so a reset across New Year lands in the next year and one just passed
+    /// stays in the old one.
+    /// </summary>
     private static DateTimeOffset? ResetOf(string when, string zoneName, DateTimeOffset now)
     {
         TimeZoneInfo zone;
@@ -103,13 +109,17 @@ public static partial class PlanUsageText
             return null;
         }
 
+        if (DateTime.TryParseExact(when, ResetFormatsWithYear, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withYear))
+        {
+            return Math.Abs(withYear.Year - now.Year) <= 1 ? In(zone, withYear).ToUniversalTime() : null;
+        }
+
         DateTimeOffset? nearest = null;
         for (var year = now.Year - 1; year <= now.Year + 1; year++)
         {
             if (DateTime.TryParseExact($"{year} {when}", ResetFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
             {
-                // By the offset, not a conversion: a time the clock skips that night would throw.
-                var candidate = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), zone.GetUtcOffset(local));
+                var candidate = In(zone, local);
                 if (nearest is null || (candidate - now).Duration() < (nearest.Value - now).Duration())
                 {
                     nearest = candidate;
@@ -119,6 +129,10 @@ public static partial class PlanUsageText
 
         return nearest?.ToUniversalTime();
     }
+
+    /// <summary>By the offset, not a conversion: a time the clock skips that night would throw.</summary>
+    private static DateTimeOffset In(TimeZoneInfo zone, DateTime local) =>
+        new(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), zone.GetUtcOffset(local));
 
     [GeneratedRegex(@"^Current (?<name>session|week \(all models\)):\s*(?<percent>\d{1,4})%\s*used(?<rest>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Limit();

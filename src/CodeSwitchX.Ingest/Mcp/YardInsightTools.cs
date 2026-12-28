@@ -130,8 +130,8 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     [McpServerTool(Name = "get_usage", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("How much of the user's Claude plan is used: the 5-hour limit and the week's, each with when it starts again, how long ago "
         + "they were read, and the tokens used today and in the last five hours. For \"how much of my limit is left?\" (what is not used), "
-        + "\"when does my limit reset?\", \"how many tokens did I use today?\". A limit that is left out is not known: say so. There is no "
-        + "figure in money: say that if the user asks for one.")]
+        + "\"when does my limit reset?\", \"how many tokens did I use today?\". A limit that is left out could not be read, or the "
+        + "plan has none (some have no 5-hour limit): say so. There is no figure in money: say that if the user asks for one.")]
     public Task<UsageView> GetUsage(CancellationToken cancellationToken = default) => Act(async () =>
     {
         var usage = await insight.UsageAsync(cancellationToken).ConfigureAwait(false);
@@ -452,7 +452,7 @@ public sealed record PullRequestView(string Repository, int Number, string Title
     }
 }
 
-/// <param name="FiveHours">"54% used, resets in 2 hours 41 minutes"; null when that limit is not known.</param>
+/// <param name="FiveHours">"54% used, resets in 2 hours 41 minutes"; null when that limit is not known, or the plan has none.</param>
 /// <param name="Week">As <paramref name="FiveHours"/>, for the week's.</param>
 /// <param name="LimitsRead">"4 minutes ago"; null when they were never read.</param>
 /// <param name="TokensToday">"4.1M".</param>

@@ -18,6 +18,7 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
     internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
     private bool _formatLogged;
+    private bool _noFiveHourLogged;
     private bool _noResetLogged;
     private bool _failing;
 
@@ -66,12 +67,23 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
         }
 
         var limits = PlanUsageText.Parse(response.Text, time.GetUtcNow());
-        if ((limits.FiveHour is null || limits.Week is null) && !_formatLogged)
+        var lines = LimitLines(response.Text);
+        if (limits is { FiveHour: null, Week: not null } && lines.All(l => l.StartsWith("Current week", StringComparison.Ordinal)))
+        {
+            // Some accounts have no 5-hour limit, and Claude Code prints no line for it then (#526). Told on its own: the app
+            // runs for days, and this must not use up the warning for a week whose text changes later.
+            if (!_noFiveHourLogged)
+            {
+                _noFiveHourLogged = true;
+                logger.LogInformation("/usage has no line for a 5-hour limit, as on an account without one; the bar shows the week's alone. Its lines: {Lines}", string.Join(" | ", lines));
+            }
+        }
+        else if ((limits.FiveHour is null || limits.Week is null) && !_formatLogged)
         {
             _formatLogged = true;
             logger.LogWarning(
                 "/usage gave {Found} of the two limits; none on an API key, otherwise its text changed and the bar cannot show them until this app reads it. Its lines: {Lines}",
-                (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), LimitLines(response.Text));
+                (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), string.Join(" | ", lines));
         }
 
         // A reset worded anew is a part the reading passes over, as any part it does not know: the percent stands, and only
@@ -79,13 +91,13 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
         if ((limits.FiveHour is { ResetsAt: null } || limits.Week is { ResetsAt: null }) && !_noResetLogged)
         {
             _noResetLogged = true;
-            logger.LogWarning("/usage gave a limit without its reset; if its lines name one, their text changed and the bar shows that limit without its countdown until this app reads it. Its lines: {Lines}", LimitLines(response.Text));
+            logger.LogWarning("/usage gave a limit without its reset; if its lines name one, their text changed and the bar shows that limit without its countdown until this app reads it. Its lines: {Lines}", string.Join(" | ", lines));
         }
 
         return limits.HasAny ? new PlanReading(PlanReadingKind.Read, limits) : new PlanReading(PlanReadingKind.NoFigures);
     }
 
     /// <summary>Only the lines the reading looks for: the rest of the text quotes the user's own usage.</summary>
-    private static string LimitLines(string text) =>
-        string.Join(" | ", text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("Current ", StringComparison.Ordinal)));
+    private static string[] LimitLines(string text) =>
+        [.. text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("Current ", StringComparison.Ordinal))];
 }
