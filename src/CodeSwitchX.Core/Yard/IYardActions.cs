@@ -138,6 +138,13 @@ public interface IYardActions
     Task<string> AskAboutChatAsync(YardChat chat, string question, CancellationToken ct);
 
     /// <summary>
+    /// Shows a place in the chat's conversation (#517): the project opens at the chat in the app's own view, wherever projects open else, with a frame around the
+    /// place. Returns what Raven says of it, in the app's words: nothing the chat wrote.
+    /// </summary>
+    /// <exception cref="YardActionException">Nothing fits, or it could not be shown; the message says why.</exception>
+    Task<string> ShowInChatAsync(YardChat chat, ChatPlace place, CancellationToken ct);
+
+    /// <summary>
     /// Sums the user's last working session up (#237): when it was, what each chat got done, what is still open. Written
     /// in the Raven chat <paramref name="askedIn"/> names (the one the user is in for null); returns what Raven says. One
     /// that takes longer than a minute goes on, and is only written when done.
@@ -157,6 +164,15 @@ public interface IYardActions
     /// <param name="workspaceId">The window; null for chat 0, the Yard, which only a switch goes to.</param>
     /// <param name="tool">The tool: one that shows the chat (switch_chat, back_to_yard, open_workspace) takes the user there in any case.</param>
     void ActedOn(string? askedIn, Guid? workspaceId, string tool);
+}
+
+/// <summary>A place in a chat's conversation as the user names it (#517).</summary>
+/// <param name="Part">One of <see cref="Parts"/>.</param>
+/// <param name="File">For a change or a failure: a part of the file's name; null for any.</param>
+/// <param name="Words">For "words": what stands there.</param>
+public sealed record ChatPlace(string Part, string? File, string? Words)
+{
+    public static IReadOnlyList<string> Parts { get; } = ["last_answer", "last_request", "last_change", "last_failure", "last_question", "words"];
 }
 
 /// <summary>What the user asks of CodeSwitchX's own window.</summary>

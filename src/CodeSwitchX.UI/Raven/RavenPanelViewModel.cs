@@ -2999,7 +2999,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The tools that show a chat: the user is taken there with the question, whatever else its turn acts on (#289).</summary>
-    private static bool Shows(string tool) => tool is "switch_chat" or "back_to_yard" or "open_workspace" or "next_question";
+    private static bool Shows(string tool) => tool is "switch_chat" or "back_to_yard" or "open_workspace" or "show_in_chat" or "next_question";
 
     /// <summary>
     /// The question's turn acted on <paramref name="to"/>'s window (#289). While it acts on one window besides the one it

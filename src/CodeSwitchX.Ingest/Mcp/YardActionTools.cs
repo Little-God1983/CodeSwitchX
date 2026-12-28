@@ -249,6 +249,42 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return await Act(() => actions.AskAboutChatAsync(one, question.Trim(), cancellationToken)).ConfigureAwait(false);
     }
 
+    [McpServerTool(Name = "show_in_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Shows a place in a Claude Code chat's conversation on screen, with a frame around it (\"show me the last change to the parser\", \"show me "
+        + "where it failed\", \"go to the part about the timer\"). It opens the project at the chat when that is not on screen. Returns what is on screen now, "
+        + "or that nothing fits: say only that. It tells you nothing of what stands there; for that use ask_about_chat.")]
+    public async Task<string> ShowInChat(
+        [Description("last_answer: what the chat said last. last_request: what it was asked last. last_change: the last file it changed. last_failure: the "
+            + "last step or change that failed. last_question: what it asked the user last. words: the last place where the words given stand.")]
+        string part,
+        [Description("For last_change and last_failure: the file, by a part of its name as the user said it (\"parser\"). Left out: any file.")]
+        string? file = null,
+        [Description("For words: the words to look for, as they likely stand there; few and telling ones.")]
+        string? words = null,
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        var wanted = part.Trim().Replace(' ', '_').ToLowerInvariant();
+        if (!ChatPlace.Parts.Contains(wanted))
+        {
+            throw new McpException($"There is no part '{part}': it is one of {string.Join(", ", ChatPlace.Parts)}. Nothing was shown.");
+        }
+
+        var place = new ChatPlace(wanted, Said(file), Said(words));
+        if (wanted == "words" && place.Words is null)
+        {
+            throw new McpException("Say which words to look for. Nothing was shown.");
+        }
+
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to show", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "show_in_chat");
+        return await Act(() => actions.ShowInChatAsync(one, place, cancellationToken)).ConfigureAwait(false);
+
+        static string? Said(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
     [McpServerTool(Name = "next_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Takes the user to the oldest question or permission prompt waiting in any window (\"next question\", \"go through my "
         + "questions\", \"what's next\", \"the next one\"): its window's Raven chat is shown, and its card is read out there once you "

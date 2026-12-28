@@ -34,8 +34,8 @@ public sealed partial class ChatAnswers(IConductorBrain reader, Func<string, str
     /// <summary>How long an answer may take: well under the brain's patience with a tool (<see cref="ClaudeCliBrain.Silence"/>).</summary>
     internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    /// <summary>The most pages of the conversation that are read for a record: a chat of few words may have written many MB.</summary>
-    private const int MostPages = 5;
+    /// <summary>The most pages of the conversation that are read for what is asked of it: a chat of few words may have written many MB.</summary>
+    internal const int MostPages = 5;
 
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -94,21 +94,9 @@ public sealed partial class ChatAnswers(IConductorBrain reader, Func<string, str
         {
             return await Task.Run(() =>
             {
-                var file = new ConversationFile(path, pageBytes);
-                var page = file.ReadNewest();
-                IReadOnlyList<ChatItem> items = page.Items;
-                for (var pages = 1; ; pages++)
-                {
-                    var (text, ids) = ConversationBrief.Of(items, more: page.HasOlder, zone: time.LocalTimeZone);
-                    if (!page.HasOlder || ids.Count < items.Count || pages == MostPages)
-                    {
-                        return ids.Count > 0 ? (text, ids) : throw none;
-                    }
-
-                    ct.ThrowIfCancellationRequested();
-                    page = file.ReadOlder();
-                    items = [.. page.Items, .. items.ExceptBy(page.Items.Select(i => i.Id), i => i.Id, StringComparer.Ordinal)];
-                }
+                (string Text, IReadOnlyList<string> Ids) Brief(ConversationPage read) => ConversationBrief.Of(read.Items, more: read.HasOlder, zone: time.LocalTimeZone);
+                var record = Brief(new ConversationFile(path, pageBytes).ReadBack(MostPages, read => Brief(read).Ids.Count < read.Items.Count, ct));
+                return record.Ids.Count > 0 ? record : throw none;
             }, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

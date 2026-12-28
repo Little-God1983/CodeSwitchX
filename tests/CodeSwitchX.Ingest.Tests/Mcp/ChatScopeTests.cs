@@ -405,4 +405,33 @@ public sealed class ChatScopeTests
         (await Should.ThrowAsync<McpException>(() => tools.AskAboutChat(" ", cancellationToken: Ct))).Message.ShouldContain("question");
         _actions.Calls.Count.ShouldBe(2);
     }
+
+    /// <summary>#517: "show me where it failed", said while looking at a chat.</summary>
+    [Fact]
+    public async Task A_place_is_shown_in_the_chat_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        (await tools.ShowInChat(" Last Change ", " parser ", " ", cancellationToken: Ct)).ShouldBe("On screen now: Raven brain.");
+        _actions.Shown.ShouldNotBeNull().Place.ShouldBe(new ChatPlace("last_change", "parser", null));
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "show_in_chat")]);
+
+        await tools.ShowInChat("words", words: "the timer", chat: "aaaa", cancellationToken: Ct);
+        _actions.Shown.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+        _actions.Shown!.Value.Place.ShouldBe(new ChatPlace("words", null, "the timer"));
+    }
+
+    [Fact]
+    public async Task A_part_nobody_knows_is_refused_with_the_list()
+    {
+        var tools = new YardActionTools(_yard, _actions, scope: InDiffusion);
+
+        (await Should.ThrowAsync<McpException>(() => tools.ShowInChat("first_answer", cancellationToken: Ct))).Message
+            .ShouldBe("There is no part 'first_answer': it is one of last_answer, last_request, last_change, last_failure, last_question, words. Nothing was shown.");
+        (await Should.ThrowAsync<McpException>(() => tools.ShowInChat("words", cancellationToken: Ct))).Message.ShouldBe("Say which words to look for. Nothing was shown.");
+
+        _actions.Calls.ShouldBeEmpty();
+        _actions.Acted.ShouldBeEmpty();
+    }
 }

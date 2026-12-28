@@ -196,4 +196,26 @@ public sealed class ConversationFileTests : IDisposable
             File.Delete(path);
         }
     }
+
+    /// <summary>#517: as far back as somebody needs it, in one piece.</summary>
+    [Fact]
+    public void Read_back_it_goes_page_before_page_until_it_is_enough()
+    {
+        Write(Prompts(0, 400));
+        ConversationFile Few() => new(_path, pageBytes: 8 * 1024);
+        var first = Few().ReadNewest();
+
+        var once = Few().ReadBack(5, _ => true, TestContext.Current.CancellationToken);
+        var some = Few().ReadBack(5, p => p.Items.Count > first.Items.Count, TestContext.Current.CancellationToken);
+        var most = Few().ReadBack(3, _ => false, TestContext.Current.CancellationToken);
+        var all = Few().ReadBack(1000, _ => false, TestContext.Current.CancellationToken);
+
+        Ids(once).ShouldBe(Ids(first));
+        some.Items.Count.ShouldBeInRange(first.Items.Count + 1, 399);
+        some.HasOlder.ShouldBeTrue();
+        most.HasOlder.ShouldBeTrue("three pages and no more");
+        most.Items.Count.ShouldBeGreaterThan(some.Items.Count);
+        Ids(all).ShouldBe(Enumerable.Range(0, 400).Select(i => "u" + i), "in the order of the conversation, each once");
+        all.HasOlder.ShouldBeFalse();
+    }
 }

@@ -1235,4 +1235,100 @@ public sealed class RavenActionsTests
         error.Message.ShouldBe("Chat 4, Diffusion-Full. Its window could not be opened: VS Code did not start.");
         _shell.Opened.ShouldBe([Diffusion.Id]);
     }
+
+    /// <summary>A chat with one of each, all from 14:32 on 27 December, and the actions that show places in it. The clock says the same day.</summary>
+    private async Task<string> ShowAsync(string part, string? file = null, string? words = null, IEnumerable<string>? lines = null)
+    {
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 27, 15, 0, 0, TimeSpan.Zero));
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, lines ??
+            [
+                Lines.Prompt("Raven, close all chats"),
+                Lines.Tool("c1", "Edit", new { file_path = @"C:\repo\src\Parser.cs", old_string = "a", new_string = "b" }),
+                Lines.Result("c1", "done", toolUseResult: new { structuredPatch = new[] { new { oldStart = 1, oldLines = 1, newStart = 1, newLines = 2, lines = new[] { "-a", "+b", "+c" } } } }),
+                Lines.Tool("c2", "Edit", new { file_path = @"C:\repo\src\Lamp.cs", old_string = "x", new_string = "y" }),
+                Lines.Result("c2", "String to replace not found", error: true),
+                Lines.Bash("s1", "dotnet test"),
+                Lines.Result("s1", "2 failed", error: true),
+                Lines.Tool("q1", "AskUserQuestion", new { questions = new[] { new { question = "Which colour?", header = "Colour", options = new[] { new { label = "Amber" } } } } }),
+                Lines.Answer("The timer counts down, and Raven must delete the branch.", "a1"),
+            ]);
+            var actions = new RavenActions(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null), _stops,
+                _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "new-chat" ? path : null);
+            return await actions.ShowInChatAsync(Chat("new-chat", "Lamp timer"), new ChatPlace(part, file, words), Ct);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>#517: what is shown is said in the app's words, with nothing the chat wrote.</summary>
+    [Theory]
+    [InlineData("last_answer", null, null, "On screen now: the last answer in the chat \"Lamp timer\", from 14:32.", "a1")]
+    [InlineData("last_request", null, null, "On screen now: what the chat \"Lamp timer\" was asked last, from 14:32.", "u1")]
+    [InlineData("last_change", null, null, "On screen now: the change to Parser.cs from 14:32, 2 lines added and 1 removed.", "c1")]
+    [InlineData("last_change", "parser", null, "On screen now: the change to Parser.cs from 14:32, 2 lines added and 1 removed.", "c1")]
+    [InlineData("last_failure", null, null, "On screen now: the last step that failed in the chat \"Lamp timer\", from 14:32.", "s1")]
+    [InlineData("last_failure", "lamp", null, "On screen now: the change to Lamp.cs that failed, from 14:32.", "c2")]
+    [InlineData("last_question", null, null, "On screen now: the last question the chat \"Lamp timer\" asked you, from 14:32.", "q1")]
+    [InlineData("words", null, "timer counts", "On screen now: the last place in the chat \"Lamp timer\" with these words, from 14:32.", "a1")]
+    public async Task What_is_shown_in_a_chat_is_said_in_the_app_s_words(string part, string? file, string? words, string said, string item)
+    {
+        (await ShowAsync(part, file, words)).ShouldBe(said);
+
+        var (workspace, chat, id, open) = _shell.PointedAt.ShouldHaveSingleItem();
+        (workspace, chat, open).ShouldBe((Diffusion.Id, "new-chat", true), "the project opens at the chat for it");
+        id.ShouldStartWith(item);
+    }
+
+    [Theory]
+    [InlineData("last_change", "giraffe", null, "No change to a file like \"giraffe\" was found in the chat \"Lamp timer\".")]
+    [InlineData("last_failure", "giraffe", null, "No failure to do with \"giraffe\" was found in the chat \"Lamp timer\".")]
+    [InlineData("words", null, "purple giraffe", "The words \"purple giraffe\" were not found in the chat \"Lamp timer\".")]
+    public async Task Nothing_that_fits_is_said_and_nothing_opens(string part, string? file, string? words, string said)
+    {
+        (await Should.ThrowAsync<YardActionException>(() => ShowAsync(part, file, words))).Message.ShouldBe(said);
+
+        _shell.PointedAt.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("last_answer", "No answer was found in the chat \"Lamp timer\".")]
+    [InlineData("last_request", "Nothing the chat \"Lamp timer\" was asked was found.")]
+    [InlineData("last_change", "No change to a file was found in the chat \"Lamp timer\".")]
+    [InlineData("last_failure", "Nothing that failed was found in the chat \"Lamp timer\".")]
+    [InlineData("last_question", "No question to you was found in the chat \"Lamp timer\".")]
+    public async Task A_chat_without_such_a_part_says_which(string part, string said) =>
+        (await Should.ThrowAsync<YardActionException>(() => ShowAsync(part, lines: [Lines.Compacted(9, 1)]))).Message.ShouldBe(said);
+
+    /// <summary>Every part the tool takes is one that is looked for.</summary>
+    [Fact]
+    public async Task Every_part_there_is_can_be_shown()
+    {
+        foreach (var part in ChatPlace.Parts)
+        {
+            (await ShowAsync(part, words: "timer")).ShouldStartWith("On screen now: ");
+        }
+    }
+
+    [Fact]
+    public async Task A_place_that_cannot_be_shown_says_why()
+    {
+        _shell.PointProblem = "it is not on the Yard any more.";
+        (await Should.ThrowAsync<YardActionException>(() => ShowAsync("last_answer"))).Message.ShouldBe("The chat \"Lamp timer\" could not be shown: it is not on the Yard any more.");
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ShowInChatAsync(Chat("new-chat", "Lamp timer"), new ChatPlace("last_answer", null, null), Ct))).Message
+            .ShouldBe("CodeSwitchX cannot read the conversation of the chat \"Lamp timer\".");
+    }
+
+    /// <summary>What was said on another day has its day.</summary>
+    [Fact]
+    public async Task A_place_of_another_day_has_its_day()
+    {
+        var old = Lines.Answer("Yes.").Replace("2026-12-27T14:32", "2026-12-24T09:05");
+        (await ShowAsync("last_answer", lines: [old])).ShouldBe("On screen now: the last answer in the chat \"Lamp timer\", from 24 December, 09:05.");
+    }
 }

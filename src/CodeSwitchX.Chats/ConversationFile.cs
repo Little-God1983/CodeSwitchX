@@ -62,6 +62,21 @@ public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 102
         return stream is null || !IsSame(stream) ? new ConversationPage([], HasOlder: false) : Older(stream);
     }
 
+    /// <summary>The conversation from its end, page before page, until <paramref name="enough"/> says so of all that was read, or <paramref name="mostPages"/> were.</summary>
+    public ConversationPage ReadBack(int mostPages, Func<ConversationPage, bool> enough, CancellationToken ct = default)
+    {
+        var all = ReadNewest();
+        for (var pages = 1; all.HasOlder && pages < mostPages && !enough(all); pages++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var older = ReadOlder();
+            var given = older.Items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+            all = new ConversationPage([.. older.Items, .. all.Items.Where(i => !given.Contains(i.Id))], older.HasOlder);
+        }
+
+        return all;
+    }
+
     /// <summary>What was written since, whole lines only.</summary>
     public ConversationPage ReadNew()
     {
