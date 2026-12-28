@@ -118,9 +118,9 @@ public sealed class ChatViewTests : IDisposable
         }
 
         /// <summary>The key as it comes to the element that has the keyboard; whether anyone took it before that element would.</summary>
-        public bool Press(UIElement on, Key key)
+        public bool Press(UIElement on, Key key, KeyboardDevice? keyboard = null)
         {
-            KeyEventArgs Args(RoutedEvent e) => new(Keyboard.PrimaryDevice, _window, Environment.TickCount, key) { RoutedEvent = e };
+            KeyEventArgs Args(RoutedEvent e) => new(keyboard ?? Keyboard.PrimaryDevice, _window, Environment.TickCount, key) { RoutedEvent = e };
             var preview = Args(UIElement.PreviewKeyDownEvent);
             on.RaiseEvent(preview);
             if (!preview.Handled && on == View.Scroller)
@@ -494,4 +494,48 @@ public sealed class ChatViewTests : IDisposable
 
         rig.TopOf("long").ShouldBe(0, 1);
     });
+
+    [Fact]
+    public Task Back_at_the_end_by_closing_an_item_nothing_new_is_announced() => StaThread.RunAsync(() =>
+    {
+        Write([.. Talk(0, 120), .. LongStep("long")]);
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 121);
+        Rig.Settle();
+        rig.Click("long");
+        rig.Wheel(-6);
+        Write(Lines.Prompt("next", "next"));
+        rig.TickUntil(() => rig.Chat.Items.Count == 122);
+        Rig.Settle();
+        rig.View.NewMessages.Visibility.ShouldBe(Visibility.Visible);
+
+        rig.Click("long");
+
+        rig.IsAtEnd.ShouldBeTrue();
+        rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
+    });
+
+    /// <summary>With Shift the keys mark text, and the view stays.</summary>
+    [Theory]
+    [InlineData(Key.Up)]
+    [InlineData(Key.PageUp)]
+    public Task Marking_text_at_the_end_goes_on_following(Key key) => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+
+        rig.Press(Of<RichTextBox>(rig.View).First(), key, new ShiftHeld()).ShouldBeFalse("the text's own");
+        Write(Talk(120, 10));
+        rig.TickUntil(() => rig.Chat.Items.Count == 130);
+        Rig.Settle();
+
+        rig.IsAtEnd.ShouldBeTrue();
+    });
+
+    private sealed class ShiftHeld() : KeyboardDevice(InputManager.Current)
+    {
+        protected override KeyStates GetKeyStatesFromSystem(Key key) => key == Key.LeftShift ? KeyStates.Down : KeyStates.None;
+    }
 }

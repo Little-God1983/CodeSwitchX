@@ -39,7 +39,7 @@ public partial class ChatView : UserControl
         // What the user does says that they leave the end: scrolled up, the distance from the top may well grow, as taller items come than WPF guessed.
         Scroller.AddHandler(MouseWheelEvent, new MouseWheelEventHandler((_, e) => GoesUp(e.Delta > 0)), handledEventsToo: true);
         Scroller.AddHandler(ScrollBar.ScrollEvent, new ScrollEventHandler(OnBar), handledEventsToo: true);
-        Scroller.PreviewKeyDown += (_, e) => GoesUp(e.Key is Key.Up or Key.PageUp || (e.Key == Key.Home && e.KeyboardDevice.Modifiers == ModifierKeys.Control));
+        Scroller.PreviewKeyDown += (_, e) => GoesUp((e.KeyboardDevice.Modifiers, e.Key) is (ModifierKeys.None, Key.Up or Key.PageUp) or (ModifierKeys.Control, Key.Home));
         List.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnClick), handledEventsToo: true);
         CommandBindings.Add(new CommandBinding(MarkdownDocument.CopyCode, (_, e) => _clipboard.TrySetText((string)e.Parameter)));
         DataContextChanged += (_, e) => Show(e.NewValue as ChatViewModel);
@@ -139,16 +139,12 @@ public partial class ChatView : UserControl
             return;
         }
 
-        if (IsAtEnd)
-        {
-            _follows = true;
-            NewMessages.Visibility = Visibility.Collapsed;
-        }
-        else if (e.VerticalChange < 0)
+        var atEnd = FollowsAtEnd();
+        if (!atEnd && e.VerticalChange < 0)
         {
             _follows = false;
         }
-        else if (_follows)
+        else if (!atEnd && _follows)
         {
             GoToEnd(); // it grew, or turned out taller than WPF guessed
         }
@@ -157,6 +153,19 @@ public partial class ChatView : UserControl
         {
             _ = chat.LoadOlderAsync();
         }
+    }
+
+    /// <summary>At the end the user has seen all there is, and follows it from there.</summary>
+    private bool FollowsAtEnd()
+    {
+        if (!IsAtEnd)
+        {
+            return false;
+        }
+
+        _follows = true;
+        NewMessages.Visibility = Visibility.Collapsed;
+        return true;
     }
 
     /// <summary>Goes to the end, and stays there as the chat writes on.</summary>
@@ -230,7 +239,7 @@ public partial class ChatView : UserControl
             _placing = false;
         }
 
-        _follows |= IsAtEnd; // what was closed left them there
+        FollowsAtEnd(); // what was closed may have left them there
     }
 
     private VirtualizingPanel? Panel => FirstChild(Scroller, o => o as VirtualizingPanel);

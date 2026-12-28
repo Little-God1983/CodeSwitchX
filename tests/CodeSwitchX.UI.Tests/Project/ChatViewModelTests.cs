@@ -229,6 +229,23 @@ public sealed class ChatViewModelTests : IDisposable
         line.Kind.ShouldBe('+');
     }
 
+    /// <summary>Many long lines are as much to lay out as one that is too long.</summary>
+    [Fact]
+    public async Task A_change_of_many_long_lines_is_cut_too()
+    {
+        Write(Lines.Tool("t1", "Write", new { file_path = @"C:\repo\data.csv", content = "x" }),
+            Lines.Result("t1", "done", toolUseResult: new { content = string.Join('\n', Enumerable.Repeat(new string('d', 999), 1000)), structuredPatch = Array.Empty<object>() }));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        var change = chat.Items.ShouldHaveSingleItem();
+
+        change.ToggleCommand.Execute(null);
+
+        change.DiffLines.Count.ShouldBe(201);
+        change.DiffLines[^1].Text.ShouldBe("⋯ 800 more lines");
+        change.Counts.ShouldBe("+1000 −0");
+    }
+
     /// <summary>Keeps what is posted until it is let go.</summary>
     private sealed class HeldDispatcher : CodeSwitchX.UI.Infrastructure.IUiDispatcher
     {

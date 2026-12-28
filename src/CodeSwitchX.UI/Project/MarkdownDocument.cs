@@ -54,9 +54,9 @@ internal static class MarkdownDocument
         {
             Add(Markdown.Parse(markdown, Pipeline), document.Blocks, markdown, 0);
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            // Nested deeper than Markdig follows: its words are still worth reading.
+            // Nested deeper than Markdig follows, or in a way WPF has no place for: its words are still worth reading.
             document.Blocks.Clear();
             document.Blocks.Add(new Paragraph(new Run(markdown)));
         }
@@ -133,7 +133,7 @@ internal static class MarkdownDocument
             paragraph.FontSize = s;
         }
 
-        AddWords(words, paragraph.Inlines, 0);
+        AddWords(words, paragraph.Inlines, 0, inLink: false);
         return paragraph;
     }
 
@@ -254,7 +254,7 @@ internal static class MarkdownDocument
         }
     }
 
-    private static void AddWords(ContainerInline? from, InlineCollection to, int depth)
+    private static void AddWords(ContainerInline? from, InlineCollection to, int depth, bool inLink)
     {
         if (from is null)
         {
@@ -265,11 +265,12 @@ internal static class MarkdownDocument
         IEnumerable<MarkdownInline> inlines = depth < MostStyles ? from : from.Descendants<LeafInline>();
         foreach (var inline in inlines)
         {
-            to.Add(WordsOf(inline, depth));
+            to.Add(WordsOf(inline, depth, inLink));
         }
     }
 
-    private static Inline WordsOf(MarkdownInline inline, int depth) => inline switch
+    /// <param name="inLink">WPF takes no link within a link: only its words come then.</param>
+    private static Inline WordsOf(MarkdownInline inline, int depth, bool inLink) => inline switch
     {
         LiteralInline literal => new Run(literal.Content.ToString()),
         LineBreakInline { IsHard: true } => new LineBreak(),
@@ -277,20 +278,20 @@ internal static class MarkdownDocument
         CodeInline code => new Run(code.Content) { FontFamily = Mono, Background = CodeBack },
         TaskList task => new Run(task.Checked ? "☑" : "☐"),
         HtmlEntityInline entity => new Run(entity.Transcoded.ToString()),
-        AutolinkInline { IsEmail: false } link when WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, new Run(link.Url)),
+        AutolinkInline { IsEmail: false } link when !inLink && WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, new Run(link.Url)),
         AutolinkInline link => new Run(link.Url),
-        LinkInline { IsImage: false } link when WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, link, depth),
-        EmphasisInline { DelimiterChar: '~' } struck => Within(new Span { TextDecorations = TextDecorations.Strikethrough }, struck, depth),
-        EmphasisInline { DelimiterCount: >= 2 } bold => Within(new Span { FontWeight = FontWeights.SemiBold }, bold, depth),
-        EmphasisInline italic => Within(new Span { FontStyle = FontStyles.Italic }, italic, depth),
-        ContainerInline container => Within(new Span(), container, depth),
+        LinkInline { IsImage: false } link when !inLink && WebAddress(link.Url) is { } address => Within(new Hyperlink { NavigateUri = address, ToolTip = link.Url }, link, depth, inLink: true),
+        EmphasisInline { DelimiterChar: '~' } struck => Within(new Span { TextDecorations = TextDecorations.Strikethrough }, struck, depth, inLink),
+        EmphasisInline { DelimiterCount: >= 2 } bold => Within(new Span { FontWeight = FontWeights.SemiBold }, bold, depth, inLink),
+        EmphasisInline italic => Within(new Span { FontStyle = FontStyles.Italic }, italic, depth, inLink),
+        ContainerInline container => Within(new Span(), container, depth, inLink),
         HtmlInline html => new Run(html.Tag),
         _ => new Run(inline.ToString() ?? ""),
     };
 
-    private static Span Within(Span span, ContainerInline words, int depth)
+    private static Span Within(Span span, ContainerInline words, int depth, bool inLink)
     {
-        AddWords(words, span.Inlines, depth + 1);
+        AddWords(words, span.Inlines, depth + 1, inLink);
         return span;
     }
 

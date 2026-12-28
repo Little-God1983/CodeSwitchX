@@ -18,8 +18,8 @@ public sealed partial class ChatItemViewModel : ObservableObject
     /// <summary>The most lines "all" is: each is a control of its own, and a file written anew may have tens of thousands.</summary>
     internal const int MostLines = 2000;
 
-    /// <summary>The most characters of a prompt and of a line of a diff: a log pasted whole, or a minified file, holds the app for seconds while it is laid out.</summary>
-    internal const int MostWords = 50_000, MostOfLine = 2_000;
+    /// <summary>The most characters of a prompt, of a line of a diff and of a whole one: a log pasted whole, or a minified file, holds the app for seconds while it is laid out.</summary>
+    internal const int MostWords = 50_000, MostOfLine = 2_000, MostOfDiff = 200_000;
 
     private readonly List<DiffLine> _lines = [];
 
@@ -142,10 +142,16 @@ public sealed partial class ChatItemViewModel : ObservableObject
             _lines.AddRange(hunk.Lines.Select(l => new DiffLine(Cut(l, MostOfLine), l is ['+' or '-', ..] ? l[0] : ' ')));
         }
 
-        if (_lines.Count > MostLines)
+        var (shown, words) = (0, 0);
+        while (shown < Math.Min(_lines.Count, MostLines) && (words += _lines[shown].Text.Length) <= MostOfDiff)
         {
-            var left = _lines.Count - MostLines;
-            _lines.RemoveRange(MostLines, left);
+            shown++;
+        }
+
+        if (shown < _lines.Count)
+        {
+            var left = _lines.Count - shown;
+            _lines.RemoveRange(shown, left);
             _lines.Add(new DiffLine($"⋯ {left} more lines", '@'));
         }
     }

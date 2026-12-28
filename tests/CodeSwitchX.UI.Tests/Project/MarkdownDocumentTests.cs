@@ -149,4 +149,18 @@ public sealed class MarkdownDocumentTests
     [Fact]
     public Task A_table_of_more_than_two_hundred_rows_is_shown_as_code() => On("| A |\n|---|\n" + string.Concat(Enumerable.Range(0, 201).Select(i => $"| {i} |\n")), blocks =>
         blocks.ShouldHaveSingleItem().ShouldBeOfType<Section>());
+
+    /// <summary>WPF takes no link within a link, and an answer it refuses would be an empty gap.</summary>
+    [Theory]
+    [InlineData("[see <https://a.com> now](https://b.com)")]
+    [InlineData("[see ![pic <https://a.com>](https://c.com/i.png) now](https://b.com)")]
+    [InlineData("[see ![pic [https://a.com](https://a.com)](https://c.com/i.png) now](https://b.com)")]
+    public Task A_link_within_a_link_is_only_its_words(string markdown) => On(markdown, blocks =>
+    {
+        var link = InlinesOf(blocks.ShouldHaveSingleItem()).ShouldHaveSingleItem().ShouldBeOfType<Hyperlink>();
+        link.NavigateUri.Host.ShouldBe("b.com");
+        TextOf(link).ShouldStartWith("see");
+        TextOf(link).ShouldContain("https://a.com");
+        TextOf(link).ShouldEndWith("now");
+    });
 }
