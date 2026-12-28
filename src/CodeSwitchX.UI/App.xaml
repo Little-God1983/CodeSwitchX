@@ -71,6 +71,11 @@
           <TextBlock Text="{Binding Item.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
         </DockPanel>
         <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
+          <!-- a draft pull request (#528): grey, as GitHub shows one, and shaped as the labels after it -->
+          <Border CornerRadius="8" Padding="6,0,6,1" Margin="0,0,4,2" BorderThickness="1" BorderBrush="#6E7681"
+                  Visibility="{Binding Item.IsDraft, Converter={StaticResource BoolVisible}}">
+            <TextBlock Text="Draft" FontSize="11" Foreground="#B0B0B0" />
+          </Border>
           <!-- not focusable: inside a row's button it would be a Tab stop of its own -->
           <ItemsControl ItemsSource="{Binding Item.Labels}" Focusable="False">
             <ItemsControl.ItemsPanel>
