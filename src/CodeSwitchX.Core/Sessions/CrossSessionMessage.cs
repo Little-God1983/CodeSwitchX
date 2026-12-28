@@ -54,4 +54,17 @@ public static class CrossSessionMessage
         var from = tag[start..end];
         return from.StartsWith(SocketScheme, StringComparison.Ordinal) ? from[SocketScheme.Length..] : from;
     }
+
+    /// <summary>What the message says, without its envelope; null for a prompt that is no such message.</summary>
+    public static string? BodyOf(string? prompt)
+    {
+        if (EnvelopeOf(prompt) is not { } envelope || envelope.IndexOf('>') is var tagEnd && tagEnd < 0)
+        {
+            return null;
+        }
+
+        // The last closing tag ends it: the message itself may name the tag.
+        var end = envelope.LastIndexOf(EnvelopeClose, StringComparison.Ordinal);
+        return (end > tagEnd ? envelope[(tagEnd + 1)..end] : envelope[(tagEnd + 1)..]).Trim();
+    }
 }

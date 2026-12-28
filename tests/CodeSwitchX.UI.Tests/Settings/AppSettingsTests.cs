@@ -3,6 +3,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Shell;
 using CodeSwitchX.UI.Voice;
@@ -779,5 +780,22 @@ public sealed class AppSettingsTests
         }
 
         _h.Shell.Settings.FiveHourBudgetTokens.ShouldBe(2_000_000);
+    }
+
+    /// <summary>#516: where projects open is set by voice, however the two places are said.</summary>
+    [Theory]
+    [InlineData("open projects in", "in CodeSwitchX", ProjectPlace.CodeSwitchX)]
+    [InlineData("project view", "code switch x", ProjectPlace.CodeSwitchX)]
+    [InlineData("where projects open", "Visual Studio Code", ProjectPlace.VsCode)]
+    [InlineData("open projects", "vs code", ProjectPlace.VsCode)]
+    public async Task Raven_sets_where_projects_open(string name, string said, ProjectPlace place)
+    {
+        await StartAsync();
+        _h.Shell.Settings.YardOpenProjectsIn = place == ProjectPlace.VsCode ? ProjectPlace.CodeSwitchX : ProjectPlace.VsCode;
+
+        (await _settings.SetAsync(name, said, Ct)).Value.ShouldBe(place == ProjectPlace.VsCode ? "VS Code" : "CodeSwitchX");
+
+        _h.Shell.Settings.YardOpenProjectsIn.ShouldBe(place);
+        (await Should.ThrowAsync<YardActionException>(() => _settings.SetAsync(name, "Notepad", Ct))).Message.ShouldContain("Nothing was changed");
     }
 }

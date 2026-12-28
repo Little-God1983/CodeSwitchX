@@ -9,7 +9,7 @@ using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Yard;
 
-/// <summary>The tooltip of a chat row's title, taken out of YardView.xaml.</summary>
+/// <summary>The tooltip of a chat row's title, taken out of ChatRowView.xaml.</summary>
 public class ChatRowXamlTests
 {
     private static readonly XNamespace Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -28,7 +28,7 @@ public class ChatRowXamlTests
     /// <summary>The two texts of the title's tooltip as they are laid out for the row.</summary>
     private static (TextBlock State, TextBlock LastTurn) Tooltip(ChatRowViewModel row)
     {
-        var title = (TextBlock)ComfyRegistryXamlTests.FromYardView(e => e.Name == Wpf + "TextBlock" && (string?)e.Attribute("Text") == "{Binding Title}"
+        var title = (TextBlock)ComfyRegistryXamlTests.FromView("ChatRowView.xaml", e => e.Name == Wpf + "TextBlock" && (string?)e.Attribute("Text") == "{Binding Title}"
             && e.Element(Wpf + "TextBlock.ToolTip") is not null);
         var tip = title.ToolTip.ShouldBeOfType<StackPanel>();
         tip.DataContext = row; // as the tooltip that opens takes the title's

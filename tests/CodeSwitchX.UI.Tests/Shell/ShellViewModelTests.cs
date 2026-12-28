@@ -713,7 +713,7 @@ public class ShellViewModelTests
         _h.Shell.ForwardRequested += () => atForward = (_h.Shell.Mode, _h.Shell.ActiveWorkspaceId,
             _h.Docker.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IWindowDocker.BringToFront)));
 
-        (await ((IRavenShell)_h.Shell).OpenInCabAsync(_h.App.Id)).ShouldBeNull();
+        (await ((IRavenShell)_h.Shell).OpenProjectAsync(_h.App.Id, null)).ShouldBeNull();
 
         // Forwarded while VS Code still started: forwarded after the wait, it would have been shown already.
         atForward.ShouldBe((ShellMode.Cab, _h.App.Id, false));

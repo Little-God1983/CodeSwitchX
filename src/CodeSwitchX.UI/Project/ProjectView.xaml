@@ -1,0 +1,80 @@
+<UserControl x:Class="CodeSwitchX.UI.Project.ProjectView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:project="clr-namespace:CodeSwitchX.UI.Project"
+             xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
+             mc:Ignorable="d" Background="#111827"
+             d:DataContext="{d:DesignInstance project:ProjectViewModel}">
+  <!-- The tile's coloured frame, which it grows out of. -->
+  <Border BorderThickness="2" BorderBrush="{Binding Tile.AccentColor, Converter={StaticResource HexBrush}, FallbackValue={x:Null}}">
+  <Grid x:Name="Body">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="270" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
+
+    <!-- What the tile says at its top, on one line. The project's name gives way first. -->
+    <Border Grid.Row="0" Grid.ColumnSpan="2" Background="#1F2937" Padding="8,6">
+      <DockPanel>
+        <Button DockPanel.Dock="Left" Content="&#x2190; Yard" Command="{Binding BackCommand}" Padding="10,4" ToolTip="Back to the Yard (Ctrl+Alt+Y)" />
+        <Button DockPanel.Dock="Right" Content="VS Code" Command="{Binding OpenInVsCodeCommand}" Padding="10,4" ToolTip="Open this project in VS Code, at the chat shown" />
+        <Border DockPanel.Dock="Left" MinWidth="22" Height="22" CornerRadius="11" Padding="6,0" Margin="12,0,8,0" VerticalAlignment="Center"
+                BorderThickness="1" BorderBrush="{Binding Tile.AccentColor, Converter={StaticResource HexBrush}, FallbackValue={x:Null}}">
+          <TextBlock Text="{Binding Tile.Number}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <!-- the first repository's branch and state; the others are on the tile -->
+        <ContentControl DockPanel.Dock="Right" Content="{Binding Tile.GitLines[0], FallbackValue={x:Null}}" ContentTemplate="{StaticResource GitLineContent}" Focusable="False"
+                        MaxWidth="320" VerticalAlignment="Center" Margin="12,0,14,0" />
+        <TextBlock Text="{Binding Tile.Name}" FontSize="16" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="1" Grid.Column="0" Background="#0F172A" BorderBrush="#1F2937" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Chats" FontSize="12" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="14,12,14,6" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+          <!-- A row's click opens the project at that chat, here as on its tile. -->
+          <ItemsControl ItemsSource="{Binding Tile.Chats}" Focusable="False" Margin="6,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type yard:ChatRowViewModel}">
+                <Grid Margin="0,1">
+                  <Border CornerRadius="5" Background="#1F3354" IsHitTestVisible="False">
+                    <Border.Visibility>
+                      <MultiBinding Converter="{StaticResource SameVisible}">
+                        <Binding />
+                        <Binding Path="DataContext.SelectedChat" RelativeSource="{RelativeSource AncestorType=project:ProjectView}" />
+                      </MultiBinding>
+                    </Border.Visibility>
+                  </Border>
+                  <yard:ChatRowView Margin="6,4" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <DockPanel Grid.Row="1" Grid.Column="1">
+      <!-- Where a box to write in will stand: until a chat runs in the app, this says where to write. -->
+      <Border DockPanel.Dock="Bottom" BorderBrush="#1F2937" BorderThickness="0,1,0,0" Padding="18,8">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Content="Answer" Command="{Binding AnswerCommand}" Padding="12,4" ToolTip="Opens Raven's panel, where the question is"
+                    Visibility="{Binding CanAnswerHere, Converter={StaticResource BoolVisible}}" />
+            <Button Content="Open in VS Code" Command="{Binding OpenInVsCodeCommand}" Padding="12,4" Visibility="{Binding CanAnswerHere, Converter={StaticResource BoolCollapsed}}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Footer}" Foreground="#9CA3AF" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+        </DockPanel>
+      </Border>
+      <project:ChatView x:Name="Conversation" DataContext="{Binding Chat}" />
+    </DockPanel>
+  </Grid>
+  </Border>
+</UserControl>

@@ -1,0 +1,199 @@
+using System.Text;
+using CodeSwitchX.Tests;
+
+namespace CodeSwitchX.Chats.Tests;
+
+/// <summary>A transcript read from its end, page by page, and followed (#516).</summary>
+public sealed class ConversationFileTests : IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), "csx-conversation-" + Guid.NewGuid().ToString("N") + ".jsonl");
+
+    public void Dispose() => File.Delete(_path);
+
+    private void Write(params IEnumerable<string> lines) => File.WriteAllText(_path, string.Concat(lines.Select(l => l + "\n")));
+
+    private void Append(string text) => File.AppendAllText(_path, text);
+
+    private static string[] Ids(ConversationPage page) => [.. page.Items.Select(i => i.Id)];
+
+    private static IEnumerable<string> Prompts(int from, int count) => Enumerable.Range(from, count).Select(i => Lines.Prompt($"Prompt {i} ü", $"u{i}"));
+
+    [Fact]
+    public void Pages_read_backwards_give_every_item_once_and_in_order()
+    {
+        Write(Prompts(0, 500));
+        var file = new ConversationFile(_path, pageBytes: 2_000);
+
+        var page = file.ReadNewest();
+        List<string> ids = [.. Ids(page)];
+        ids.Count.ShouldBeInRange(30, 200, "a page, not the whole file");
+        while (page.HasOlder)
+        {
+            page = file.ReadOlder();
+            ids.InsertRange(0, Ids(page));
+        }
+
+        ids.ShouldBe(Enumerable.Range(0, 500).Select(i => $"u{i}"));
+        file.ReadOlder().Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_line_longer_than_a_page_is_read_whole()
+    {
+        Write([Lines.Prompt(new string('x', 50_000), "long"), .. Prompts(0, 2)]);
+
+        var page = new ConversationFile(_path, pageBytes: 1_000).ReadNewest();
+
+        Ids(page).ShouldBe(["long", "u0", "u1"]);
+        page.Items[0].ShouldBeOfType<PromptItem>().Text.Length.ShouldBe(50_000);
+        page.HasOlder.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void What_is_appended_comes_once_and_half_a_line_waits_for_its_end()
+    {
+        Write(Prompts(0, 1));
+        var file = new ConversationFile(_path);
+        file.ReadNewest();
+        var line = Lines.Prompt("Second ü", "u1");
+
+        Append(line[..40]);
+        file.ReadNew().Items.ShouldBeEmpty();
+        Append(line[40..] + "\n");
+
+        Ids(file.ReadNew()).ShouldBe(["u1"]);
+        file.ReadNew().Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_line_not_finished_as_the_file_is_opened_comes_once_it_is()
+    {
+        Write(Prompts(0, 1));
+        var line = Lines.Prompt("Second", "u1");
+        Append(line[..40]);
+        var file = new ConversationFile(_path);
+
+        Ids(file.ReadNewest()).ShouldBe(["u0"]);
+        Append(line[40..] + "\n");
+
+        Ids(file.ReadNew()).ShouldBe(["u1"]);
+    }
+
+    [Fact]
+    public void A_file_that_was_cut_is_read_anew()
+    {
+        Write(Prompts(0, 5));
+        var file = new ConversationFile(_path);
+        file.ReadNewest();
+
+        Write(Prompts(0, 3));
+        var page = file.ReadNew();
+
+        page.Reset.ShouldBeTrue();
+        Ids(page).ShouldBe(["u0", "u1", "u2"]);
+        file.ReadNew().Reset.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_file_written_again_at_another_length_is_read_anew()
+    {
+        Write(Prompts(0, 5));
+        var file = new ConversationFile(_path);
+        file.ReadNewest();
+
+        Write([Lines.Prompt("Another", "x"), .. Prompts(1, 5)]);
+        var page = file.ReadNew();
+
+        page.Reset.ShouldBeTrue();
+        Ids(page).ShouldBe(["x", "u1", "u2", "u3", "u4", "u5"]);
+    }
+
+    [Fact]
+    public void A_result_finds_its_step_in_an_older_page()
+    {
+        Write([Lines.Bash("t1", "build"), .. Prompts(0, 100), Lines.Result("t1", "ok"), .. Prompts(100, 40)]);
+        var file = new ConversationFile(_path, pageBytes: 2_000);
+        var page = file.ReadNewest();
+        page.Items.ShouldNotContain(i => i is StepItem);
+
+        while (page.HasOlder)
+        {
+            page = file.ReadOlder();
+        }
+
+        page.Items[0].ShouldBeOfType<StepItem>().State.ShouldBe(StepState.Done);
+    }
+
+    [Fact]
+    public void A_step_that_runs_as_the_file_is_opened_is_given_again_when_it_is_done()
+    {
+        Write(Lines.Bash("t1", "build"));
+        var file = new ConversationFile(_path);
+        file.ReadNewest().Items.ShouldHaveSingleItem().ShouldBeOfType<StepItem>().State.ShouldBe(StepState.Running);
+
+        Append(Lines.Result("t1", "ok") + "\n");
+
+        file.ReadNew().Items.ShouldHaveSingleItem().ShouldBeOfType<StepItem>().State.ShouldBe(StepState.Done);
+    }
+
+    [Fact]
+    public void Within_a_page_a_step_comes_once_with_its_result()
+    {
+        Write(Lines.Bash("t1", "build"), Lines.Answer("Wait"), Lines.Result("t1", "ok"));
+
+        new ConversationFile(_path).ReadNewest().Items.Select(i => i.GetType()).ShouldBe([typeof(StepItem), typeof(AnswerItem)]);
+    }
+
+    [Fact]
+    public void A_file_that_is_not_there_yet_is_empty_and_read_once_it_is()
+    {
+        var file = new ConversationFile(_path);
+        file.ReadNewest().ShouldSatisfyAllConditions(p => p.Items.ShouldBeEmpty(), p => p.HasOlder.ShouldBeFalse());
+        file.ReadNew().Items.ShouldBeEmpty();
+
+        Write(Prompts(0, 2));
+
+        Ids(file.ReadNew()).ShouldBe(["u0", "u1"]);
+    }
+
+    [Fact]
+    public void It_is_read_while_Claude_Code_has_it_open_to_write()
+    {
+        Write(Prompts(0, 1));
+        using var writer = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        var file = new ConversationFile(_path);
+        file.ReadNewest();
+
+        writer.Write(Encoding.UTF8.GetBytes(Lines.Prompt("More", "u1") + "\n"));
+        writer.Flush();
+
+        Ids(file.ReadNew()).ShouldBe(["u1"]);
+    }
+
+    /// <summary>A chat just opened has no transcript until its first prompt, and nobody knows its folder before.</summary>
+    [Fact]
+    public void A_file_not_there_yet_is_looked_for_until_it_is()
+    {
+        string? found = null;
+        var file = new ConversationFile(() => found);
+        file.ReadNewest().Items.ShouldBeEmpty();
+        file.ReadNew().Items.ShouldBeEmpty();
+        file.ReadOlder().Items.ShouldBeEmpty();
+
+        var path = Path.Combine(Path.GetTempPath(), "csx-late-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        File.WriteAllLines(path, [Lines.Prompt("Hello")]);
+        try
+        {
+            found = path;
+            file.ReadNew().Items.ShouldHaveSingleItem();
+
+            found = null;
+            File.AppendAllLines(path, [Lines.Answer("Hi")]);
+            file.ReadNew().Items.ShouldHaveSingleItem("once found, it is not looked for again");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

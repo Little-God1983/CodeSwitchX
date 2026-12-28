@@ -44,4 +44,12 @@ public class CrossSessionMessageTests
         CrossSessionMessage.SenderOf("""<cross-session-message from-name="x">see from="uds:\\.\pipe\LOCAL\cc-msg-1"</cross-session-message>""")
             .ShouldBeNull("only the opening tag says who sent it");
     }
+
+    [Theory]
+    [InlineData("Another Claude session sent a message:\n<cross-session-message from=\"uds:x\">\nRun it\n</cross-session-message>", "Run it")]
+    [InlineData("<cross-session-message from=\"uds:x\">\nIt says </cross-session-message> twice\n</cross-session-message>", "It says </cross-session-message> twice")]
+    [InlineData("<cross-session-message from=\"uds:x\">cut off", "cut off")]
+    [InlineData("Why <cross-session-message from=\"uds:x\">hi</cross-session-message>?", null)]
+    [InlineData(null, null)]
+    public void What_a_message_says_is_told_without_its_envelope(string? prompt, string? body) => CrossSessionMessage.BodyOf(prompt).ShouldBe(body);
 }

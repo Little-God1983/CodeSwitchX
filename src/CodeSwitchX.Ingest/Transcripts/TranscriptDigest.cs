@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Transcripts;
 
 namespace CodeSwitchX.Ingest.Transcripts;
 
@@ -577,7 +578,7 @@ public static class TranscriptDigest
     /// background task's end, a message from another session, whoever sent it.
     /// </summary>
     public static string? TypedIn(string? prompt) =>
-        KindOf(WithoutAsidesBefore(prompt ?? "").Trim()) is { } words && words.Kind == WordsKind.Prompt ? Typed(words.Text) : null;
+        KindOf(PromptText.WithoutAsidesBefore(prompt ?? "").Trim()) is { } words && words.Kind == WordsKind.Prompt ? Typed(words.Text) : null;
 
     /// <summary>The user's prompt on one line; null for one that is not theirs.</summary>
     private static string? Typed(string text)
@@ -585,15 +586,12 @@ public static class TranscriptDigest
         // Text the user pasted comes wrapped in a tag of its own, wherever in the prompt, and is their prompt all the same:
         // the tags go, and a prompt that opened with a paste may begin with whatever was pasted (XML, say).
         var pasted = text.StartsWith("<pasted_content", StringComparison.Ordinal);
-        var said = PastedTags.Replace(text, " ").Trim();
+        var said = PromptText.PastedTags.Replace(text, " ").Trim();
         // What still opens as a message or a tag is the app's own wrapping (a sub-agent's hand-back), no word of the user's.
         return said.Length > 0 && !said.StartsWith("Another Claude session sent a message", StringComparison.Ordinal) && (pasted || !said.StartsWith('<'))
             ? TextCut.OneLine(said)
             : null;
     }
-
-    /// <summary>The tags VS Code puts around text the user pasted into a prompt.</summary>
-    private static readonly System.Text.RegularExpressions.Regex PastedTags = new("</?pasted_content[^>]*>");
 
     /// <summary>What the words of a user line are.</summary>
     private enum WordsKind
@@ -626,12 +624,12 @@ public static class TranscriptDigest
     {
         var own = root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
 
-        var text = content.ValueKind == JsonValueKind.String ? WithoutAsidesBefore(content.GetString()!)
+        var text = content.ValueKind == JsonValueKind.String ? PromptText.WithoutAsidesBefore(content.GetString()!)
             : content.ValueKind == JsonValueKind.Array
                 ? string.Join(" ", content.EnumerateArray()
                     .Where(b => b.ValueKind == JsonValueKind.Object && b.TryGetProperty("type", out var t) && t.GetString() == "text"
                         && b.TryGetProperty("text", out var v) && v.ValueKind == JsonValueKind.String)
-                    .Select(b => WithoutAsidesBefore(b.GetProperty("text").GetString()!))
+                    .Select(b => PromptText.WithoutAsidesBefore(b.GetProperty("text").GetString()!))
                     .Where(t => t.Length > 0)) // VS Code's open file and selection go along as blocks of their own, or before the words
                 : null; // a tool's result is in the chat's own words after it
         text = text?.Trim();
@@ -702,127 +700,6 @@ public static class TranscriptDigest
         }
 
         return steps.Count == 0 ? null : string.Join('\n', steps);
-    }
-
-    /// <summary>
-    /// A prompt given as one string, with what goes along with it before its words (#236): a reminder, VS Code's open file
-    /// or selection. Those blocks are taken off, and the words after them are the prompt; "" when nothing follows them, or
-    /// a block is not closed.
-    /// </summary>
-    private static string WithoutAsidesBefore(string text)
-    {
-        var rest = text.TrimStart();
-        while (Aside(rest))
-        {
-            // The tag's name ends at its '>', a space or a line break, or its "/>" when it closes itself.
-            var end = rest.IndexOfAny(['>', ' ', '\t', '\r', '\n', '/']);
-            if (end < 2)
-            {
-                return "";
-            }
-
-            var tagEnd = rest.IndexOf('>');
-            if (tagEnd > end - 1 && tagEnd > 0 && rest[tagEnd - 1] == '/')
-            {
-                rest = rest[(tagEnd + 1)..].TrimStart(); // "<system-reminder/>", "<ide_opened_file />": closes itself
-                continue;
-            }
-
-            var closed = ClosingOf(rest, rest[1..end]);
-            if (closed < 0)
-            {
-                return "";
-            }
-
-            rest = rest[closed..].TrimStart();
-        }
-
-        return rest;
-    }
-
-    /// <summary>
-    /// Where the block <paramref name="text"/> begins with ends: past its closing tag, the one at its own depth when blocks
-    /// of the same name are nested in it (#258); -1 when it is not closed. A block that only names its own tag in its text
-    /// ("wrapped in &lt;system-reminder&gt; tags") never comes back to its depth: then its first closing tag ends it.
-    /// </summary>
-    private static int ClosingOf(string text, string name)
-    {
-        var close = "</" + name + ">";
-        var open = "<" + name;
-        var depth = 0;
-        var first = -1; // the first closing tag: what ends the block when the depth never comes back
-        var nextOpen = -1;
-        var nextClose = -1;
-        for (var at = 0; at < text.Length;)
-        {
-            // Each found once: searched again only once passed, so the scan stays linear however many tags there are.
-            nextOpen = nextOpen >= at ? nextOpen : text.IndexOf(open, at, StringComparison.Ordinal) is var o and >= 0 ? o : int.MaxValue;
-            nextClose = nextClose >= at ? nextClose : text.IndexOf(close, at, StringComparison.Ordinal);
-            if (nextClose < 0)
-            {
-                break;
-            }
-
-            if (first < 0)
-            {
-                first = nextClose + close.Length;
-            }
-
-            if (nextOpen < nextClose)
-            {
-                at = nextOpen + open.Length;
-                if (OpensBlock(text, at))
-                {
-                    depth++;
-                }
-
-                continue;
-            }
-
-            if (--depth == 0)
-            {
-                return nextClose + close.Length;
-            }
-
-            at = nextClose + close.Length;
-        }
-
-        return first;
-    }
-
-    /// <summary>
-    /// The tag whose name ends at <paramref name="after"/> opens a block: "&lt;name&gt;" or "&lt;name ...&gt;", its own '&gt;'
-    /// before any other tag begins; not "&lt;names&gt;", one that closes itself, nor the name in a sentence with no '&gt;'.
-    /// </summary>
-    private static bool OpensBlock(string text, int after)
-    {
-        if (after >= text.Length || text[after] is not ('>' or ' ' or '\t' or '\r' or '\n'))
-        {
-            return false;
-        }
-
-        for (var i = after; i < text.Length; i++)
-        {
-            switch (text[i])
-            {
-                case '>':
-                    return text[i - 1] != '/';
-                case '<':
-                    return false;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>What goes along with a prompt, and is none: a reminder, VS Code's open file or selection, a shell command typed with "!" and its output.</summary>
-    private static bool Aside(string text)
-    {
-        var start = text.TrimStart();
-        const string Reminder = "<system-reminder";
-        return (start.StartsWith(Reminder, StringComparison.Ordinal) && start.Length > Reminder.Length
-                && start[Reminder.Length] is '>' or '/' or ' ' or '\t' or '\r' or '\n')
-            || start.StartsWith("<ide_", StringComparison.Ordinal) || start.StartsWith("<bash-", StringComparison.Ordinal);
     }
 
     /// <summary>"Changed a file: src/App.cs", "Ran: npm test", "Used Grep: upload".</summary>

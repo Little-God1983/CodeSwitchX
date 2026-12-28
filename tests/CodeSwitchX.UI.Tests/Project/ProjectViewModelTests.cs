@@ -1,0 +1,222 @@
+using CodeSwitchX.Chats;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Project;
+using CodeSwitchX.UI.Yard;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CodeSwitchX.UI.Tests.Project;
+
+/// <summary>The project on screen: which of its chats is read, and what the line below it offers (#516).</summary>
+public sealed class ProjectViewModelTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "csx-project-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeTimeProvider _time = new();
+    private readonly ChatAsks _asks;
+    private readonly List<ChatViewModel> _opened = [];
+    private readonly WorkspaceTileViewModel _tile = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
+    private readonly ProjectViewModel _project;
+
+    public ProjectViewModelTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time) { Takes = _ => true };
+        _project = new ProjectViewModel(Open, _asks, new ImmediateDispatcher()) { IsOnScreen = true };
+    }
+
+    public void Dispose()
+    {
+        _project.Clear();
+        _asks.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private ChatViewModel Open(string id)
+    {
+        var chat = new ChatViewModel(id, new ConversationFile(PathOf(id)), _ => false, new OneAtATimeDispatcher(), _time, NullLogger<ChatViewModel>.Instance);
+        _opened.Add(chat);
+        return chat;
+    }
+
+    private string PathOf(string id) => Path.Combine(_folder, id + ".jsonl");
+
+    private ChatRowViewModel Row(string id, SessionState state = SessionState.Idle)
+    {
+        File.WriteAllLines(PathOf(id), [Lines.Prompt("in " + id, "u-" + id), Lines.Bash("t-" + id, "dotnet build")]);
+        var row = new ChatRowViewModel(id) { State = state };
+        _tile.Chats.Add(row);
+        return row;
+    }
+
+    private static Task ReadsAsync(ChatViewModel? chat) => Patience.Shared.UntilAsync(() => chat is { Items.Count: 2 });
+
+    private HookEvent Prompt(string id) => new()
+    {
+        EventName = "PreToolUse", SessionId = id, Cwd = @"c:\repo\shop", At = _time.GetUtcNow(), ToolName = "AskUserQuestion", ToolUseId = "tu-" + id,
+    };
+
+    [Fact]
+    public async Task Choosing_a_chat_shows_its_conversation_and_closes_the_one_before()
+    {
+        Row("one");
+        Row("two");
+        _project.Show(_tile, "one");
+        await ReadsAsync(_project.Chat);
+
+        _project.SelectedChat = _tile.Chats[1];
+        await ReadsAsync(_project.Chat);
+
+        _project.ChatId.ShouldBe("two");
+        _project.Chat.ShouldNotBeNull().SessionId.ShouldBe("two");
+        _project.Chat.Items[0].Text.ShouldBe("in two");
+
+        File.AppendAllLines(PathOf("one"), [Lines.Answer("more")]);
+        File.AppendAllLines(PathOf("two"), [Lines.Answer("more")]);
+        await Patience.Shared.UntilAsync(() =>
+        {
+            _time.Advance(ChatViewModel.LookInterval);
+            return _opened[1].Items.Count == 3;
+        });
+        _opened[0].Items.Count.ShouldBe(2, "nobody reads on in it");
+    }
+
+    [Fact]
+    public async Task Chosen_quickly_only_the_last_chat_is_loaded()
+    {
+        Row("one");
+        Row("two");
+        Row("three");
+
+        _project.Show(_tile, "one");
+        _project.SelectedChat = _tile.Chats[1];
+        _project.SelectedChat = _tile.Chats[2];
+        await ReadsAsync(_project.Chat);
+
+        _project.Chat!.SessionId.ShouldBe("three");
+        _opened.Count.ShouldBe(3);
+        _opened[..2].ShouldAllBe(c => c.IsClosed);
+    }
+
+    [Fact]
+    public async Task Shown_again_the_chat_on_screen_is_not_read_anew()
+    {
+        Row("one");
+        _project.Show(_tile, "one");
+        await ReadsAsync(_project.Chat);
+
+        _project.Show(_tile, "one");
+
+        _opened.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Off_the_screen_nothing_is_read_and_back_on_it_the_chat_is_there()
+    {
+        Row("one");
+        _project.Show(_tile, "one");
+        await ReadsAsync(_project.Chat);
+
+        _project.IsOnScreen = false;
+        _opened[0].IsClosed.ShouldBeTrue();
+        _project.Chat.ShouldNotBeNull().Items.Count.ShouldBe(2, "its words stand while the view shrinks into its tile");
+
+        _project.IsOnScreen = true;
+        await ReadsAsync(_project.Chat);
+        _project.ChatId.ShouldBe("one");
+        _project.Chat!.IsClosed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_chat_that_leaves_the_tile_while_shown_stays_readable_until_another_is_chosen()
+    {
+        var one = Row("one");
+        Row("two");
+        _project.Show(_tile, "one");
+        await ReadsAsync(_project.Chat);
+
+        _tile.Chats.Remove(one);
+
+        _project.SelectedChat.ShouldBeNull();
+        _project.ChatId.ShouldBe("one");
+        _project.Chat!.Items.Count.ShouldBe(2);
+        _opened.ShouldHaveSingleItem().IsClosed.ShouldBeFalse();
+
+        _tile.Chats.Add(one);
+        _project.SelectedChat.ShouldBe(one, "it came back");
+        _opened.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task The_first_chat_of_a_project_without_one_is_shown_as_it_comes()
+    {
+        _project.Show(_tile, null);
+        _project.Chat.ShouldBeNull();
+        _project.Footer.ShouldBe("No chat is open in this project.");
+
+        Row("one");
+        await ReadsAsync(_project.Chat);
+
+        _project.ChatId.ShouldBe("one");
+    }
+
+    [Fact]
+    public async Task A_step_runs_as_long_as_its_chat_is_at_work()
+    {
+        var one = Row("one", SessionState.Working);
+        _project.Show(_tile, "one");
+        await ReadsAsync(_project.Chat);
+        _project.Chat!.Items[1].State.ShouldBe(StepState.Running);
+
+        one.State = SessionState.Waiting;
+        _project.Chat.Items[1].State.ShouldBe(StepState.Running);
+
+        one.State = SessionState.Idle;
+        _project.Chat.Items[1].State.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_chat_at_rest_is_written_in_in_VS_Code()
+    {
+        Row("one");
+        _project.Show(_tile, "one");
+
+        _project.Footer.ShouldBe("To write in this chat, open it in VS Code.");
+        _project.CanAnswerHere.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_prompt_Raven_holds_is_answered_in_its_panel_and_one_let_go_in_VS_Code()
+    {
+        var one = Row("one");
+        _project.Show(_tile, "one");
+        using var gone = new CancellationTokenSource();
+        var held = _asks.HoldAsync(new ChatAsk("a1", Prompt("one"), [new ChatQuestion("Which?", null, [new ChatQuestionOption("Red", null)], false)]), gone.Token);
+        one.State = SessionState.Waiting;
+
+        _project.Footer.ShouldBe("This chat waits for your answer.");
+        _project.CanAnswerHere.ShouldBeTrue();
+
+        _asks.ToVsCode("a1");
+        await Patience.Shared.WithinAsync(held);
+
+        _project.Footer.ShouldBe("This chat waits for your answer in VS Code.");
+        _project.CanAnswerHere.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_footer_is_told_anew_as_the_chat_begins_to_wait()
+    {
+        var one = Row("one", SessionState.Working);
+        _project.Show(_tile, "one");
+        List<string?> told = [];
+        _project.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+        one.State = SessionState.Waiting;
+
+        told.ShouldContain(nameof(ProjectViewModel.Footer));
+        told.ShouldContain(nameof(ProjectViewModel.CanAnswerHere));
+    }
+}

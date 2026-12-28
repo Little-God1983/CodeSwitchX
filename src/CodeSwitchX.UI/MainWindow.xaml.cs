@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using CodeSwitchX.Hosting;
 using CodeSwitchX.Hosting.Win32;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Shell;
 using CodeSwitchX.UI.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -45,6 +46,31 @@ public partial class MainWindow : Window, IShellWindow
         _watcherLogger = watcherLogger;
         DataContext = shell;
         CabView.HostRectChanged += rect => _shell.UpdateCabRect(rect);
+        // A tile grows into its project (#516). Told a moment later, but before anything is drawn: the bindings have shown and hidden the views by then.
+        var transition = new ProjectTransition(ProjectView, ProjectView.Body, YardView, id => YardView.BoundsOf(id, ProjectView), () => SystemParameters.ClientAreaAnimation);
+        void Moved() => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Normal, () =>
+        {
+            var opened = shell.Mode == ShellMode.Project && !ProjectView.IsKeyboardFocusWithin;
+            transition.Show(shell.Mode, shell.Project.Tile);
+            if (opened && IsActive && !RavenPanel.IsKeyboardFocusWithin)
+            {
+                ProjectView.TakeKeyboard();
+            }
+        });
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.Mode))
+            {
+                Moved();
+            }
+        };
+        shell.Project.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ProjectViewModel.Tile))
+            {
+                Moved();
+            }
+        };
         shell.Yard.AddWorkspaceRequested += path => _ = _addWorkspace.OpenAsync(path);
         // What Raven opens by voice comes to the front with the keyboard, past Windows' foreground lock (#224).
         shell.ForwardRequested += BringForwardAsAsked;
@@ -153,13 +179,24 @@ public partial class MainWindow : Window, IShellWindow
     /// <summary>Mouse "back" button (XButton1) returns to the Yard, as the spec asks.</summary>
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.XButton1 && _shell.Mode == ShellMode.Cab)
+        if (e.ChangedButton == MouseButton.XButton1 && _shell.ShowsProject)
         {
             _shell.BackToYard();
             e.Handled = true;
         }
 
         base.OnPreviewMouseDown(e);
+    }
+
+    /// <summary>Escape goes back from the project view (#516), unless something in it, or in Raven's panel, has a use for the key.</summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled && e.Key == Key.Escape && _shell.Mode == ShellMode.Project && !RavenPanel.IsKeyboardFocusWithin)
+        {
+            _shell.BackToYard();
+            e.Handled = true;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)

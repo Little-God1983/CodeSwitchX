@@ -19,15 +19,17 @@ public class ComfyRegistryXamlTests
     private sealed record Section(IReadOnlyList<int> StableRows, IReadOnlyList<int> RegistryRows);
 
     /// <summary>One element of YardView.xaml, as a resource beside the application's own.</summary>
-    internal static object FromYardView(Func<XElement, bool> which)
+    internal static object FromYardView(Func<XElement, bool> which) => FromView("YardView.xaml", which);
+
+    internal static object FromView(string file, Func<XElement, bool> which)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "CodeSwitchX.UI", "Yard", "YardView.xaml")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "CodeSwitchX.UI", "Yard", file)))
         {
             dir = dir.Parent;
         }
 
-        var view = XDocument.Load(Path.Combine(dir.ShouldNotBeNull().FullName, "src", "CodeSwitchX.UI", "Yard", "YardView.xaml")).Root!;
+        var view = XDocument.Load(Path.Combine(dir.ShouldNotBeNull().FullName, "src", "CodeSwitchX.UI", "Yard", file)).Root!;
         var element = new XElement(view.Descendants().Single(which));
         element.SetAttributeValue(X + "Key", "Tested");
         var resources = GitPillsXamlTests.AppResourcesXaml();

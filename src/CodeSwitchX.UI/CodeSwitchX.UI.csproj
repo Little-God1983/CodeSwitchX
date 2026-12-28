@@ -13,6 +13,7 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\CodeSwitchX.Chats\CodeSwitchX.Chats.csproj" />
     <ProjectReference Include="..\CodeSwitchX.Conductor\CodeSwitchX.Conductor.csproj" />
     <ProjectReference Include="..\CodeSwitchX.Core\CodeSwitchX.Core.csproj" />
     <ProjectReference Include="..\CodeSwitchX.Data\CodeSwitchX.Data.csproj" />
@@ -29,6 +30,7 @@
                       OutputItemType="RelayTargetPath" UndefineProperties="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishAot" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="H.NotifyIcon.Wpf" />
+    <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Extensions.Hosting" />

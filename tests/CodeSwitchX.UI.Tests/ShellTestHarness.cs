@@ -1,3 +1,4 @@
+using CodeSwitchX.Chats;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
@@ -12,6 +13,7 @@ using CodeSwitchX.Hosting.Win32;
 using CodeSwitchX.Ingest.Hooks;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Cab;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Shell;
@@ -130,8 +132,11 @@ public sealed class ShellTestHarness
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
             ledger: ledger, followUps: followUps);
         IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
-        Shell = new ShellViewModel(yard, cab, settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
+        Shell = new ShellViewModel(yard, cab, new ProjectViewModel(OpenChat, Asks, dispatcher), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
+
+    /// <summary>A chat of the project view; none has a transcript here.</summary>
+    private ChatViewModel OpenChat(string id) => new(id, new ConversationFile(() => null), _ => false, new OneAtATimeDispatcher(), Time, NullLogger<ChatViewModel>.Instance);
 
     private static IChatBrains ABrainForEveryChat()
     {

@@ -5,6 +5,7 @@ using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.Hooks;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Tests.Raven;
 using CodeSwitchX.UI.Tests.Voice;
@@ -1420,5 +1421,23 @@ public partial class SettingsViewModelTests : IDisposable
         await _vm.InstallHooksCommand.ExecuteAsync(null);
 
         (_vm.HookHeading, _vm.HooksInPlace).ShouldBe(("Hooks installed", true));
+    }
+
+    /// <summary>#516: projects open in VS Code until the user says otherwise; a stored place nobody knows is VS Code too.</summary>
+    [Theory]
+    [InlineData(null, ProjectPlace.VsCode)]
+    [InlineData("CodeSwitchX", ProjectPlace.CodeSwitchX)]
+    [InlineData("Emacs", ProjectPlace.VsCode)]
+    [InlineData("7", ProjectPlace.VsCode)]
+    public async Task Projects_open_in_VS_Code_until_told_otherwise_and_the_choice_is_saved(string? stored, ProjectPlace place)
+    {
+        _store.GetAsync<string?>(SettingKeys.YardOpenProjectsIn, Arg.Any<CancellationToken>()).Returns(Task.FromResult(stored));
+
+        await _vm.LoadAsync(CancellationToken.None);
+        _vm.YardOpenProjectsIn.ShouldBe(place);
+        _vm.YardOpenProjectsIn = place == ProjectPlace.VsCode ? ProjectPlace.CodeSwitchX : ProjectPlace.VsCode;
+        await FlushAsync();
+
+        await _store.Received().SetAsync(SettingKeys.YardOpenProjectsIn, _vm.YardOpenProjectsIn.ToString(), Arg.Any<CancellationToken>());
     }
 }

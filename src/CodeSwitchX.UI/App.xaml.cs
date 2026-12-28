@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
+using CodeSwitchX.Chats;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,7 @@ using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Cab;
 using CodeSwitchX.UI.GitHub;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Shell;
@@ -370,6 +372,12 @@ public partial class App : Application
             (Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>)(ct =>
                 sp.GetRequiredService<ISessionStore>().GetLastUseByWorkspaceAsync(ct))));
         services.AddSingleton<CabViewModel>();
+        // The project view (#516). A chat just opened has no transcript yet: it is looked for until it is there.
+        services.AddSingleton<Func<string, ChatViewModel>>(sp => id => new ChatViewModel(id,
+            new ConversationFile(() => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)),
+            sp.GetRequiredService<RavenMessages>().FromRaven, sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<ChatViewModel>>()));
+        services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();
         services.AddSingleton<IStableRootSetting, StableRootSetting>(); // the folder of the stable builds, for every app's scripts (#478)

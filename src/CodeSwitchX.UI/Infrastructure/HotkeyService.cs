@@ -284,8 +284,8 @@ public sealed class HotkeyService
         var id = wParam.ToInt32();
         if (id == ToggleId)
         {
-            // ToggleMode's own rule: out of the Cab, or back into the workspace shown last.
-            var acts = _shell.Mode == ShellMode.Cab || _shell.ActiveWorkspaceId is not null;
+            // ToggleMode's own rule: out of the project, or back into the workspace shown last.
+            var acts = _shell.ShowsProject || _shell.ActiveWorkspaceId is not null;
             _shell.ToggleMode();
             BringUpShellIf(acts);
             handled = true;
