@@ -10,4 +10,5 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="OffersPull">Merge and pull is offered (and comes first): it merges into the default branch, the checkout is on the pull request's branch or on the default branch itself (#426), and no chat is working here.</param>
 /// <param name="MergeText">"Merge only" beside Merge and pull, or where the switch is left out for a working chat; "Merge" otherwise.</param>
 /// <param name="BaseBranch">What the pull request merges into.</param>
-public sealed record MergeStrip(GitHubRow Row, string Question, string CheckoutLine, bool OffersPull, string MergeText, string BaseBranch);
+/// <param name="DraftLine">Says that the pull request is a draft and that merging marks it ready for review first (#528), and then the merge does so; null for one that is no draft.</param>
+public sealed record MergeStrip(GitHubRow Row, string Question, string CheckoutLine, bool OffersPull, string MergeText, string BaseBranch, string? DraftLine = null);

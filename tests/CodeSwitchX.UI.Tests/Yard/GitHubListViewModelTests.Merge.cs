@@ -23,10 +23,10 @@ public partial class GitHubListViewModelTests
     /// and merges into <paramref name="into"/>; the repository's default branch is main.
     /// </summary>
     private async Task<GitHubPanelViewModel> OpenForMerge(string? branch = "b", string into = "main", bool fromFork = false, Func<bool>? working = null, YardGitJobs? jobs = null,
-        string? head = null, int? changed = 0, Action? readGit = null)
+        string? head = null, int? changed = 0, Action? readGit = null, bool draft = false)
     {
         var (activity, pill) = await PillAsync();
-        var pr = pill.Activity.NewestPullRequests.Single() with { BaseBranch = into, IsCrossRepository = fromFork, HeadSha = head };
+        var pr = pill.Activity.NewestPullRequests.Single() with { BaseBranch = into, IsCrossRepository = fromFork, HeadSha = head, IsDraft = draft };
         var repo = pill.Activity with { DefaultBranch = "main", NewestPullRequests = [pr] };
         return new GitHubPanelViewModel(repo, GitHubItemKind.PullRequest, new GitHubReader(_gh), activity, Browsers(), _clipboard, new ImmediateDispatcher(), _time,
             NullLogger.Instance, _closedLists.Add, new PanelCheckout(@"C:\app", branch, working ?? (() => false), jobs ?? MergingJobs(), ChangedFiles: changed, ReadGit: readGit));
@@ -625,6 +625,104 @@ public partial class GitHubListViewModelTests
         model.IsActionFailed.ShouldBeFalse();
         model.PullRequests.Rows.Count.ShouldBe(1, "it is not merged yet");
         _git.Ran.ShouldBeEmpty("main does not have it yet");
+    }
+
+    [Fact]
+    public async Task The_strip_of_a_draft_says_that_merging_marks_it_ready_first()
+    {
+        var model = await OpenForMerge("b", draft: true);
+
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeStrip.ShouldBe(new MergeStrip(Row(model), "Merge #9 into main?", "This workspace is on its branch. Merge and pull switches it to main and pulls.", true, "Merge only", "main",
+            "It is a draft. Merging marks it ready for review first."));
+    }
+
+    [Fact]
+    public async Task Merging_a_draft_marks_it_ready_and_then_merges_it()
+    {
+        var model = await OpenForMerge("b", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Merged #9.");
+        model.IsActionFailed.ShouldBeFalse();
+        _merge.Runs.Select(r => r.Login).ShouldBe(["me", "me"]);
+        _merge.Runs[0].Arguments.ShouldBe(["pr", "ready", "9", "-R", "acme/app"]);
+        _merge.Runs[1].Arguments.ShouldBe(["pr", "merge", "9", "-R", "acme/app", "--merge"]);
+        model.PullRequests.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Merging_one_that_is_no_draft_marks_nothing_ready()
+    {
+        var model = await OpenForMerge("b");
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        _merge.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("merge");
+    }
+
+    [Fact]
+    public async Task A_draft_refused_after_it_was_marked_ready_says_so_and_the_list_is_read_again()
+    {
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 is not mergeable: the merge commit cannot be cleanly created.\n");
+        var model = await OpenForMerge("b", draft: true);
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.AskedCount("pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Can't merge #9: it has conflicts with main. It is marked ready now.");
+        model.IsActionFailed.ShouldBeTrue();
+        await Eventually(() => _gh.AskedCount("pr") == 2);
+        _gh.PullRequestList.SetResult(PullRequestNine("new"));
+        await Eventually(() => !model.PullRequests.IsLoading);
+        Row(model).Item.IsDraft.ShouldBeFalse("the mark leaves the row");
+    }
+
+    [Fact]
+    public async Task A_draft_that_could_not_be_marked_ready_is_not_merged_and_GitHub_is_read_again()
+    {
+        _merge.ReadyAnswer = new GhAnswer(null, ErrorOutput: "GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false, markReady: true));
+
+        var outcome = ended.ShouldHaveSingleItem();
+        outcome.Message.ShouldBe("Can't merge #9: it is a draft, and marking it ready failed: GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)");
+        outcome.Succeeded.ShouldBeFalse();
+        outcome.Merged.ShouldBeNull();
+        outcome.Reread.ShouldBeTrue("the row's mark may be wrong, whatever came of it");
+        outcome.ChangedGitHub.ShouldBeTrue();
+        _merge.Runs.ShouldHaveSingleItem();
+        _git.Ran.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_queued_pull_request_is_read_again_in_the_panel_when_it_was_a_draft(bool draft)
+    {
+        // The row stays, as it is not merged yet, but its mark must go (#528).
+        _merge.Answer = new GhAnswer(string.Empty, ErrorOutput: "! The merge strategy for main is set by the merge queue\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, markReady: draft));
+
+        ended.ShouldHaveSingleItem().Succeeded.ShouldBeTrue();
+        ended[0].Reread.ShouldBe(draft);
+        ended[0].ChangedGitHub.ShouldBeTrue();
     }
 
     [Fact]
