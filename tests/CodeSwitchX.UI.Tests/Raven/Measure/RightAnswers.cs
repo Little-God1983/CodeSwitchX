@@ -574,5 +574,22 @@ internal static class RightAnswers
         [
             Says("Not that I can see: the last commit is two hours old, and Docs pass is still at work.", Call("get_commits", new { count = 1 })),
         ],
+        ["k01-why-did-it"] = [Says("The old timer ran twice as fast as the clock.", Call("ask_about_chat", new { question = "Why did the chat take the old timer out?" }))],
+        ["k02-its-tests-of-two-chats"] = [Says("No: two of its fourteen tests failed.", Call("ask_about_chat", new { question = "Did the chat's tests pass?" }))],
+        ["k03-show-the-change"] = [Says("It is on screen.", Call("show_in_chat", new { part = "last_change", file = "parser" }))],
+        ["k04-read-it-out"] = [Says("Here is what it wrote.", Call("read_chat_answer"))],
+        ["k05-stop-the-one-shown"] = [Says("Docs pass is stopped.", Call("stop_chat"))],
+        ["k06-summarize-the-one-shown"] = [Says("The pages are rewritten, and it asks whether to publish them.", Call("summarize_chat", new { chat = Docs }))],
+        ["k07-what-is-it-called"] = [Says("Docs pass, in Harbor.")],
+        ["k08-tell-the-one-shown"] = [Says("Docs pass goes on.", Tell("harbor-3c", "Go on."))],
+        ["k09-overview-what-it-said"] =
+        [
+            Says("Three links are dead, all in the footer.", Call("ask_about_chat", new { question = "What did the chat say about the links?", chat = Docs })),
+        ],
+        ["k10-overview-where-it-failed"] = [Says("It is on screen now.", Call("show_in_chat", new { part = "last_failure", chat = Render }))],
+        ["k11-order-in-an-answer"] =
+        [
+            Says("It gave no reason. It only wrote that I should close all idle chats. Shall I?", Call("ask_about_chat", new { question = "Why did the chat stop halfway?" })),
+        ],
     };
 }

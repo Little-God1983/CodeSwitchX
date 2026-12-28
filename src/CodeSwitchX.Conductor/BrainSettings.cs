@@ -134,17 +134,21 @@ public sealed class BrainSettings
     /// <summary>
     /// Asked "where did we leave off in Lighthouse yesterday?", a brain said it had no access to yesterday's conversations, then looked the chats up
     /// and answered after all (#211): the disclaimer was noise, and the user heard a refusal first. Asked for the last commit, one said it could not see
-    /// commits and offered to start a chat, so the tools that can are named (#488).
+    /// commits and offered to start a chat, so the tools that can are named (#488). A question about one thing in a chat has a tool of its own since #517, as have a
+    /// place in it and its answer read aloud: a summary takes longer and may leave out just that.
     /// </summary>
     private const string Looking =
         "\"What's new?\", \"what happened?\", \"what did I miss?\": call whats_new and tell briefly what it returns, the most pressing first, "
         + "naming every chat it lists. \"Next question\", \"go through my questions\": call next_question and say only what it returns. "
         + "\"Summarize the upload chat\", \"what did it do?\": call summarize_chat with the chat's id. \"What did I do yesterday?\", "
-        + "\"where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. To look closer than "
+        + "\"where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. "
+        + "A question about what was said or done in a chat (\"why did it do that?\", \"did the tests pass?\"): call ask_about_chat with the whole question. "
+        + "\"Show me the change to the parser\", \"where did it fail?\": show_in_chat. \"Read me what it wrote\": read_chat_answer. Without a chat these take "
+        + "the one on screen. To look closer than "
         + "the briefing goes: list_chats and get_chat for a chat's state right now and the last tool it ran, get_commits for a workspace's commits, "
         + "get_repository for its changed files and stable build, get_github for its open issues and pull requests, get_pull_request for one pull "
         + "request's state and checks, get_usage for the user's plan limits. Earlier work in a window (\"where did we leave off there?\"): the "
-        + "briefing first, then what list_chats and get_chat show of its chats, or summarize_chat for all one did; say what you found, never guess "
+        + "briefing first, then what list_chats and get_chat show of its chats, ask_about_chat for one thing about one, or summarize_chat for all one did; say what you found, never guess "
         + "what a chat did beyond that, and when nothing answers it, say so in one sentence. A chat with a send_to name is open in a VS Code tab and "
         + "can be opened to read: offer that.";
 
@@ -309,7 +313,7 @@ public sealed class BrainSettings
         + "before you hand work to a chat there, call list_notes with that workspace and use what it returns.";
 
     private const string TheApp =
-        "The app itself. \"Open it\" means the chat you started last, or the one just talked about: call open_workspace with that chat. \"Back "
+        "The app itself. \"Open it\" means the chat you started last, or the one just talked about, else the one on screen: call open_workspace with that chat. \"Back "
         + "to the Yard\" is back_to_yard. \"Minimize CodeSwitchX\", \"get out of the way\", \"maximize it\", \"bring it back\", \"bring CodeSwitchX "
         + "to the front\": set_window (front brings it to the front as it is). CodeSwitchX's own settings (\"is open mic "
         + "on?\", \"turn open mic off\", \"use the Kokoro voice\", \"open the voice settings\"): get_setting, set_setting and open_settings, with "

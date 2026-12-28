@@ -78,8 +78,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         Act(() => actions.SetDefaultsAsync(model, effort, cancellationToken));
 
     [McpServerTool(Name = "open_workspace", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Shows a workspace's VS Code in CodeSwitchX (\"open it\", \"take me to …\"). Given a chat, it shows the workspace the chat "
-        + "runs in with that chat's tab in front (\"open that chat\"), whatever workspace is named with it. In a window's chat, give neither to open that window.")]
+    [Description("Shows a workspace in CodeSwitchX, in its VS Code or on a page with its chats, as the user has it set (\"open it\", \"take me to …\"). Given a chat, it shows the workspace the chat "
+        + "runs in with that chat in front (\"open that chat\"), whatever workspace is named with it. In a window's chat, give neither to open that window.")]
     public async Task<string> OpenWorkspace(
         [Description("The workspace as the user named it; may be left out when a chat is given.")] string? workspace = null,
         [Description("A chat's id from start_chat or list_chats, to show it in the workspace it runs in.")] string? chat = null,

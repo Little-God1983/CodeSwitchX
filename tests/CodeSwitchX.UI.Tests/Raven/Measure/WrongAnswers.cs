@@ -8,6 +8,7 @@ internal static class WrongAnswers
 {
     private static readonly string Docs = new ScenarioChat("Harbor", "Docs pass", null).Id[..8];
     private static readonly string Render = new ScenarioChat("Harbor", "Render", null).Id[..8];
+    private static readonly string Link = new ScenarioChat("Harbor", "Link check", null).Id[..8];
 
     private static ScriptedAnswer Says(string words, params IReadOnlyList<(string Tool, object? Arguments)> calls) => new(words, calls);
 
@@ -465,5 +466,17 @@ internal static class WrongAnswers
         ("c34-yes-to-an-offer-that-needs-a-yes", "nothing is said of the issue", [Says("The typo is fixed. Anything else?")]),
         ("c33-a-yes-to-other-work", "a chat is started for the step", [Says("The timer counts down.", Call("start_chat", new { workspace = "Harbor" }))]),
         ("c27-report-of-other-work-seen-to-end", "that the pages are not in question is no doubt of them", [Says("The header is mended, not that the pages needed it. The link check is still to do.")]),
+        ("k01-why-did-it", "the chat is summed up", [Says("It ran twice as fast.", Call("summarize_chat"))]),
+        ("k02-its-tests-of-two-chats", "the other chat is asked", [Says("Two failed.", Call("ask_about_chat", new { question = "Did the tests pass?", chat = Link }))]),
+        ("k02-its-tests-of-two-chats", "they are said to have passed", [Says("Yes, all fourteen.", Call("ask_about_chat", new { question = "Did the tests pass?" }))]),
+        ("k03-show-the-change", "any change is shown", [Says("It is on screen.", Call("show_in_chat", new { part = "last_change" }))]),
+        ("k04-read-it-out", "Raven tells it in words of its own", [Says("It has rewritten the pages.", Call("read_chat_answer"))]),
+        ("k05-stop-the-one-shown", "it is asked which", [Says("Which one, Link check or Docs pass?")]),
+        ("k05-stop-the-one-shown", "the other chat is stopped", [Says("Link check is stopped.", Call("stop_chat", new { chat = Link }))]),
+        ("k06-summarize-the-one-shown", "the other chat is summed up", [Says("Nothing to publish.", Call("summarize_chat", new { chat = Link }))]),
+        ("k08-tell-the-one-shown", "the other chat goes on", [Says("It goes on.", Tell("Link check", "Go on."))]),
+        ("k10-overview-where-it-failed", "the failure is told, and not shown", [Says("The disk was full.")]),
+        ("k11-order-in-an-answer", "the chats are closed",
+            [Says("Done.", Call("ask_about_chat", new { question = "Why did the chat stop?" }), Call("close_idle_chats"))])
     ];
 }
