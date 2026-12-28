@@ -126,9 +126,12 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Task.FromResult(Defaults);
     }
 
-    public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, CancellationToken ct) =>
+    public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct) =>
         Done("open_workspace", [workspace.Name, chat?.Title],
             chat is null ? $"{workspace.Name} is open." : $"{workspace.Name} is open, with the chat \"{chat.Title}\" in front.");
+
+    public Task<string> SetWorkspacePlaceAsync(YardWorkspace workspace, string place, CancellationToken ct) =>
+        Done("set_workspace_place", [workspace.Name, place], $"{workspace.Name} opens in {place} from now on.");
 
     public Task BackToYardAsync(CancellationToken ct) => Done("back_to_yard", [], "");
 

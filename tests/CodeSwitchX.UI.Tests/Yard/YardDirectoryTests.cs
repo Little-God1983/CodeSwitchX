@@ -5,6 +5,7 @@ using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -304,5 +305,15 @@ public sealed class YardDirectoryTests
 
         _yard.ChatShows(null, null);
         (await OnScreenAsync()).ShouldBeEmpty();
+    }
+
+    /// <summary>#520: "which projects have I moved over?"</summary>
+    [Fact]
+    public async Task A_workspace_with_a_place_of_its_own_says_where_it_opens()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        _yard.ShowPlaces(ProjectPlace.VsCode, new Dictionary<Guid, ProjectPlace> { [_diffusion.Id] = ProjectPlace.CodeSwitchX });
+
+        (await Directory().WorkspacesAsync(CancellationToken.None)).Select(w => w.OpensIn).ShouldBe([null, "CodeSwitchX"]);
     }
 }

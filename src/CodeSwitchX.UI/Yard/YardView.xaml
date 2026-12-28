@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:yard="clr-namespace:CodeSwitchX.UI.Yard"
+             xmlns:project="clr-namespace:CodeSwitchX.UI.Project"
              xmlns:infra="clr-namespace:CodeSwitchX.UI.Infrastructure"
              xmlns:comfy="clr-namespace:CodeSwitchX.Core.ComfyRegistry;assembly=CodeSwitchX.Core"
              xmlns:github="clr-namespace:CodeSwitchX.Core.GitHub;assembly=CodeSwitchX.Core"
@@ -71,6 +72,14 @@
           <!-- Build new version / Run (#423) are put in before the menu opens: one pair per repository with the stable-build scripts -->
           <ContextMenu>
             <MenuItem Header="Open" Command="{Binding OpenCommand}" />
+            <!-- Where this project opens (#520), beside "Open projects in" on Settings > Yard -->
+            <MenuItem Header="Opens in">
+              <MenuItem Header="{Binding AsInSettingsHeader}" IsCheckable="True" IsChecked="{Binding OpensAsInSettings, Mode=OneWay}" Command="{Binding OpenInCommand}" />
+              <MenuItem Header="VS Code" IsCheckable="True" IsChecked="{Binding OpensInVsCode, Mode=OneWay}" Command="{Binding OpenInCommand}"
+                        CommandParameter="{x:Static project:ProjectPlace.VsCode}" />
+              <MenuItem Header="CodeSwitchX" IsCheckable="True" IsChecked="{Binding OpensInCodeSwitchX, Mode=OneWay}" Command="{Binding OpenInCommand}"
+                        CommandParameter="{x:Static project:ProjectPlace.CodeSwitchX}" />
+            </MenuItem>
             <MenuItem Header="Reveal in Explorer" Command="{Binding RevealInExplorerCommand}" />
             <MenuItem Header="Open terminal here" Command="{Binding OpenTerminalCommand}" />
             <Separator />

@@ -247,6 +247,7 @@ public sealed class ScenarioYardTests : IDisposable
         (await tools.CompactChat(Docs.Id, "keep the test plan", cancellationToken: Ct)).ShouldBe("The Docs pass chat is compacted, and its tab is open again.");
         (await tools.WatchChat(Lamp.Id, Ct)).ShouldBe("You are told when the Lamp timer chat's turn ends.");
         (await tools.OpenWorkspace(chat: Docs.Id, cancellationToken: Ct)).ShouldBe("Harbor is open, with the chat \"Docs pass\" in front.");
+        (await tools.SetWorkspacePlace("CodeSwitchX", "Harbor", Ct)).ShouldBe("Harbor opens in CodeSwitchX from now on.");
         await tools.BackToYard(Ct);
         (await tools.SetWindow("get out of the way", Ct)).ShouldStartWith("CodeSwitchX is minimized.");
         (await tools.SwitchChat("2", cancellationToken: Ct)).ShouldBe("Chat 2, Harbor.");
@@ -254,8 +255,8 @@ public sealed class ScenarioYardTests : IDisposable
         (await tools.NextQuestion(Ct)).ShouldBe("No questions are waiting.");
 
         Acts.ShouldBe([
-            "compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass", "back_to_yard",
-            "set_window: Minimize", "switch_chat: 2", "mute_chat: 1, muted", "next_question",
+            "compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass",
+            "set_workspace_place: Harbor, CodeSwitchX", "back_to_yard", "set_window: Minimize", "switch_chat: 2", "mute_chat: 1, muted", "next_question",
         ]);
     }
 

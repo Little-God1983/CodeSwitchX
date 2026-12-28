@@ -7,6 +7,7 @@ using CodeSwitchX.Hosting;
 using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -579,6 +580,31 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
 
     [RelayCommand]
     private void Open() => _owner.RequestOpen(Id);
+
+    /// <summary>"Opens in" on the tile's menu (#520): the first entry names where Settings send it.</summary>
+    public string AsInSettingsHeader => $"As in Settings ({ProjectPlaceChoice.LabelOf(_owner.PlaceInSettings)})";
+
+    public bool OpensAsInSettings => _owner.OwnPlaceOf(Id) is null;
+
+    public bool OpensInVsCode => _owner.OwnPlaceOf(Id) == ProjectPlace.VsCode;
+
+    public bool OpensInCodeSwitchX => _owner.OwnPlaceOf(Id) == ProjectPlace.CodeSwitchX;
+
+    [RelayCommand]
+    private void OpenIn(ProjectPlace? place)
+    {
+        _owner.ChoosePlace(Id, place);
+        PlacesChanged(); // a click turns the entry's tick over by itself: the place that held already gets it back
+    }
+
+    /// <summary>Where projects open changed, for this one or for all: its menu follows.</summary>
+    internal void PlacesChanged()
+    {
+        OnPropertyChanged(nameof(AsInSettingsHeader));
+        OnPropertyChanged(nameof(OpensAsInSettings));
+        OnPropertyChanged(nameof(OpensInVsCode));
+        OnPropertyChanged(nameof(OpensInCodeSwitchX));
+    }
 
     /// <summary>
     /// The tile's menu opens (#425): its Build / Run entries as of now, and its git is read again at once where it has a repository, since

@@ -19,6 +19,9 @@ internal sealed class FakeActions : IYardActions
     /// <summary>The chat the last open was to show in front; null for the workspace alone.</summary>
     public YardChat? OpenedChat { get; private set; }
 
+    /// <summary>Whether the last open was to be in VS Code whatever the workspace's place (#520).</summary>
+    public bool OpenedInVsCode { get; private set; }
+
     public HashSet<string> Voice { get; } = [];
 
     public ChatDefaults Defaults { get; private set; } = new(null, null);
@@ -200,12 +203,23 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"Chat {target.Number}.");
     }
 
-    public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, CancellationToken ct)
+    public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct)
     {
         Act("open_workspace");
         Opened = workspace;
         OpenedChat = chat;
+        OpenedInVsCode = inVsCode;
         return Task.FromResult("open");
+    }
+
+    /// <summary>The workspace whose place was set, and the place as said (#520).</summary>
+    public (string Workspace, string Place)? PlaceSet { get; private set; }
+
+    public Task<string> SetWorkspacePlaceAsync(YardWorkspace workspace, string place, CancellationToken ct)
+    {
+        Act("set_workspace_place");
+        PlaceSet = (workspace.Name, place);
+        return Task.FromResult($"{workspace.Name} opens in {place}.");
     }
 
     public Task BackToYardAsync(CancellationToken ct)

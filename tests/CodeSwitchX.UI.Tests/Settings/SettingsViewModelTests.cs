@@ -1440,4 +1440,20 @@ public partial class SettingsViewModelTests : IDisposable
 
         await _store.Received().SetAsync(SettingKeys.YardOpenProjectsIn, _vm.YardOpenProjectsIn.ToString(), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>#520: the projects with a place of their own are saved by name, all of them with each change.</summary>
+    [Fact]
+    public async Task The_projects_with_a_place_of_their_own_are_saved()
+    {
+        var (shop, docs) = (Guid.NewGuid(), Guid.NewGuid());
+        await _vm.LoadAsync(CancellationToken.None);
+
+        _vm.SetPlaceOf(shop, ProjectPlace.CodeSwitchX);
+        _vm.SetPlaceOf(docs, ProjectPlace.VsCode);
+        await FlushAsync();
+
+        await _store.Received().SetAsync(SettingKeys.YardProjectPlaces, Arg.Is<Dictionary<Guid, string>>(p => p.Count == 2 && p[shop] == "CodeSwitchX" && p[docs] == "VsCode"),
+            Arg.Any<CancellationToken>());
+        (_vm.PlaceOf(shop), _vm.PlaceOf(docs), _vm.PlaceOf(Guid.NewGuid())).ShouldBe((ProjectPlace.CodeSwitchX, ProjectPlace.VsCode, ProjectPlace.VsCode));
+    }
 }

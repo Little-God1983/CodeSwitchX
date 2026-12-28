@@ -798,4 +798,16 @@ public sealed class AppSettingsTests
         _h.Shell.Settings.YardOpenProjectsIn.ShouldBe(place);
         (await Should.ThrowAsync<YardActionException>(() => _settings.SetAsync(name, "Notepad", Ct))).Message.ShouldContain("Nothing was changed");
     }
+
+    /// <summary>#520: "open everything in CodeSwitchX" leaves the projects with a place of their own, and Raven says which.</summary>
+    [Fact]
+    public async Task Setting_where_projects_open_names_those_that_keep_their_own_place()
+    {
+        await StartAsync();
+        (await _settings.SetAsync("open projects in", "CodeSwitchX", Ct)).Note.ShouldBeNull();
+        _h.Shell.Settings.SetPlaceOf(_h.App.Id, ProjectPlace.VsCode);
+
+        (await _settings.SetAsync("open projects in", "CodeSwitchX", Ct)).Note.ShouldBe($"{_h.App.Name} keeps the place of its own: VS Code.");
+        (await _settings.SetAsync("open projects in", "VS Code", Ct)).Note.ShouldBeNull("it opens there too");
+    }
 }

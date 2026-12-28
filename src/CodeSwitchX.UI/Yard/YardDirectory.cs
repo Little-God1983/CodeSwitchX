@@ -3,6 +3,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 
 namespace CodeSwitchX.UI.Yard;
 
@@ -43,7 +44,7 @@ public sealed class YardDirectory : IYardDirectory
     public async Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct)
     {
         var tiles = await _ui.InvokeAsync(() => _yard.Tiles
-            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList()))
+            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList(), Place: _yard.OwnPlaceOf(tile.Id)))
             .ToList(), UiTimeout, ct).ConfigureAwait(false);
 
         // Off the UI thread from here: InvokeAsync resumes on the thread pool.
@@ -54,7 +55,8 @@ public sealed class YardDirectory : IYardDirectory
                 t.Workspace.RootPath,
                 FoldersOf(t.Workspace),
                 t.Git.Select(l => new YardGitLine(l.Folder, l.Branch, l.GitStateText)).ToList(),
-                t.Workspace.Number))
+                t.Workspace.Number,
+                t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null))
             .ToList();
     }
 

@@ -89,7 +89,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         };
         Yard.BeforeRemove = MayRemoveAsync;
         Cab.BackRequested += BackToYard;
-        Cab.SwitchRequested += id => _ = EnterCabAsync(id);
+        Cab.SwitchRequested += id => _ = OpenProjectAsync(id); // each where it opens (#520)
+        Yard.PlaceChosen += (id, place) => Settings.SetPlaceOf(id, place);
         Project.BackRequested += BackToYard;
         Project.VsCodeRequested += (id, chat) => _ = EnterCabAsync(id, chat);
         Project.AnswerRequested += id =>
@@ -156,6 +157,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         // the tiles are never drawn at the default size first.
         Yard.TileScale = Settings.TileScale;
         Yard.FontScale = Settings.FontScale;
+        ShowYardPlaces();
         ShowYardRules();
         Yard.PropertyChanged += (_, e) =>
         {
@@ -246,6 +248,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             {
                 ShowYardRules();
             }
+            else if (e.PropertyName is nameof(SettingsViewModel.YardOpenProjectsIn) or nameof(SettingsViewModel.YardProjectPlaces))
+            {
+                ShowYardPlaces();
+            }
             else if (e.PropertyName == nameof(SettingsViewModel.RavenPauseSeconds))
             {
                 ShowTraffic();
@@ -291,6 +297,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// </summary>
     private void OnTileRemoved(Guid workspaceId)
     {
+        Settings.SetPlaceOf(workspaceId, null);
         Cab.RemovePip(workspaceId);
         if (ActiveWorkspaceId != workspaceId)
         {
@@ -340,13 +347,13 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     public bool ShowsProject => Mode is ShellMode.Cab or ShellMode.Project;
 
     /// <summary>
-    /// Opens the project where the user has projects open (#516): the one way in from a tile, a chat row, a hotkey, Raven's numbers,
-    /// a news line and by voice.
+    /// Opens the project where it opens, in its own place (#520) or as set for all (#516): the one way in from a tile, a chat row, a hotkey,
+    /// Raven's numbers, the Cab's strip, a news line and by voice.
     /// </summary>
     /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
     public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
     {
-        if (Settings.YardOpenProjectsIn == ProjectPlace.VsCode)
+        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode)
         {
             return EnterCabAsync(workspaceId, chat);
         }
@@ -545,6 +552,9 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Yard.KeepClosed = TimeSpan.FromMinutes(Settings.YardKeepClosedMinutes);
         Yard.HideIdleAfter = Settings.YardHideIdleHours > 0 ? TimeSpan.FromHours(Settings.YardHideIdleHours) : null;
     }
+
+    /// <summary>The tiles' menus follow where projects open, all of them and single ones (#520).</summary>
+    private void ShowYardPlaces() => Yard.ShowPlaces(Settings.YardOpenProjectsIn, Settings.YardProjectPlaces);
 
     /// <summary>The traffic watcher follows the Voice page's pause.</summary>
     private void ShowTraffic() => Raven.Traffic.Pause = TimeSpan.FromSeconds(Settings.RavenPauseSeconds);
@@ -804,16 +814,28 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         _ = OpenProjectAsync(line.WorkspaceId, line.SessionId);
     }
 
-    bool IRavenShell.OpensHere => Settings.YardOpenProjectsIn == ProjectPlace.CodeSwitchX;
+    bool IRavenShell.OpensHere(Guid workspaceId) => Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX;
 
-    async Task<string?> IRavenShell.OpenProjectAsync(Guid workspaceId, string? chat)
+    string? IRavenShell.SetPlace(Guid workspaceId, ProjectPlace? place)
+    {
+        if (Yard.FindTile(workspaceId) is not { } tile)
+        {
+            return null;
+        }
+
+        Settings.SetPlaceOf(workspaceId, place);
+        var opensIn = ProjectPlaceChoice.LabelOf(Settings.PlaceOf(workspaceId));
+        return place is null ? $"{tile.Name} opens as Settings say again: in {opensIn}." : $"{tile.Name} opens in {opensIn} from now on.";
+    }
+
+    async Task<string?> IRavenShell.OpenProjectAsync(Guid workspaceId, string? chat, bool inVsCode)
     {
         if (Yard.FindTile(workspaceId) is null)
         {
             return "it is not on the Yard any more.";
         }
 
-        if (Settings.YardOpenProjectsIn == ProjectPlace.CodeSwitchX)
+        if (!inVsCode && Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX)
         {
             ShowProject(workspaceId, chat);
             ForwardRequested?.Invoke();

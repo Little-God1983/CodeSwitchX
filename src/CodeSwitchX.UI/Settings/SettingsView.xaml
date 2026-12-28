@@ -1255,7 +1255,7 @@
               <StackPanel>
                 <TextBlock Style="{StaticResource H3}" Text="Open projects in" />
                 <TextBlock Style="{StaticResource Help}"
-                           Text="CodeSwitchX shows the project's chats here, to read. To write in a chat, open it in VS Code from there. VS Code docks its window here, as before." />
+                           Text="CodeSwitchX shows the project's chats here, to read. To write in a chat, open it in VS Code from there. VS Code docks its window here, as before. A right-click on a project's tile sets it for that project alone." />
               </StackPanel>
             </DockPanel>
           </Border>

@@ -5,7 +5,9 @@ using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
+using CodeSwitchX.UI.Settings;
 using CodeSwitchX.UI.Shell;
+using CodeSwitchX.UI.Yard;
 using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Shell;
@@ -62,7 +64,7 @@ public sealed class ShellProjectTests
         _h.Shell.Yard.RequestOpen(_h.App.Id);
 
         _h.Shell.Mode.ShouldBe(ShellMode.Cab);
-        ((IRavenShell)_h.Shell).OpensHere.ShouldBeFalse();
+        ((IRavenShell)_h.Shell).OpensHere(_h.App.Id).ShouldBeFalse();
     }
 
     [Fact]
@@ -150,7 +152,7 @@ public sealed class ShellProjectTests
         _h.Shell.ForwardRequested += () => forwarded++;
         IRavenShell shell = _h.Shell;
 
-        shell.OpensHere.ShouldBeTrue();
+        shell.OpensHere(_h.App.Id).ShouldBeTrue();
         (await shell.OpenProjectAsync(_h.App.Id, "one")).ShouldBeNull();
 
         ShouldShowHere(_h.App);
@@ -404,5 +406,131 @@ public sealed class ShellProjectTests
             read.Set();
             Project.Clear();
         }
+    }
+
+    private YardMenu Menu(Workspace workspace)
+    {
+        var tile = _h.Shell.Yard.FindTile(workspace.Id)!;
+        return new(tile.AsInSettingsHeader, tile.OpensAsInSettings, tile.OpensInVsCode, tile.OpensInCodeSwitchX);
+    }
+
+    private sealed record YardMenu(string Header, bool AsInSettings, bool VsCode, bool CodeSwitchX);
+
+    /// <summary>#520: one project is moved over on its tile's menu, and every other goes on opening in VS Code.</summary>
+    [Fact]
+    public async Task One_project_moved_over_opens_here_and_the_others_in_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        Menu(_shop).ShouldBe(new("As in Settings (VS Code)", true, false, false));
+        List<string?> told = [];
+        _h.Shell.Yard.FindTile(_shop.Id)!.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+        _h.Shell.Yard.FindTile(_shop.Id)!.OpenInCommand.Execute(ProjectPlace.CodeSwitchX);
+
+        Menu(_shop).ShouldBe(new("As in Settings (VS Code)", false, false, true));
+        told.ShouldContain(nameof(WorkspaceTileViewModel.OpensInCodeSwitchX));
+        Menu(_h.App).AsInSettings.ShouldBeTrue();
+        _h.Shell.Yard.RequestOpen(_shop.Id);
+        ShouldShowHere(_shop);
+
+        await _h.Shell.JumpToAsync(1);
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+        await _h.Shell.JumpToAsync(2);
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+        ((IRavenShell)_h.Shell).OpensHere(_shop.Id).ShouldBeTrue();
+        ((IRavenShell)_h.Shell).OpensHere(_h.App.Id).ShouldBeFalse();
+    }
+
+    /// <summary>#520: the setting moves the projects without a place of their own, and only those.</summary>
+    [Fact]
+    public async Task A_project_s_own_place_holds_when_the_setting_changes_until_it_is_taken_back()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        _h.Shell.Yard.FindTile(_shop.Id)!.OpenInCommand.Execute(ProjectPlace.VsCode);
+
+        _h.Shell.Settings.YardOpenProjectsIn = ProjectPlace.CodeSwitchX;
+
+        Menu(_shop).ShouldBe(new("As in Settings (CodeSwitchX)", false, true, false));
+        await _h.Shell.JumpToAsync(1);
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+        await _h.Shell.JumpToAsync(2);
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+
+        _h.Shell.Yard.FindTile(_shop.Id)!.OpenInCommand.Execute(null);
+
+        Menu(_shop).ShouldBe(new("As in Settings (CodeSwitchX)", true, false, false));
+        _h.Shell.Settings.YardProjectPlaces.ShouldBeEmpty();
+        await _h.Shell.JumpToAsync(2);
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+    }
+
+    /// <summary>#520: a place saved before the restart holds from the first click on, and goes with its workspace.</summary>
+    [Fact]
+    public async Task A_place_of_its_own_comes_back_after_a_restart_and_goes_with_its_workspace()
+    {
+        _h.Settings.GetAsync<Dictionary<Guid, string>>(SettingKeys.YardProjectPlaces, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Dictionary<Guid, string>?>(new() { [_shop.Id] = "CodeSwitchX", [_h.App.Id] = "Emacs" }));
+        await StartAsync(ProjectPlace.VsCode);
+
+        Menu(_shop).CodeSwitchX.ShouldBeTrue();
+        Menu(_h.App).AsInSettings.ShouldBeTrue("a place nobody knows is none");
+        await _h.Shell.JumpToAsync(2);
+        ShouldShowHere(_shop);
+
+        _h.Bus.Publish(new WorkspaceUnregistered(_shop.Id));
+
+        _h.Shell.Settings.YardProjectPlaces.ShouldBeEmpty();
+    }
+
+    /// <summary>#520: the Cab's strip leads to a project where that project opens.</summary>
+    [Fact]
+    public async Task A_pip_of_the_Cab_opens_a_moved_project_here()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        _h.Shell.Settings.SetPlaceOf(_shop.Id, ProjectPlace.CodeSwitchX);
+        await _h.Shell.JumpToAsync(1);
+
+        _h.Shell.Cab.SelectPipCommand.Execute(_h.Shell.Yard.FindTile(_shop.Id));
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+        Project.Tile.ShouldNotBeNull().Id.ShouldBe(_shop.Id);
+    }
+
+    /// <summary>#520: Raven moves one over, says so, and says nothing of one that is gone.</summary>
+    [Fact]
+    public async Task Raven_moves_a_project_over_and_back()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        IRavenShell shell = _h.Shell;
+
+        shell.SetPlace(_shop.Id, ProjectPlace.CodeSwitchX).ShouldBe("Shop opens in CodeSwitchX from now on.");
+        shell.OpensHere(_shop.Id).ShouldBeTrue();
+        shell.SetPlace(_shop.Id, null).ShouldBe("Shop opens as Settings say again: in VS Code.");
+        shell.OpensHere(_shop.Id).ShouldBeFalse();
+        shell.SetPlace(Guid.NewGuid(), ProjectPlace.CodeSwitchX).ShouldBeNull();
+        _h.Shell.Mode.ShouldBe(ShellMode.Yard, "it opens nothing");
+    }
+
+    /// <summary>#520: Raven opens each project where it opens, and in VS Code when asked for once, which changes no place.</summary>
+    [Fact]
+    public async Task Raven_opens_each_project_in_its_own_place_or_once_in_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        IRavenShell shell = _h.Shell;
+        shell.SetPlace(_shop.Id, ProjectPlace.CodeSwitchX);
+
+        await shell.OpenProjectAsync(_shop.Id, null);
+        ShouldShowHere(_shop);
+        await shell.OpenProjectAsync(_h.App.Id, null);
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+
+        await shell.OpenProjectAsync(_shop.Id, null, inVsCode: true);
+
+        (_h.Shell.Mode, _h.Shell.ActiveWorkspaceId).ShouldBe((ShellMode.Cab, _shop.Id));
+        shell.OpensHere(_shop.Id).ShouldBeTrue();
     }
 }

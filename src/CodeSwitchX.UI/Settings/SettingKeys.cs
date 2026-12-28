@@ -11,6 +11,8 @@ public static class SettingKeys
     public const string FontScale = "yard.fontScale";
     /// <summary>Where a project opens (#516): the name of a <see cref="Project.ProjectPlace"/>.</summary>
     public const string YardOpenProjectsIn = "yard.openProjectsIn";
+    /// <summary>The projects with a place of their own (#520): a workspace's id to the name of its <see cref="Project.ProjectPlace"/>.</summary>
+    public const string YardProjectPlaces = "yard.projectPlaces";
     public const string YardMaxChats = "yard.maxChats";
     public const string YardKeepClosedMinutes = "yard.keepClosedMinutes";
     public const string YardHideIdleHours = "yard.hideIdleHours";

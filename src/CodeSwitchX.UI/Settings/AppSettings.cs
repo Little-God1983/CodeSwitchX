@@ -527,19 +527,18 @@ public sealed class AppSettings : IAppSettings
                 }),
 
             // Yard
-            new(new("open projects in", Title(SettingsPage.Yard), "Where a project opens: VS Code, docked in the window, or CodeSwitchX, which shows "
-                    + "the project's chats itself, to read.", [.. Project.ProjectPlaceChoice.All.Select(c => c.Label)]), SettingsPage.Yard,
+            new(new("open projects in", Title(SettingsPage.Yard), "Where every project without a place of its own opens: VS Code, docked in the window, or CodeSwitchX, "
+                    + "which shows the project's chats itself, to read. For one project alone: set_workspace_place.", [.. Project.ProjectPlaceChoice.All.Select(c => c.Label)]), SettingsPage.Yard,
                 ["project view", "open projects", "where projects open", "projects open in", "open a project in"],
                 () => Project.ProjectPlaceChoice.LabelOf(S.YardOpenProjectsIn),
                 v =>
                 {
-                    S.YardOpenProjectsIn = Normal(v).Replace(" ", "") switch
-                    {
-                        "codeswitchx" or "incodeswitchx" or "codeswitch" or "incodeswitch" or "here" => Project.ProjectPlace.CodeSwitchX,
-                        "vscode" or "invscode" or "visualstudiocode" or "invisualstudiocode" or "code" => Project.ProjectPlace.VsCode,
-                        _ => throw new YardActionException($"Projects open in VS Code or in CodeSwitchX, not in '{v}'. Nothing was changed."),
-                    };
-                    return null;
+                    S.YardOpenProjectsIn = Project.ProjectPlaceChoice.Read(v)
+                        ?? throw new YardActionException($"Projects open in VS Code or in CodeSwitchX, not in '{v}'. Nothing was changed.");
+                    List<string> others = [.. _shell().Yard.Tiles.Where(t => S.PlaceOf(t.Id) != S.YardOpenProjectsIn).Select(t => t.Name)];
+                    var elsewhere = Project.ProjectPlaceChoice.All.First(c => c.Value != S.YardOpenProjectsIn).Label;
+                    return others.Count == 0 ? null
+                        : $"{string.Join(", ", others)} {(others.Count == 1 ? "keeps the place of its own" : "keep the places of their own")}: {elsewhere}.";
                 }),
             Time("keep a closed chat", "How long a chat stays on its tile, greyed, after its tab was closed; \"off\" for not at all.",
                 ["keep closed chats", "closed chats", "closed chat", "keep ended chats"], SettingsViewModel.KeepClosedText, 1, Yard.YardViewModel.KeepClosedMinutesChoices,
