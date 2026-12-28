@@ -391,7 +391,7 @@ public class BuildScriptTests
         var folder = Directory.CreateDirectory(Path.Combine(root, "CodeSwitchX-0.1.0.11")).FullName;
         var neighbour = Directory.CreateDirectory(Path.Combine(root, "CodeSwitchX-0.1.0.10")).FullName;
         var link = Path.Combine(root, "CodeSwitchX");
-        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(folder, "CodeSwitchX.exe"));
+        CopyAsNew(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(folder, "CodeSwitchX.exe"));
         Pwsh.Run($"New-Item -ItemType Junction -Path '{link}' -Target '{folder}' | Out-Null").ExitCode.ShouldBe(0);
 
         var start = new ProcessStartInfo(Path.Combine(link, "CodeSwitchX.exe"), "-n 120 127.0.0.1")
@@ -981,7 +981,7 @@ public class BuildScriptTests
         // version folder's name. The Debug build running from there was found as "the stable build", to be closed.
         using var temp = new TempFolder();
         var clone = Directory.CreateDirectory(Path.Combine(temp.Path, name, "bin")).FullName;
-        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(clone, "CodeSwitchX.exe"));
+        CopyAsNew(Path.Combine(Environment.SystemDirectory, "ping.exe"), Path.Combine(clone, "CodeSwitchX.exe"));
         var start = new ProcessStartInfo(Path.Combine(clone, "CodeSwitchX.exe"), "-n 120 127.0.0.1")
         {
             RedirectStandardOutput = true,
@@ -1077,7 +1077,7 @@ public class BuildScriptTests
         // run as it stands, in PowerShell and in a Command Prompt: that one does not take single quotes off.
         using var repo = new FakeRepo("0.1.0.10");
         var folder = Path.Combine(repo.Outside, "it's a (test) build");
-        File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+        repo.AddBuildCmd();
         var failed = repo.Build($"-InstallDir '{folder.Replace("'", "''")}\\'", before: "$env:FAKE_SDK_MISSING = '1'");
         var command = Regex.Match(failed.Output, @"\.\\scripts\\build\.cmd -InstallDir .+").Value.Trim();
         command.ShouldNotBeEmpty(failed.Output);
@@ -1101,7 +1101,7 @@ public class BuildScriptTests
     public void A_backslash_before_the_closing_quote_stops_the_build_instead_of_losing_the_switches_behind_it()
     {
         using var repo = new FakeRepo("0.1.0.10");
-        File.Copy(BuildCmd, Path.Combine(repo.Repo, "scripts", "build.cmd"));
+        repo.AddBuildCmd();
 
         var result = Cmd.Run($"/c \"cd /d \"{repo.Repo}\" && .\\scripts\\build.cmd -InstallDir \"{repo.Outside}\\a b\\\" -NoShortcut\"", ("CODESWITCHX_BUILD_PAUSE", "never"));
 
@@ -1409,10 +1409,43 @@ public class BuildScriptTests
         result.Output.ShouldContain($"result={expected}");
     }
 
+    [Fact]
+    public void No_file_of_the_fake_repo_looks_old_however_old_the_scripts_are()
+    {
+        // Storage Sense takes what looks old out of Temp, and build.ps1 was gone before pwsh started it (#524). The old
+        // date is set here: in a fresh checkout the real scripts are new, and nothing would be tested. Half a day is enough
+        // to tell the dates apart and too little for Storage Sense, which counts in days.
+        using var temp = new TempFolder();
+        foreach (var script in Directory.GetFiles(Pwsh.ScriptsFolder))
+        {
+            var old = Path.Combine(temp.Path, Path.GetFileName(script));
+            File.Copy(script, old);
+            File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-12));
+        }
+
+        using var repo = new FakeRepo("0.1.0.10", temp.Path);
+        repo.AddBuildCmd();
+
+        var files = new DirectoryInfo(repo.Repo).GetFiles("*", SearchOption.AllDirectories);
+        string[] copied = ["build.ps1", "stop.ps1", "build.cmd"];
+        copied.Except(files.Select(file => file.Name)).ShouldBeEmpty();
+        files.Where(file => file.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-6)).Select(file => file.Name).ShouldBeEmpty();
+    }
+
     private static string[] Lines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string BuildCmd => Path.Combine(Pwsh.ScriptsFolder, "build.cmd");
+
+    /// <summary>
+    /// Copies a file into a test's folder. A copy keeps the date of its original, and Windows' Storage Sense deletes what
+    /// looks old from Temp, also while a test runs: the copy gets the date of now (#524).
+    /// </summary>
+    private static void CopyAsNew(string source, string target)
+    {
+        File.Copy(source, target);
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
+    }
 
     private sealed record ScriptResult(int ExitCode, string Output);
 
@@ -1424,17 +1457,21 @@ public class BuildScriptTests
     private sealed class FakeRepo : IDisposable
     {
         private readonly TempFolder _temp = new();
+        private readonly string _source;
 
-        public FakeRepo(string version)
+        /// <param name="version">The version the repo starts with.</param>
+        /// <param name="source">The folder the scripts are taken from; this repo's own when left out.</param>
+        public FakeRepo(string version, string? source = null)
         {
+            _source = source ?? Pwsh.ScriptsFolder;
             Root = Directory.CreateDirectory(Path.Combine(_temp.Path, "stable")).FullName;
             Outside = Directory.CreateDirectory(Path.Combine(_temp.Path, "builds")).FullName;
             var scripts = Directory.CreateDirectory(Path.Combine(Repo, "scripts")).FullName;
-            File.Copy(Path.Combine(Pwsh.ScriptsFolder, "build.ps1"), Path.Combine(scripts, "build.ps1"));
-            File.Copy(Path.Combine(Pwsh.ScriptsFolder, "stop.ps1"), Path.Combine(scripts, "stop.ps1"));
+            CopyAsNew(Path.Combine(_source, "build.ps1"), Path.Combine(scripts, "build.ps1"));
+            CopyAsNew(Path.Combine(_source, "stop.ps1"), Path.Combine(scripts, "stop.ps1"));
             // The root is put in where the script names its default, so what the script makes of it runs too. The variable
             // gets a name of this test's own: on a PC that has the real one set, the build would go to the real stable root.
-            var common = Replaced(File.ReadAllText(Path.Combine(Pwsh.ScriptsFolder, "_common.ps1")), @"= 'E:\StableVersion'", $"= '{Root}'");
+            var common = Replaced(File.ReadAllText(Path.Combine(_source, "_common.ps1")), @"= 'E:\StableVersion'", $"= '{Root}'");
             common = Replaced(common, "= 'STABLE_VERSION_ROOT'", $"= '{RootVariable}'");
             // What is saved for the user is stood in for: a test must not write to this PC's own environment variables.
             common = Replaced(common, "[Environment]::GetEnvironmentVariable($Variable, 'User')", "[Environment]::GetEnvironmentVariable(\"saved_$Variable\")");
@@ -1499,6 +1536,9 @@ public class BuildScriptTests
         /// <summary>Runs the real stop.ps1 against this repo's stable root.</summary>
         public ScriptResult Stop(string arguments = "", string before = "") =>
             Run($"{Lookup}{before}\n& '{Path.Combine(Repo, "scripts", "stop.ps1")}' {arguments}");
+
+        /// <summary>Puts build.cmd beside the scripts, for a test that starts the build through it.</summary>
+        public void AddBuildCmd() => CopyAsNew(Path.Combine(_source, "build.cmd"), Path.Combine(Repo, "scripts", "build.cmd"));
 
         public ScriptResult Run(string script) => Pwsh.Run(script);
 
