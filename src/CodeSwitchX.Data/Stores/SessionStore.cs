@@ -33,6 +33,14 @@ public sealed class SessionStore : ISessionStore
         return chats.GroupBy(c => c.WorkspaceId).ToDictionary(g => g.Key, g => g.Max(c => c.LastUseAt));
     }
 
+    public async Task<IReadOnlyDictionary<string, Guid>> GetWorkspacesOfAsync(IReadOnlyCollection<string> sessionIds, CancellationToken ct = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        return await db.Sessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id) && s.WorkspaceId != null)
+            .ToDictionaryAsync(s => s.Id, s => s.WorkspaceId!.Value, ct);
+    }
+
     /// <summary>
     /// Inserts new chats and updates known ones. A chat that was not restored at startup comes back as a fresh snapshot
     /// with a new start, no title and no use, so an update keeps the earlier start, a stored rename the record does not

@@ -367,6 +367,9 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// <summary>Whether the engine put this chat on this tile.</summary>
     public bool Knows(string sessionId) => _sessions.ContainsKey(sessionId);
 
+    /// <summary>Whether the tile shows the chat, be it for a tab alone.</summary>
+    internal bool HasRowOf(string sessionId) => Chats.Any(c => Same(c.SessionId, sessionId));
+
     /// <summary>
     /// The chat tabs VS Code lists for the workspace, null when it keeps no list; with when the chats of tabs the app
     /// knows no chat of were last written in.

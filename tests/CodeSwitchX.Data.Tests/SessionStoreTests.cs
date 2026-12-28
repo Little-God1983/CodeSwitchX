@@ -132,6 +132,24 @@ public class SessionStoreTests : IAsyncLifetime
         lastUse.ShouldBe(new Dictionary<Guid, DateTimeOffset> { [app] = _now.AddHours(-3) });
     }
 
+    /// <summary>#522: a chat too old to be restored is still known by the workspace it was in.</summary>
+    [Fact]
+    public async Task Workspaces_of_chats_are_those_they_were_stored_with()
+    {
+        Guid app = Guid.NewGuid(), shop = Guid.NewGuid();
+        var ct = TestContext.Current.CancellationToken;
+        await _store.UpsertAsync([
+            SessionRecord.FromSnapshot(Snapshot("old", SessionState.Stale, _now.AddDays(-9)) with { WorkspaceId = app }),
+            SessionRecord.FromSnapshot(Snapshot("new", SessionState.Idle, _now) with { WorkspaceId = shop }),
+            SessionRecord.FromSnapshot(Snapshot("nowhere", SessionState.Idle, _now)),
+            SessionRecord.FromSnapshot(Snapshot("not asked for", SessionState.Idle, _now) with { WorkspaceId = shop }),
+        ], ct);
+
+        var workspaces = await _store.GetWorkspacesOfAsync(["old", "new", "nowhere", "never stored"], ct);
+
+        workspaces.ShouldBe(new Dictionary<string, Guid> { ["old"] = app, ["new"] = shop }, ignoreOrder: true);
+    }
+
     [Fact]
     public async Task Upsert_keeps_the_later_last_use_when_the_chat_comes_back_as_a_fresh_snapshot()
     {

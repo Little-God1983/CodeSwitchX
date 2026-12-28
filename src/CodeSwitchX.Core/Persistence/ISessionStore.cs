@@ -9,6 +9,10 @@ public interface ISessionStore
     /// (#278), the same use the Yard sees live. Chats without one and sessions that never held a conversation tell none.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetLastUseByWorkspaceAsync(CancellationToken ct = default);
+
+    /// <summary>The workspace each of these chats was in last, as stored (#522); a chat not stored, or on no workspace, is left out.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> GetWorkspacesOfAsync(IReadOnlyCollection<string> sessionIds, CancellationToken ct = default);
+
     Task UpsertAsync(IReadOnlyCollection<SessionRecord> records, CancellationToken ct = default);
     Task AppendEventsAsync(IReadOnlyCollection<SessionEventRecord> events, CancellationToken ct = default);
     Task<IReadOnlyList<SessionEventRecord>> GetEventsAsync(string sessionId, int limit, CancellationToken ct = default);

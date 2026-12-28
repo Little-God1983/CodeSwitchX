@@ -66,6 +66,7 @@ public sealed class YardDirectory : IYardDirectory
             .SelectMany(tile => tile.Chats.Select(row => (tile.Workspace, Row: new Row(row.SessionId, row.Title, row.State, row.NeedsUser,
                 row.StateSince, row.ElapsedText, row.LastToolName, row.ContextFill, row.HasTab,
                 _yard.IsOnScreen(tile.Workspace.Id, row.SessionId)))))
+            .DistinctBy(r => r.Row.Id, StringComparer.OrdinalIgnoreCase) // its readers look chats up by their id: one named twice held up all of Raven's news (#522)
             .ToList(), UiTimeout, ct).ConfigureAwait(false);
 
         return rows.Select(r =>

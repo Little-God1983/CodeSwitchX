@@ -3,9 +3,11 @@ using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Project;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -83,6 +85,25 @@ public sealed class YardDirectoryTests
         workspaces.Select(w => (w.Number, w.Name, w.Track)).ShouldBe([(1, "CodeSwitchX", "Tools"), (2, "Diffusion-Full", "Apps")]);
         workspaces[0].Git.ShouldBe([new YardGitLine(null, "main", "clean")]);
         workspaces[1].Git.ShouldBe([new YardGitLine("DiffusionNexus.Installer.SDK", "develop", "3 changed"), new YardGitLine("Nexus app", "main", null)]);
+    }
+
+    /// <summary>#522: whatever the tiles show at the moment, a chat is one chat, and the news of all of them is told.</summary>
+    [Fact]
+    public async Task A_chat_two_tiles_show_is_named_once_and_holds_up_no_news()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        using var news = new ChatNews(_bus, Directory(), _time, _ => null);
+        foreach (var tile in _yard.Tiles.ToList())
+        {
+            tile.ShowTabs(new OpenChatTabs(Now, [new OpenChatTab("old", "An old chat")]), new Dictionary<string, TabConversation>());
+        }
+
+        Chat("b", _codeSwitchX, SessionState.Idle);
+        _yard.Tiles.Count(t => t.Chats.Any(c => c.SessionId == "old")).ShouldBe(2, "what this is about");
+        _bus.Publish(new SessionChanged(_sessions["b"] with { State = SessionState.Working, StateSince = Now }, _sessions["b"] with { StateSince = Now }));
+
+        (await news.TakeAsync(CancellationToken.None)).ShouldHaveSingleItem().SessionId.ShouldBe("b");
+        (await Directory().ChatsAsync(CancellationToken.None)).Select(c => c.Id).ShouldBe(["old", "b"], ignoreOrder: true);
     }
 
     [Fact]
