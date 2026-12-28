@@ -288,4 +288,21 @@ public sealed class YardDirectoryTests
         {
         }
     }
+
+    /// <summary>#517: the chat the user has in front of them in the project view, and no other.</summary>
+    [Fact]
+    public async Task The_chat_on_screen_is_told_apart()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("one", _codeSwitchX, SessionState.Working);
+        Chat("two", _codeSwitchX, SessionState.Working);
+        async Task<IEnumerable<string>> OnScreenAsync() => (await Directory().ChatsAsync(CancellationToken.None)).Where(c => c.OnScreen).Select(c => c.Id);
+        (await OnScreenAsync()).ShouldBeEmpty();
+
+        _yard.ChatShows(_codeSwitchX.Id, "two");
+        (await OnScreenAsync()).ShouldBe(["two"]);
+
+        _yard.ChatShows(null, null);
+        (await OnScreenAsync()).ShouldBeEmpty();
+    }
 }

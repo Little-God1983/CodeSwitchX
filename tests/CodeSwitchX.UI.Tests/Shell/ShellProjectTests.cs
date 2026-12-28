@@ -322,4 +322,23 @@ public sealed class ShellProjectTests
         _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id);
         _h.Shell.Mode.ShouldBe(ShellMode.Project);
     }
+
+    /// <summary>#517: what Raven is told is on screen.</summary>
+    [Fact]
+    public async Task On_the_Yard_or_minimised_no_chat_is_on_screen()
+    {
+        await StartAsync();
+        Chat("one");
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeTrue();
+        _h.Shell.Yard.IsOnScreen(_shop.Id, "one").ShouldBeFalse();
+
+        _h.Shell.SetShellMinimized(true);
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeFalse();
+        _h.Shell.SetShellMinimized(false);
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeTrue();
+
+        _h.Shell.BackToYard();
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeFalse();
+    }
 }

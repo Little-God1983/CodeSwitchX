@@ -52,7 +52,8 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// <param name="ForIssues">
 /// Raven keeps it for GitHub issues (#507): it started the chat, in this run of the app or an earlier one, and the chat was given jobs for issues and nothing else.
 /// </param>
+/// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,
     string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false,
-    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false);
+    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false);

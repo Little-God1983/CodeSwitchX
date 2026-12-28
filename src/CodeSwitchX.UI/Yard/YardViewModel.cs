@@ -756,8 +756,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Whether the user has the chat in front of them right now: its workspace in the Cab (#287), or itself in the project view (#516).</summary>
-    internal bool IsLookedAt(Guid workspaceId, string chat) => _cabShowing == workspaceId
-        || (_chatShowing is { } shown && shown.Workspace == workspaceId && string.Equals(shown.Chat, chat, StringComparison.OrdinalIgnoreCase));
+    internal bool IsLookedAt(Guid workspaceId, string chat) => _cabShowing == workspaceId || IsOnScreen(workspaceId, chat);
+
+    /// <summary>Whether the project view shows this very chat now (#517). What the Cab shows of a VS Code window's chats the app does not know. UI thread.</summary>
+    internal bool IsOnScreen(Guid workspaceId, string chat) =>
+        _chatShowing is { } shown && shown.Workspace == workspaceId && string.Equals(shown.Chat, chat, StringComparison.OrdinalIgnoreCase);
 
     public void RequestOpenChat(Guid workspaceId, string sessionId) => OpenChatRequested?.Invoke(workspaceId, sessionId);
 

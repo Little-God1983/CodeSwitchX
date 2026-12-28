@@ -5432,7 +5432,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // Chat 0 is the overview: it is given what every window's chats did, or each window's chat by its summary, and no
             // fact of a card or a chat's news.
             question.Told = [];
-            return inFront + earlier + WhereTheUserIs(question.Chat, brain, always: earlier.Length > 0) + question.Text;
+            return inFront + earlier + WhereTheUserIs(question.Chat, brain, chats, always: earlier.Length > 0) + question.Text;
         }
 
         // A window's facts go to its chat. When chat 0 is no overview, it is told every listed window's facts, as before #124
@@ -5441,7 +5441,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var all = !HasOverview && brain == _brain;
         question.Told = [.. _toldNews.Where(t => !t.ToldTo.Contains(brain) && (t.Proposer is { } proposer ? proposer == brain
             : t.Window == window || (all && (t.Window is null || Chats.Any(c => c.WorkspaceId == t.Window)))))];
-        var text = earlier + WhereTheUserIs(question.Chat, brain, always: earlier.Length > 0) + question.Text;
+        var text = earlier + WhereTheUserIs(question.Chat, brain, chats, always: earlier.Length > 0) + question.Text;
         return inFront + (question.Told.Count == 0
             ? text
             : "[Chat news the user was given since their last question: " + string.Join("; ", question.Told.Select(t => t.Fact)) + ".]\n" + text);
@@ -5762,13 +5762,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// taken along from another chat; the Yard's once the user is back in it, and not before: a brain that only ever
     /// heard the Yard's questions is told nothing.
     /// </summary>
+    /// <param name="chats">The Yard's chats now, one of them on screen or none (<see cref="Briefing.OnScreen"/>); null when they could not be read.</param>
     /// <param name="always">Words of another chat go before: the Yard is named too, or the words after them would seem to be of that chat.</param>
-    private string WhereTheUserIs(RavenChat chat, IConductorBrain brain, bool always = false)
+    private string WhereTheUserIs(RavenChat chat, IConductorBrain brain, IReadOnlyList<YardChat>? chats, bool always = false)
     {
         var told = _toldChats.GetValueOrDefault(brain);
-        if (chat.WorkspaceId is not null)
+        if (chat.WorkspaceId is { } window)
         {
-            return $"[The user is in chat {chat.Number}, {chat.Name}: \"it\" and \"this\" mean that window unless they name another.]\n";
+            return $"[The user is in chat {chat.Number}, {chat.Name}: \"it\" and \"this\" mean that window unless they name another.{Briefing.OnScreen(chats, window)}]\n";
         }
 
         return always || told is { WorkspaceId: not null } ? "[The user is in chat 0, the Yard: no window in particular.]\n" : "";

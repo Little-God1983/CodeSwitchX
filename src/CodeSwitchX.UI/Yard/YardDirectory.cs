@@ -62,7 +62,8 @@ public sealed class YardDirectory : IYardDirectory
     {
         var rows = await _ui.InvokeAsync(() => _yard.Tiles
             .SelectMany(tile => tile.Chats.Select(row => (tile.Workspace, Row: new Row(row.SessionId, row.Title, row.State, row.NeedsUser,
-                row.StateSince, row.ElapsedText, row.LastToolName, row.ContextFill, row.HasTab))))
+                row.StateSince, row.ElapsedText, row.LastToolName, row.ContextFill, row.HasTab,
+                _yard.IsOnScreen(tile.Workspace.Id, row.SessionId)))))
             .ToList(), UiTimeout, ct).ConfigureAwait(false);
 
         return rows.Select(r =>
@@ -71,7 +72,7 @@ public sealed class YardDirectory : IYardDirectory
                 return new YardChat(r.Row.Id, r.Row.Title, r.Workspace.Id, r.Workspace.Name, r.Row.State, r.Row.NeedsYou, r.Row.StateSince,
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
                     _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
-                    LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id));
+                    LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen);
             })
             .ToList();
     }
@@ -112,5 +113,5 @@ public sealed class YardDirectory : IYardDirectory
     }
 
     private sealed record Row(string Id, string Title, SessionState State, bool NeedsYou, DateTimeOffset StateSince, string StateFor, string? LastTool,
-        double ContextFill, bool HasTab);
+        double ContextFill, bool HasTab, bool OnScreen);
 }
