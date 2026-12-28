@@ -157,6 +157,15 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"On screen now: {chat.Title}.");
     }
 
+    public (YardChat Chat, string? AskedIn)? ReadOut { get; private set; }
+
+    public Task<string> ReadAnswerAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        Act("read_chat_answer");
+        ReadOut = (chat, askedIn);
+        return Task.FromResult("It is read out once you are done.");
+    }
+
     public string? RecappedFor { get; private set; }
 
     public Task<string> RecapLastSessionAsync(string? askedIn, CancellationToken ct)

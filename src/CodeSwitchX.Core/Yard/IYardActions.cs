@@ -145,6 +145,15 @@ public interface IYardActions
     Task<string> ShowInChatAsync(YardChat chat, ChatPlace place, CancellationToken ct);
 
     /// <summary>
+    /// Has the app read the chat's last answer out (#517), once the answer of the brain that asked is over, and writes it in the Raven chat of its window. The
+    /// brain is given none of it: returns only what it is to say of that.
+    /// </summary>
+    /// <param name="askedIn">The key of the Raven chat whose brain asks; null for a caller that is no Raven chat. Muted, it is read out only when that brain
+    /// answers words said aloud (#254).</param>
+    /// <exception cref="YardActionException">There is no answer, or it could not be read; the message says why.</exception>
+    Task<string> ReadAnswerAsync(YardChat chat, string? askedIn, CancellationToken ct);
+
+    /// <summary>
     /// Sums the user's last working session up (#237): when it was, what each chat got done, what is still open. Written
     /// in the Raven chat <paramref name="askedIn"/> names (the one the user is in for null); returns what Raven says. One
     /// that takes longer than a minute goes on, and is only written when done.

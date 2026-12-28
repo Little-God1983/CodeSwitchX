@@ -29,6 +29,13 @@ public interface IRavenShell
     /// <param name="open">False: only where that chat is on screen already, and nothing is opened for it.</param>
     Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open = true);
 
+    /// <summary>
+    /// Reads out what the chat wrote once Raven's answer is over, and writes it in the Raven chat of its window (#517): in the app's voice, not given to a brain.
+    /// Returns what the brain is to say of it.
+    /// </summary>
+    /// <param name="askedIn">The key of the Raven chat whose brain asks; null for a caller that is no Raven chat.</param>
+    string ReadOut(string? askedIn, YardChat chat, string markdown);
+
     void ShowYard();
 
     /// <summary>
@@ -597,21 +604,10 @@ public sealed class RavenActions : IYardActions
     public async Task<string> ShowInChatAsync(YardChat chat, ChatPlace place, CancellationToken ct)
     {
         var part = Enum.Parse<ChatPart>(place.Part.Replace("_", ""), ignoreCase: true); // the tool takes ChatPlace.Parts only
-        var path = _conversationOf(chat.Id) ?? throw new YardActionException($"CodeSwitchX cannot read the conversation of the chat \"{chat.Title}\".");
-        ConversationPage read;
-        try
+        var (found, hasOlder) = await FindInChatAsync(chat, part, place.File, place.Words, ct).ConfigureAwait(false);
+        if (found is not { } item)
         {
-            read = await Task.Run(() => new ConversationFile(path).ReadBack(ChatAnswers.MostPages, p => Find(p) is not null, ct), ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(ex, "The conversation of chat {Id} could not be read to show a place in it", chat.Id);
-            throw new YardActionException($"CodeSwitchX cannot read the conversation of the chat \"{chat.Title}\".");
-        }
-
-        if (Find(read) is not { } item)
-        {
-            throw new YardActionException(NothingFits(chat, part, place) + (read.HasOlder ? " Only its newest part was looked through." : ""));
+            throw new YardActionException(NothingFits(chat, part, place) + (hasOlder ? " Only its newest part was looked through." : ""));
         }
 
         if (await PointAtAsync(chat, item.Id, open: true, ct).ConfigureAwait(false) is { } problem)
@@ -621,8 +617,38 @@ public sealed class RavenActions : IYardActions
 
         _logger.LogInformation("Raven showed a place in chat {Id}: {Part}", chat.Id, part);
         return $"On screen now: {Shown(chat, part, item)}";
+    }
 
-        ChatItem? Find(ConversationPage page) => ChatParts.Find(page.Items, part, place.File, place.Words);
+    public async Task<string> ReadAnswerAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        var (found, hasOlder) = await FindInChatAsync(chat, ChatPart.LastAnswer, file: null, words: null, ct).ConfigureAwait(false);
+        if (found is not AnswerItem answer)
+        {
+            throw new YardActionException($"The chat \"{chat.Title}\" has not answered anything yet." + (hasOlder ? " Only its newest part was looked through." : ""));
+        }
+
+        // Its words go to the panel alone: a brain given them could take them for something to do.
+        var says = await _ui.InvokeAsync(() => _shell().ReadOut(askedIn, chat, answer.Markdown), UiTimeout, ct).ConfigureAwait(false);
+        _logger.LogInformation("Raven reads out the last answer of chat {Id}", chat.Id);
+        return says;
+    }
+
+    /// <summary>The place in the chat's conversation that is meant, looked for from its end; and whether there is more before what was looked through.</summary>
+    private async Task<(ChatItem? Found, bool HasOlder)> FindInChatAsync(YardChat chat, ChatPart part, string? file, string? words, CancellationToken ct)
+    {
+        var path = _conversationOf(chat.Id) ?? throw new YardActionException($"CodeSwitchX cannot read the conversation of the chat \"{chat.Title}\".");
+        try
+        {
+            var read = await Task.Run(() => new ConversationFile(path).ReadBack(ChatAnswers.MostPages, p => Find(p) is not null, ct), ct).ConfigureAwait(false);
+            return (Find(read), read.HasOlder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "The conversation of chat {Id} could not be read to find a place in it", chat.Id);
+            throw new YardActionException($"CodeSwitchX cannot read the conversation of the chat \"{chat.Title}\".");
+        }
+
+        ChatItem? Find(ConversationPage page) => ChatParts.Find(page.Items, part, file, words);
     }
 
     /// <summary>What is on screen, in the app's words: of what the chat wrote only a file's name, on one line.</summary>

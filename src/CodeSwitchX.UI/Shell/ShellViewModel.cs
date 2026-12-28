@@ -850,6 +850,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         return await Project.PointAtAsync(chat, itemId, CancellationToken.None) ? null : "that place is not in the conversation any more.";
     }
 
+    string IRavenShell.ReadOut(string? askedIn, YardChat chat, string markdown) => Raven.ReadOut(askedIn, chat, markdown);
+
     void IRavenShell.ShowYard()
     {
         if (Mode != ShellMode.Yard)

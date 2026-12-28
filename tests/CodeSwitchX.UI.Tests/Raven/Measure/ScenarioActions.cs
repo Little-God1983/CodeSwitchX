@@ -226,6 +226,12 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Task.FromResult(Scripted("show_in_chat", $"On screen now: that place in the chat \"{chat.Title}\"."));
     }
 
+    public Task<string> ReadAnswerAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        acts.Add("read_chat_answer", chat.Title);
+        return Task.FromResult(RavenPanelViewModel.ReadOutNext);
+    }
+
     public Task<string> SummarizeChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
     {
         acts.Add("summarize_chat", chat.Title);

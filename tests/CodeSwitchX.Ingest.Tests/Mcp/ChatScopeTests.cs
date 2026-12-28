@@ -434,4 +434,17 @@ public sealed class ChatScopeTests
         _actions.Calls.ShouldBeEmpty();
         _actions.Acted.ShouldBeEmpty();
     }
+
+    /// <summary>#517: "read me its answer", said while looking at a chat.</summary>
+    [Fact]
+    public async Task The_answer_of_the_chat_on_screen_is_read_out()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+
+        (await new YardActionTools(_yard, _actions, scope: InCodeSwitchX).ReadChatAnswer(cancellationToken: Ct)).ShouldBe("It is read out once you are done.");
+
+        _actions.ReadOut.ShouldNotBeNull().Chat.Title.ShouldBe("Raven brain");
+        _actions.ReadOut!.Value.AskedIn.ShouldBe(FakeYard.CodeSwitchXId.ToString("D"));
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "read_chat_answer")]);
+    }
 }

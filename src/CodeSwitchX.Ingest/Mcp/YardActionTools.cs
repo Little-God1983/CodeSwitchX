@@ -285,6 +285,20 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         static string? Said(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
+    [McpServerTool(Name = "read_chat_answer", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Reads a Claude Code chat's last answer aloud to the user, in the chat's own words (\"read me its answer\", \"what exactly did it say?\"). The app "
+        + "reads it once you are done, and you are not given it. Returns what you say: say only that. To answer a question about it, use ask_about_chat.")]
+    public async Task<string> ReadChatAnswer(
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to read out", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "read_chat_answer");
+        return await Act(() => actions.ReadAnswerAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "next_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Takes the user to the oldest question or permission prompt waiting in any window (\"next question\", \"go through my "
         + "questions\", \"what's next\", \"the next one\"): its window's Raven chat is shown, and its card is read out there once you "
