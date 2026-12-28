@@ -120,7 +120,7 @@ public sealed class ChatViewTests : IDisposable
         /// <summary>The key as it comes to the element that has the keyboard; whether anyone took it before that element would.</summary>
         public bool Press(UIElement on, Key key, KeyboardDevice? keyboard = null)
         {
-            KeyEventArgs Args(RoutedEvent e) => new(keyboard ?? Keyboard.PrimaryDevice, _window, Environment.TickCount, key) { RoutedEvent = e };
+            KeyEventArgs Args(RoutedEvent e) => new(keyboard ?? new Keys(), _window, Environment.TickCount, key) { RoutedEvent = e };
             var preview = Args(UIElement.PreviewKeyDownEvent);
             on.RaiseEvent(preview);
             if (!preview.Handled && on == View.Scroller)
@@ -526,7 +526,7 @@ public sealed class ChatViewTests : IDisposable
         StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
         Rig.Settle();
 
-        rig.Press(Of<RichTextBox>(rig.View).First(), key, new ShiftHeld()).ShouldBeFalse("the text's own");
+        rig.Press(Of<RichTextBox>(rig.View).First(), key, new Keys(held: Key.LeftShift)).ShouldBeFalse("the text's own");
         Write(Talk(120, 10));
         rig.TickUntil(() => rig.Chat.Items.Count == 130);
         Rig.Settle();
@@ -534,8 +534,77 @@ public sealed class ChatViewTests : IDisposable
         rig.IsAtEnd.ShouldBeTrue();
     });
 
-    private sealed class ShiftHeld() : KeyboardDevice(InputManager.Current)
+    /// <summary>A keyboard with only this key held. The real one is not asked: whoever types on this PC meanwhile may hold Shift.</summary>
+    private sealed class Keys(Key held = Key.None) : KeyboardDevice(InputManager.Current)
     {
-        protected override KeyStates GetKeyStatesFromSystem(Key key) => key == Key.LeftShift ? KeyStates.Down : KeyStates.None;
+        protected override KeyStates GetKeyStatesFromSystem(Key key) => key == held ? KeyStates.Down : KeyStates.None;
     }
+
+    /// <summary>#517: Raven shows a place; it comes to the middle and stays there while the chat writes on.</summary>
+    [Theory]
+    [InlineData("u40")]
+    [InlineData("u116")] // near the end
+    public Task Pointing_stops_the_view_from_following(string prompt) => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+        var item = rig.Chat.Items.First(i => i.Id.StartsWith(prompt, StringComparison.Ordinal));
+
+        var pointing = rig.Chat.PointAtAsync(item.Id, CancellationToken.None);
+        StaThread.PumpUntil(() => pointing.IsCompleted);
+        Rig.Settle();
+
+        rig.IsBuilt(item.Id).ShouldBeTrue();
+        var top = rig.TopOf(item.Id);
+        top.ShouldBeInRange(150, 500, "about the middle of the 600 there are");
+        Of<Border>(rig.View.List.ItemContainerGenerator.ContainerFromItem(item)).Single(b => b.Name == "Frame").Visibility.ShouldBe(Visibility.Visible);
+
+        Write(Talk(120, 10));
+        rig.TickUntil(() => rig.Chat.Items.Count == 130);
+        Rig.Settle();
+        rig.TopOf(item.Id).ShouldBe(top, 1);
+        rig.View.NewMessages.Visibility.ShouldBe(Visibility.Visible);
+
+        rig.Time.Advance(ChatViewModel.PointedFor);
+        Rig.Settle();
+        Of<Border>(rig.View.List.ItemContainerGenerator.ContainerFromItem(item)).Single(b => b.Name == "Frame").Visibility.ShouldNotBe(Visibility.Visible);
+        rig.TopOf(item.Id).ShouldBe(top, 1);
+    });
+
+    /// <summary>Taller than the view, it is read from its beginning.</summary>
+    [Fact]
+    public Task A_tall_item_pointed_at_begins_at_the_top() => StaThread.RunAsync(() =>
+    {
+        Write([.. Talk(0, 60), .. LongStep("long"), .. Talk(60, 60)]);
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 121);
+        Rig.Settle();
+
+        var pointing = rig.Chat.PointAtAsync("long", CancellationToken.None);
+        StaThread.PumpUntil(() => pointing.IsCompleted);
+        Rig.Settle();
+
+        rig.TopOf("long").ShouldBe(0, 1);
+    });
+
+    /// <summary>The view meets a chat that was pointed at before it showed it.</summary>
+    [Fact]
+    public Task A_chat_pointed_at_before_it_shows_opens_at_that_place() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        rig.View.DataContext = null;
+        Rig.Settle();
+        var item = rig.Chat.Items[40];
+        var pointing = rig.Chat.PointAtAsync(item.Id, CancellationToken.None);
+        StaThread.PumpUntil(() => pointing.IsCompleted);
+
+        rig.View.DataContext = rig.Chat;
+        Rig.Settle();
+
+        rig.TopOf(item.Id).ShouldBeInRange(150, 500);
+    });
 }

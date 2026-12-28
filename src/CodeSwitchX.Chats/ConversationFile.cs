@@ -21,6 +21,9 @@ public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 102
     /// <summary>The most read for one page: past it, a page is given as it is. A line longer than this is left out.</summary>
     internal const int MostBytes = 64 * 1024 * 1024;
 
+    /// <summary>The most pages that are read back for a place in a conversation, by whoever looks for one (#517): a chat of few words may have written many MB.</summary>
+    public const int MostPagesBack = 5;
+
     /// <summary>How much before <see cref="_next"/> is compared to tell that the file is still the one that was read.</summary>
     private const int MarkBytes = 256;
 
@@ -55,11 +58,36 @@ public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 102
     }
 
     /// <summary>The page before what was read; empty when there is none.</summary>
-    public ConversationPage ReadOlder()
+    /// <remarks>Cut meanwhile, there is nothing to go on from either: what follows says so (<see cref="ReadNew"/>).</remarks>
+    public ConversationPage ReadOlder() => _first > 0 && OlderOfSame() is { } page ? page : new ConversationPage([], HasOlder: false);
+
+    /// <summary>The page before what was read; null when the file is not the one any more that was read.</summary>
+    private ConversationPage? OlderOfSame()
     {
-        using var stream = _first > 0 ? Open() : null;
-        // Cut meanwhile, there is nothing to go on from: what follows says so (ReadNew).
-        return stream is null || !IsSame(stream) ? new ConversationPage([], HasOlder: false) : Older(stream);
+        using var stream = Open();
+        return stream is null || !IsSame(stream) ? null : Older(stream);
+    }
+
+    /// <summary>The conversation from its end, page before page, until <paramref name="enough"/> says so of all that was read, or <paramref name="mostPages"/> were.</summary>
+    public ConversationPage ReadBack(int mostPages, Func<ConversationPage, bool> enough, CancellationToken ct = default) =>
+        ReadBackOnce(mostPages, enough, ct) ?? ReadBackOnce(mostPages, enough, ct) ?? ReadNewest(); // cut while it was read: from its new end, and not for ever
+
+    private ConversationPage? ReadBackOnce(int mostPages, Func<ConversationPage, bool> enough, CancellationToken ct)
+    {
+        var all = ReadNewest();
+        for (var pages = 1; all.HasOlder && pages < mostPages && !enough(all); pages++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (OlderOfSame() is not { } older)
+            {
+                return null;
+            }
+
+            var given = older.Items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+            all = new ConversationPage([.. older.Items, .. all.Items.Where(i => !given.Contains(i.Id))], older.HasOlder);
+        }
+
+        return all;
     }
 
     /// <summary>What was written since, whole lines only.</summary>
@@ -114,7 +142,7 @@ public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 102
             var block = Bytes(stream, from, (int)(_first - from));
             read += block.Length;
             // It begins in the middle of a line, unless at the file's start: that line is the next block's.
-            var start = from == 0 ? 0 : Array.IndexOf(block, (byte)'\n') + 1;
+            var start = from == 0 ? 0 : PastOk(block, Array.IndexOf(block, (byte)'\n') + 1);
             if ((start == 0 && from > 0) || start == block.Length)
             {
                 // No line begins in it. One too long to be read is passed over.
@@ -123,11 +151,33 @@ public sealed class ConversationFile(Func<string?> find, int pageBytes = 4 * 102
                 continue;
             }
 
+            // The lines written on come after the newest part: what an older one ends with says nothing of them.
+            var (isNewest, afterPing) = (_first == _next, _reader.IsAfterPing);
+            _reader.IsAfterPing = false;
             items.InsertRange(0, ItemsOf(Encoding.UTF8.GetString(block, start, block.Length - start).Split('\n')));
+            _reader.IsAfterPing = isNewest ? _reader.IsAfterPing : afterPing;
             _first = from + start;
         }
 
         return new ConversationPage(items, _first > 0);
+    }
+
+    /// <summary>
+    /// The place in the block to read from: after an "ok" that comes first of all in it, which may answer a ping before the block (#386). It is the older part's then,
+    /// where that can be seen.
+    /// </summary>
+    private static int PastOk(byte[] block, int start)
+    {
+        var reader = new ConversationReader();
+        for (var at = start; at > 0 && Array.IndexOf(block, (byte)'\n', at) is var end and >= 0; at = end + 1)
+        {
+            if (reader.Read(Encoding.UTF8.GetString(block, at, end - at)) is [var first, ..])
+            {
+                return first is AnswerItem { Markdown: var said } && ConversationReader.IsOk(said) ? end + 1 : start;
+            }
+        }
+
+        return start;
     }
 
     /// <summary>The items of these lines, each once, as it is after the last of them.</summary>

@@ -252,7 +252,7 @@
   </UserControl.Resources>
 
   <Grid>
-    <ItemsControl x:Name="List" ItemsSource="{Binding Items}" ItemTemplateSelector="{StaticResource Templates}" Focusable="False"
+    <ItemsControl x:Name="List" ItemsSource="{Binding Items}" Focusable="False"
                   ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                   VirtualizingPanel.ScrollUnit="Pixel" Hyperlink.RequestNavigate="OnLink">
       <ItemsControl.Template>
@@ -264,6 +264,16 @@
           </ScrollViewer>
         </ControlTemplate>
       </ItemsControl.Template>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="{x:Type project:ChatItemViewModel}">
+          <Grid>
+            <ContentPresenter Content="{Binding}" ContentTemplateSelector="{StaticResource Templates}" />
+            <!-- Raven points at it: it lies over the item, so that nothing moves as it comes and goes -->
+            <Border x:Name="Frame" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="6" IsHitTestVisible="False"
+                    Visibility="{Binding IsPointedAt, Converter={StaticResource Visible}}" />
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
           <VirtualizingStackPanel />

@@ -257,6 +257,21 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Where(e => e.Kind != RavenLogKind.Note).ShouldAllBe(e => e.Chat.Number == 3);
     }
 
+    /// <summary>#517: a place shown in a chat has its project on screen: the user is there, whatever else was looked at.</summary>
+    [WpfFact]
+    public async Task A_place_shown_in_a_chat_takes_the_user_to_its_window()
+    {
+        var (vm, _) = await ChatsVmAsync();
+        vm.SetWorkspaces([(CodeSwitchX, 1, "CodeSwitchX"), (ContentAutomatorX, 3, "ContentAutomatorX"), (Harbor, 5, "Harbor")]);
+        _brain.Answer = _ => Acting(vm, CodeSwitchX, [("get_chat", ContentAutomatorX), ("show_in_chat", Harbor)], "It is on screen.");
+        vm.SelectedChat = ChatNumbered(vm, 1);
+
+        Type(vm, "Find where the other one failed and show me");
+        await WithinAsync(vm.PendingAnswers);
+
+        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 5));
+    }
+
     [WpfFact]
     public async Task Looking_at_two_windows_in_one_answer_shows_neither()
     {

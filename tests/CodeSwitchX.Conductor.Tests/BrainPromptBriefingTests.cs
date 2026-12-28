@@ -54,7 +54,7 @@ public class BrainPromptBriefingTests
     [InlineData(false)]
     public void Earlier_work_is_answered_from_the_briefing_first_then_from_what_the_tools_show(bool overview) =>
         Prompt(overview).ShouldContain("Earlier work in a window (\"where did we leave off there?\"): the briefing first, then what list_chats and get_chat show of its chats, "
-            + "or summarize_chat for all one did; say what you found, never guess what a chat did beyond that, and when nothing answers it, say so in one sentence. ");
+            + "ask_about_chat for one thing about one, or summarize_chat for all one did; say what you found, never guess what a chat did beyond that, and when nothing answers it, say so in one sentence. ");
 
     [Fact]
     public void Chat_zero_answers_what_goes_on_and_who_needs_the_user_from_the_briefing()

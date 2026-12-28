@@ -21,6 +21,10 @@ public sealed partial class ConversationReader
     /// <summary>The results that came for a step not seen, by the step's id: it may stand in an older part that is read later.</summary>
     private readonly Dictionary<string, JsonElement> _early = new(StringComparer.Ordinal);
 
+    /// <summary>The last prompt read was a ping that keeps the cache warm (#386): the "ok" it is answered with is no part of the talk either.</summary>
+    /// <remarks>Set by whoever reads parts of a file out of their order.</remarks>
+    internal bool IsAfterPing { get; set; }
+
     public IReadOnlyList<ChatItem> Read(string line)
     {
         // Before parsing: most of a file's lines are the app's own records, and a sub-agent's are not of this conversation.
@@ -45,7 +49,7 @@ public sealed partial class ConversationReader
             return Text(root, "type") switch
             {
                 "user" when Content(root) is { } content => UserLine(root, content, id, at),
-                "assistant" when Content(root) is { ValueKind: JsonValueKind.Array } content => [.. AssistantLine(content, id, at)],
+                "assistant" when Content(root) is { ValueKind: JsonValueKind.Array } content => [.. AssistantLine(content, id, at, ofModel: Object(root, "message") is not { } message || Text(message, "model") != "<synthetic>")],
                 "system" when Text(root, "subtype") == "compact_boundary" => [new NoteItem(id, at, NoteKind.Compacted, CompactedText(root))],
                 "attachment" when Object(root, "attachment") is { } queued && Text(queued, "type") == "queued_command" && queued.TryGetProperty("prompt", out var prompt) =>
                     Words(prompt, id, at, own: false),
@@ -83,7 +87,7 @@ public sealed partial class ConversationReader
 
     /// <summary>What a prompt's words are; nothing for Claude Code's own.</summary>
     /// <param name="own">Claude Code marks the line as its own: only another chat's message counts then.</param>
-    private static IReadOnlyList<ChatItem> Words(JsonElement content, string id, DateTimeOffset? at, bool own)
+    private IReadOnlyList<ChatItem> Words(JsonElement content, string id, DateTimeOffset? at, bool own)
     {
         var pictures = 0;
         string text;
@@ -104,7 +108,8 @@ public sealed partial class ConversationReader
 
         if (CrossSessionMessage.BodyOf(text) is { } message)
         {
-            return KeepAlive.IsPing(text) ? [] : [new PromptItem(id, at, message, pictures, CrossSessionMessage.SenderOf(text), FromChat: true)];
+            IsAfterPing = KeepAlive.IsPing(text);
+            return IsAfterPing ? [] : [new PromptItem(id, at, message, pictures, CrossSessionMessage.SenderOf(text), FromChat: true)];
         }
 
         if (own || (text.Length == 0 && pictures == 0) || text.StartsWith("<command-", StringComparison.Ordinal) || text.StartsWith("<local-command", StringComparison.Ordinal)
@@ -113,6 +118,7 @@ public sealed partial class ConversationReader
             return [];
         }
 
+        IsAfterPing = false;
         if (text.StartsWith("<task-notification>", StringComparison.Ordinal))
         {
             return [new NoteItem(id, at, NoteKind.JobEnded, Between(text, "<summary>", "</summary>") is { Length: > 0 } summary ? TextCut.OneLine(summary) : "A background job ended")];
@@ -123,7 +129,8 @@ public sealed partial class ConversationReader
             : [new PromptItem(id, at, PromptText.PastedTags.Replace(text, "").Trim(), pictures, null, FromChat: false)];
     }
 
-    private IEnumerable<ChatItem> AssistantLine(JsonElement content, string id, DateTimeOffset? at)
+    /// <param name="ofModel">False for a line Claude Code wrote itself: a limit, a failure, or that nothing was said.</param>
+    private IEnumerable<ChatItem> AssistantLine(JsonElement content, string id, DateTimeOffset? at, bool ofModel)
     {
         var place = -1;
         foreach (var block in content.EnumerateArray())
@@ -131,6 +138,11 @@ public sealed partial class ConversationReader
             place++;
             if (Text(block, "type") == "text" && Text(block, "text")?.Trim() is { Length: > 0 } said)
             {
+                if ((IsAfterPing && IsOk(said)) || (!ofModel && said == "No response requested."))
+                {
+                    continue;
+                }
+
                 yield return new AnswerItem($"{id}#{place}", at, said);
             }
             else if (Text(block, "type") == "tool_use" && Text(block, "id") is { } step && Text(block, "name") is { } tool)
@@ -148,6 +160,9 @@ public sealed partial class ConversationReader
             }
         }
     }
+
+    /// <summary>The one word a ping asks for, however the chat writes it.</summary>
+    internal static bool IsOk(string said) => said.Trim('"', '\'', '*', '`', '.', '!', ' ', '\u201c', '\u201d').Equals("ok", StringComparison.OrdinalIgnoreCase);
 
     private static ChatItem Begin(string id, DateTimeOffset? at, string tool, JsonElement input) => tool switch
     {

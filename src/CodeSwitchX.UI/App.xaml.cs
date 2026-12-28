@@ -260,6 +260,11 @@ public partial class App : Application
         services.AddSingleton<IChatSummaries>(sp => new ChatSummaries(sp.GetRequiredKeyedService<IConductorBrain>(ChatSummaries.BrainKey),
             id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ChatSummaries>>()));
+        // Answers a question about a Claude Code chat from its conversation (#517): a brain of its own, for what the chat wrote must not reach one that acts.
+        services.AddKeyedSingleton<IConductorBrain>(ChatAnswers.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.ChatReader));
+        services.AddSingleton<IChatAnswers>(sp => new ChatAnswers(sp.GetRequiredKeyedService<IConductorBrain>(ChatAnswers.BrainKey),
+            id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<ChatAnswers>>()));
         static ClaudeCliBrain ToollessBrain(IServiceProvider sp, BrainRole role) => new(sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<BrainSettings>(), sp.GetRequiredService<ILogger<ClaudeCliBrain>>(), role);
         // Which chats run right now, and the name Raven's brain messages each by.
@@ -309,7 +314,8 @@ public partial class App : Application
             sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<SessionEngine>().Claim, () => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             async (id, ct) => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id),
             sp.GetRequiredService<TurnStops>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RavenActions>>(),
-            sp.GetRequiredService<IChatSummaries>(), sp.GetRequiredService<ISessionRecaps>()));
+            sp.GetRequiredService<IChatSummaries>(), sp.GetRequiredService<ISessionRecaps>(), sp.GetRequiredService<IChatAnswers>(),
+            id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)));
 
         // The app's own settings by voice (#126): the tools read and change them as the Settings page does.
         services.AddSingleton<IAppSettings>(sp => new AppSettings(() => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),

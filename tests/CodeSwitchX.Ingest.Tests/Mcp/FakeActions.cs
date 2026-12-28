@@ -139,6 +139,33 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"{chat.Title} is summed up.");
     }
 
+    public (YardChat Chat, string Question)? AskedAbout { get; private set; }
+
+    public Task<string> AskAboutChatAsync(YardChat chat, string question, CancellationToken ct)
+    {
+        Act("ask_about_chat");
+        AskedAbout = (chat, question);
+        return Task.FromResult($"{chat.Title} says so.");
+    }
+
+    public (YardChat Chat, ChatPlace Place)? Shown { get; private set; }
+
+    public Task<string> ShowInChatAsync(YardChat chat, ChatPlace place, CancellationToken ct)
+    {
+        Act("show_in_chat");
+        Shown = (chat, place);
+        return Task.FromResult($"On screen now: {chat.Title}.");
+    }
+
+    public (YardChat Chat, string? AskedIn)? ReadOut { get; private set; }
+
+    public Task<string> ReadAnswerAsync(YardChat chat, string? askedIn, CancellationToken ct)
+    {
+        Act("read_chat_answer");
+        ReadOut = (chat, askedIn);
+        return Task.FromResult("It is read out once you are done.");
+    }
+
     public string? RecappedFor { get; private set; }
 
     public Task<string> RecapLastSessionAsync(string? askedIn, CancellationToken ct)

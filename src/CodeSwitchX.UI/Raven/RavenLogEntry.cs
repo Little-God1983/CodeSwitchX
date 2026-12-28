@@ -73,6 +73,9 @@ public sealed partial class RavenLogEntry(RavenLogKind kind, string text, DateTi
     /// <summary>Said while Raven was muted: an answer to words said aloud (#242), so heard though Raven is muted.</summary>
     public bool SaidMuted { get; set; }
 
+    /// <summary>For what a chat wrote and Raven read out (#517), what a brain hears of it: that it was, and none of its words. Null for every other entry.</summary>
+    public string? ForBrains { get; init; }
+
     /// <summary>
     /// How many of its lines are in its chat's unread count (<see cref="RavenChat.Unread"/>): all that count when it comes
     /// unseen, fewer once a digest or a catch-up has said some of them (#179). A reply that grows is counted once.

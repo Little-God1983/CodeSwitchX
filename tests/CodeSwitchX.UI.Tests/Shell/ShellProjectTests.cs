@@ -2,6 +2,7 @@ using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Shell;
@@ -321,5 +322,87 @@ public sealed class ShellProjectTests
         _h.Shell.Raven.IsOpen.ShouldBeTrue();
         _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id);
         _h.Shell.Mode.ShouldBe(ShellMode.Project);
+    }
+
+    /// <summary>#517: what Raven is told is on screen.</summary>
+    [Fact]
+    public async Task On_the_Yard_or_minimised_no_chat_is_on_screen()
+    {
+        await StartAsync();
+        Chat("one");
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeTrue();
+        _h.Shell.Yard.IsOnScreen(_shop.Id, "one").ShouldBeFalse();
+
+        _h.Shell.SetShellMinimized(true);
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeFalse();
+        _h.Shell.SetShellMinimized(false);
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeTrue();
+
+        _h.Shell.BackToYard();
+        _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeFalse();
+    }
+
+    /// <summary>#517: no other view can show a place in a chat, so the project view does, whatever projects open in.</summary>
+    [Fact]
+    public async Task A_place_pointed_at_is_shown_here_even_with_VS_Code_set()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        Chat("one", of: _shop);
+        var forwarded = 0;
+        _h.Shell.ForwardRequested += () => forwarded++;
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, [Lines.Prompt("Fix the lamp"), Lines.Bash("t1", "dotnet test")]);
+            _h.TranscriptOf = _ => path;
+            IRavenShell shell = _h.Shell;
+
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false, ct: TestContext.Current.CancellationToken))).ShouldBe("that chat is not on screen.");
+            _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+            await Should.ThrowAsync<OperationCanceledException>(() => shell.PointAtAsync(_shop.Id, "one", "t1", ct: new CancellationToken(canceled: true)));
+            _h.Shell.Mode.ShouldBe(ShellMode.Yard, "nobody waits for it any more: the user is not taken there");
+
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", ct: TestContext.Current.CancellationToken))).ShouldBeNull();
+            ShouldShowHere(_shop);
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false, ct: TestContext.Current.CancellationToken))).ShouldBeNull();
+            forwarded.ShouldBe(1);
+            Project.Chat!.Items.Single(i => i.IsPointedAt).Id.ShouldBe("t1");
+
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "gone", ct: TestContext.Current.CancellationToken))).ShouldBe("that place is not in the conversation any more.");
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(Guid.NewGuid(), "one", "t1", ct: TestContext.Current.CancellationToken))).ShouldBe("it is not on the Yard any more.");
+        }
+        finally
+        {
+            Project.Clear();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Pointing_that_is_given_up_ends_while_the_conversation_is_still_read()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        Chat("one", of: _shop);
+        using var read = new ManualResetEventSlim();
+        _h.TranscriptOf = _ =>
+        {
+            read.Wait(Patience.Gate, CancellationToken.None);
+            return null;
+        };
+        using var given = new CancellationTokenSource();
+        try
+        {
+            var pointing = ((IRavenShell)_h.Shell).PointAtAsync(_shop.Id, "one", "t1", ct: given.Token);
+
+            await given.CancelAsync();
+
+            await Should.ThrowAsync<OperationCanceledException>(() => Patience.Shared.WithinAsync(pointing));
+        }
+        finally
+        {
+            read.Set();
+            Project.Clear();
+        }
     }
 }

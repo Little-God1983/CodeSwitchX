@@ -57,10 +57,12 @@ public class BrainPromptOrderTests
     /// a search. Nothing else in the prompts says any of that. And by 804 (#503) for what the user says later of work that is followed: the follow-ups in front of each
     /// question and the tool that changes them are new to the brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat. Some
     /// of them are for a chat that was last heard of, which the briefing says of one whose turn nobody saw end, and whose question is answered as any.
+    /// And by 366 (#517) for the three tools for what stands in a chat: a question about it, a place in it, and its answer read aloud. The brains had none of them,
+    /// and which chat they take when none is named holds for them alone.
     /// </remarks>
     [Theory]
-    [InlineData(false, 17_896)]
-    [InlineData(true, 16_187)]
+    [InlineData(false, 18_262)]
+    [InlineData(true, 16_553)]
     public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>

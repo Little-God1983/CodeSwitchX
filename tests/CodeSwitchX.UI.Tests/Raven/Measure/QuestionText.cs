@@ -28,7 +28,7 @@ internal static class QuestionText
     /// <param name="chat">The number of the Raven chat the user says it in.</param>
     /// <param name="newCards">The cards that chat's brain was not told of yet: each goes with one question.</param>
     public static string Of(Known known, int chat, string words, IReadOnlyList<ChatAsk> newCards) =>
-        InFront(known, chat) + CardsOf(known, WindowOf(known, chat), newCards) + WhereTheUserIs(WindowOf(known, chat)) + words;
+        InFront(known, chat) + CardsOf(known, WindowOf(known, chat), newCards) + WhereTheUserIs(known, WindowOf(known, chat)) + words;
 
     /// <param name="chat">The number of the Raven chat the task was handed out in, whose brain is told what came of it.</param>
     public static string Of(Known known, int chat, ReportTurn report, IConductorBrain brain)
@@ -85,6 +85,6 @@ internal static class QuestionText
     }
 
     /// <summary>Chat 0's brain is not told where the user is: it only ever hears what they say there.</summary>
-    private static string WhereTheUserIs(YardWorkspace? window) => window is null ? ""
-        : $"[The user is in chat {window.Number}, {window.Name}: \"it\" and \"this\" mean that window unless they name another.]\n";
+    private static string WhereTheUserIs(Known known, YardWorkspace? window) => window is null ? ""
+        : $"[The user is in chat {window.Number}, {window.Name}: \"it\" and \"this\" mean that window unless they name another.{Briefing.OnScreen(known.Chats, window.Id)}]\n";
 }

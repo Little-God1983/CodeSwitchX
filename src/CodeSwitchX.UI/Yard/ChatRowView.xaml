@@ -80,7 +80,7 @@
         <!-- A chat Raven started: the app runs it, and this says with what. -->
         <Border CornerRadius="4" Background="#2662D0E8" Padding="4,0" Margin="0,0,6,0" VerticalAlignment="Center"
                 Visibility="{Binding IsVoice, Converter={StaticResource BoolVisible}}"
-                ToolTip="Started by Raven: CodeSwitchX runs this chat. Say &quot;open it&quot; to go on in VS Code.">
+                ToolTip="Started by Raven: CodeSwitchX runs this chat. Say &quot;open it&quot; to see it.">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Foreground="#62D0E8" VerticalAlignment="Center"
                        Margin="0,0,3,0" />

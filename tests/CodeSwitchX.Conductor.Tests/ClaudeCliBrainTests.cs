@@ -323,6 +323,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     [InlineData(BrainRole.Summarizer, "claude-haiku-5-5")]
     [InlineData(BrainRole.ChatSummarizer, "claude-haiku-5-5")]
     [InlineData(BrainRole.Recapper, "claude-haiku-5-5")]
+    [InlineData(BrainRole.ChatReader, "claude-opus-5-6")] // it answers what the user asked (#517)
     public async Task Each_role_runs_on_its_model(BrainRole role, string model)
     {
         _settings.Model = "claude-opus-5-6";
@@ -365,6 +366,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     [InlineData(BrainRole.Summarizer)]
     [InlineData(BrainRole.ChatSummarizer)]
     [InlineData(BrainRole.Recapper)]
+    [InlineData(BrainRole.ChatReader)]
     public async Task The_teller_and_the_summarizers_have_no_tools_no_server_and_keep_nothing_from_one_turn_to_the_next(BrainRole role)
     {
         _settings.Model = "claude-opus-5-5";
@@ -387,12 +389,14 @@ public sealed class ClaudeCliBrainTests : IDisposable
         options.UnaskedTurn.ShouldBeNull();
         options.QuestionStateChanged.ShouldBeNull();
         options.ConversationChanged.ShouldBeNull();
-        _session.Read[0].Model.ShouldBe(BrainSettings.SmallModel, "not the one the user set for the brains that answer them (#487)");
+        _session.Read[0].Model.ShouldBe(role == BrainRole.ChatReader ? "claude-opus-5-5" : BrainSettings.SmallModel, "not the one the user set for the brains that answer them (#487)");
+        options.SystemPrompt.ShouldNotBeNullOrEmpty();
         options.SystemPrompt.ShouldBe(role switch
         {
             BrainRole.Teller => ClaudeCliBrain.TellerPrompt,
             BrainRole.Summarizer => ClaudeCliBrain.SummarizerPrompt,
             BrainRole.ChatSummarizer => ClaudeCliBrain.ChatSummaryPrompt,
+            BrainRole.ChatReader => ClaudeCliBrain.ChatReaderPrompt,
             _ => ClaudeCliBrain.RecapPrompt,
         });
     }

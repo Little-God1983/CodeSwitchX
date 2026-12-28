@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Mcp;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol;
 
 namespace CodeSwitchX.Ingest.Tests.Mcp;
@@ -319,5 +320,131 @@ public sealed class ChatScopeTests
         (await prompt).ShouldNotBeNull();
         var none = await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, asks, InDiffusion).AnswerQuestion(["Apple"], cancellationToken: Ct));
         none.Message.ShouldStartWith("No chat in Diffusion-Full asks a question");
+    }
+
+    /// <summary>What the user has on screen is what "it" means (#517): of two chats at work in the window, that one.</summary>
+    [Fact]
+    public async Task Of_two_chats_at_work_stop_takes_the_one_on_screen()
+    {
+        _yard.Chats.Add(_yard.Chats[0] with { Id = "eeeeeeee-0005", Title = "Docs pass", OnScreen = true });
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        await tools.StopChat(cancellationToken: Ct);
+        await tools.WatchChat(cancellationToken: Ct);
+
+        _actions.Stopped.ShouldNotBeNull().Title.ShouldBe("Docs pass");
+        _actions.Watched.ShouldNotBeNull().Chat.Title.ShouldBe("Docs pass");
+    }
+
+    /// <summary>"Stop it", said while looking at a chat that is idle, is no word on the one that works beside it.</summary>
+    [Fact]
+    public async Task With_an_idle_chat_on_screen_stop_stops_no_other()
+    {
+        _yard.Chats.Add(_yard.Chats[0] with { Id = "eeeeeeee-0005", Title = "Docs pass", State = SessionState.Idle, OnScreen = true });
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        foreach (var act in new Func<Task>[] { () => tools.StopChat(cancellationToken: Ct), () => tools.WatchChat(cancellationToken: Ct) })
+        {
+            var error = await Should.ThrowAsync<McpException>(act);
+            error.Message.ShouldContain("Docs pass on screen");
+            error.Message.ShouldContain("Speech gate (id aaaaaaaa)");
+            error.Message.ShouldContain("Ask the user");
+        }
+
+        _actions.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Of_several_chats_the_summary_is_of_the_one_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+
+        await new YardActionTools(_yard, _actions, scope: InCodeSwitchX).SummarizeChat(cancellationToken: Ct);
+
+        _actions.Summarized.ShouldNotBeNull().Chat.Title.ShouldBe("Raven brain");
+    }
+
+    /// <summary>A card is read out by its chat's name, whichever chat is on screen: the answer to it is that chat's.</summary>
+    [Fact]
+    public async Task A_card_of_another_chat_in_the_window_is_still_answered()
+    {
+        _yard.Chats[0] = _yard.Chats[0] with { OnScreen = true };
+        var asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), new FakeTimeProvider(DateTimeOffset.UnixEpoch)) { Takes = _ => true };
+        var held = asks.HoldAsync(new ChatAsk("q1", new HookEvent { SessionId = "bbbbbbbb-0002", EventName = "PreToolUse", At = DateTimeOffset.UnixEpoch, ToolName = "AskUserQuestion", ToolUseId = "q1" },
+            [new ChatQuestion("Which format?", "Format", [new ChatQuestionOption("Markdown", null), new ChatQuestionOption("HTML", null)], false)]), Ct);
+
+        (await new YardActionTools(_yard, _actions, asks: asks, scope: InCodeSwitchX).AnswerQuestion(["HTML"], cancellationToken: Ct)).ShouldStartWith("The Raven brain chat has its answer (HTML)");
+
+        (await held).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task The_lists_say_which_chat_is_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+        var tools = new YardTools(_yard);
+
+        (await tools.ListChats(cancellationToken: Ct)).Where(c => c.OnScreen).ShouldHaveSingleItem().Title.ShouldBe("Raven brain");
+        (await tools.GetChat("bbbb", Ct)).OnScreen.ShouldBeTrue();
+    }
+
+    /// <summary>#517: "why did it do that?", said while looking at a chat.</summary>
+    [Fact]
+    public async Task A_question_about_it_is_about_the_chat_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        (await tools.AskAboutChat(" Why did it change the gate? ", cancellationToken: Ct)).ShouldBe("Raven brain says so.");
+        _actions.AskedAbout.ShouldNotBeNull().Question.ShouldBe("Why did it change the gate?");
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "ask_about_chat")]);
+
+        await tools.AskAboutChat("Did the tests pass?", "aaaa", Ct);
+        _actions.AskedAbout.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+
+        (await Should.ThrowAsync<McpException>(() => tools.AskAboutChat(" ", cancellationToken: Ct))).Message.ShouldContain("question");
+        _actions.Calls.Count.ShouldBe(2);
+    }
+
+    /// <summary>#517: "show me where it failed", said while looking at a chat.</summary>
+    [Fact]
+    public async Task A_place_is_shown_in_the_chat_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        (await tools.ShowInChat(" Last Change ", " parser ", " ", cancellationToken: Ct)).ShouldBe("On screen now: Raven brain.");
+        _actions.Shown.ShouldNotBeNull().Place.ShouldBe(new ChatPlace("last_change", "parser", null));
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "show_in_chat")]);
+
+        await tools.ShowInChat("words", words: "the timer", chat: "aaaa", cancellationToken: Ct);
+        _actions.Shown.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+        _actions.Shown!.Value.Place.ShouldBe(new ChatPlace("words", null, "the timer"));
+    }
+
+    [Fact]
+    public async Task A_part_nobody_knows_is_refused_with_the_list()
+    {
+        var tools = new YardActionTools(_yard, _actions, scope: InDiffusion);
+
+        (await Should.ThrowAsync<McpException>(() => tools.ShowInChat("first_answer", cancellationToken: Ct))).Message
+            .ShouldBe("There is no part 'first_answer': it is one of last_answer, last_request, last_change, last_failure, last_question, words. Nothing was shown.");
+        (await Should.ThrowAsync<McpException>(() => tools.ShowInChat("words", cancellationToken: Ct))).Message.ShouldBe("Say which words to look for. Nothing was shown.");
+
+        _actions.Calls.ShouldBeEmpty();
+        _actions.Acted.ShouldBeEmpty();
+    }
+
+    /// <summary>#517: "read me its answer", said while looking at a chat.</summary>
+    [Fact]
+    public async Task The_answer_of_the_chat_on_screen_is_read_out()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+
+        (await new YardActionTools(_yard, _actions, scope: InCodeSwitchX).ReadChatAnswer(cancellationToken: Ct)).ShouldBe("It is read out once you are done.");
+
+        _actions.ReadOut.ShouldNotBeNull().Chat.Title.ShouldBe("Raven brain");
+        _actions.ReadOut!.Value.AskedIn.ShouldBe(FakeYard.CodeSwitchXId.ToString("D"));
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "read_chat_answer")]);
     }
 }

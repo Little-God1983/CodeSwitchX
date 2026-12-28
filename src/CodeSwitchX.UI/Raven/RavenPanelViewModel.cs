@@ -1213,6 +1213,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _soundQueue?.Clear(); // muted, no chat's sound plays (#306)
             _requestedAloud = false; // a card asked for aloud and not read yet: muted now, it is only shown
             _nextPutOff = _nextPutOff is { } next ? next with { Aloud = false } : null; // and what comes in place of a card is only written (#499)
+            _readOuts = [.. _readOuts.Select(r => r with { Aloud = false })]; // and a chat's answer asked for aloud
             _mutes++;
             _missions.Quiet(); // and what comes of something handed out before is only written (#489)
         }
@@ -1508,6 +1509,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private void OnSpeakingChanged(bool speaking)
     {
         _speaking = speaking;
+        if (!speaking)
+        {
+            ReadingEnds(settledOnly: true);
+        }
+
         Traffic.Announced(); // begun or ended, the pause runs from the last of it
         UpdateIgnoreSpeech();
         UpdateState();
@@ -1813,8 +1819,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private void UserStartsTalking()
     {
         DropCatchUp(); // a press stops the catch-up, also one not begun
+        BreakIn();
         _digest?.Cancel();
-        _voice.Hush();
+        HushVoice();
         _voice.Expect(evenMuted: true); // the user talks to Raven: answered aloud, muted too (#242)
         BrainOf(CurrentChat).WarmUp();
     }
@@ -1844,7 +1851,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // (#219) and heard into it through speakers.
             _openSpeech = true;
             UserStartsTalking();
-            if (_requested is not null || _nextPutOff is not null)
+            if (_requested is not null || _nextPutOff is not null || _readOuts.Length > 0)
             {
                 _requestGrace = true; // what they asked for waits, and they may go on after a breath once this ends
             }
@@ -1853,6 +1860,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _vocabularyFetch = Task.Run(FetchVocabularyAsync);
         UpdateState();
     }
+
+    /// <summary>A chat's words sound (#517); the voice speaks a moment before this is known.</summary>
+    internal bool IsReadingAloud => _onSpeakers.Exists(r => r is { Sounded: not null, Ended: null });
 
     /// <summary>Whether an Open mic turn begun now would be taken without Raven's name (#217).</summary>
     internal bool TakesTurnsWithoutName => InFollowUp(_time.GetUtcNow());
@@ -2332,6 +2342,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         named = false;
         continues = false;
+        if (ReadOver(turn, text) is { } read)
+        {
+            return ForRavenOver(read, ref text, turn, length, out named);
+        }
+
         if (CommandWord.TryStrip(text, out var rest))
         {
             _calledAt = null;
@@ -2343,10 +2358,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return true;
             }
 
-            _calledAt = turn.SpokeTill;
-            StopForName();
-            PlayNameSound();
-            _logger.LogInformation("Open mic heard Raven's name alone: the next turn needs no name");
+            HeardNameAlone(turn);
             return false;
         }
 
@@ -2392,6 +2404,46 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// <see cref="ForRaven"/> for a turn said while a chat's words were read out (#517): through speakers the mic hears those too, and what a chat wrote must never pass
+    /// for the user's order. So a stop is all that is taken of it, and only with the name. The name with other words than those read stops the reading as the name
+    /// alone does, and the user says them again; without the name nothing counts, not even right behind it.
+    /// </summary>
+    /// <param name="read">What was read out meanwhile.</param>
+    private bool ForRavenOver(string read, ref string text, OpenTurn turn, TimeSpan length, out bool named)
+    {
+        named = false;
+        if (!CommandWord.TryStrip(text, out var rest))
+        {
+            _logger.LogInformation("Open mic's turn of {Seconds:0.0} s came while a chat's answer was read out: not for Raven", length.TotalSeconds);
+            return false;
+        }
+
+        if (SpokenStop.Is(rest))
+        {
+            text = rest;
+            named = true;
+            return true;
+        }
+
+        if (SpokenEcho.IsCall(rest, read))
+        {
+            _logger.LogInformation("Open mic's turn of {Seconds:0.0} s was a chat's answer, read out and heard again: not for Raven", length.TotalSeconds);
+            return false;
+        }
+
+        HeardNameAlone(turn);
+        return false;
+    }
+
+    private void HeardNameAlone(OpenTurn turn)
+    {
+        _calledAt = turn.SpokeTill;
+        StopForName();
+        PlayNameSound();
+        _logger.LogInformation("Open mic heard Raven's name alone: the next turn needs no name");
+    }
+
+    /// <summary>
     /// Raven's name alone (#217): what Raven says stops, and a digest or catch-up does not begin, as when the user talks; an
     /// answer on its way is no talk yet, and is still said when it comes.
     /// </summary>
@@ -2399,9 +2451,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         DropCatchUp();
         _digest?.Cancel();
+        BreakIn();
         if (_speaking)
         {
-            _voice.Hush();
+            HushVoice();
         }
 
         _voice.Expect(evenMuted: true); // the words after the name are answered aloud, muted too (#242)
@@ -2999,7 +3052,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The tools that show a chat: the user is taken there with the question, whatever else its turn acts on (#289).</summary>
-    private static bool Shows(string tool) => tool is "switch_chat" or "back_to_yard" or "open_workspace" or "next_question";
+    private static bool Shows(string tool) => tool is "switch_chat" or "back_to_yard" or "open_workspace" or "show_in_chat" or "next_question";
 
     /// <summary>
     /// The question's turn acted on <paramref name="to"/>'s window (#289). While it acts on one window besides the one it
@@ -3142,6 +3195,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>The question goes to its chat's brain after those before it, on the floor it was given (UI thread).</summary>
     private void Enqueue(Question question, DateTimeOffset ended, CancellationToken floor)
     {
+        question.Floor = floor;
         _questions.Add(question);
         _asking++;
         UpdateState();
@@ -3183,6 +3237,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         /// <summary>Words it took along from another chat, each part tagged with the chat it was asked in; empty for none.</summary>
         public string Earlier { get; } = earlier;
+
+        /// <summary>Cancelled once the user takes the floor from it (<see cref="TakeFloor"/>); given as it is queued.</summary>
+        public CancellationToken Floor { get; set; }
 
         /// <summary>
         /// What the user said before it in the same exchange (#489): the question it answers was asked in the answer to the last of them, and that one in
@@ -3287,8 +3344,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private CancellationToken TakeFloor()
     {
         DropCatchUp(); // a question stops the catch-up, also one not begun
+        _readOuts = []; // and what was to be read out after the answer before it
         _newsTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _voice.Hush(); // a typed question silences Raven as a press does
+        HushVoice(); // a typed question silences Raven as a press does
         _floor.Cancel();
         _floor.Dispose();
         _floor = new CancellationTokenSource();
@@ -3978,7 +4036,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// something it handed out.
     /// </summary>
     private bool HasSomethingToTell =>
-        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || HasReport || Unsaid.Any();
+        _news is { HasNews: true } || _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
+        || Unsaid.Any();
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
@@ -4047,7 +4106,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// asked for, what came of something it handed out, or the news of the chat the user is in. Other chats' news is only written.
     /// </summary>
     private bool HasSomethingToSay =>
-        _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || HasReport || (SpeakNews && !IsMuted && HasNewsHere);
+        _untold.Count > 0 || _catchUpDue is not null || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
+        || (SpeakNews && !IsMuted && HasNewsHere);
 
     /// <summary>
     /// Whether a sound waits for the line Raven speaks for it, to play straight before it: the chat the user is in, whose news
@@ -4153,7 +4213,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // What the user asked for goes first, then what came of what they had handed out (#489); then the catch-up of the chat just
         // switched to, then its cards; a chat's question goes before the news: the chat is stopped on it. The news follows once
         // the floor is free again.
-        if (_nextPutOff is { } next)
+        if (_readOuts is [var reading, .. var others])
+        {
+            _readOuts = others;
+            _requestGrace = false; // told now
+            _conversation = TellReadOutAsync(_conversation, reading, _digest.Token);
+        }
+        else if (_nextPutOff is { } next)
         {
             _nextPutOff = null;
             _requestGrace = false; // told now
@@ -5432,7 +5498,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // Chat 0 is the overview: it is given what every window's chats did, or each window's chat by its summary, and no
             // fact of a card or a chat's news.
             question.Told = [];
-            return inFront + earlier + WhereTheUserIs(question.Chat, brain, always: earlier.Length > 0) + question.Text;
+            return inFront + earlier + WhereTheUserIs(question.Chat, brain, chats, always: earlier.Length > 0) + question.Text;
         }
 
         // A window's facts go to its chat. When chat 0 is no overview, it is told every listed window's facts, as before #124
@@ -5441,7 +5507,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var all = !HasOverview && brain == _brain;
         question.Told = [.. _toldNews.Where(t => !t.ToldTo.Contains(brain) && (t.Proposer is { } proposer ? proposer == brain
             : t.Window == window || (all && (t.Window is null || Chats.Any(c => c.WorkspaceId == t.Window)))))];
-        var text = earlier + WhereTheUserIs(question.Chat, brain, always: earlier.Length > 0) + question.Text;
+        var text = earlier + WhereTheUserIs(question.Chat, brain, chats, always: earlier.Length > 0) + question.Text;
         return inFront + (question.Told.Count == 0
             ? text
             : "[Chat news the user was given since their last question: " + string.Join("; ", question.Told.Select(t => t.Fact)) + ".]\n" + text);
@@ -5745,7 +5811,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private static string? SummaryLine(RavenLogEntry entry) => entry.Kind switch
     {
         RavenLogKind.You => "The user: " + entry.Text,
-        RavenLogKind.Raven => "Raven: " + entry.Text,
+        RavenLogKind.Raven => entry.ForBrains ?? "Raven: " + entry.Text,
         // Not "Looked at": the summarizer must know a chat was stopped or closed, not only looked at.
         RavenLogKind.Action => $"Raven called {entry.Text}" + (entry.Detail is { } detail ? $" ({detail})" : "") + (entry.Failed ? ", which failed" : ""),
         RavenLogKind.News => "News: " + string.Join("; ", entry.Lines?.Select(SummaryFact) ?? []),
@@ -5762,13 +5828,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// taken along from another chat; the Yard's once the user is back in it, and not before: a brain that only ever
     /// heard the Yard's questions is told nothing.
     /// </summary>
+    /// <param name="chats">The Yard's chats now, one of them on screen or none (<see cref="Briefing.OnScreen"/>); null when they could not be read.</param>
     /// <param name="always">Words of another chat go before: the Yard is named too, or the words after them would seem to be of that chat.</param>
-    private string WhereTheUserIs(RavenChat chat, IConductorBrain brain, bool always = false)
+    private string WhereTheUserIs(RavenChat chat, IConductorBrain brain, IReadOnlyList<YardChat>? chats, bool always = false)
     {
         var told = _toldChats.GetValueOrDefault(brain);
-        if (chat.WorkspaceId is not null)
+        if (chat.WorkspaceId is { } window)
         {
-            return $"[The user is in chat {chat.Number}, {chat.Name}: \"it\" and \"this\" mean that window unless they name another.]\n";
+            return $"[The user is in chat {chat.Number}, {chat.Name}: \"it\" and \"this\" mean that window unless they name another.{Briefing.OnScreen(chats, window)}]\n";
         }
 
         return always || told is { WorkspaceId: not null } ? "[The user is in chat 0, the Yard: no window in particular.]\n" : "";
@@ -6498,7 +6565,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _catchUpTelling?.Cancel();
         if (_catchUpReply is { Played.IsCompleted: false })
         {
-            _voice.Hush(); // only the catch-up speaks now: it holds the floor
+            HushVoice(); // only the catch-up speaks now: it holds the floor
         }
     }
 
@@ -6818,7 +6885,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _newsTelling?.Cancel();
         if (_newsReply is { Played.IsCompleted: false })
         {
-            _voice.Hush();
+            HushVoice();
         }
     }
 
@@ -6943,7 +7010,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         went = chat is null ? null : CurrentChat;
-        _voice.Hush(); // the user moved on, as a press of the mic stops Raven
+        HushVoice(); // the user moved on, as a press of the mic stops Raven
         SayNow(line, aloud);
         return true;
     }
@@ -7139,7 +7206,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <returns>Whether a card was open, and gone to.</returns>
     private bool GoToNextQuestion(bool aloud, Action<bool> ask, bool openMic = false)
     {
-        _voice.Hush(); // the user moved on, as a press of the mic stops Raven
+        HushVoice(); // the user moved on, as a press of the mic stops Raven
         DropNext();
         // The grace is for a user who may go on talking: one who asked in Open mic, or talks now (#252).
         _requestGrace = MicMode == MicMode.OpenMic && (openMic || _openSpeech);
@@ -7257,7 +7324,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private bool AskedForFirst => WaitedForNow || HasReport;
 
     /// <summary>What the user has just asked for is the next to be told: they wait for it.</summary>
-    private bool WaitedForNow => RequestedFirst || _nextPutOff is not null;
+    private bool WaitedForNow => RequestedFirst || _nextPutOff is not null || _readOuts.Length > 0;
 
     /// <summary>
     /// The user is done, and the "next question" that was put off is looked at again, as it is by now: a card may have come, or a chat have asked something or
@@ -7493,6 +7560,198 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         Request(card, aloud);
         return $"{SwitchLine(card.ShownIn!)} Its question is read out next.";
+    }
+
+    /// <summary>What the brain is told when a chat's answer is read out after its own (#517), and when it is only written.</summary>
+    internal const string ReadOutNext = "It is read out once you are done. Say only: \"Here is what it wrote.\"";
+
+    /// <inheritdoc cref="ReadOutNext"/>
+    internal const string ReadOutWritten = "Raven is muted, so it is not read out: it is written in Raven's panel. Say only that.";
+
+    /// <inheritdoc cref="IRavenShell.ReadOut"/>
+    /// <remarks>
+    /// Muted, it is said only when the brain that asks answers words said aloud (#242). It is told as what the user asked for is
+    /// (<see cref="WaitedForNow"/>); their next words drop it (<see cref="TakeFloor"/>).
+    /// </remarks>
+    /// <exception cref="YardActionException">Nothing of it can be said.</exception>
+    public string ReadOut(string? askedIn, YardChat chat, string markdown)
+    {
+        var text = SpokenText.Of(markdown);
+        if (text.Length == 0)
+        {
+            throw new YardActionException($"The last answer of the chat \"{chat.Title}\" has nothing that can be read out.");
+        }
+
+        var question = QuestionAskedIn(askedIn);
+        if (askedIn is not null && question is not { Floor.IsCancellationRequested: false })
+        {
+            return ReadOutLate; // another question or a "stop" has come, and a tool under way went on all the same
+        }
+
+        var aloud = question?.Aloud ?? false;
+        _requestGrace = false; // read after the brain's answer: the user is not talking
+        _readOuts = [.. _readOuts, new ReadingOut(chat, text, aloud, question?.OpenMic ?? false)];
+        ScheduleNews();
+        return MaySpeak(aloud) ? ReadOutNext : ReadOutWritten;
+    }
+
+    /// <summary>What the brain is told whose question the user has gone on from: they wait for something else now.</summary>
+    internal const string ReadOutLate = "The user has gone on from that, so it is not read out.";
+
+    /// <summary>A chat's answer to read out (#517).</summary>
+    /// <param name="Aloud">Asked for aloud: said while muted too.</param>
+    /// <param name="OpenMic">Asked for in Open mic: once it is heard, the user may go on without the name.</param>
+    private sealed record ReadingOut(YardChat Chat, string Text, bool Aloud, bool OpenMic);
+
+    /// <summary>What <see cref="ReadOut"/> left to be read once the floor is free, one after the other (UI thread).</summary>
+    private ReadingOut[] _readOuts = [];
+
+    /// <summary>A chat's words that go to the speakers.</summary>
+    private sealed class OnSpeakers(string text)
+    {
+        private long _sounded;
+
+        public string Text { get; } = text;
+
+        /// <summary>When it began to sound; null before that. Set on the voice's thread.</summary>
+        public DateTimeOffset? Sounded
+        {
+            get => Volatile.Read(ref _sounded) is var ticks and not 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+            set => Volatile.Write(ref _sounded, value?.UtcTicks ?? 0);
+        }
+
+        /// <summary>Null while it may still sound.</summary>
+        public DateTimeOffset? Ended { get; set; }
+
+        /// <summary>The voice is done with it, but not silent: it gave up midway, and what it made before plays on.</summary>
+        public bool PlaysOut { get; set; }
+
+        /// <summary>Whether the mic may have heard it in this turn.</summary>
+        public bool IsIn(OpenTurn turn) => Sounded is { } sounded && sounded <= turn.SpokeTill && (Ended is not { } ended || turn.Began <= ended);
+
+        /// <summary>The whole turn lies right behind it: speakers play a little late. One that goes on for longer is the user's, who may answer in its own words.</summary>
+        public bool IsJustBefore(OpenTurn turn) => Sounded is not null && Ended is { } ended && turn.Began > ended && turn.SpokeTill <= ended + EchoTail;
+    }
+
+    /// <summary>What is read out of chats, and was a short while ago: Open mic hears it too, and what a chat wrote is nobody's order (UI thread).</summary>
+    private readonly List<OnSpeakers> _onSpeakers = [];
+
+    /// <summary>How long after its end a reading may still be heard: speakers play a little behind.</summary>
+    private static readonly TimeSpan EchoTail = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long a reading is remembered after its end: a turn that began over it may be long, and wait to be written down.</summary>
+    private static readonly TimeSpan OnSpeakersKept = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// What was read out of chats while the user, or the speakers, said this turn; null for nothing. Right behind a reading the user may answer it: then only its own
+    /// words, heard late, count as said over it.
+    /// </summary>
+    private string? ReadOver(OpenTurn turn, string said)
+    {
+        var read = _onSpeakers.Where(r => r.IsIn(turn) || (r.IsJustBefore(turn) && SpokenEcho.Is(said, r.Text))).Select(r => r.Text).ToList();
+        return read.Count > 0 ? string.Join(' ', read) : null;
+    }
+
+    private async Task EndOnSpeakersAsync(OnSpeakers reading, ISpokenReply spoken)
+    {
+        var whole = await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (whole || !_voice.IsSpeaking)
+            {
+                reading.Ended ??= _time.GetUtcNow();
+            }
+            else
+            {
+                reading.PlaysOut = true; // it ends once the voice is silent
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Raven is silent from now on. Noted here, not once the voice tells of it: the user's next words may come before that, and they are no echo.</summary>
+    private void HushVoice()
+    {
+        if (_voice.IsSpeaking)
+        {
+            foreach (var reading in _onSpeakers.Where(r => r.Ended is null))
+            {
+                reading.Sounded ??= _time.GetUtcNow(); // the voice speaks a moment before it tells of the first audio
+            }
+        }
+
+        _voice.Hush();
+        ReadingEnds();
+    }
+
+    /// <param name="settledOnly">Only those the voice is done with: between two sentences of another it may be silent too.</param>
+    private void ReadingEnds(bool settledOnly = false)
+    {
+        foreach (var reading in _onSpeakers.Where(r => r.PlaysOut || !settledOnly))
+        {
+            reading.Ended ??= _time.GetUtcNow();
+        }
+    }
+
+    /// <summary>The user talks into a reading: the other chats' answers that were to be read after it go with it.</summary>
+    private void BreakIn()
+    {
+        if (_onSpeakers.Exists(r => r.Ended is null))
+        {
+            _readOuts = [];
+        }
+    }
+
+    /// <summary>
+    /// Reads out what a chat wrote, every sentence of it, and writes it in the Raven chat of its window. It is the chat that says it: a question at its end is none
+    /// of Raven's, and no brain is given it. Never faults.
+    /// </summary>
+    private async Task TellReadOutAsync(Task previous, ReadingOut reading, CancellationToken floor)
+    {
+        ISpokenReply? spoken = null;
+        try
+        {
+            await previous;
+            if (floor.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var said = MaySpeak(reading.Aloud);
+            var entry = Append(new RavenLogEntry(RavenLogKind.Raven, $"The chat \"{reading.Chat.Title}\" wrote: {reading.Text}", _time.GetUtcNow())
+            {
+                Said = said,
+                SaidMuted = said && IsMuted,
+                ForBrains = $"Raven read out the last answer of the chat \"{reading.Chat.Title}\".",
+            }, ChatOf(reading.Chat.WorkspaceId));
+            if (!said)
+            {
+                return;
+            }
+
+            _voice.Expect(evenMuted: reading.Aloud);
+            var onSpeakers = new OnSpeakers(reading.Text);
+            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = reading.Aloud, Whole = true, OnFirstAudio = _ => onSpeakers.Sounded = _time.GetUtcNow() });
+            var old = _time.GetUtcNow() - OnSpeakersKept;
+            _onSpeakers.RemoveAll(r => r.Ended < old);
+            _onSpeakers.Add(onSpeakers); // before the first sound of it
+            _pendingReads.Add(EndOnSpeakersAsync(onSpeakers, spoken));
+            spoken.Add(reading.Text);
+            ReadOnceHeard(spoken, [(entry, null)]);
+            if (reading.OpenMic)
+            {
+                _followUpWaits.Add(OpenFollowUpOnceHeardAsync(spoken));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading out a chat's answer failed");
+        }
+        finally
+        {
+            spoken?.Complete();
+            _telling = false;
+            UpdateState();
+        }
     }
 
     /// <summary>

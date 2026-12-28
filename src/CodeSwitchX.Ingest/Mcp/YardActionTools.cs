@@ -78,8 +78,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         Act(() => actions.SetDefaultsAsync(model, effort, cancellationToken));
 
     [McpServerTool(Name = "open_workspace", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Shows a workspace's VS Code in CodeSwitchX (\"open it\", \"take me to …\"). Given a chat, it shows the workspace the chat "
-        + "runs in with that chat's tab in front (\"open that chat\"), whatever workspace is named with it. In a window's chat, give neither to open that window.")]
+    [Description("Shows a workspace in CodeSwitchX, in its VS Code or on a page with its chats, as the user has it set (\"open it\", \"take me to …\"). Given a chat, it shows the workspace the chat "
+        + "runs in with that chat in front (\"open that chat\"), whatever workspace is named with it. In a window's chat, give neither to open that window.")]
     public async Task<string> OpenWorkspace(
         [Description("The workspace as the user named it; may be left out when a chat is given.")] string? workspace = null,
         [Description("A chat's id from start_chat or list_chats, to show it in the workspace it runs in.")] string? chat = null,
@@ -216,14 +216,87 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "\"where does it stand?\"): what it was asked, what it did, where it stands and what it waits for. Takes some seconds. "
         + "The full summary is written in Raven's panel; returns the short summary to say: say only that summary, in your own voice.")]
     public async Task<string> SummarizeChat(
-        [Description("The chat's id from list_chats; its start is enough. Left out: the one chat of the window the user is in.")]
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
         string? chat = null,
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await WindowChatAsync(_ => true, "to sum up", "is shown", cancellationToken).ConfigureAwait(false)
+            ? await WindowChatAsync(_ => true, "to sum up", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "summarize_chat");
         return await Act(() => actions.SummarizeChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
+    }
+
+    // Not read-only, as summarize_chat: it gives out what a chat said.
+    [McpServerTool(Name = "ask_about_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Answers a question about what was said and done in a Claude Code chat, from its conversation (\"why did it do that?\", "
+        + "\"did the tests pass?\", \"which files did it change?\"). Give the question in full, with what \"it\" and \"that\" mean. "
+        + "Without a chat it is the one on screen. Takes some seconds. Say only the answer it returns, in your own voice; for the whole of "
+        + "what a chat did, use summarize_chat.")]
+    public async Task<string> AskAboutChat(
+        [Description("The user's question in full, as somebody who heard nothing else would understand it.")] string question,
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            throw new McpException("Say the user's question. Nothing was asked.");
+        }
+
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to ask about", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "ask_about_chat");
+        return await Act(() => actions.AskAboutChatAsync(one, question.Trim(), cancellationToken)).ConfigureAwait(false);
+    }
+
+    [McpServerTool(Name = "show_in_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Shows a place in a Claude Code chat's conversation on screen, with a frame around it (\"show me the last change to the parser\", \"show me "
+        + "where it failed\", \"go to the part about the timer\"). It opens the project at the chat when that is not on screen. Returns what is on screen now, "
+        + "or that nothing fits: say only that. It tells you nothing of what stands there; for that use ask_about_chat.")]
+    public async Task<string> ShowInChat(
+        [Description("last_answer: what the chat said last. last_request: what it was asked last. last_change: the last file it changed. last_failure: the "
+            + "last step or change that failed. last_question: what it asked the user last. words: the last place where the words given stand.")]
+        string part,
+        [Description("For last_change and last_failure: the file, by a part of its name as the user said it (\"parser\"). Left out: any file.")]
+        string? file = null,
+        [Description("For words: the words to look for, as they likely stand there; few and telling ones.")]
+        string? words = null,
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        var wanted = part.Trim().Replace(' ', '_').ToLowerInvariant();
+        if (!ChatPlace.Parts.Contains(wanted))
+        {
+            throw new McpException($"There is no part '{part}': it is one of {string.Join(", ", ChatPlace.Parts)}. Nothing was shown.");
+        }
+
+        var place = new ChatPlace(wanted, Said(file), Said(words));
+        if (wanted == "words" && place.Words is null)
+        {
+            throw new McpException("Say which words to look for. Nothing was shown.");
+        }
+
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to show", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "show_in_chat");
+        return await Act(() => actions.ShowInChatAsync(one, place, cancellationToken)).ConfigureAwait(false);
+
+        static string? Said(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
+    [McpServerTool(Name = "read_chat_answer", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Reads a Claude Code chat's last answer aloud to the user, in the chat's own words (\"read me its answer\", \"what exactly did it say?\"). The app "
+        + "reads it once you are done, and you are not given it. Returns what you say: say only that. To answer a question about it, use ask_about_chat.")]
+    public async Task<string> ReadChatAnswer(
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to read out", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "read_chat_answer");
+        return await Act(() => actions.ReadAnswerAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "next_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -443,14 +516,14 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "Call it at once, without asking whether to; only when two chats fit, ask which first. The stop lands at the chat's next tool "
         + "step: one that is writing its answer or in a long step (a test run, say) stops when that is done. It returns what came of it; "
         + "say that. To carry on, the user tells the chat to continue, through SendMessage. In a window's chat, leave chat out to stop "
-        + "the one chat working in that window.")]
+        + "the one on screen, or the one chat working in that window.")]
     public async Task<string> StopChat(
-        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
+        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one on screen, else the one working in the window of the chat the user is in.")]
         string? chat = null,
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs, "to stop", "is working", cancellationToken).ConfigureAwait(false)
+            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs, "to stop", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "stop_chat");
         if (one.NeedsYou)
         {
@@ -475,15 +548,15 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     [Description("Watches a chat at work for the user (\"tell me when the ... is done\", \"let me know when the tests are through\", \"watch the "
         + "render\"): you are told when the chat's turn ends, and tell the user then what came of it. Not needed for a chat you just gave a "
         + "task to: that one is followed anyway. Say in a few words that you will tell them. In a window's chat, leave chat out for the one "
-        + "chat working in that window.")]
+        + "on screen, or the one chat working in that window.")]
     public async Task<string> WatchChat(
-        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
+        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one on screen, else the one working in the window of the chat the user is in.")]
         string? chat = null,
         CancellationToken cancellationToken = default)
     {
         // One that only waits on a background job is at work for the user: "watch the render" means that.
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou, "to watch", "is working", cancellationToken).ConfigureAwait(false)
+            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou, "to watch", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "watch_chat");
         if (one.State != SessionState.Working && !one.NeedsYou)
         {
@@ -708,19 +781,32 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     /// </summary>
     /// <param name="what">What it is for: "to stop".</param>
     /// <param name="doing">What a fitting chat does: "is working".</param>
-    private async Task<YardChat> WindowChatAsync(Func<YardChat, bool> fits, string what, string doing, CancellationToken ct)
+    /// <param name="asSeen">
+    /// What the user has on screen is what they mean (#517): that chat, and when it does not fit, none, for "stop it" said while looking at an idle chat is no
+    /// word on another. Not for the answer to a card: the card read out can be another chat's of the window.
+    /// </param>
+    private async Task<YardChat> WindowChatAsync(Func<YardChat, bool> fits, string what, string doing, CancellationToken ct, bool asSeen = false)
     {
         var window = await WindowAsync(ct).ConfigureAwait(false)
             ?? throw new McpException($"Say which chat {what}: give its id from list_chats.");
-        var chats = (await yard.ChatsAsync(ct).ConfigureAwait(false)).Where(c => c.WorkspaceId == window.Id && fits(c)).ToList();
+        var all = (await yard.ChatsAsync(ct).ConfigureAwait(false)).Where(c => c.WorkspaceId == window.Id).ToList();
+        var chats = all.Where(fits).ToList();
+        if (asSeen && chats.Count > 0 && all.Find(c => c.OnScreen) is { } seen)
+        {
+            return chats.Contains(seen) ? seen : throw new McpException($"The user has {seen.Title} on screen, and no chat that {doing}, so nothing was done. "
+                + $"In {window.Name} this {doing}: {Listed(chats)}. Ask the user whether they mean that.");
+        }
+
         return chats switch
         {
             [var one] => one,
             [] => throw new McpException($"No chat in {window.Name} {doing}, so nothing was done. Say so; a chat in another window "
                 + "is acted on only when the user names that window."),
             _ => throw new McpException($"{chats.Count} chats in {window.Name} fit: "
-                + string.Join("; ", chats.Select(c => $"{c.Title} (id {c.Id[..Math.Min(8, c.Id.Length)]})")) + ". Nothing was done. Ask the user which one."),
+                + Listed(chats) + ". Nothing was done. Ask the user which one."),
         };
+
+        static string Listed(IEnumerable<YardChat> chats) => string.Join("; ", chats.Select(c => $"{c.Title} (id {c.Id[..Math.Min(8, c.Id.Length)]})"));
     }
 
     /// <summary>Whether a chat waits on an ask of that kind in Raven's panel, from one look at the asks.</summary>

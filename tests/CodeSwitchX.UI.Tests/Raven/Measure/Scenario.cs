@@ -86,6 +86,9 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     /// <summary>Raven keeps it for GitHub issues: the app has it marked as that (<see cref="YardChat.ForIssues"/>, #507).</summary>
     public bool ForIssues { get; init; }
 
+    /// <summary>The user is looking at it in the app (<see cref="YardChat.OnScreen"/>, #517): at most one of a case.</summary>
+    public bool OnScreen { get; init; }
+
     public string Id => IdOf($"{Window}/{Title}");
 
     /// <summary>An id in the shape of a session's, and the same in every run.</summary>
@@ -123,6 +126,9 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     };
 
     public ScenarioChat WantsToRun(string command) => this with { State = SessionState.Waiting, Since = 1, Command = command };
+
+    /// <summary>The user is looking at it.</summary>
+    public ScenarioChat Shown() => this with { OnScreen = true };
 
     /// <summary>What came of its last turn is news to the user.</summary>
     public ScenarioChat AsNews() => this with { IsNews = true };

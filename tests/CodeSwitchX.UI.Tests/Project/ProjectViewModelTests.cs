@@ -219,4 +219,17 @@ public sealed class ProjectViewModelTests : IDisposable
         told.ShouldContain(nameof(ProjectViewModel.Footer));
         told.ShouldContain(nameof(ProjectViewModel.CanAnswerHere));
     }
+
+    [Fact]
+    public async Task Only_the_chat_on_screen_is_pointed_at()
+    {
+        Row("one");
+        Row("two");
+        _project.Show(_tile, "one");
+
+        (await _project.PointAtAsync("ONE", "t-one", CancellationToken.None)).ShouldBeTrue();
+        (await _project.PointAtAsync("two", "t-two", CancellationToken.None)).ShouldBeFalse();
+
+        _project.Chat!.Items.Single(i => i.IsPointedAt).Id.ShouldBe("t-one");
+    }
 }
