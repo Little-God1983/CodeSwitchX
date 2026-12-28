@@ -1412,9 +1412,9 @@ public class BuildScriptTests
     [Fact]
     public void No_file_of_the_fake_repo_looks_old_however_old_the_scripts_are()
     {
-        // Storage Sense takes what looks old out of Temp, and build.ps1 was gone before pwsh started it (#524). The old
-        // date is set here: in a fresh checkout the real scripts are new, and nothing would be tested. Half a day is enough
-        // to tell the dates apart and too little for Storage Sense, which counts in days.
+        // Storage Sense takes what looks old out of Temp: a copied build.ps1 can be gone before pwsh starts it (#524). The
+        // old date is set here: in a fresh checkout the real scripts are new, and nothing would be tested. Half a day is
+        // enough to tell the dates apart and too little for Storage Sense, which counts in days.
         using var temp = new TempFolder();
         foreach (var script in Directory.GetFiles(Pwsh.ScriptsFolder))
         {
@@ -1457,7 +1457,10 @@ public class BuildScriptTests
     private sealed class FakeRepo : IDisposable
     {
         private readonly TempFolder _temp = new();
+
+        /// <summary>Every script comes from here, never straight from the real folder: the test with old scripts sees it then.</summary>
         private readonly string _source;
+
 
         /// <param name="version">The version the repo starts with.</param>
         /// <param name="source">The folder the scripts are taken from; this repo's own when left out.</param>
