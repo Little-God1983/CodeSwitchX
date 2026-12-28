@@ -27,7 +27,7 @@ public interface IRavenShell
     /// the chat's conversation in the middle, with a frame around it for a moment. Null once it is shown, else why not.
     /// </summary>
     /// <param name="open">False: only where that chat is on screen already, and nothing is opened for it.</param>
-    Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open = true);
+    Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open = true, CancellationToken ct = default);
 
     /// <summary>
     /// Reads out what the chat wrote once Raven's answer is over, and writes it in the Raven chat of its window (#517): in the app's voice, not given to a brain.
@@ -639,7 +639,7 @@ public sealed class RavenActions : IYardActions
         var path = _conversationOf(chat.Id) ?? throw new YardActionException($"CodeSwitchX cannot read the conversation of the chat \"{chat.Title}\".");
         try
         {
-            var read = await Task.Run(() => new ConversationFile(path).ReadBack(ChatAnswers.MostPages, p => Find(p) is not null, ct), ct).ConfigureAwait(false);
+            var read = await Task.Run(() => new ConversationFile(path).ReadBack(ConversationFile.MostPagesBack, p => Find(p) is not null, ct), ct).ConfigureAwait(false);
             return (Find(read), read.HasOlder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -691,13 +691,17 @@ public sealed class RavenActions : IYardActions
     /// <summary>Points at an item of the chat's conversation; null once it shows, else why it does not. Never throws for a window that is slow.</summary>
     private async Task<string?> PointAtAsync(YardChat chat, string itemId, bool open, CancellationToken ct)
     {
+        // Given up, it must not come later either: by then the user reads something else.
+        using var given = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var wanted = given.Token;
         try
         {
-            var pointing = await _ui.InvokeAsync(() => _shell().PointAtAsync(chat.WorkspaceId, chat.Id, itemId, open), UiTimeout, ct).ConfigureAwait(false);
+            var pointing = await _ui.InvokeAsync(() => _shell().PointAtAsync(chat.WorkspaceId, chat.Id, itemId, open, wanted), UiTimeout, ct).ConfigureAwait(false);
             return await pointing.WaitAsync(open ? ShowTimeout : UiTimeout, _time, ct).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
+            await given.CancelAsync().ConfigureAwait(false);
             return "CodeSwitchX's window did not respond.";
         }
     }

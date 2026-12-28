@@ -208,4 +208,31 @@ public sealed class ConversationReaderTests
         _reader.Read(Lines.Bash("t1", "dotnet build"));
         One<StepItem>(Lines.Result("t1", "cut HERE").Replace("HERE", "\\ud83d")).Result.ShouldBe("cut \ufffd");
     }
+
+    /// <summary>"Read me its answer" of a chat that is kept warm: the answer to the ping is no answer of the user's.</summary>
+    [Theory]
+    [InlineData("ok")]
+    [InlineData("OK.")]
+    [InlineData("\"ok\"")]
+    public void The_answer_to_a_ping_is_not_shown(string ok)
+    {
+        _reader.Read(Lines.FromOther(KeepAlive.Text));
+        _reader.Read(Lines.Thinking());
+
+        _reader.Read(Lines.Answer(ok)).ShouldBeEmpty();
+
+        _reader.Read(Lines.Answer("The tests are through too.", "a2")).Count.ShouldBe(1, "that is more than was asked for");
+        _reader.Read(Lines.Prompt("Is it done? Say ok or not."));
+        One<AnswerItem>(Lines.Answer(ok, "a3")).Markdown.ShouldBe(ok);
+    }
+
+    /// <summary>Claude Code writes it itself where a turn ended with nothing said.</summary>
+    [Fact]
+    public void Claude_Codes_own_no_response_line_is_not_shown()
+    {
+        string Said(string model) => $$$"""{"type":"assistant","uuid":"a9","timestamp":"2026-12-28T10:00:00Z","message":{"role":"assistant","model":"{{{model}}}","content":[{"type":"text","text":"No response requested."}]}}""";
+
+        _reader.Read(Said("<synthetic>")).ShouldBeEmpty();
+        One<AnswerItem>(Said("claude-opus-5-6")).Markdown.ShouldBe("No response requested.");
+    }
 }

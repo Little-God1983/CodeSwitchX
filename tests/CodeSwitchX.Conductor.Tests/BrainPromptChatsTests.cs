@@ -24,4 +24,8 @@ public class BrainPromptChatsTests
     [MemberData(nameof(Both))]
     public void Open_it_is_the_chat_on_screen_when_none_was_started_or_talked_about(string prompt) =>
         prompt.ShouldContain("\"Open it\" means the chat you started last, or the one just talked about, else the one on screen: call open_workspace with that chat.");
+
+    /// <summary>Its answer goes to a brain that acts, which is given no chat's own words.</summary>
+    [Fact]
+    public void The_reader_answers_in_words_of_its_own() => ClaudeCliBrain.ChatReaderPrompt.ShouldContain("in your own words, never quoting more than a name or a few words, ");
 }

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using CodeSwitchX.Chats;
 using CodeSwitchX.Conductor;
+using CodeSwitchX.Core;
 using CodeSwitchX.Core.Yard;
 using Microsoft.Extensions.Logging;
 
@@ -34,8 +35,8 @@ public sealed partial class ChatAnswers(IConductorBrain reader, Func<string, str
     /// <summary>How long an answer may take: well under the brain's patience with a tool (<see cref="ClaudeCliBrain.Silence"/>).</summary>
     internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    /// <summary>The most pages of the conversation that are read for what is asked of it: a chat of few words may have written many MB.</summary>
-    internal const int MostPages = 5;
+    /// <summary>The most characters of an answer that are taken: it is said aloud, and a brain that acts is given it, so it is no place for a chat's whole text.</summary>
+    private const int MaxSaid = 1_000;
 
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -95,7 +96,7 @@ public sealed partial class ChatAnswers(IConductorBrain reader, Func<string, str
             return await Task.Run(() =>
             {
                 (string Text, IReadOnlyList<string> Ids) Brief(ConversationPage read) => ConversationBrief.Of(read.Items, more: read.HasOlder, zone: time.LocalTimeZone);
-                var record = Brief(new ConversationFile(path, pageBytes).ReadBack(MostPages, read => Brief(read).Ids.Count < read.Items.Count, ct));
+                var record = Brief(new ConversationFile(path, pageBytes).ReadBack(ConversationFile.MostPagesBack, read => Brief(read).Ids.Count < read.Items.Count, ct));
                 return record.Ids.Count > 0 ? record : throw none;
             }, ct).ConfigureAwait(false);
         }
@@ -114,16 +115,21 @@ public sealed partial class ChatAnswers(IConductorBrain reader, Func<string, str
         string? item = null;
         if (lines.Count > 0 && Shows().Match(lines[^1]) is { Success: true } shows)
         {
-            lines.RemoveAt(lines.Count - 1);
+            lines[^1] = lines[^1][..shows.Index].TrimEnd(); // it may stand behind the last sentence
+            if (lines[^1].Length == 0)
+            {
+                lines.RemoveAt(lines.Count - 1);
+            }
+
             item = int.TryParse(shows.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= ids.Count
                 ? ids[number - 1]
                 : null;
         }
 
-        return lines.Count == 0 ? null : new ChatAnswer(string.Join(' ', lines), item);
+        return lines.Count == 0 ? null : new ChatAnswer(TextCut.CutAtWord(string.Join(' ', lines), MaxSaid), item);
     }
 
-    /// <summary>"Shows: 12", with the brackets a model may leave around the number, or anything that is no number.</summary>
-    [GeneratedRegex(@"^Shows:\s*\[?(\w*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary>"Shows: 12", with what a model may leave around the number, or anything that is no number. Behind a sentence only as it was asked for: "the clock shows: 2" is an answer.</summary>
+    [GeneratedRegex(@"(?:^(?i:shows)|(?<=\s)Shows):\s*(?:(?i:entry|number)\s+)?[\[#]*(\w*)", RegexOptions.CultureInvariant)]
     private static partial Regex Shows();
 }

@@ -143,4 +143,18 @@ public sealed class ChatAnswersTests : IDisposable
                 .ShouldBe("Answering the question about the Lamp timer chat took longer than 60 seconds and was given up.");
         }
     }
+
+    [Theory]
+    [InlineData("It counted up. Shows: 2", "It counted up.", "b")]
+    [InlineData("It counted up.\nShows: entry 2", "It counted up.", "b")]
+    [InlineData("It counted up.\nShows: #2.", "It counted up.", "b")]
+    [InlineData("It counted up. Shows: none", "It counted up.", null)]
+    [InlineData("The clock now shows: 2", "The clock now shows: 2", null)]
+    public void The_entry_is_taken_from_the_end_however_it_is_written(string reply, string said, string? item) =>
+        ChatAnswers.Parse(reply, ["a", "b", "c"]).ShouldBe(new ChatAnswer(said, item));
+
+    /// <summary>It is said aloud, and given to a brain that acts: not the place for a chat's whole text.</summary>
+    [Fact]
+    public void A_reader_that_goes_on_and_on_is_cut_short() =>
+        ChatAnswers.Parse(string.Join(' ', Enumerable.Repeat("word", 2_000)) + "\nShows: 2", ["a", "b"]).ShouldNotBeNull().Said.Length.ShouldBeInRange(500, 1_000);
 }

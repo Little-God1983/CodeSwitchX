@@ -811,8 +811,12 @@ public sealed class RavenActionsTests
         /// <summary>The pointing itself, when a test holds it up.</summary>
         public Task<string?>? Pointing { get; set; }
 
-        public Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open)
+        /// <summary>What the last pointing goes on for: cancelled, it has to end.</summary>
+        public CancellationToken PointingFor { get; private set; }
+
+        public Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open, CancellationToken ct)
         {
+            PointingFor = ct;
             PointedAt.Add((workspaceId, chat, itemId, open));
             return Pointing ?? Task.FromResult(PointProblem);
         }
@@ -1361,6 +1365,36 @@ public sealed class RavenActionsTests
             (await Should.ThrowAsync<YardActionException>(() => Actions(null).ReadAnswerAsync(chat, "overview", Ct))).Message
                 .ShouldBe("CodeSwitchX cannot read the conversation of the chat \"Lamp timer\".");
             _shell.ReadsOut.Count.ShouldBe(1);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>Raven has said by then that it could not be shown: a jump later on would take the user away from what they read since.</summary>
+    [Fact]
+    public async Task A_place_that_takes_too_long_to_show_is_not_shown_later()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, [Lines.Answer("Done.")]);
+            var actions = new RavenActions(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null),
+                _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: _ => path);
+            _shell.Pointing = new TaskCompletionSource<string?>().Task;
+            var showing = actions.ShowInChatAsync(Chat("new-chat", "Lamp timer"), new ChatPlace("last_answer", null, null), Ct);
+            await Patience.Shared.UntilAsync(() => _shell.PointedAt.Count == 1);
+            _shell.PointingFor.IsCancellationRequested.ShouldBeFalse();
+
+            await Patience.Shared.UntilAsync(() =>
+            {
+                _time.Advance(TimeSpan.FromSeconds(5));
+                return showing.IsCompleted;
+            });
+
+            (await Should.ThrowAsync<YardActionException>(() => showing)).Message.ShouldContain("could not be shown");
+            _shell.PointingFor.IsCancellationRequested.ShouldBeTrue();
         }
         finally
         {

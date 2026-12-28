@@ -11,6 +11,7 @@ public sealed class ChatPartsTests
         new AnswerItem("a1", null, "I look at the timer\nfirst."),
         new ChangeItem("c1", null, @"C:\repo\src\Parser.cs", [new DiffHunk(1, 1, ["+int depth;"])], StepState.Done, null),
         new ChangeItem("c2", null, "src/Lamp.cs", [new DiffHunk(1, 1, ["-old", "+new"])], StepState.Done, null),
+        new ChangeItem("c4", null, "src/Waiting.cs", [], StepState.Running, null),
         new ChangeItem("c3", null, "src/Broken.cs", [], StepState.Failed, "String to replace not found"),
         new StepItem("s1", null, "Bash", "dotnet test", StepState.Failed, "2 tests failed: Timer_counts_down"),
         new StepItem("s2", null, "Bash", "dotnet build", StepState.Done, "0 errors"),
@@ -23,7 +24,7 @@ public sealed class ChatPartsTests
     [Theory]
     [InlineData(ChatPart.LastAnswer, "a2")]
     [InlineData(ChatPart.LastRequest, "p2")] // whoever asked it: Raven's messages are the user's requests too
-    [InlineData(ChatPart.LastChange, "c2")] // one that failed changed nothing
+    [InlineData(ChatPart.LastChange, "c2")] // one that failed changed nothing, nor has one that waits for a permission
     [InlineData(ChatPart.LastFailure, "s1")]
     [InlineData(ChatPart.LastQuestion, "q1")]
     public void The_newest_of_its_kind_is_found(ChatPart part, string id) => ChatParts.Find(Talk, part).ShouldNotBeNull().Id.ShouldBe(id);

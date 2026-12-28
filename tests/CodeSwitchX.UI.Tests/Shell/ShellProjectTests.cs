@@ -358,17 +358,19 @@ public sealed class ShellProjectTests
             _h.TranscriptOf = _ => path;
             IRavenShell shell = _h.Shell;
 
-            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false))).ShouldBe("that chat is not on screen.");
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false, ct: TestContext.Current.CancellationToken))).ShouldBe("that chat is not on screen.");
             _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+            await Should.ThrowAsync<OperationCanceledException>(() => shell.PointAtAsync(_shop.Id, "one", "t1", ct: new CancellationToken(canceled: true)));
+            _h.Shell.Mode.ShouldBe(ShellMode.Yard, "nobody waits for it any more: the user is not taken there");
 
-            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1"))).ShouldBeNull();
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", ct: TestContext.Current.CancellationToken))).ShouldBeNull();
             ShouldShowHere(_shop);
-            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false))).ShouldBeNull();
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false, ct: TestContext.Current.CancellationToken))).ShouldBeNull();
             forwarded.ShouldBe(1);
             Project.Chat!.Items.Single(i => i.IsPointedAt).Id.ShouldBe("t1");
 
-            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "gone"))).ShouldBe("that place is not in the conversation any more.");
-            (await Patience.Shared.WithinAsync(shell.PointAtAsync(Guid.NewGuid(), "one", "t1"))).ShouldBe("it is not on the Yard any more.");
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "gone", ct: TestContext.Current.CancellationToken))).ShouldBe("that place is not in the conversation any more.");
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(Guid.NewGuid(), "one", "t1", ct: TestContext.Current.CancellationToken))).ShouldBe("it is not on the Yard any more.");
         }
         finally
         {

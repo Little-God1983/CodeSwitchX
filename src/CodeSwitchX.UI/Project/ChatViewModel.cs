@@ -16,8 +16,8 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>How often what the chat wrote on is looked for. No file watcher: Windows does not reliably tell of a file that is held open.</summary>
     public static readonly TimeSpan LookInterval = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>How long an item pointed at has its frame.</summary>
-    public static readonly TimeSpan PointedFor = TimeSpan.FromSeconds(4);
+    /// <summary>How long an item pointed at has its frame: Raven says a sentence or two first, and the user looks for it then.</summary>
+    public static readonly TimeSpan PointedFor = TimeSpan.FromSeconds(12);
 
     private readonly ConversationFile _file;
     private readonly Func<string, bool> _fromRaven;
@@ -94,18 +94,20 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Shows the item with a frame around it for a moment (#517), <see cref="Pointed"/> until then; what was said before is loaded until it is there. False when the
-    /// conversation has no such item, or is closed meanwhile.
+    /// conversation's newest <see cref="ConversationFile.MostPagesBack"/> pages have no such item, or it is closed meanwhile.
     /// </summary>
+    /// <param name="ct">Nobody waits for it any more: then nothing is pointed at.</param>
     public async Task<bool> PointAtAsync(string itemId, CancellationToken ct)
     {
         try
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _closed.Token);
             await _read.Task.WaitAsync(stop.Token).ConfigureAwait(false);
-            while (true)
+            for (var page = 1; ; page++)
             {
                 var (found, goOn) = (false, false);
-                await OnUiAsync(() => (found, goOn) = (PointAt(itemId), HasOlder && !_failed)).ConfigureAwait(false);
+                await OnUiAsync(() => (found, goOn) = stop.IsCancellationRequested ? (false, false) : (PointAt(itemId), HasOlder && !_failed && page < ConversationFile.MostPagesBack)).ConfigureAwait(false);
+                stop.Token.ThrowIfCancellationRequested();
                 if (found || !goOn)
                 {
                     return found;

@@ -518,7 +518,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "say that. To carry on, the user tells the chat to continue, through SendMessage. In a window's chat, leave chat out to stop "
         + "the one on screen, or the one chat working in that window.")]
     public async Task<string> StopChat(
-        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
+        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one on screen, else the one working in the window of the chat the user is in.")]
         string? chat = null,
         CancellationToken cancellationToken = default)
     {
@@ -550,7 +550,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "task to: that one is followed anyway. Say in a few words that you will tell them. In a window's chat, leave chat out for the one "
         + "on screen, or the one chat working in that window.")]
     public async Task<string> WatchChat(
-        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one working in the window of the chat the user is in.")]
+        [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one on screen, else the one working in the window of the chat the user is in.")]
         string? chat = null,
         CancellationToken cancellationToken = default)
     {

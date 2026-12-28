@@ -8,7 +8,7 @@ public enum ChatPart
     /// <summary>What the chat was told last, by the user, by Raven for them or by another chat.</summary>
     LastRequest,
 
-    /// <summary>The last file that was changed; one that could not be is a failure.</summary>
+    /// <summary>The last file that was changed: not one that is still to be, and one that could not be is a failure.</summary>
     LastChange,
 
     /// <summary>The last step or change that failed.</summary>
@@ -31,7 +31,7 @@ public static class ChatParts
     {
         ChatPart.LastAnswer => items.LastOrDefault(i => i is AnswerItem),
         ChatPart.LastRequest => items.LastOrDefault(i => i is PromptItem),
-        ChatPart.LastChange => items.LastOrDefault(i => i is ChangeItem { State: not StepState.Failed } change && IsFile(change.File, file)),
+        ChatPart.LastChange => items.LastOrDefault(i => i is ChangeItem { State: StepState.Done } change && IsFile(change.File, file)),
         ChatPart.LastFailure => items.LastOrDefault(i => i switch
         {
             ChangeItem { State: StepState.Failed } change => IsFile(change.File, file),

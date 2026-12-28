@@ -1,3 +1,4 @@
+using CodeSwitchX.Core.Sessions;
 using System.Text;
 using CodeSwitchX.Tests;
 
@@ -216,6 +217,46 @@ public sealed class ConversationFileTests : IDisposable
         most.HasOlder.ShouldBeTrue("three pages and no more");
         most.Items.Count.ShouldBeGreaterThan(some.Items.Count);
         Ids(all).ShouldBe(Enumerable.Range(0, 400).Select(i => "u" + i), "in the order of the conversation, each once");
+        all.HasOlder.ShouldBeFalse();
+    }
+
+    public static TheoryData<int> PageSizes => [.. Enumerable.Range(0, 60).Select(i => 3_000 + (i * 97))];
+
+    /// <summary>The older pages are read before the newest are: what comes before the ping there says nothing of the lines after it.</summary>
+    [Theory]
+    [MemberData(nameof(PageSizes))] // a page may begin anywhere, also between the ping and its answer
+    public void The_answer_to_a_ping_is_left_out_of_every_page_it_stands_in(int pageBytes)
+    {
+        Write([.. Prompts(0, 60), Lines.FromOther(KeepAlive.Text, id: "ping1"), Lines.Answer("ok", "ok1"), .. Prompts(60, 60), Lines.Answer("ok", "real"),
+            Lines.FromOther(KeepAlive.Text, id: "ping2")]);
+        var file = new ConversationFile(_path, pageBytes);
+
+        var all = file.ReadBack(1000, _ => false, TestContext.Current.CancellationToken);
+        File.AppendAllText(_path, Lines.Answer("ok", "ok2") + "\n");
+
+        all.Items.OfType<AnswerItem>().Select(i => i.Id).ShouldBe(["real#0"]);
+        all.Items.Count.ShouldBe(121, "and nothing else is");
+        file.ReadNew().Items.ShouldBeEmpty("the ping before it was read last");
+    }
+
+    /// <summary>A message is taken back while the file is read: "nothing before that" would be said of a chat that has hours before it.</summary>
+    [Fact]
+    public void Written_anew_while_it_is_read_back_it_is_read_from_its_end_again()
+    {
+        Write(Prompts(0, 400));
+        var looks = 0;
+
+        var all = new ConversationFile(_path, pageBytes: 8 * 1024).ReadBack(1000, _ =>
+        {
+            if (++looks == 2)
+            {
+                File.WriteAllLines(_path, Prompts(0, 300));
+            }
+
+            return false;
+        }, TestContext.Current.CancellationToken);
+
+        Ids(all).ShouldBe(Enumerable.Range(0, 300).Select(i => "u" + i));
         all.HasOlder.ShouldBeFalse();
     }
 }

@@ -276,7 +276,7 @@ public sealed class ChatViewModelTests : IDisposable
         using (var all = Chat())
         {
             await all.LoadAsync(CancellationToken.None);
-            id = all.Items[3].Id;
+            id = all.Items[200].Id;
         }
 
         chat.Items.ShouldNotContain(i => i.Id == id);
@@ -285,7 +285,7 @@ public sealed class ChatViewModelTests : IDisposable
         (await Patience.Shared.WithinAsync(chat.PointAtAsync(id, CancellationToken.None))).ShouldBeTrue();
         await older;
 
-        chat.Items.Where(i => i.IsPointedAt).ShouldHaveSingleItem().Text.ShouldBe("line 3");
+        chat.Items.Where(i => i.IsPointedAt).ShouldHaveSingleItem().Text.ShouldBe("line 200");
         _time.Advance(ChatViewModel.PointedFor);
         chat.Items.ShouldNotContain(i => i.IsPointedAt);
     }
@@ -337,5 +337,35 @@ public sealed class ChatViewModelTests : IDisposable
 
         _time.Advance(ChatViewModel.PointedFor);
         chat.Items[1].IsPointedAt.ShouldBeFalse();
+    }
+
+    /// <summary>A place taken back meanwhile stands nowhere: a transcript of hundreds of MB is not loaded into the window to find that out.</summary>
+    [Fact]
+    public async Task What_is_not_found_in_the_newest_pages_is_not_looked_for_in_all_of_them()
+    {
+        Write([.. Many(0, 2_000)]);
+        using var chat = Chat(pageBytes: 8 * 1024);
+        await chat.LoadAsync(CancellationToken.None);
+        var page = chat.Items.Count;
+
+        (await Patience.Shared.WithinAsync(chat.PointAtAsync("gone", CancellationToken.None))).ShouldBeFalse();
+
+        chat.HasOlder.ShouldBeTrue();
+        chat.Items.Count.ShouldBeInRange(page * 4, page * 8);
+    }
+
+    [Fact]
+    public async Task Nothing_is_pointed_at_for_somebody_who_waits_no_longer()
+    {
+        Write(Lines.Prompt("one", "u1"));
+        using var chat = Chat();
+        using var given = new CancellationTokenSource();
+        var pointing = chat.PointAtAsync("u1", given.Token);
+        given.Cancel();
+
+        await chat.LoadAsync(CancellationToken.None);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Patience.Shared.WithinAsync(pointing));
+        chat.Items.ShouldNotContain(i => i.IsPointedAt);
     }
 }

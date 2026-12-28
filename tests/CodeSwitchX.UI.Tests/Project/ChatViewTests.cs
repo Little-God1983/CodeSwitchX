@@ -120,7 +120,7 @@ public sealed class ChatViewTests : IDisposable
         /// <summary>The key as it comes to the element that has the keyboard; whether anyone took it before that element would.</summary>
         public bool Press(UIElement on, Key key, KeyboardDevice? keyboard = null)
         {
-            KeyEventArgs Args(RoutedEvent e) => new(keyboard ?? Keyboard.PrimaryDevice, _window, Environment.TickCount, key) { RoutedEvent = e };
+            KeyEventArgs Args(RoutedEvent e) => new(keyboard ?? new Keys(), _window, Environment.TickCount, key) { RoutedEvent = e };
             var preview = Args(UIElement.PreviewKeyDownEvent);
             on.RaiseEvent(preview);
             if (!preview.Handled && on == View.Scroller)
@@ -526,7 +526,7 @@ public sealed class ChatViewTests : IDisposable
         StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
         Rig.Settle();
 
-        rig.Press(Of<RichTextBox>(rig.View).First(), key, new ShiftHeld()).ShouldBeFalse("the text's own");
+        rig.Press(Of<RichTextBox>(rig.View).First(), key, new Keys(held: Key.LeftShift)).ShouldBeFalse("the text's own");
         Write(Talk(120, 10));
         rig.TickUntil(() => rig.Chat.Items.Count == 130);
         Rig.Settle();
@@ -534,9 +534,10 @@ public sealed class ChatViewTests : IDisposable
         rig.IsAtEnd.ShouldBeTrue();
     });
 
-    private sealed class ShiftHeld() : KeyboardDevice(InputManager.Current)
+    /// <summary>A keyboard with only this key held. The real one is not asked: whoever types on this PC meanwhile may hold Shift.</summary>
+    private sealed class Keys(Key held = Key.None) : KeyboardDevice(InputManager.Current)
     {
-        protected override KeyStates GetKeyStatesFromSystem(Key key) => key == Key.LeftShift ? KeyStates.Down : KeyStates.None;
+        protected override KeyStates GetKeyStatesFromSystem(Key key) => key == held ? KeyStates.Down : KeyStates.None;
     }
 
     /// <summary>#517: Raven shows a place; it comes to the middle and stays there while the chat writes on.</summary>
