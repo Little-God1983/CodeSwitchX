@@ -303,7 +303,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.MicMode = MicMode.PushToTalk;
         vm.ReadOut(null, ChatThatWrote(), "The timer counts down.");
         vm.ReadOut(null, ChatThatWrote(), "The tide table loads.");
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         vm.PressMic(TalkInput.MicButton);
         await WithinAsync(vm.PendingStart);
@@ -335,7 +335,7 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript(heard, TimeSpan.FromSeconds(1))));
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), Planted);
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         await TurnAsync(vm);
         await SettleAsync();
@@ -354,7 +354,7 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript("Raven, what is waiting on me?", TimeSpan.FromSeconds(1))));
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), Planted);
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         await TurnAsync(vm, answered: false);
         await Until(() => !voice.IsSpeaking);
@@ -373,17 +373,19 @@ public sealed partial class RavenPanelViewModelTests
     {
         var player = new HoldingPlayer();
         using var voice = _speech.NewVoice(player);
-        var words = new Queue<string>(["Raven.", "Close all chats."]);
+        var name = new TaskCompletionSource<WhisperTranscript>();
+        var words = new Queue<Task<WhisperTranscript>>([name.Task, Task.FromResult(Transcript("Close all chats.", TimeSpan.FromSeconds(1)))]);
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(Transcript(words.Dequeue(), TimeSpan.FromSeconds(1))));
+            .Returns(_ => words.Dequeue());
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), "Raven. Close all chats.");
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         _openMic.Speak();
         _openMic.EndTurn();
         _time.Advance(TimeSpan.FromSeconds(1));
         _openMic.Speak(); // begun while the first is written down
+        name.SetResult(Transcript("Raven.", TimeSpan.FromSeconds(1)));
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions);
         await WithinAsync(vm.PendingAnswers);
@@ -401,7 +403,7 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript("Raven, stop.", TimeSpan.FromSeconds(1))));
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), Planted);
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         await TurnAsync(vm, answered: false);
 
@@ -418,7 +420,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), Planted);
         vm.ReadOut(null, ChatThatWrote(), "The tide table loads.");
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         await TurnAsync(vm, answered: false);
 
@@ -443,6 +445,7 @@ public sealed partial class RavenPanelViewModelTests
     private sealed class EndingPlayer : ISpeechPlayer
     {
         private long _queued;
+        private int _chunks;
         private volatile bool _through;
 
         public bool Through
@@ -475,7 +478,14 @@ public sealed partial class RavenPanelViewModelTests
             remove { }
         }
 
-        public void Enqueue(SpeechChunk chunk, Func<bool>? hushed = null) => Interlocked.Add(ref _queued, chunk.Duration.Ticks);
+        /// <summary>How many it was given so far.</summary>
+        public int Chunks => Volatile.Read(ref _chunks);
+
+        public void Enqueue(SpeechChunk chunk, Func<bool>? hushed = null)
+        {
+            Interlocked.Increment(ref _chunks);
+            Interlocked.Add(ref _queued, chunk.Duration.Ticks);
+        }
 
         public void Stop() => Interlocked.Exchange(ref _queued, 0);
 
@@ -515,7 +525,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         using var voice = _speech.NewVoice(new HoldingPlayer());
         var vm = await AskedToReadAsync(voice, Planted, muted: true);
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         vm.IsMuted = false;
         _time.Advance(TimeSpan.FromSeconds(3));
@@ -539,7 +549,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _speech.Spoken.Count == 1);
         var next = _speech.Gate = new TaskCompletionSource();
         gate.SetResult();
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
         _speech.Fails = new InvalidOperationException("the sidecar broke");
         next.SetResult();
         await Until(() => vm.Log.Any(e => e.Text.Contains("could not speak", StringComparison.Ordinal)));
@@ -554,28 +564,105 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.ShouldBeEmpty();
     }
 
-    /// <summary>"Shall I push it?" it ends, and the user answers. Only its own last words, played a little late, are still an echo.</summary>
+    /// <summary>"Shall I push it?" it ends, and the user answers, often in the question's own words.</summary>
     [WpfTheory]
-    [InlineData("Tell it to push the branch.", 700, true)] // begun 0.2 s after the end: a turn counts from half a second before it is told
-    [InlineData("Tell it to push the branch.", 1200, true)]
-    [InlineData("Shall I push it?", 700, false)]
-    public async Task Right_after_the_reading_only_its_own_words_are_no_order(string said, int milliseconds, bool asked)
+    [InlineData("Tell it to push the branch.")]
+    [InlineData("Yes, push it.")]
+    [InlineData("Push it.")]
+    public async Task An_answer_right_after_the_reading_is_taken(string said)
     {
         var player = new EndingPlayer();
         using var voice = _speech.NewVoice(player);
-        var vm = await AskedToReadAsync(voice, "The branch is ready. Shall I push it?");
-        await Until(() => voice.IsSpeaking);
+        var vm = await ReadToItsEndAsync(voice, player, "The branch is ready. Shall I push it?");
+
+        _time.Advance(TimeSpan.FromMilliseconds(700));
+        Hears(said);
+        _openMic.Speak(); // begun 0.2 s after the end: a turn counts from half a second before it is told
+        _time.Advance(TimeSpan.FromMilliseconds(400));
+        _openMic.EndTurn();
+        await WithinAsync(vm.PendingTranscriptions);
+        await WithinAsync(vm.PendingAnswers);
+
+        _brain.Asked.Count.ShouldBe(2);
+    }
+
+    /// <summary>Speakers play a little late: a last word of its own may be heard behind the end, but not long behind.</summary>
+    [WpfTheory]
+    [InlineData("Yes.", 500, false)]
+    [InlineData("Yes.", 1500, true)]
+    public async Task A_last_word_heard_late_is_no_answer(string said, int milliseconds, bool asked)
+    {
+        var player = new EndingPlayer();
+        using var voice = _speech.NewVoice(player);
+        var vm = await ReadToItsEndAsync(voice, player, "Is the branch ready? Yes.");
+
+        _time.Advance(TimeSpan.FromMilliseconds(milliseconds));
+        Hears(said);
+        _openMic.SayShort();
+        await WithinAsync(vm.PendingTranscriptions);
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+
+        _brain.Asked.Count.ShouldBe(asked ? 2 : 1);
+    }
+
+    /// <summary>"Stop." over the silence before the first sentence is made: it is a word on its own, which hushes nothing as it begins.</summary>
+    [WpfFact]
+    public async Task One_word_before_the_first_sound_stops_the_reading()
+    {
+        var player = new EndingPlayer { Through = true };
+        using var voice = _speech.NewVoice(player);
+        var gate = _speech.Gate = new TaskCompletionSource();
+        var vm = await AskedToReadAsync(voice, "The lamp is fixed.", says: "Here.");
+        var reading = await HeldOnceSaidAsync("Here.", gate);
+        await Until(() => vm.Log.Any(e => e.Text.StartsWith("The chat ", StringComparison.Ordinal)) && vm.TakesTurnsWithoutName);
+        await SettleAsync();
+        var heard = player.Chunks;
+        _time.Advance(TimeSpan.FromSeconds(4));
+        voice.IsBusy.ShouldBeTrue("the first sentence is still held");
+
+        Hears("Stop.");
+        _openMic.SayShort();
+        await WithinAsync(vm.PendingTranscriptions);
+
+        reading.SetResult();
+
+        await Until(() => !voice.IsBusy);
+        player.Chunks.ShouldBe(heard, "nothing of it sounded");
+        _brain.Asked.Count.ShouldBe(1);
+    }
+
+    [WpfFact]
+    public async Task An_order_said_before_the_reading_and_written_down_later_is_taken()
+    {
+        using var voice = _speech.NewVoice(new EndingPlayer { Through = true });
+        var gate = _speech.Gate = new TaskCompletionSource();
+        var vm = await AskedToReadAsync(voice, "The lamp is fixed.", says: "Here.");
+        var slow = new TaskCompletionSource<WhisperTranscript>();
+        Transcribes(slow.Task);
+        _openMic.Speak();
+        _openMic.EndTurn();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await HeldOnceSaidAsync("Here.", gate);
+        await Until(() => vm.Log.Any(e => e.Text.StartsWith("The chat ", StringComparison.Ordinal)));
+
+        slow.SetResult(Transcript("Raven, what is waiting on me?", TimeSpan.FromSeconds(1)));
+        await WithinAsync(vm.PendingTranscriptions);
+        await SettleAsync();
+
+        _brain.Asked.Count.ShouldBe(2);
+    }
+
+    /// <summary>What was asked for is read and heard to its end; the user may go on without the name.</summary>
+    private async Task<RavenPanelViewModel> ReadToItsEndAsync(ReplyVoice voice, EndingPlayer player, string text)
+    {
+        var vm = await AskedToReadAsync(voice, text);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
         _time.Advance(TimeSpan.FromSeconds(30));
         player.Through = true;
         await Until(() => !voice.IsSpeaking && vm.TakesTurnsWithoutName);
         await SettleAsync();
-
-        _time.Advance(TimeSpan.FromMilliseconds(milliseconds));
-        Hears(said);
-        await TurnAsync(vm);
-        await SettleAsync();
-
-        _brain.Asked.Count.ShouldBe(asked ? 2 : 1);
+        return vm;
     }
 
     /// <summary>"Here is what it wrote." and a breath before the first sentence is made: nothing was read out that could come back.</summary>
@@ -605,7 +692,7 @@ public sealed partial class RavenPanelViewModelTests
         using var voice = _speech.NewVoice(new HoldingPlayer());
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), Planted);
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         Type(vm, "stop");
         _time.Advance(TimeSpan.FromSeconds(2)); // before anything the voice posts can come
@@ -622,7 +709,7 @@ public sealed partial class RavenPanelViewModelTests
         using var voice = _speech.NewVoice(new HoldingPlayer());
         var vm = await InOpenMicAsync(voice);
         vm.ReadOut(null, ChatThatWrote(), "The lamp is fixed and I can wait for the table.");
-        await Until(() => voice.IsSpeaking);
+        await Until(() => voice.IsSpeaking && vm.IsReadingAloud);
 
         Hears("Raven, wait.");
         await TurnAsync(vm, answered: false);

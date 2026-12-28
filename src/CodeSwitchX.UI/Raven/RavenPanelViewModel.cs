@@ -1861,6 +1861,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         UpdateState();
     }
 
+    /// <summary>A chat's words sound (#517); the voice speaks a moment before this is known.</summary>
+    internal bool IsReadingAloud => _onSpeakers.Exists(r => r is { Sounded: not null, Ended: null });
+
     /// <summary>Whether an Open mic turn begun now would be taken without Raven's name (#217).</summary>
     internal bool TakesTurnsWithoutName => InFollowUp(_time.GetUtcNow());
 
@@ -7623,13 +7626,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>The voice is done with it, but not silent: it gave up midway, and what it made before plays on.</summary>
         public bool PlaysOut { get; set; }
 
-        /// <summary>Whether the mic may have heard it in this turn. One that is still to sound may do so before this is known.</summary>
-        public bool IsIn(OpenTurn turn) => Sounded is { } sounded
-            ? sounded <= turn.SpokeTill && (Ended is not { } ended || turn.Began <= ended)
-            : Ended is null;
+        /// <summary>Whether the mic may have heard it in this turn.</summary>
+        public bool IsIn(OpenTurn turn) => Sounded is { } sounded && sounded <= turn.SpokeTill && (Ended is not { } ended || turn.Began <= ended);
 
-        /// <summary>The turn began right behind it: speakers play a little late.</summary>
-        public bool IsJustBefore(OpenTurn turn) => Sounded is not null && Ended is { } ended && turn.Began > ended && turn.Began <= ended + EchoTail;
+        /// <summary>The whole turn lies right behind it: speakers play a little late. One that goes on for longer is the user's, who may answer in its own words.</summary>
+        public bool IsJustBefore(OpenTurn turn) => Sounded is not null && Ended is { } ended && turn.Began > ended && turn.SpokeTill <= ended + EchoTail;
     }
 
     /// <summary>What is read out of chats, and was a short while ago: Open mic hears it too, and what a chat wrote is nobody's order (UI thread).</summary>
