@@ -69,9 +69,18 @@ public sealed class PlanUsageReader(IChatClient claude, TimeProvider time, ILogg
         if ((limits.FiveHour is null || limits.Week is null) && !_formatLogged)
         {
             _formatLogged = true;
-            logger.LogWarning(
-                "/usage gave {Found} of the two limits; none on an API key, otherwise its text changed and the bar cannot show them until this app reads it. Its lines: {Lines}",
-                (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), LimitLines(response.Text));
+            var lines = LimitLines(response.Text);
+            if (limits.Week is not null && !lines.Contains("Current session", StringComparison.Ordinal))
+            {
+                // Some accounts have no 5-hour limit, and Claude Code prints no line for it then (#526).
+                logger.LogInformation("/usage names no 5-hour limit, so the bar shows the week's alone. Its lines: {Lines}", lines);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "/usage gave {Found} of the two limits; none on an API key, otherwise its text changed and the bar cannot show them until this app reads it. Its lines: {Lines}",
+                    (limits.FiveHour is null ? 0 : 1) + (limits.Week is null ? 0 : 1), lines);
+            }
         }
 
         // A reset worded anew is a part the reading passes over, as any part it does not know: the percent stands, and only
