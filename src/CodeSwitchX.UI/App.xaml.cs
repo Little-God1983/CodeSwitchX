@@ -376,7 +376,10 @@ public partial class App : Application
             }),
             // When the chats of each window were last used, for the Yard's groups (#276): the engine holds only the last day's.
             (Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>)(ct =>
-                sp.GetRequiredService<ISessionStore>().GetLastUseByWorkspaceAsync(ct))));
+                sp.GetRequiredService<ISessionStore>().GetLastUseByWorkspaceAsync(ct)),
+            // Where a chat too old for the engine belongs, when the windows of two workspaces have it open (#522).
+            (Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, Guid>>>)((ids, ct) =>
+                sp.GetRequiredService<ISessionStore>().GetWorkspacesOfAsync(ids, ct))));
         services.AddSingleton<CabViewModel>();
         // The project view (#516). A chat just opened has no transcript yet: it is looked for until it is there.
         services.AddSingleton<Func<string, ChatViewModel>>(sp => id => new ChatViewModel(id,

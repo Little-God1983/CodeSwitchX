@@ -11,7 +11,7 @@ public interface IYardDirectory
     /// <summary>Every workspace on the board, in the order it shows them.</summary>
     Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct);
 
-    /// <summary>Every chat the board shows a row for.</summary>
+    /// <summary>Every chat the board shows a row for, each once.</summary>
     Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct);
 }
 

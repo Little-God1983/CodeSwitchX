@@ -42,6 +42,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     private readonly Func<string, TabConversation?> _writtenInAt;
     private readonly Func<IReadOnlyDictionary<string, bool>> _runningTabs;
     private readonly Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>> _storedLastUse;
+    private readonly Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, Guid>>> _storedWorkspaces;
     private readonly List<IDisposable> _subscriptions = [];
     private readonly Lock _gitGate = new();
     private ITimer? _tickTimer;
@@ -144,9 +145,15 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Whether the engine put the chat on another tile than this one (the folder it runs in is that tile's): it is that
-    /// tile's to show, by what the chat reports, and a tab of it here is not a second row.
+    /// tile's to show, by what the chat reports, and a tab of it here is not a second row. Nor is one of a chat no tile
+    /// knows that another window lists too, when that one's tile has it (<see cref="_tabHomes"/>).
     /// </summary>
-    internal bool OnAnotherTile(WorkspaceTileViewModel tile, string sessionId) => Tiles.Any(t => t != tile && t.Knows(sessionId));
+    internal bool OnAnotherTile(WorkspaceTileViewModel tile, string sessionId) =>
+        Tiles.Any(t => t != tile && t.Knows(sessionId))
+        || (_tabHomes.TryGetValue(sessionId, out var home) && home != tile.Id && FindTile(home) is not null);
+
+    /// <summary>The one tile of each chat whose tab more than one window lists (#522), as the last read of the tabs has it (UI thread).</summary>
+    private IReadOnlyDictionary<string, Guid> _tabHomes = new Dictionary<string, Guid>();
 
     /// <summary>
     /// Whether the chat was closed on purpose and has not run since: its tab, still in a list VS Code has not written
@@ -329,7 +336,8 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         Func<CancellationToken, Task<IReadOnlyDictionary<Guid, DateTimeOffset>>>? storedLastUse = null, GitHubActivity? gitHub = null,
         GitHubReader? gitHubReader = null, GitHubBrowsers? gitHubBrowsers = null, ITextClipboard? clipboard = null, IChatRowMenu? rowMenu = null,
         GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null,
-        ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null, ISettingsStore? settings = null)
+        ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null, ISettingsStore? settings = null,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, Guid>>>? storedWorkspaces = null)
     {
         _ledger = ledger;
         RowMenu = rowMenu;
@@ -345,6 +353,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _gitHubBrowsers = gitHubBrowsers;
         _clipboard = clipboard ?? new WpfTextClipboard();
         _storedLastUse = storedLastUse ?? (_ => Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>()));
+        _storedWorkspaces = storedWorkspaces ?? ((_, _) => Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>()));
         _runningTabs = runningTabs ?? (() => new Dictionary<string, bool>());
         _openTabs = openTabs;
         _writtenInAt = writtenInAt ?? (_ => null);
@@ -685,7 +694,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             var workspaces = Tiles.Select(t => t.Workspace).ToList();
             var now = Now;
             var asked = _tabActivityAsked.Where(a => now - a.Value < AskAgainAfter).Select(a => a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var (tabs, activity, running) = await Task.Run(() =>
+            var (tabs, activity, running, homes) = await Task.Run(async () =>
             {
                 var read = openTabs.Read(workspaces);
                 // Only for tabs of chats the app has no state of: theirs is the last thing known of them.
@@ -697,7 +706,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                     written[id] = _writtenInAt(id);
                 }
 
-                return (read, written, runs);
+                return (read, written, runs, await HomesOfAsync(workspaces, read));
             });
 
             foreach (var (id, at) in activity)
@@ -714,6 +723,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 }
             }
 
+            _tabHomes = homes; // for all the tiles, before the first one shows its tabs
             // A tile added while the read ran was not asked about: it keeps what it has until the next read.
             foreach (var tile in Tiles.Where(t => workspaces.Exists(w => w.Id == t.Id)).ToList())
             {
@@ -726,6 +736,39 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         {
             _logger.LogWarning(ex, "Reading VS Code's open chat tabs failed; the tiles keep the ones read before");
         }
+    }
+
+    /// <summary>
+    /// Where each chat shows whose tab more than one window lists (#522): two workspaces that share a folder. That is the one of
+    /// them it last ran in, as the engine has it, or the database for a chat too old for the engine; else the one with the
+    /// lowest number, so that it stays there. Off the UI thread.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, Guid>> HomesOfAsync(IReadOnlyList<Workspace> workspaces, IReadOnlyDictionary<Guid, OpenChatTabs> tabs)
+    {
+        var listed = workspaces.Where(w => tabs.ContainsKey(w.Id))
+            .SelectMany(w => tabs[w.Id].Tabs.Select(t => t.SessionId).Distinct(StringComparer.OrdinalIgnoreCase).Select(id => (Id: id, Workspace: w)))
+            .GroupBy(l => l.Id, l => l.Workspace, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .ToList();
+        var old = listed.Select(g => g.Key).Where(id => _engine.Get(id) is null).ToList();
+        IReadOnlyDictionary<string, Guid> stored = new Dictionary<string, Guid>();
+        if (old.Count > 0)
+        {
+            try
+            {
+                stored = await _storedWorkspaces(old, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Reading which workspace the chats open in two windows were in failed; they show on the one with the lowest number");
+            }
+        }
+
+        return listed.ToDictionary(g => g.Key, g =>
+        {
+            var ranIn = _engine.Get(g.Key)?.WorkspaceId ?? (stored.TryGetValue(g.Key, out var id) ? id : null);
+            return (g.FirstOrDefault(w => w.Id == ranIn) ?? g.MinBy(w => w.Number)!).Id;
+        }, StringComparer.OrdinalIgnoreCase);
     }
 
     public void RequestOpen(Guid workspaceId) => OpenRequested?.Invoke(workspaceId);
@@ -1974,15 +2017,25 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         // On its tile first: the tile it leaves then knows the chat is another's, and keeps no row for a tab of it.
         var tile = snapshot.WorkspaceId is { } workspaceId ? FindTile(workspaceId) : null;
         tile?.Upsert(snapshot, _pricing.Pricing);
-        foreach (var other in Tiles.Where(t => t != tile && t.Knows(snapshot.SessionId)).ToList())
-        {
-            other.Remove(snapshot.SessionId);
-        }
+        TakeOffOthers(snapshot.SessionId, tile);
 
         if (tile?.Chats.FirstOrDefault(c => c.SessionId == snapshot.SessionId) is { } row)
         {
             row.VoiceLabel = _voiceLabels.GetValueOrDefault(snapshot.SessionId);
             row.LastTurnTip = LastTurnTipOf(snapshot.SessionId);
+        }
+    }
+
+    /// <summary>
+    /// No other tile keeps a row of the chat that <paramref name="tile"/> has now. One that showed only a tab of it lets go of that row now
+    /// too, not with the next tick (#522), unless the chat's own tile has forgotten it again, as one that ended long ago: then the tab's row stays.
+    /// </summary>
+    private void TakeOffOthers(string sessionId, WorkspaceTileViewModel? tile)
+    {
+        var known = tile?.Knows(sessionId) == true;
+        foreach (var other in Tiles.Where(t => t != tile && (t.Knows(sessionId) || (known && t.HasRowOf(sessionId)))).ToList())
+        {
+            other.Remove(sessionId);
         }
     }
 
@@ -2026,6 +2079,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _order.PutLast(tile.Id, BelongsIn(tile, Now));
         _order.Save();
         GroupOf(ShownIn(tile)).Tiles.Add(tile);
+        foreach (var row in tile.Chats.ToList())
+        {
+            TakeOffOthers(row.SessionId, tile);
+        }
+
         Resort();
         TilesChanged?.Invoke();
         _ = RefreshGitAsync(CancellationToken.None);
@@ -2108,6 +2166,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 }
                 TilesChanged?.Invoke();
                 TileRemoved?.Invoke(workspaceId);
+                CurrentTabsRefresh = RefreshTabsAsync(); // the chats that were its own, though other windows list them too, get their tile among those (#522)
                 return;
             }
         }
