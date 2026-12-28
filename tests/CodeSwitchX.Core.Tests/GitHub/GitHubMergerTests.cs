@@ -6,7 +6,8 @@ public class GitHubMergerTests
 {
     private static readonly GitHubRepo Repo = new("acme", "tool");
 
-    private sealed class FakeGh(GhAnswer answer) : IGhCli
+    /// <summary>Each run takes the next of <paramref name="answers"/>; the last one is given again.</summary>
+    private sealed class FakeGh(params GhAnswer[] answers) : IGhCli
     {
         public List<(string Login, IReadOnlyList<string> Arguments)> Runs { get; } = [];
 
@@ -15,7 +16,7 @@ public class GitHubMergerTests
         public Task<GhAnswer> ListAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
         {
             Runs.Add((login, arguments));
-            return Task.FromResult(answer);
+            return Task.FromResult(answers[Math.Min(Runs.Count, answers.Length) - 1]);
         }
 
         public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => ListAsAsync(login, arguments, ct);
@@ -26,7 +27,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(string.Empty));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", null, CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", null, false, CancellationToken.None);
 
         outcome.ShouldBe(new MergeOutcome(true));
         gh.Runs.ShouldHaveSingleItem().Login.ShouldBe("reader");
@@ -38,7 +39,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(string.Empty));
 
-        await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", CancellationToken.None);
+        await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", false, CancellationToken.None);
 
         gh.Runs[0].Arguments.ShouldBe(["pr", "merge", "405", "-R", "acme/tool", "--merge", "--match-head-commit", "abc123"]);
     }
@@ -48,7 +49,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n"));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", false, CancellationToken.None);
 
         outcome.ShouldBe(new MergeOutcome(false, "it changed since the panel read it. Look at it, then merge again.", Moved: true));
     }
@@ -58,7 +59,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)\n"));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", false, CancellationToken.None);
 
         outcome.Moved.ShouldBeFalse();
         outcome.Text.ShouldBe("GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)");
@@ -72,7 +73,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(string.Empty, ErrorOutput: printed));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", null, CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", null, false, CancellationToken.None);
 
         outcome.Queued.ShouldBeTrue();
         outcome.Merged.ShouldBeFalse();
@@ -84,7 +85,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "! The merge strategy for main is set by the merge queue\nGraphQL: Resource not accessible by integration (enqueuePullRequest)\n"));
 
-        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, CancellationToken.None)).Text.ShouldBe("GraphQL: Resource not accessible by integration (enqueuePullRequest)");
+        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None)).Text.ShouldBe("GraphQL: Resource not accessible by integration (enqueuePullRequest)");
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#399 is not mergeable: the merge commit cannot be cleanly created.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.\n"));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 399, "develop", null, CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 399, "develop", null, false, CancellationToken.None);
 
         outcome.ShouldBe(new MergeOutcome(false, "it has conflicts with develop."));
     }
@@ -102,7 +103,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#9 was already merged\n"));
 
-        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, CancellationToken.None)).ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
+        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None)).ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, FailureOutput: "X Pull request acme/tool#9 is not mergeable: the base branch policy prohibits the merge.\n", ErrorOutput: string.Empty));
 
-        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, CancellationToken.None)).Text.ShouldBe("the base branch policy prohibits the merge.");
+        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None)).Text.ShouldBe("the base branch policy prohibits the merge.");
     }
 
     [Fact]
@@ -118,7 +119,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(new GhAnswer(null, TimedOut: true));
 
-        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 1, "main", null, CancellationToken.None)).Text.ShouldContain("Check the pull request on GitHub");
+        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 1, "main", null, false, CancellationToken.None)).Text.ShouldContain("Check the pull request on GitHub");
     }
 
     [Theory]
@@ -130,7 +131,7 @@ public class GitHubMergerTests
     {
         var gh = new FakeGh(onStderr ? new GhAnswer(null, ErrorOutput: printed) : new GhAnswer(null, FailureOutput: printed, ErrorOutput: string.Empty));
 
-        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 236, "main", headSha, CancellationToken.None);
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 236, "main", headSha, false, CancellationToken.None);
 
         outcome.ShouldBe(new MergeOutcome(false, "GitHub had a problem on its side. If the pull request is still listed, merge again.", Unknown: true));
     }
@@ -142,8 +143,90 @@ public class GitHubMergerTests
         var merged = new FakeGh(new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#9 was already merged\n" + Failed));
         var moved = new FakeGh(new GhAnswer(null, ErrorOutput: "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n" + Failed));
 
-        (await new GitHubMerger(merged).MergeAsync(Repo, "reader", 9, "main", null, CancellationToken.None)).ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
-        (await new GitHubMerger(moved).MergeAsync(Repo, "reader", 9, "main", "abc123", CancellationToken.None)).Moved.ShouldBeTrue();
+        (await new GitHubMerger(merged).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None)).ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
+        (await new GitHubMerger(moved).MergeAsync(Repo, "reader", 9, "main", "abc123", false, CancellationToken.None)).Moved.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_draft_is_marked_ready_as_the_reading_account_and_then_merged()
+    {
+        var gh = new FakeGh(new GhAnswer(string.Empty));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", null, true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(true, MadeReady: true));
+        gh.Runs.Select(r => r.Login).ShouldBe(["reader", "reader"]);
+        gh.Runs[0].Arguments.ShouldBe(["pr", "ready", "405", "-R", "acme/tool"]);
+        gh.Runs[1].Arguments.ShouldBe(["pr", "merge", "405", "-R", "acme/tool", "--merge"]);
+    }
+
+    [Fact]
+    public async Task A_draft_whose_merge_is_refused_stays_ready_and_says_so()
+    {
+        var gh = new FakeGh(new GhAnswer(string.Empty), new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#9 is not mergeable: the merge commit cannot be cleanly created.\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "it has conflicts with main.", MadeReady: true));
+    }
+
+    [Fact]
+    public async Task A_draft_that_cannot_be_marked_ready_is_not_merged_and_says_why()
+    {
+        var gh = new FakeGh(new GhAnswer(null, ErrorOutput: "GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None);
+
+        gh.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("ready");
+        outcome.ShouldBe(new MergeOutcome(false,
+            "it is a draft, and marking it ready failed: GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)"));
+    }
+
+    [Fact]
+    public async Task A_draft_that_cannot_be_marked_ready_without_a_word_from_gh_asks_whether_gh_is_signed_in()
+    {
+        var gh = new FakeGh(new GhAnswer(null, FailureOutput: string.Empty, ErrorOutput: string.Empty));
+
+        (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None))
+            .ShouldBe(new MergeOutcome(false, "it is a draft, and marking it ready failed: is gh signed in?"));
+    }
+
+    [Fact]
+    public async Task Marking_a_draft_ready_that_runs_out_of_time_merges_nothing()
+    {
+        var gh = new FakeGh(new GhAnswer(null, TimedOut: true));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None);
+
+        gh.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("ready");
+        outcome.ShouldBe(new MergeOutcome(false, "it is a draft, and gh took too long to mark it ready. Check the pull request on GitHub."));
+        outcome.Unknown.ShouldBeFalse("no merge was sent: only the mark is in doubt");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // gh's own words on stdout
+    public async Task A_draft_merged_elsewhere_since_the_read_is_still_sent_to_merge_which_says_so(bool onStderr)
+    {
+        const string Closed = "X Pull request acme/tool#9 is closed. Only draft pull requests can be marked as \"ready for review\"\n";
+        var gh = new FakeGh(onStderr ? new GhAnswer(null, ErrorOutput: Closed) : new GhAnswer(null, FailureOutput: Closed, ErrorOutput: string.Empty),
+            new GhAnswer(null, ErrorOutput: "X Pull request acme/tool#9 was already merged\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None);
+
+        gh.Runs.Count.ShouldBe(2);
+        outcome.ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
+    }
+
+    [Fact]
+    public async Task One_that_is_no_draft_is_not_marked_ready()
+    {
+        var gh = new FakeGh(new GhAnswer(string.Empty));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None);
+
+        gh.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("merge");
+        outcome.MadeReady.ShouldBeFalse();
     }
 
     [Theory]

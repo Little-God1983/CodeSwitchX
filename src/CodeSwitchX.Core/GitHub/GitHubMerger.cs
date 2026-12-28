@@ -9,11 +9,14 @@ namespace CodeSwitchX.Core.GitHub;
 /// <param name="Unknown">gh ran out of time, or GitHub's server failed on it (#469): it may have merged or not.</param>
 /// <param name="Queued">GitHub put it in the merge queue, or had it there already (#414): not merged yet, so nothing is pulled and the row stays. <paramref name="Text"/> says which.</param>
 /// <param name="Moved">The branch moved since the row was read (#414): GitHub refused, and the list is read again before another try.</param>
-public sealed record MergeOutcome(bool Merged, string Text = "", bool AlreadyMerged = false, bool Unknown = false, bool Queued = false, bool Moved = false);
+/// <param name="MadeReady">It was a draft, and was marked ready for review on the way (#528): it stays ready when the merge is then refused.</param>
+public sealed record MergeOutcome(bool Merged, string Text = "", bool AlreadyMerged = false, bool Unknown = false, bool Queued = false, bool Moved = false,
+    bool MadeReady = false);
 
 /// <summary>
 /// Merges a pull request on GitHub with a merge commit, as the account that reads the repository, without switching gh's active one
-/// (#408). The branch stays. Nothing local is touched: gh runs with <c>-R</c>, outside any checkout.
+/// (#408). A draft, which GitHub does not merge, is marked ready for review first (#528). The branch stays. Nothing local is
+/// touched: gh runs with <c>-R</c>, outside any checkout.
 /// </summary>
 public sealed class GitHubMerger
 {
@@ -26,7 +29,40 @@ public sealed class GitHubMerger
 
     /// <param name="baseBranch">The branch it merges into, for the conflict's reason.</param>
     /// <param name="headSha">The head commit the panel read (#414): GitHub merges only that, and refuses once the branch has moved. Null merges whatever is there.</param>
-    public async Task<MergeOutcome> MergeAsync(GitHubRepo repo, string account, int number, string baseBranch, string? headSha, CancellationToken ct)
+    /// <param name="markReady">The row was a draft (#528): it is marked ready for review first, and not merged when that fails.</param>
+    public async Task<MergeOutcome> MergeAsync(GitHubRepo repo, string account, int number, string baseBranch, string? headSha, bool markReady, CancellationToken ct)
+    {
+        if (!markReady)
+        {
+            return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+        }
+
+        // The long run's timeout, as for the merge: a write that is killed midway is the worse case.
+        var ready = await _gh.ListAsAsync(account, ["pr", "ready", number.ToString(CultureInfo.InvariantCulture), "-R", repo.Slug], ct).ConfigureAwait(false);
+        if (ready.Output is not null)
+        {
+            // Also for one that was ready by now: gh exits 0 with a warning.
+            var outcome = await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+            return outcome with { MadeReady = true };
+        }
+
+        if (ready.TimedOut)
+        {
+            return new MergeOutcome(false, "it is a draft, and gh took too long to mark it ready. Check the pull request on GitHub.");
+        }
+
+        // Merged or closed elsewhere since the row was read: "... is closed. Only draft pull requests can be marked as "ready for review"". The
+        // merge's own answer says which, and one merged already leaves the list.
+        if ($"{ready.ErrorOutput}\n{ready.FailureOutput}".Contains("is closed", StringComparison.OrdinalIgnoreCase))
+        {
+            return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+        }
+
+        var why = Reason(ready.ErrorOutput, baseBranch) ?? Reason(ready.FailureOutput, baseBranch) ?? "is gh signed in?";
+        return new MergeOutcome(false, $"it is a draft, and marking it ready failed: {why}");
+    }
+
+    private async Task<MergeOutcome> MergeNowAsync(GitHubRepo repo, string account, int number, string baseBranch, string? headSha, CancellationToken ct)
     {
         IReadOnlyList<string> arguments = ["pr", "merge", number.ToString(CultureInfo.InvariantCulture), "-R", repo.Slug, "--merge"];
         if (headSha is { Length: > 0 })
