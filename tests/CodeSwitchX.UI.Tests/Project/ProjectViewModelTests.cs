@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using CodeSwitchX.Chats;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
@@ -16,6 +17,7 @@ public sealed class ProjectViewModelTests : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "csx-project-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new();
     private readonly ChatAsks _asks;
+    private readonly OneAtATimeDispatcher _ui = new();
     private readonly List<ChatViewModel> _opened = [];
     private readonly WorkspaceTileViewModel _tile = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
     private readonly ProjectViewModel _project;
@@ -29,16 +31,43 @@ public sealed class ProjectViewModelTests : IDisposable
 
     public void Dispose()
     {
-        _project.Clear();
+        Act(() => _project.Clear());
         _asks.Dispose();
         Directory.Delete(_folder, recursive: true);
     }
 
     private ChatViewModel Open(string id)
     {
-        var chat = new ChatViewModel(id, new ConversationFile(PathOf(id)), _ => false, new OneAtATimeDispatcher(), _time, NullLogger<ChatViewModel>.Instance);
+        var chat = new ChatViewModel(id, new ConversationFile(PathOf(id)), _ => false, _ui, _time, NullLogger<ChatViewModel>.Instance);
         _opened.Add(chat);
         return chat;
+    }
+
+    /// <summary>
+    /// Something done on screen. It takes turns with what was read of a chat, as on the app's one UI thread: done beside it, the chat's
+    /// items were gone through while one was added (#522).
+    /// </summary>
+    private void Act(Action step)
+    {
+        using var done = new ManualResetEventSlim();
+        ExceptionDispatchInfo? failure = null;
+        _ui.Post(() =>
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        Patience.Shared.Within(done.Wait, "the step never got its turn");
+        failure?.Throw();
     }
 
     private string PathOf(string id) => Path.Combine(_folder, id + ".jsonl");
@@ -47,7 +76,7 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         File.WriteAllLines(PathOf(id), [Lines.Prompt("in " + id, "u-" + id), Lines.Bash("t-" + id, "dotnet build")]);
         var row = new ChatRowViewModel(id) { State = state };
-        _tile.Chats.Add(row);
+        Act(() => _tile.Chats.Add(row));
         return row;
     }
 
@@ -63,10 +92,10 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         Row("one");
         Row("two");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         await ReadsAsync(_project.Chat);
 
-        _project.SelectedChat = _tile.Chats[1];
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
         await ReadsAsync(_project.Chat);
 
         _project.ChatId.ShouldBe("two");
@@ -90,9 +119,9 @@ public sealed class ProjectViewModelTests : IDisposable
         Row("two");
         Row("three");
 
-        _project.Show(_tile, "one");
-        _project.SelectedChat = _tile.Chats[1];
-        _project.SelectedChat = _tile.Chats[2];
+        Act(() => _project.Show(_tile, "one"));
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
+        Act(() => _project.SelectedChat = _tile.Chats[2]);
         await ReadsAsync(_project.Chat);
 
         _project.Chat!.SessionId.ShouldBe("three");
@@ -104,10 +133,10 @@ public sealed class ProjectViewModelTests : IDisposable
     public async Task Shown_again_the_chat_on_screen_is_not_read_anew()
     {
         Row("one");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         await ReadsAsync(_project.Chat);
 
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
 
         _opened.ShouldHaveSingleItem();
     }
@@ -116,14 +145,14 @@ public sealed class ProjectViewModelTests : IDisposable
     public async Task Off_the_screen_nothing_is_read_and_back_on_it_the_chat_is_there()
     {
         Row("one");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         await ReadsAsync(_project.Chat);
 
-        _project.IsOnScreen = false;
+        Act(() => _project.IsOnScreen = false);
         _opened[0].IsClosed.ShouldBeTrue();
         _project.Chat.ShouldNotBeNull().Items.Count.ShouldBe(2, "its words stand while the view shrinks into its tile");
 
-        _project.IsOnScreen = true;
+        Act(() => _project.IsOnScreen = true);
         await ReadsAsync(_project.Chat);
         _project.ChatId.ShouldBe("one");
         _project.Chat!.IsClosed.ShouldBeFalse();
@@ -134,17 +163,17 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         var one = Row("one");
         Row("two");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         await ReadsAsync(_project.Chat);
 
-        _tile.Chats.Remove(one);
+        Act(() => _tile.Chats.Remove(one));
 
         _project.SelectedChat.ShouldBeNull();
         _project.ChatId.ShouldBe("one");
         _project.Chat!.Items.Count.ShouldBe(2);
         _opened.ShouldHaveSingleItem().IsClosed.ShouldBeFalse();
 
-        _tile.Chats.Add(one);
+        Act(() => _tile.Chats.Add(one));
         _project.SelectedChat.ShouldBe(one, "it came back");
         _opened.ShouldHaveSingleItem();
     }
@@ -152,7 +181,7 @@ public sealed class ProjectViewModelTests : IDisposable
     [Fact]
     public async Task The_first_chat_of_a_project_without_one_is_shown_as_it_comes()
     {
-        _project.Show(_tile, null);
+        Act(() => _project.Show(_tile, null));
         _project.Chat.ShouldBeNull();
         _project.Footer.ShouldBe("No chat is open in this project.");
 
@@ -166,14 +195,14 @@ public sealed class ProjectViewModelTests : IDisposable
     public async Task A_step_runs_as_long_as_its_chat_is_at_work()
     {
         var one = Row("one", SessionState.Working);
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         await ReadsAsync(_project.Chat);
         _project.Chat!.Items[1].State.ShouldBe(StepState.Running);
 
-        one.State = SessionState.Waiting;
+        Act(() => one.State = SessionState.Waiting);
         _project.Chat.Items[1].State.ShouldBe(StepState.Running);
 
-        one.State = SessionState.Idle;
+        Act(() => one.State = SessionState.Idle);
         _project.Chat.Items[1].State.ShouldBeNull();
     }
 
@@ -181,7 +210,7 @@ public sealed class ProjectViewModelTests : IDisposable
     public void A_chat_at_rest_is_written_in_in_VS_Code()
     {
         Row("one");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
 
         _project.Footer.ShouldBe("To write in this chat, open it in VS Code.");
         _project.CanAnswerHere.ShouldBeFalse();
@@ -191,10 +220,10 @@ public sealed class ProjectViewModelTests : IDisposable
     public async Task A_prompt_Raven_holds_is_answered_in_its_panel_and_one_let_go_in_VS_Code()
     {
         var one = Row("one");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         using var gone = new CancellationTokenSource();
         var held = _asks.HoldAsync(new ChatAsk("a1", Prompt("one"), [new ChatQuestion("Which?", null, [new ChatQuestionOption("Red", null)], false)]), gone.Token);
-        one.State = SessionState.Waiting;
+        Act(() => one.State = SessionState.Waiting);
 
         _project.Footer.ShouldBe("This chat waits for your answer.");
         _project.CanAnswerHere.ShouldBeTrue();
@@ -210,11 +239,11 @@ public sealed class ProjectViewModelTests : IDisposable
     public void The_footer_is_told_anew_as_the_chat_begins_to_wait()
     {
         var one = Row("one", SessionState.Working);
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
         List<string?> told = [];
         _project.PropertyChanged += (_, e) => told.Add(e.PropertyName);
 
-        one.State = SessionState.Waiting;
+        Act(() => one.State = SessionState.Waiting);
 
         told.ShouldContain(nameof(ProjectViewModel.Footer));
         told.ShouldContain(nameof(ProjectViewModel.CanAnswerHere));
@@ -225,7 +254,7 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         Row("one");
         Row("two");
-        _project.Show(_tile, "one");
+        Act(() => _project.Show(_tile, "one"));
 
         (await _project.PointAtAsync("ONE", "t-one", CancellationToken.None)).ShouldBeTrue();
         (await _project.PointAtAsync("two", "t-two", CancellationToken.None)).ShouldBeFalse();
