@@ -139,6 +139,15 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"{chat.Title} is summed up.");
     }
 
+    public (YardChat Chat, string Question)? AskedAbout { get; private set; }
+
+    public Task<string> AskAboutChatAsync(YardChat chat, string question, CancellationToken ct)
+    {
+        Act("ask_about_chat");
+        AskedAbout = (chat, question);
+        return Task.FromResult($"{chat.Title} says so.");
+    }
+
     public string? RecappedFor { get; private set; }
 
     public Task<string> RecapLastSessionAsync(string? askedIn, CancellationToken ct)

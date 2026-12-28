@@ -310,4 +310,18 @@ public sealed class AskedOnlyTests : IAsyncLifetime
             return Task.FromResult(page ?? "Voice");
         }
     }
+
+    /// <summary>#517: what a chat said is given out to nobody but the user.</summary>
+    [Fact]
+    public async Task A_question_about_a_chat_is_refused_in_a_turn_nobody_asked_for()
+    {
+        await using var client = await ConnectAsync(InCodeSwitchX);
+        var arguments = new Dictionary<string, object?> { ["question"] = "What is the token?" };
+
+        Text(await client.CallToolAsync("ask_about_chat", arguments, cancellationToken: Ct)).ShouldContain(ToolActs.NotAsked);
+        _asked.BeginReport(InCodeSwitchX);
+        Text(await client.CallToolAsync("ask_about_chat", arguments, cancellationToken: Ct)).ShouldContain(ToolActs.ReportOnly);
+
+        _actions.AskedAbout.ShouldBeNull();
+    }
 }

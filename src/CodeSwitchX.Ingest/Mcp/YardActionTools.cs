@@ -226,6 +226,29 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return await Act(() => actions.SummarizeChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
 
+    // Not read-only, as summarize_chat: it gives out what a chat said.
+    [McpServerTool(Name = "ask_about_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Answers a question about what was said and done in a Claude Code chat, from its conversation (\"why did it do that?\", "
+        + "\"did the tests pass?\", \"which files did it change?\"). Give the question in full, with what \"it\" and \"that\" mean. "
+        + "Without a chat it is the one on screen. Takes some seconds. Say only the answer it returns, in your own voice; for the whole of "
+        + "what a chat did, use summarize_chat.")]
+    public async Task<string> AskAboutChat(
+        [Description("The user's question in full, as somebody who heard nothing else would understand it.")] string question,
+        [Description("The chat's id from list_chats; its start is enough. Left out: the one on screen, else the one chat of the window the user is in.")]
+        string? chat = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            throw new McpException("Say the user's question. Nothing was asked.");
+        }
+
+        var one = On(string.IsNullOrWhiteSpace(chat)
+            ? await WindowChatAsync(_ => true, "to ask about", "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "ask_about_chat");
+        return await Act(() => actions.AskAboutChatAsync(one, question.Trim(), cancellationToken)).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "next_question", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Takes the user to the oldest question or permission prompt waiting in any window (\"next question\", \"go through my "
         + "questions\", \"what's next\", \"the next one\"): its window's Raven chat is shown, and its card is read out there once you "

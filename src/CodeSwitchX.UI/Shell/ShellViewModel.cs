@@ -830,15 +830,23 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         return Mode == ShellMode.Cab && ActiveWorkspaceId == workspaceId && StatusMessage is null ? null : StatusMessage ?? "VS Code did not show it.";
     }
 
-    async Task<string?> IRavenShell.PointAtAsync(Guid workspaceId, string chat, string itemId)
+    async Task<string?> IRavenShell.PointAtAsync(Guid workspaceId, string chat, string itemId, bool open)
     {
         if (Yard.FindTile(workspaceId) is null)
         {
             return "it is not on the Yard any more.";
         }
 
-        ShowProject(workspaceId, chat);
-        ForwardRequested?.Invoke();
+        if (open)
+        {
+            ShowProject(workspaceId, chat);
+            ForwardRequested?.Invoke();
+        }
+        else if (!Yard.IsOnScreen(workspaceId, chat))
+        {
+            return "that chat is not on screen.";
+        }
+
         return await Project.PointAtAsync(chat, itemId, CancellationToken.None) ? null : "that place is not in the conversation any more.";
     }
 

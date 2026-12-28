@@ -131,6 +131,13 @@ public interface IYardActions
     Task<string> SummarizeChatAsync(YardChat chat, string? askedIn, CancellationToken ct);
 
     /// <summary>
+    /// Answers the user's question about what was said and done in the chat, from its conversation (#517); returns what Raven says. When the chat is on screen, the
+    /// place that shows it best is marked there.
+    /// </summary>
+    /// <exception cref="YardActionException">It could not be answered; the message says why.</exception>
+    Task<string> AskAboutChatAsync(YardChat chat, string question, CancellationToken ct);
+
+    /// <summary>
     /// Sums the user's last working session up (#237): when it was, what each chat got done, what is still open. Written
     /// in the Raven chat <paramref name="askedIn"/> names (the one the user is in for null); returns what Raven says. One
     /// that takes longer than a minute goes on, and is only written when done.

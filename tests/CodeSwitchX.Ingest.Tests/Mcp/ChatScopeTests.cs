@@ -387,4 +387,22 @@ public sealed class ChatScopeTests
         (await tools.ListChats(cancellationToken: Ct)).Where(c => c.OnScreen).ShouldHaveSingleItem().Title.ShouldBe("Raven brain");
         (await tools.GetChat("bbbb", Ct)).OnScreen.ShouldBeTrue();
     }
+
+    /// <summary>#517: "why did it do that?", said while looking at a chat.</summary>
+    [Fact]
+    public async Task A_question_about_it_is_about_the_chat_on_screen()
+    {
+        _yard.Chats[1] = _yard.Chats[1] with { OnScreen = true };
+        var tools = new YardActionTools(_yard, _actions, scope: InCodeSwitchX);
+
+        (await tools.AskAboutChat(" Why did it change the gate? ", cancellationToken: Ct)).ShouldBe("Raven brain says so.");
+        _actions.AskedAbout.ShouldNotBeNull().Question.ShouldBe("Why did it change the gate?");
+        _actions.Acted.ShouldBe([(FakeYard.CodeSwitchXId.ToString("D"), (Guid?)FakeYard.CodeSwitchXId, "ask_about_chat")]);
+
+        await tools.AskAboutChat("Did the tests pass?", "aaaa", Ct);
+        _actions.AskedAbout.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
+
+        (await Should.ThrowAsync<McpException>(() => tools.AskAboutChat(" ", cancellationToken: Ct))).Message.ShouldContain("question");
+        _actions.Calls.Count.ShouldBe(2);
+    }
 }

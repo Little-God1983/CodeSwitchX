@@ -358,8 +358,12 @@ public sealed class ShellProjectTests
             _h.TranscriptOf = _ => path;
             IRavenShell shell = _h.Shell;
 
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false))).ShouldBe("that chat is not on screen.");
+            _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+
             (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1"))).ShouldBeNull();
             ShouldShowHere(_shop);
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1", open: false))).ShouldBeNull();
             forwarded.ShouldBe(1);
             Project.Chat!.Items.Single(i => i.IsPointedAt).Id.ShouldBe("t1");
 
