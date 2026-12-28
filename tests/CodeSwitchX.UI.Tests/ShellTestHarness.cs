@@ -135,8 +135,10 @@ public sealed class ShellTestHarness
         Shell = new ShellViewModel(yard, cab, new ProjectViewModel(OpenChat, Asks, dispatcher), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
     }
 
-    /// <summary>A chat of the project view; none has a transcript here.</summary>
-    private ChatViewModel OpenChat(string id) => new(id, new ConversationFile(() => null), _ => false, new OneAtATimeDispatcher(), Time, NullLogger<ChatViewModel>.Instance);
+    /// <summary>Where the transcript of a chat of the project view is; none has one unless a test says so.</summary>
+    public Func<string, string?> TranscriptOf { get; set; } = _ => null;
+
+    private ChatViewModel OpenChat(string id) => new(id, new ConversationFile(() => TranscriptOf(id)), _ => false, new OneAtATimeDispatcher(), Time, NullLogger<ChatViewModel>.Instance);
 
     private static IChatBrains ABrainForEveryChat()
     {

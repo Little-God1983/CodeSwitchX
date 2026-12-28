@@ -18,6 +18,12 @@ public interface IRavenShell
     /// <summary>Brings the window forward and shows the project where projects open, at the chat when one is given; null once it is shown, else why not.</summary>
     Task<string?> OpenProjectAsync(Guid workspaceId, string? chat);
 
+    /// <summary>
+    /// Brings the window forward with the project in the app's own view, whatever "Open projects in" says, as no other view can show a place (#517): the item of
+    /// the chat's conversation in the middle, with a frame around it for a moment. Null once it is shown, else why not.
+    /// </summary>
+    Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId);
+
     void ShowYard();
 
     /// <summary>

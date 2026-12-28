@@ -2,6 +2,7 @@ using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Shell;
@@ -340,5 +341,35 @@ public sealed class ShellProjectTests
 
         _h.Shell.BackToYard();
         _h.Shell.Yard.IsOnScreen(_h.App.Id, "one").ShouldBeFalse();
+    }
+
+    /// <summary>#517: no other view can show a place in a chat, so the project view does, whatever projects open in.</summary>
+    [Fact]
+    public async Task A_place_pointed_at_is_shown_here_even_with_VS_Code_set()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        Chat("one", of: _shop);
+        var forwarded = 0;
+        _h.Shell.ForwardRequested += () => forwarded++;
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, [Lines.Prompt("Fix the lamp"), Lines.Bash("t1", "dotnet test")]);
+            _h.TranscriptOf = _ => path;
+            IRavenShell shell = _h.Shell;
+
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "t1"))).ShouldBeNull();
+            ShouldShowHere(_shop);
+            forwarded.ShouldBe(1);
+            Project.Chat!.Items.Single(i => i.IsPointedAt).Id.ShouldBe("t1");
+
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(_shop.Id, "one", "gone"))).ShouldBe("that place is not in the conversation any more.");
+            (await Patience.Shared.WithinAsync(shell.PointAtAsync(Guid.NewGuid(), "one", "t1"))).ShouldBe("it is not on the Yard any more.");
+        }
+        finally
+        {
+            Project.Clear();
+            File.Delete(path);
+        }
     }
 }

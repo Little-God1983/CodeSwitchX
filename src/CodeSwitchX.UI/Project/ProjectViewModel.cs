@@ -76,6 +76,10 @@ public sealed partial class ProjectViewModel : ObservableObject
             ?? FirstChat());
     }
 
+    /// <summary>Shows the place in the chat on screen, with a frame around it (#517); false when that chat is not the one shown, or has no such item any more.</summary>
+    public Task<bool> PointAtAsync(string sessionId, string itemId, CancellationToken ct) =>
+        Chat is { } chat && string.Equals(chat.SessionId, sessionId, StringComparison.OrdinalIgnoreCase) ? chat.PointAtAsync(itemId, ct) : Task.FromResult(false);
+
     /// <summary>The project is gone: nothing is shown.</summary>
     public void Clear()
     {

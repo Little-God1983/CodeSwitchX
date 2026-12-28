@@ -16,6 +16,9 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>How often what the chat wrote on is looked for. No file watcher: Windows does not reliably tell of a file that is held open.</summary>
     public static readonly TimeSpan LookInterval = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>How long an item pointed at has its frame.</summary>
+    public static readonly TimeSpan PointedFor = TimeSpan.FromSeconds(4);
+
     private readonly ConversationFile _file;
     private readonly Func<string, bool> _fromRaven;
     private readonly IUiDispatcher _ui;
@@ -24,8 +27,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     private readonly SemaphoreSlim _reads = new(1, 1);
     private readonly CancellationTokenSource _closed = new();
     private readonly Dictionary<string, ChatItemViewModel> _byId = new(StringComparer.Ordinal);
+    private readonly TaskCompletionSource _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _olderLock = new();
     private ITimer? _looks;
-    private int _loadingOlder;
+    private ITimer? _unpoints;
+    private Task _older = Task.CompletedTask;
     private bool _failed;
 
     [ObservableProperty]
@@ -41,6 +47,10 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>The chat works or waits for the user: a step without an end still runs.</summary>
     [ObservableProperty]
     private bool _isAtWork;
+
+    /// <summary>The item Raven points at (#517), for a moment; null for none.</summary>
+    [ObservableProperty]
+    private ChatItemViewModel? _pointed;
 
     /// <param name="fromRaven">Whether a messaging socket is one of Raven's.</param>
     public ChatViewModel(string sessionId, ConversationFile file, Func<string, bool> fromRaven, IUiDispatcher ui, TimeProvider time, ILogger<ChatViewModel> logger)
@@ -69,33 +79,44 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
             Apply(page, older: false);
             IsLoading = false;
             _looks ??= _time.CreateTimer(_ => _ = LookAsync(), null, LookInterval, LookInterval);
+            _read.TrySetResult();
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Shows what was said before; nothing while that is on its way or none is left.</summary>
-    public async Task LoadOlderAsync()
+    /// <summary>Shows what was said before; nothing when none is left. Asked for while that is on its way, it is done with it.</summary>
+    public Task LoadOlderAsync()
     {
-        if (!HasOlder || Interlocked.Exchange(ref _loadingOlder, 1) == 1)
+        lock (_olderLock)
         {
-            return;
+            return !HasOlder || !_older.IsCompleted ? _older : _older = Task.Run(LoadOlderPageAsync);
         }
+    }
 
+    /// <summary>
+    /// Shows the item with a frame around it for a moment (#517), <see cref="Pointed"/> until then; what was said before is loaded until it is there. False when the
+    /// conversation has no such item, or is closed meanwhile.
+    /// </summary>
+    public async Task<bool> PointAtAsync(string itemId, CancellationToken ct)
+    {
         try
         {
-            var goOn = true;
-            while (goOn)
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _closed.Token);
+            await _read.Task.WaitAsync(stop.Token).ConfigureAwait(false);
+            while (true)
             {
-                goOn = false; // unless a page comes that holds nothing to show, and there are more
-                await ReadAsync(_file.ReadOlder, page =>
+                var (found, goOn) = (false, false);
+                await OnUiAsync(() => (found, goOn) = (PointAt(itemId), HasOlder && !_failed)).ConfigureAwait(false);
+                if (found || !goOn)
                 {
-                    Apply(page, older: true);
-                    goOn = page is { Items.Count: 0, HasOlder: true };
-                }, CancellationToken.None).ConfigureAwait(false);
+                    return found;
+                }
+
+                await LoadOlderAsync().WaitAsync(stop.Token).ConfigureAwait(false);
             }
         }
-        finally
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            Volatile.Write(ref _loadingOlder, 0);
+            return false; // closed: nobody looks at it any more
         }
     }
 
@@ -103,6 +124,52 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     {
         _closed.Cancel();
         _looks?.Dispose();
+        _unpoints?.Dispose();
+    }
+
+    private async Task LoadOlderPageAsync()
+    {
+        var goOn = true;
+        while (goOn)
+        {
+            goOn = false; // unless a page comes that holds nothing to show, and there are more
+            await ReadAsync(_file.ReadOlder, page =>
+            {
+                Apply(page, older: true);
+                goOn = page is { Items.Count: 0, HasOlder: true };
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private bool PointAt(string itemId)
+    {
+        if (!_byId.TryGetValue(itemId, out var item))
+        {
+            return false;
+        }
+
+        Unpoint(); // the same one again is pointed at anew
+        item.IsPointedAt = true;
+        item.IsExpanded |= item.Item is StepItem; // what came of a step is what is to be seen
+        Pointed = item;
+        _unpoints = _time.CreateTimer(_ => _ui.Post(() =>
+        {
+            if (Pointed == item)
+            {
+                Unpoint();
+            }
+        }), null, PointedFor, Timeout.InfiniteTimeSpan);
+        return true;
+    }
+
+    private void Unpoint()
+    {
+        _unpoints?.Dispose();
+        if (Pointed is { } item)
+        {
+            item.IsPointedAt = false;
+            Pointed = null;
+        }
     }
 
     partial void OnIsAtWorkChanged(bool value)
@@ -156,6 +223,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
             {
                 Problem = Items.Count == 0 ? $"The conversation could not be read: {ex.Message}" : null;
                 IsLoading = false;
+                _read.TrySetResult();
                 _looks ??= _time.CreateTimer(_ => _ = LookAsync(), null, LookInterval, LookInterval);
             }).ConfigureAwait(false);
         }

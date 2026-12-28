@@ -265,4 +265,77 @@ public sealed class ChatViewModelTests : IDisposable
             }
         }
     }
+
+    [Fact]
+    public async Task Pointing_loads_older_pages_until_the_item_is_there()
+    {
+        Write([.. Many(0, 400)]);
+        using var chat = Chat(pageBytes: 8 * 1024);
+        await chat.LoadAsync(CancellationToken.None);
+        var id = "";
+        using (var all = Chat())
+        {
+            await all.LoadAsync(CancellationToken.None);
+            id = all.Items[3].Id;
+        }
+
+        chat.Items.ShouldNotContain(i => i.Id == id);
+        var older = chat.LoadOlderAsync(); // the view fetches at the same time
+
+        (await Patience.Shared.WithinAsync(chat.PointAtAsync(id, CancellationToken.None))).ShouldBeTrue();
+        await older;
+
+        chat.Items.Where(i => i.IsPointedAt).ShouldHaveSingleItem().Text.ShouldBe("line 3");
+        _time.Advance(ChatViewModel.PointedFor);
+        chat.Items.ShouldNotContain(i => i.IsPointedAt);
+    }
+
+    [Fact]
+    public async Task What_is_not_in_the_chat_cannot_be_pointed_at()
+    {
+        Write([.. Many(0, 200)]);
+        using var chat = Chat(pageBytes: 8 * 1024);
+        await chat.LoadAsync(CancellationToken.None);
+
+        (await Patience.Shared.WithinAsync(chat.PointAtAsync("gone", CancellationToken.None))).ShouldBeFalse();
+        chat.Dispose();
+        (await Patience.Shared.WithinAsync(chat.PointAtAsync(chat.Items[^1].Id, CancellationToken.None))).ShouldBeFalse("nobody looks at it");
+    }
+
+    /// <summary>Pointed at as soon as it is opened: the first page is on its way.</summary>
+    [Fact]
+    public async Task Pointing_waits_for_the_first_page_and_for_a_file_that_is_not_there_it_ends()
+    {
+        Write(Lines.Prompt("one"), Lines.Bash("t1", "dotnet test"), Lines.Result("t1", "2 failed", error: true));
+        using var chat = Chat();
+        var pointing = chat.PointAtAsync("t1", CancellationToken.None);
+        pointing.IsCompleted.ShouldBeFalse();
+
+        await chat.LoadAsync(CancellationToken.None);
+
+        (await Patience.Shared.WithinAsync(pointing)).ShouldBeTrue();
+        chat.Items[1].IsExpanded.ShouldBeTrue("a step is shown with what came of it");
+        File.Delete(_path);
+        using var none = Chat();
+        await none.LoadAsync(CancellationToken.None);
+        (await Patience.Shared.WithinAsync(none.PointAtAsync("t1", CancellationToken.None))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Of_two_places_pointed_at_the_last_has_the_frame_for_its_whole_time()
+    {
+        Write(Lines.Prompt("one", "u1"), Lines.Prompt("two", "u2"));
+        using var chat = Chat();
+        await chat.LoadAsync(CancellationToken.None);
+        await chat.PointAtAsync(chat.Items[0].Id, CancellationToken.None);
+        _time.Advance(ChatViewModel.PointedFor / 2);
+
+        await chat.PointAtAsync(chat.Items[1].Id, CancellationToken.None);
+        chat.Items[0].IsPointedAt.ShouldBeFalse();
+        _time.Advance(ChatViewModel.PointedFor * 0.75);
+        chat.Items[1].IsPointedAt.ShouldBeTrue();
+
+        _time.Advance(ChatViewModel.PointedFor);
+        chat.Items[1].IsPointedAt.ShouldBeFalse();
+    }
 }

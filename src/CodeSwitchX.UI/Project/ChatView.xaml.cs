@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -92,16 +93,42 @@ public partial class ChatView : UserControl
         if (_chat is not null)
         {
             _chat.Items.CollectionChanged -= OnItemsChanged;
+            _chat.PropertyChanged -= OnChatChanged;
         }
 
         _chat = chat;
         if (_chat is not null)
         {
             _chat.Items.CollectionChanged += OnItemsChanged;
+            _chat.PropertyChanged += OnChatChanged;
         }
 
         NewMessages.Visibility = Visibility.Collapsed;
         GoToEnd();
+        GoToPointed();
+    }
+
+    private void OnChatChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ChatViewModel.Pointed))
+        {
+            GoToPointed();
+        }
+    }
+
+    /// <summary>
+    /// Brings the item Raven points at to the middle, one taller than the view with its beginning at the top (#517). It stays there: the user looks at it now, so
+    /// the end is not followed until they go to it, though the item may be near it.
+    /// </summary>
+    private void GoToPointed()
+    {
+        if (_chat?.Pointed is not { } item)
+        {
+            return;
+        }
+
+        _follows = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Place(item, shown => Math.Max(0, (Scroller.ViewportHeight - shown.ActualHeight) / 2)));
     }
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -197,6 +224,11 @@ public partial class ChatView : UserControl
                 _placing = false;
             }
 
+            if (_follows)
+            {
+                FollowsAtEnd(); // no scrolling need come after it that would say so
+            }
+
             if (LoadsOlder && _chat is { HasOlder: true } chat && Scroller.VerticalOffset < Ahead)
             {
                 _ = chat.LoadOlderAsync(); // the page does not fill the view
@@ -206,6 +238,13 @@ public partial class ChatView : UserControl
 
     /// <summary>Puts the item back to where it stood.</summary>
     private void Keep(ChatItemViewModel item, double top)
+    {
+        Place(item, _ => top);
+        FollowsAtEnd(); // what was closed may have left them there
+    }
+
+    /// <summary>Scrolls until the item stands as far from the view's top as <paramref name="top"/> says once it is built.</summary>
+    private void Place(ChatItemViewModel item, Func<FrameworkElement, double> top)
     {
         if (_chat is null || _chat.Items.IndexOf(item) is not (>= 0 and var index))
         {
@@ -220,7 +259,7 @@ public partial class ChatView : UserControl
                 UpdateLayout();
                 if (List.ItemContainerGenerator.ContainerFromIndex(index) is FrameworkElement shown && shown.IsDescendantOf(Scroller))
                 {
-                    var off = TopOf(shown) - top;
+                    var off = TopOf(shown) - top(shown);
                     if (Math.Abs(off) < 0.5)
                     {
                         break;
@@ -238,8 +277,6 @@ public partial class ChatView : UserControl
         {
             _placing = false;
         }
-
-        FollowsAtEnd(); // what was closed may have left them there
     }
 
     private VirtualizingPanel? Panel => FirstChild(Scroller, o => o as VirtualizingPanel);

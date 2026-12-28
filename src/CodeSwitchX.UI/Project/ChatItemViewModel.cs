@@ -37,6 +37,10 @@ public sealed partial class ChatItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(State), nameof(WaitsForAnswer))]
     private bool _isAtWork;
 
+    /// <summary>Raven points at it (#517): it has a frame for a moment.</summary>
+    [ObservableProperty]
+    private bool _isPointedAt;
+
     public ChatItemViewModel(ChatItem item, string sender, string? at, bool isAtWork)
     {
         _item = item;

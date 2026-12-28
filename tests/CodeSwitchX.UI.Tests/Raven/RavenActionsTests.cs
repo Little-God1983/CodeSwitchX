@@ -794,6 +794,17 @@ public sealed class RavenActionsTests
         /// <summary>The chat each open named.</summary>
         public List<string?> OpenedAt { get; } = [];
 
+        /// <summary>The places pointed at, and what goes wrong with it.</summary>
+        public List<(Guid Workspace, string Chat, string Item)> PointedAt { get; } = [];
+
+        public string? PointProblem { get; set; }
+
+        public Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId)
+        {
+            PointedAt.Add((workspaceId, chat, itemId));
+            return Task.FromResult(PointProblem);
+        }
+
         public Task<string?> OpenProjectAsync(Guid workspaceId, string? chat)
         {
             Opened.Add(workspaceId);
