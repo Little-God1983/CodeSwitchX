@@ -93,7 +93,7 @@ public static partial class PlanUsageText
     }
 
     /// <summary>
-    /// A year in the text is taken as it stands. Without one: of the years it can be in, the one that puts it nearest to now,
+    /// A year in the text is taken as it stands, and one that no reset can be in gives no time. Without one: of the years it can be in, the one that puts it nearest to now,
     /// so a reset across New Year lands in the next year and one just passed stays in the old one.
     /// </summary>
     private static DateTimeOffset? ResetOf(string when, string zoneName, DateTimeOffset now)
@@ -110,7 +110,7 @@ public static partial class PlanUsageText
 
         if (DateTime.TryParseExact(when, ResetFormatsWithYear, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withYear))
         {
-            return In(zone, withYear).ToUniversalTime();
+            return Math.Abs(withYear.Year - now.Year) <= 1 ? In(zone, withYear).ToUniversalTime() : null;
         }
 
         DateTimeOffset? nearest = null;

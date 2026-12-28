@@ -202,6 +202,8 @@ public class PlanUsageTextTests
     [InlineData("Current session: about half used")] // no percent
     [InlineData("Current session: 54% used · resets soon (Europe/Berlin)")] // a time it cannot read
     [InlineData("Current session: 54% used · resets Feb 29, 2027, 10pm (Europe/Berlin)")] // a day its year does not have
+    [InlineData("Current session: 54% used · resets Nov 4, 2029, 10pm (Europe/Berlin)")] // a year no reset can be in
+    [InlineData("Current session: 54% used · resets Jan 1, 0001, 12am (Europe/Berlin)")] // a time before the calendar begins, in UTC
     [InlineData("Current session: 54% used · resets Nov 4, 10pm")] // no zone
     [InlineData("Current session: 54% used · resets Nov 4, 10pm (Mars/Olympus)")] // a zone it cannot read
     [InlineData("Current session: 54% left · resets Nov 4, 10pm (Europe/Berlin)")] // says something else
