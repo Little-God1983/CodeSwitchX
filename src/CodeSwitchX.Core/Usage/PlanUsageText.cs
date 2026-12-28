@@ -93,8 +93,9 @@ public static partial class PlanUsageText
     }
 
     /// <summary>
-    /// A year in the text is taken as it stands, and one that no reset can be in gives no time. Without one: of the years it can be in, the one that puts it nearest to now,
-    /// so a reset across New Year lands in the next year and one just passed stays in the old one.
+    /// A year in the text is taken as it stands, and one that no reset can be in gives no time. Without one: of the years it
+    /// can be in, the one that puts it nearest to now, so a reset across New Year lands in the next year and one just passed
+    /// stays in the old one.
     /// </summary>
     private static DateTimeOffset? ResetOf(string when, string zoneName, DateTimeOffset now)
     {
