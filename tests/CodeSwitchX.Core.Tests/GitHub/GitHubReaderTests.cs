@@ -466,7 +466,7 @@ public class GitHubReaderTests
 
         var items = await new GitHubReader(gh).ListAsync(Repo, "amy", GitHubItemKind.PullRequest, CancellationToken.None);
 
-        gh.Commands.Single().ShouldBe(["pr", "list", "-R", "acme/tool", "--state", "open", "--limit", "1000", "--json", "number,title,url,updatedAt,labels,headRefName,headRefOid,baseRefName,isCrossRepository,author"]);
+        gh.Commands.Single().ShouldBe(["pr", "list", "-R", "acme/tool", "--state", "open", "--limit", "1000", "--json", "number,title,url,updatedAt,labels,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,author"]);
         var item = items.ShouldNotBeNull().Items.Single();
         item.Branch.ShouldBe("feature/x");
         item.Author.ShouldBe("amy");
@@ -488,7 +488,44 @@ public class GitHubReaderTests
         (items[0].BaseBranch, items[0].IsCrossRepository).ShouldBe(("develop", true));
         (items[1].BaseBranch, items[1].IsCrossRepository).ShouldBe(((string?)null, false), "a row without them is still read");
         (newest.BaseBranch, newest.IsCrossRepository).ShouldBe(("main", false));
-        gh.Commands.ShouldContain(c => c[0] == "api" && c.Any(a => a.Contains("baseRefName isCrossRepository", StringComparison.Ordinal)));
+        gh.Commands.ShouldContain(c => c[0] == "api" && c.Any(a => a.Contains("baseRefName isCrossRepository isDraft", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task ListAsync_reads_whether_a_pull_request_is_a_draft_and_takes_one_that_does_not_say_for_none()
+    {
+        // A missing or odd value never costs the row (#528): it then offers the plain merge, and GitHub's refusal says what is wrong.
+        var rows = """
+            [{"number":4,"title":"PR","url":"u","updatedAt":"2026-11-01T10:00:00Z","labels":[],"headRefName":"a","isDraft":true},
+             {"number":3,"title":"PR","url":"u","updatedAt":"2026-11-01T10:00:00Z","labels":[],"headRefName":"b","isDraft":false},
+             {"number":2,"title":"PR","url":"u","updatedAt":"2026-11-01T10:00:00Z","labels":[],"headRefName":"c"},
+             {"number":1,"title":"PR","url":"u","updatedAt":"2026-11-01T10:00:00Z","labels":[],"headRefName":"d","isDraft":"yes"}]
+            """;
+        var gh = new FakeGh([], (_, _) => rows);
+
+        var list = (await new GitHubReader(gh).ListAsync(Repo, "amy", GitHubItemKind.PullRequest, CancellationToken.None)).ShouldNotBeNull();
+
+        list.Items.Select(i => (i.Number, i.IsDraft)).ShouldBe([(4, true), (3, false), (2, false), (1, false)]);
+        list.Skipped.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_preview_reads_whether_a_pull_request_is_a_draft()
+    {
+        var draft = PullRequestNode(7).Replace("\"headRefName\"", "\"isDraft\":true,\"headRefName\"", StringComparison.Ordinal);
+        var gh = Fake(["acme"], new() { ["acme"] = Graphql("ADMIN", pullRequests: 2, prNodes: draft + "," + PullRequestNode(6)) });
+
+        var activity = (await Read(gh)).ShouldNotBeNull();
+
+        activity.NewestPullRequests.Select(i => (i.Number, i.IsDraft)).ShouldBe([(7, true), (6, false)]);
+    }
+
+    [Fact]
+    public void A_pull_request_that_turned_ready_is_another_result()
+    {
+        // Or the tile's preview would keep the old mark (#528).
+        Activity(pr: Pr() with { IsDraft = true }).SameAs(Activity(pr: Pr() with { IsDraft = true })).ShouldBeTrue();
+        Activity(pr: Pr() with { IsDraft = true }).SameAs(Activity(pr: Pr())).ShouldBeFalse();
     }
 
     [Fact]
