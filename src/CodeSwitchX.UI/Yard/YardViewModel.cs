@@ -14,6 +14,7 @@ using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Telemetry;
 using CodeSwitchX.UI.GitHub;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -728,6 +729,29 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     }
 
     public void RequestOpen(Guid workspaceId) => OpenRequested?.Invoke(workspaceId);
+
+    /// <summary>The user chose where a project opens on its tile's menu (#520): its own place, or null for as in Settings.</summary>
+    public event Action<Guid, ProjectPlace?>? PlaceChosen;
+
+    public void ChoosePlace(Guid workspaceId, ProjectPlace? place) => PlaceChosen?.Invoke(workspaceId, place);
+
+    /// <summary>Where projects open as Settings say (#516); the shell sets it with <see cref="ShowPlaces"/>.</summary>
+    public ProjectPlace PlaceInSettings { get; private set; }
+
+    private IReadOnlyDictionary<Guid, ProjectPlace> _ownPlaces = new Dictionary<Guid, ProjectPlace>();
+
+    /// <summary>The place the user gave this project alone (#520), null for one that opens as in Settings. UI thread.</summary>
+    public ProjectPlace? OwnPlaceOf(Guid workspaceId) => _ownPlaces.TryGetValue(workspaceId, out var place) ? place : null;
+
+    /// <summary>Where projects open now, for the tiles' menus and for Raven. UI thread.</summary>
+    public void ShowPlaces(ProjectPlace inSettings, IReadOnlyDictionary<Guid, ProjectPlace> own)
+    {
+        (PlaceInSettings, _ownPlaces) = (inSettings, own);
+        foreach (var tile in Tiles)
+        {
+            tile.PlacesChanged();
+        }
+    }
 
     /// <summary>The workspace the Cab shows the user (#287), null while it shows none (the Yard, Settings, minimised). UI thread.</summary>
     private Guid? _cabShowing;

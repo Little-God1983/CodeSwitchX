@@ -116,6 +116,21 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         return await Act(() => actions.OpenWorkspaceAsync(Showing(target), one, cancellationToken)).ConfigureAwait(false);
     }
 
+    [McpServerTool(Name = "set_workspace_place", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Sets where one workspace opens from now on: on CodeSwitchX's own page with its chats, or in its VS Code (\"open Shop in CodeSwitchX from now on\", "
+        + "\"move Shop over to CodeSwitchX\"). It opens nothing: call open_workspace as well when they want to see it now. Only for a lasting wish about "
+        + "workspaces they name; where all the others open is the setting \"open projects in\". Returns what you say.")]
+    public async Task<string> SetWorkspacePlace(
+        [Description("\"CodeSwitchX\", \"VS Code\", or \"settings\" for as set for all workspaces.")] string place,
+        [Description("The workspace as the user named it; left out for the window the user is in.")] string? workspace = null,
+        CancellationToken cancellationToken = default)
+    {
+        var target = string.IsNullOrWhiteSpace(workspace)
+            ? await WindowAsync(cancellationToken).ConfigureAwait(false) ?? throw new McpException("Say which workspace: the user is in chat 0, the Yard, no window in particular.")
+            : (await OneWorkspaceAsync(workspace, cancellationToken).ConfigureAwait(false)).Workspace;
+        return await Act(() => actions.SetWorkspacePlaceAsync(target, place, cancellationToken)).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The window to open shows its Raven chat, and the user is taken there with their question (#289): before it opens,
     /// so an open that fails halfway (its chat not brought to the front) still has the answer where the user is.

@@ -80,6 +80,12 @@ public interface IYardActions
     /// <summary>Shows the workspace in the Cab, with the chat's tab in front in its VS Code when one is given.</summary>
     Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, CancellationToken ct);
 
+    /// <summary>
+    /// Sets where this workspace opens from now on (#520), whatever is set for all: "CodeSwitchX", "VS Code", or "settings" for as set for all. Opens nothing.
+    /// Returns what Raven says of it; throws for any other place.
+    /// </summary>
+    Task<string> SetWorkspacePlaceAsync(YardWorkspace workspace, string place, CancellationToken ct);
+
     /// <summary>Shows the Yard.</summary>
     Task BackToYardAsync(CancellationToken ct);
 

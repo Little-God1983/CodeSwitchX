@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -745,13 +746,37 @@ public sealed class RavenActionsTests
     [Fact]
     public async Task Where_projects_open_here_the_shell_is_given_the_chat_and_VS_Code_is_left_alone()
     {
-        _shell.OpensHere = true;
+        _shell.Here.Add(Diffusion.Id);
 
         (await _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
 
         _shell.Opened.ShouldBe([Diffusion.Id]);
         _shell.OpenedAt.ShouldBe([AChat.Id]);
         _sequence.ShouldBeEmpty();
+    }
+
+    /// <summary>#520: the place is read as the user says it; one nobody knows changes nothing.</summary>
+    [Theory]
+    [InlineData("CodeSwitchX", ProjectPlace.CodeSwitchX)]
+    [InlineData("in Code Switch X", ProjectPlace.CodeSwitchX)]
+    [InlineData("VS Code", ProjectPlace.VsCode)]
+    [InlineData("settings", null)]
+    [InlineData("as in Settings", null)]
+    public async Task A_workspace_is_given_a_place_of_its_own(string said, ProjectPlace? place)
+    {
+        (await _actions.SetWorkspacePlaceAsync(Diffusion, said, Ct)).ShouldBe("It is set.");
+
+        _shell.Places.ShouldBe([(Diffusion.Id, place)]);
+    }
+
+    [Fact]
+    public async Task A_place_nobody_knows_and_a_workspace_that_is_gone_are_said()
+    {
+        (await Should.ThrowAsync<YardActionException>(() => _actions.SetWorkspacePlaceAsync(Diffusion, "Notepad", Ct))).Message.ShouldContain("Nothing was changed");
+        _shell.Places.ShouldBeEmpty();
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.SetWorkspacePlaceAsync(Diffusion with { Id = Guid.NewGuid() }, "VS Code", Ct)))
+            .Message.ShouldContain("not on the Yard any more");
     }
 
     [Fact]
@@ -790,7 +815,18 @@ public sealed class RavenActionsTests
         /// <summary>The showing itself, when a test holds it up; else it is done at once, with <see cref="OpenProblem"/>.</summary>
         public Task<string?>? Showing { get; set; }
 
-        public bool OpensHere { get; set; }
+        /// <summary>The projects that open in the app itself.</summary>
+        public HashSet<Guid> Here { get; } = [];
+
+        public bool OpensHere(Guid workspaceId) => Here.Contains(workspaceId);
+
+        public List<(Guid Workspace, ProjectPlace? Place)> Places { get; } = [];
+
+        public string? SetPlace(Guid workspaceId, ProjectPlace? place)
+        {
+            Places.Add((workspaceId, place));
+            return workspaceId == Diffusion.Id ? "It is set." : null;
+        }
 
         /// <summary>The chat each open named.</summary>
         public List<string?> OpenedAt { get; } = [];

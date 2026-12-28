@@ -25,7 +25,7 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
 
     [McpServerTool(Name = "list_workspaces", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the workspaces on the Yard, the user's board of VS Code workspaces: number, name, track (the group it is in), "
-        + "folders, git state (branch and uncommitted changes per repository) and how many chats need the user or are working.")]
+        + "folders, git state (branch and uncommitted changes per repository) and how many chats need the user or are working. opens_in is set only where the user gave the workspace a place of its own to open in.")]
     public async Task<IReadOnlyList<WorkspaceView>> ListWorkspaces(CancellationToken cancellationToken)
     {
         var (workspaces, chats) = await ReadAsync(cancellationToken).ConfigureAwait(false);
@@ -178,8 +178,9 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
 
 /// <param name="Number">The workspace's number, on its tile: the user may name the workspace by it ("chat 3").</param>
 /// <param name="Git">One line per repository: "main, clean", "main, 12 behind" (GitHub has commits the checkout lacks), or "DiffusionNexus: main, 3 changed" on a tile with several.</param>
+/// <param name="OpensIn">Where it opens when the user gave it a place of its own (#520); null for as set for all.</param>
 public sealed record WorkspaceView(int Number, string Name, string Track, IReadOnlyList<string> Folders, IReadOnlyList<string> Git, int ChatsNeedingYou,
-    int ChatsWorking, int Chats)
+    int ChatsWorking, int Chats, string? OpensIn = null)
 {
     internal static WorkspaceView Of(YardWorkspace workspace, IReadOnlyList<YardChat> chats)
     {
@@ -192,7 +193,8 @@ public sealed record WorkspaceView(int Number, string Name, string Track, IReadO
             workspace.Git.Select(Line).ToList(),
             own.Count(c => c.NeedsYou),
             own.Count(c => c.State == SessionState.Working),
-            own.Count);
+            own.Count,
+            workspace.OpensIn);
     }
 
     private static string Line(YardGitLine line)

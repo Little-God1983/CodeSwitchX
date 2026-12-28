@@ -208,6 +208,16 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult("open");
     }
 
+    /// <summary>The workspace whose place was set, and the place as said (#520).</summary>
+    public (string Workspace, string Place)? PlaceSet { get; private set; }
+
+    public Task<string> SetWorkspacePlaceAsync(YardWorkspace workspace, string place, CancellationToken ct)
+    {
+        Act("set_workspace_place");
+        PlaceSet = (workspace.Name, place);
+        return Task.FromResult($"{workspace.Name} opens in {place}.");
+    }
+
     public Task BackToYardAsync(CancellationToken ct)
     {
         Act("back_to_yard");

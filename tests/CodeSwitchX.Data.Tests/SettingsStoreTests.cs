@@ -78,4 +78,16 @@ public class SettingsStoreTests : IAsyncLifetime
             (await _store.GetAsync<bool?>(key, TestContext.Current.CancellationToken)).ShouldNotBeNull();
         }
     }
+
+    /// <summary>#520: where single projects open is kept by the workspaces' ids.</summary>
+    [Fact]
+    public async Task A_list_by_workspace_comes_back_as_saved()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Dictionary<Guid, string> places = new() { [Guid.NewGuid()] = "CodeSwitchX", [Guid.NewGuid()] = "VsCode" };
+
+        await _store.SetAsync("yard.projectPlaces", places, ct);
+
+        (await _store.GetAsync<Dictionary<Guid, string>>("yard.projectPlaces", ct)).ShouldBe(places);
+    }
 }

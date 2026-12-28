@@ -722,4 +722,18 @@ public sealed class YardActionToolsTests
 
         _actions.Switched.ShouldBe(new ChatSwitch(null, true, Open: false));
     }
+
+    /// <summary>#520: one workspace is moved over by its name, or the one of the window the user is in; chat 0 is in none, so it asks which.</summary>
+    [Fact]
+    public async Task A_workspace_s_place_is_set_by_name_or_for_the_window_the_user_is_in()
+    {
+        (await Tools.SetWorkspacePlace("CodeSwitchX", "code switch ex", Ct)).ShouldBe("CodeSwitchX opens in CodeSwitchX.");
+        _actions.PlaceSet.ShouldBe(("CodeSwitchX", "CodeSwitchX"));
+
+        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).SetWorkspacePlace("settings", cancellationToken: Ct);
+        _actions.PlaceSet.ShouldBe(("Diffusion-Full", "settings"));
+
+        (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).SetWorkspacePlace("VS Code", cancellationToken: Ct)))
+            .Message.ShouldContain("which workspace");
+    }
 }

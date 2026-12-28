@@ -380,7 +380,8 @@ public sealed class GitPillsXamlTests
     }
 
     internal static string AssemblyQualified(string xaml) => xaml.Replace("\"clr-namespace:CodeSwitchX.UI.Infrastructure\"", "\"clr-namespace:CodeSwitchX.UI.Infrastructure;assembly=CodeSwitchX\"")
-        .Replace("\"clr-namespace:CodeSwitchX.UI.Yard\"", "\"clr-namespace:CodeSwitchX.UI.Yard;assembly=CodeSwitchX\"");
+        .Replace("\"clr-namespace:CodeSwitchX.UI.Yard\"", "\"clr-namespace:CodeSwitchX.UI.Yard;assembly=CodeSwitchX\"")
+        .Replace("\"clr-namespace:CodeSwitchX.UI.Project\"", "\"clr-namespace:CodeSwitchX.UI.Project;assembly=CodeSwitchX\"");
 
     private static ContentPresenter Render(GitLine line, bool tile, double width = 400, Style? implicitButton = null)
     {

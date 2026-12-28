@@ -278,7 +278,8 @@ variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `VSCODE_*`). The host starts its chats
 
 One milestone, one issue and one pull request each (step 1 has two), in this order. Raven comes along in every step, not at
 the end: the user asked on 2026-12-27 for the best Raven possible in each. Until step 6 a setting on Settings > Yard, "Open
-projects in", keeps VS Code as the default, so every step can be used and judged beside today's way.
+projects in", keeps VS Code as the default, so every step can be used and judged beside today's way. A project can have a
+place of its own (its tile's menu, "Opens in", #520), so the user moves the simple projects over first.
 
 1. **The project view, to read.** A tile grows into it; chats, their conversations from the transcripts, the numbers as the
    way between projects. As an issue of its own: Raven knows which chat is on screen, answers questions about what was said

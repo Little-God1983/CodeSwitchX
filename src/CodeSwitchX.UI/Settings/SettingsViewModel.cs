@@ -198,6 +198,30 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Where a project opens (#516): VS Code until the user picks the app's own view.</summary>
     [ObservableProperty] private Project.ProjectPlace _yardOpenProjectsIn;
 
+    /// <summary>The projects the user gave a place of their own (#520), by workspace; every other opens as <see cref="YardOpenProjectsIn"/> says.</summary>
+    [ObservableProperty] private IReadOnlyDictionary<Guid, Project.ProjectPlace> _yardProjectPlaces = new Dictionary<Guid, Project.ProjectPlace>();
+
+    /// <summary>Where this project opens: in its own place, else as set for all.</summary>
+    public Project.ProjectPlace PlaceOf(Guid workspaceId) => YardProjectPlaces.TryGetValue(workspaceId, out var own) ? own : YardOpenProjectsIn;
+
+    /// <summary>Gives the project a place of its own, or takes it back with null.</summary>
+    public void SetPlaceOf(Guid workspaceId, Project.ProjectPlace? place)
+    {
+        if ((YardProjectPlaces.TryGetValue(workspaceId, out var own) ? own : (Project.ProjectPlace?)null) == place)
+        {
+            return;
+        }
+
+        var places = YardProjectPlaces.ToDictionary();
+        places.Remove(workspaceId);
+        if (place is { } given)
+        {
+            places[workspaceId] = given;
+        }
+
+        YardProjectPlaces = places;
+    }
+
     /// <summary>The places a project can open in, as the Yard page offers them.</summary>
     public IReadOnlyList<Project.ProjectPlaceChoice> ProjectPlaceChoices => Project.ProjectPlaceChoice.All;
 
@@ -615,6 +639,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 && Yard.YardViewModel.HideIdleHoursChoices.Contains(hide) ? hide : 0;
             YardOpenProjectsIn = await LoadOrDefaultAsync<string?>(SettingKeys.YardOpenProjectsIn, "where projects open", ct) == nameof(Project.ProjectPlace.CodeSwitchX)
                 ? Project.ProjectPlace.CodeSwitchX : Project.ProjectPlace.VsCode;
+            YardProjectPlaces = PlacesOf(await LoadOrDefaultAsync<Dictionary<Guid, string>>(SettingKeys.YardProjectPlaces, "where single projects open", ct));
             YardMaxChats = await LoadOrDefaultAsync<int?>(SettingKeys.YardMaxChats, "the most chats on a tile", ct) is { } most
                 && Yard.YardViewModel.MaxChatsChoices.Contains(most) ? most : Yard.YardViewModel.DefaultMaxChats;
             RavenCatchUp = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenCatchUp, "whether Raven catches up on switching chats", ct) ?? true;
@@ -1084,6 +1109,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnYardHideIdleHoursChanged(int value) => Persist(SettingKeys.YardHideIdleHours, value);
 
     partial void OnYardOpenProjectsInChanged(Project.ProjectPlace value) => Persist(SettingKeys.YardOpenProjectsIn, value.ToString());
+
+    partial void OnYardProjectPlacesChanged(IReadOnlyDictionary<Guid, Project.ProjectPlace> value) =>
+        Persist(SettingKeys.YardProjectPlaces, value.ToDictionary(p => p.Key, p => p.Value.ToString()));
+
+    /// <summary>The stored places by name; one nobody knows, of a later build perhaps, is none.</summary>
+    private static Dictionary<Guid, Project.ProjectPlace> PlacesOf(Dictionary<Guid, string>? stored)
+    {
+        Dictionary<Guid, Project.ProjectPlace> places = [];
+        foreach (var (workspace, name) in stored ?? [])
+        {
+            if (Project.ProjectPlaceChoice.All.FirstOrDefault(c => c.Value.ToString() == name) is { } choice)
+            {
+                places[workspace] = choice.Value;
+            }
+        }
+
+        return places;
+    }
 
     partial void OnYardMaxChatsChanged(int value) => Persist(SettingKeys.YardMaxChats, value);
 

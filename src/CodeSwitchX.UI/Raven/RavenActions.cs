@@ -8,6 +8,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.Core;
 using Microsoft.Extensions.Logging;
 
@@ -16,8 +17,11 @@ namespace CodeSwitchX.UI.Raven;
 /// <summary>What Raven's actions do to the window; the shell does it, on the UI thread.</summary>
 public interface IRavenShell
 {
-    /// <summary>Whether a project opens in the app's own view (#516), which shows the chat itself; else in the Cab, where VS Code is asked to.</summary>
-    bool OpensHere { get; }
+    /// <summary>Whether this project opens in the app's own view (#516), which shows the chat itself; else in the Cab, where VS Code is asked to.</summary>
+    bool OpensHere(Guid workspaceId);
+
+    /// <summary>Gives the project a place of its own to open in, or takes it back with null (#520); what Raven says of it, or null when it is not on the Yard.</summary>
+    string? SetPlace(Guid workspaceId, ProjectPlace? place);
 
     /// <summary>Brings the window forward and shows the project where projects open, at the chat when one is given; null once it is shown, else why not.</summary>
     Task<string?> OpenProjectAsync(Guid workspaceId, string? chat);
@@ -559,7 +563,8 @@ public sealed class RavenActions : IYardActions
             (shown, here) = await _ui.InvokeAsync(() =>
             {
                 var shell = _shell();
-                return (shell.OpenProjectAsync(workspaceId, shell.OpensHere ? chat : null), shell.OpensHere);
+                var opensHere = shell.OpensHere(workspaceId);
+                return (shell.OpenProjectAsync(workspaceId, opensHere ? chat : null), opensHere);
             }, UiTimeout, ct).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -575,6 +580,18 @@ public sealed class RavenActions : IYardActions
         {
             return ($"VS Code did not show its window within {OpenTimeout.TotalSeconds:0} seconds.", here);
         }
+    }
+
+    public Task<string> SetWorkspacePlaceAsync(YardWorkspace workspace, string place, CancellationToken ct)
+    {
+        var own = ProjectPlaceChoice.Read(place);
+        if (own is null && !ProjectPlaceChoice.IsAsInSettings(place))
+        {
+            throw new YardActionException($"A workspace opens in CodeSwitchX, in VS Code, or as Settings say, not in '{place}'. Nothing was changed.");
+        }
+
+        return _ui.InvokeAsync(() => _shell().SetPlace(workspace.Id, own)
+            ?? throw new YardActionException($"{workspace.Name} is not on the Yard any more. Nothing was changed."), UiTimeout, ct);
     }
 
     public Task BackToYardAsync(CancellationToken ct) => OnUiAsync(() => _shell().ShowYard(), ct);
