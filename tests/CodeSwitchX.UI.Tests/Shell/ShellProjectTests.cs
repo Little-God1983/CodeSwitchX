@@ -378,4 +378,31 @@ public sealed class ShellProjectTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task Pointing_that_is_given_up_ends_while_the_conversation_is_still_read()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        Chat("one", of: _shop);
+        using var read = new ManualResetEventSlim();
+        _h.TranscriptOf = _ =>
+        {
+            read.Wait(Patience.Gate, CancellationToken.None);
+            return null;
+        };
+        using var given = new CancellationTokenSource();
+        try
+        {
+            var pointing = ((IRavenShell)_h.Shell).PointAtAsync(_shop.Id, "one", "t1", ct: given.Token);
+
+            await given.CancelAsync();
+
+            await Should.ThrowAsync<OperationCanceledException>(() => Patience.Shared.WithinAsync(pointing));
+        }
+        finally
+        {
+            read.Set();
+            Project.Clear();
+        }
+    }
 }

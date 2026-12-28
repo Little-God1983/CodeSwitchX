@@ -368,4 +368,28 @@ public sealed class ChatViewModelTests : IDisposable
         await Should.ThrowAsync<OperationCanceledException>(() => Patience.Shared.WithinAsync(pointing));
         chat.Items.ShouldNotContain(i => i.IsPointedAt);
     }
+
+    /// <summary>The window was busy when it was asked for, and by the time it gets to it Raven has said that it did not work.</summary>
+    [Fact]
+    public async Task Given_up_before_the_window_gets_to_it_nothing_is_pointed_at()
+    {
+        Write(Lines.Prompt("one", "u1"));
+        var window = new HeldDispatcher();
+        using var chat = new ChatViewModel("s1", new ConversationFile(_path), _ => false, window, _time, NullLogger<ChatViewModel>.Instance);
+        var loading = chat.LoadAsync(CancellationToken.None);
+        await Patience.Shared.UntilAsync(() =>
+        {
+            window.Release();
+            return loading.IsCompleted;
+        });
+        using var given = new CancellationTokenSource();
+        var pointing = chat.PointAtAsync(chat.Items[0].Id, given.Token);
+        await Patience.Shared.UntilAsync(() => window.Held > 0);
+        given.Cancel();
+
+        window.Release();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Patience.Shared.WithinAsync(pointing));
+        chat.Items.ShouldNotContain(i => i.IsPointedAt);
+    }
 }

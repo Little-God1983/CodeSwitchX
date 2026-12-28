@@ -1207,7 +1207,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         // Muted, the voice says nothing: what it says now stops, and only a reply begun evenMuted is said, an answer to
         // words said aloud (#242).
         _voice.Muted = value;
-        ReadingEnds();
         if (value)
         {
             StopCatchUp();
@@ -1510,6 +1509,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private void OnSpeakingChanged(bool speaking)
     {
         _speaking = speaking;
+        if (!speaking)
+        {
+            ReadingEnds(settledOnly: true);
+        }
+
         Traffic.Announced(); // begun or ended, the pause runs from the last of it
         UpdateIgnoreSpeech();
         UpdateState();
@@ -2335,7 +2339,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         named = false;
         continues = false;
-        if (ReadOver(turn) is { } read)
+        if (ReadOver(turn, text) is { } read)
         {
             return ForRavenOver(read, ref text, turn, length, out named);
         }
@@ -2418,7 +2422,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return true;
         }
 
-        if (SpokenEcho.Is(rest, read))
+        if (SpokenEcho.IsCall(rest, read))
         {
             _logger.LogInformation("Open mic's turn of {Seconds:0.0} s was a chat's answer, read out and heard again: not for Raven", length.TotalSeconds);
             return false;
@@ -7599,10 +7603,33 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>What <see cref="ReadOut"/> left to be read once the floor is free, one after the other (UI thread).</summary>
     private ReadingOut[] _readOuts = [];
 
-    /// <summary>A chat's words on the speakers: from when, and until when; still on without an end.</summary>
-    private sealed record OnSpeakers(string Text, DateTimeOffset Began)
+    /// <summary>A chat's words that go to the speakers.</summary>
+    private sealed class OnSpeakers(string text)
     {
+        private long _sounded;
+
+        public string Text { get; } = text;
+
+        /// <summary>When it began to sound; null before that. Set on the voice's thread.</summary>
+        public DateTimeOffset? Sounded
+        {
+            get => Volatile.Read(ref _sounded) is var ticks and not 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+            set => Volatile.Write(ref _sounded, value?.UtcTicks ?? 0);
+        }
+
+        /// <summary>Null while it may still sound.</summary>
         public DateTimeOffset? Ended { get; set; }
+
+        /// <summary>The voice is done with it, but not silent: it gave up midway, and what it made before plays on.</summary>
+        public bool PlaysOut { get; set; }
+
+        /// <summary>Whether the mic may have heard it in this turn. One that is still to sound may do so before this is known.</summary>
+        public bool IsIn(OpenTurn turn) => Sounded is { } sounded
+            ? sounded <= turn.SpokeTill && (Ended is not { } ended || turn.Began <= ended)
+            : Ended is null;
+
+        /// <summary>The turn began right behind it: speakers play a little late.</summary>
+        public bool IsJustBefore(OpenTurn turn) => Sounded is not null && Ended is { } ended && turn.Began > ended && turn.Began <= ended + EchoTail;
     }
 
     /// <summary>What is read out of chats, and was a short while ago: Open mic hears it too, and what a chat wrote is nobody's order (UI thread).</summary>
@@ -7614,29 +7641,51 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>How long a reading is remembered after its end: a turn that began over it may be long, and wait to be written down.</summary>
     private static readonly TimeSpan OnSpeakersKept = TimeSpan.FromMinutes(5);
 
-    /// <summary>What was read out of chats while the user, or the speakers, said this turn; null for nothing.</summary>
-    private string? ReadOver(OpenTurn turn)
+    /// <summary>
+    /// What was read out of chats while the user, or the speakers, said this turn; null for nothing. Right behind a reading the user may answer it: then only its own
+    /// words, heard late, count as said over it.
+    /// </summary>
+    private string? ReadOver(OpenTurn turn, string said)
     {
-        var read = _onSpeakers.Where(r => r.Began <= turn.SpokeTill && (r.Ended is not { } ended || turn.Began <= ended + EchoTail)).Select(r => r.Text).ToList();
+        var read = _onSpeakers.Where(r => r.IsIn(turn) || (r.IsJustBefore(turn) && SpokenEcho.Is(said, r.Text))).Select(r => r.Text).ToList();
         return read.Count > 0 ? string.Join(' ', read) : null;
     }
 
     private async Task EndOnSpeakersAsync(OnSpeakers reading, ISpokenReply spoken)
     {
-        await spoken.Played.ConfigureAwait(false);
-        await OnUiAsync(() => reading.Ended ??= _time.GetUtcNow()).ConfigureAwait(false);
+        var whole = await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (whole || !_voice.IsSpeaking)
+            {
+                reading.Ended ??= _time.GetUtcNow();
+            }
+            else
+            {
+                reading.PlaysOut = true; // it ends once the voice is silent
+            }
+        }).ConfigureAwait(false);
     }
 
     /// <summary>Raven is silent from now on. Noted here, not once the voice tells of it: the user's next words may come before that, and they are no echo.</summary>
     private void HushVoice()
     {
+        if (_voice.IsSpeaking)
+        {
+            foreach (var reading in _onSpeakers.Where(r => r.Ended is null))
+            {
+                reading.Sounded ??= _time.GetUtcNow(); // the voice speaks a moment before it tells of the first audio
+            }
+        }
+
         _voice.Hush();
         ReadingEnds();
     }
 
-    private void ReadingEnds()
+    /// <param name="settledOnly">Only those the voice is done with: between two sentences of another it may be silent too.</param>
+    private void ReadingEnds(bool settledOnly = false)
     {
-        foreach (var reading in _onSpeakers)
+        foreach (var reading in _onSpeakers.Where(r => r.PlaysOut || !settledOnly))
         {
             reading.Ended ??= _time.GetUtcNow();
         }
@@ -7679,15 +7728,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             _voice.Expect(evenMuted: reading.Aloud);
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = reading.Aloud, Whole = true });
-            var now = _time.GetUtcNow();
-            _onSpeakers.RemoveAll(r => r.Ended < now - OnSpeakersKept);
-            var onSpeakers = new OnSpeakers(reading.Text, now);
+            var onSpeakers = new OnSpeakers(reading.Text);
+            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = reading.Aloud, Whole = true, OnFirstAudio = _ => onSpeakers.Sounded = _time.GetUtcNow() });
+            var old = _time.GetUtcNow() - OnSpeakersKept;
+            _onSpeakers.RemoveAll(r => r.Ended < old);
             _onSpeakers.Add(onSpeakers); // before the first sound of it
             _pendingReads.Add(EndOnSpeakersAsync(onSpeakers, spoken));
             spoken.Add(reading.Text);
             ReadOnceHeard(spoken, [(entry, null)]);
-            if (reading.OpenMic && _readOuts.Length == 0) // after the last of them
+            if (reading.OpenMic)
             {
                 _followUpWaits.Add(OpenFollowUpOnceHeardAsync(spoken));
             }
