@@ -578,9 +578,83 @@ public sealed class TileTabsTests
         Rows.ShouldBeEmpty();
 
         _bus.Publish(new WorkspaceUnregistered(_shop.Id));
-        _yard.Tick(Now);
+        await _yard.CurrentTabsRefresh; // asked for by the removal: no look of the timer's comes
 
         Rows.ShouldBe(["a"]);
+    }
+
+    /// <summary>#522: the workspace that had the chat goes, and two others list it: they must not both show it until the next look.</summary>
+    [Fact]
+    public async Task An_old_chat_three_windows_list_moves_to_one_tile_as_its_own_is_unregistered()
+    {
+        var extra = new Workspace { Name = "Extra", RootPath = @"c:\repo\extra", TrackId = _general.Id, Number = 3 };
+        (_app.Number, _shop.Number) = (1, 2);
+        _store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Workspace>>([_app, _shop, extra]));
+        _storedIn = new() { ["a"] = extra.Id };
+        await _yard.InitializeAsync(CancellationToken.None);
+        _tabs.Of[extra.Id] = new OpenChatTabs(Now, [Tab("a")]);
+        await BothWindowsList(Tab("a"));
+        (Rows.Length, ShopRows.Length).ShouldBe((0, 0));
+
+        _bus.Publish(new WorkspaceUnregistered(extra.Id));
+        await _yard.CurrentTabsRefresh;
+
+        Rows.ShouldBe(["a"]);
+        ShopRows.ShouldBeEmpty();
+    }
+
+    /// <summary>The engine still has a chat its tile has forgotten, ended an hour ago: it says where the chat ran, and the database is not asked.</summary>
+    [Fact]
+    public async Task A_chat_open_in_two_windows_that_its_tile_forgot_shows_there_by_the_engine_s_word()
+    {
+        (_app.Number, _shop.Number) = (1, 2);
+        _storedIn = new() { ["a"] = _app.Id };
+        _engine.Restore([Chat("a", SessionState.Ended, workspace: _shop.Id) with { StateSince = Now.AddHours(-2), LastEventAt = Now.AddHours(-2) }]);
+        await _yard.InitializeAsync(CancellationToken.None);
+        ShopRows.ShouldBeEmpty("ended, and no tab of it is known yet");
+
+        await BothWindowsList(Tab("a"));
+
+        ShopRows.ShouldBe(["a"]);
+        Rows.ShouldBeEmpty();
+    }
+
+    /// <summary>The chat's own tile forgot it, so the one that lists its tab shows it: what the chat says next changes nothing, and its row, with the tooltip open on it, stays.</summary>
+    [Fact]
+    public async Task The_row_of_a_tab_stays_the_same_row_while_the_chat_s_own_tile_does_not_show_it()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        await VsCodeWrites(Tab("a"));
+        var row = App.Chats.ShouldHaveSingleItem();
+
+        Says(Chat("a", SessionState.Ended, workspace: _shop.Id) with { StateSince = Now.AddHours(-2), LastEventAt = Now.AddHours(-2) });
+
+        ShopRows.ShouldBeEmpty();
+        App.Chats.ShouldHaveSingleItem().ShouldBeSameAs(row);
+    }
+
+    [Fact]
+    public async Task A_workspace_added_with_a_chat_of_its_own_takes_it_from_the_tile_that_listed_its_tab_at_once()
+    {
+        var extra = new Workspace { Name = "Extra", RootPath = @"c:\repo\extra", TrackId = _general.Id };
+        _engine.Restore([Chat("a", SessionState.Idle, workspace: extra.Id)]);
+        await _yard.InitializeAsync(CancellationToken.None);
+        await VsCodeWrites(Tab("a"));
+        Rows.ShouldBe(["a"]);
+
+        _tabs.Hold = new ManualResetEventSlim(); // the look that follows is still on its way
+        _bus.Publish(new WorkspaceRegistered(extra));
+
+        try
+        {
+            _yard.FindTile(extra.Id)!.Chats.Select(c => c.SessionId).ShouldBe(["a"]);
+            Rows.ShouldBeEmpty();
+        }
+        finally
+        {
+            _tabs.Hold.Set();
+            await _yard.CurrentTabsRefresh;
+        }
     }
 
     /// <summary>#522: not only with the next tick: what is read of the board meanwhile would have the chat twice.</summary>

@@ -2017,16 +2017,25 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         // On its tile first: the tile it leaves then knows the chat is another's, and keeps no row for a tab of it.
         var tile = snapshot.WorkspaceId is { } workspaceId ? FindTile(workspaceId) : null;
         tile?.Upsert(snapshot, _pricing.Pricing);
-        // One that showed only a tab of it lets go of that row now too, not with the next tick: the chat has one row at any time (#522).
-        foreach (var other in Tiles.Where(t => t != tile && (t.Knows(snapshot.SessionId) || (tile is not null && t.HasRowOf(snapshot.SessionId)))).ToList())
-        {
-            other.Remove(snapshot.SessionId);
-        }
+        TakeOffOthers(snapshot.SessionId, tile);
 
         if (tile?.Chats.FirstOrDefault(c => c.SessionId == snapshot.SessionId) is { } row)
         {
             row.VoiceLabel = _voiceLabels.GetValueOrDefault(snapshot.SessionId);
             row.LastTurnTip = LastTurnTipOf(snapshot.SessionId);
+        }
+    }
+
+    /// <summary>
+    /// No other tile keeps a row of the chat that <paramref name="tile"/> has now. One that showed only a tab of it lets go of that row now
+    /// too, not with the next tick (#522), unless the chat's own tile has forgotten it again, as one that ended long ago: then the tab's row stays.
+    /// </summary>
+    private void TakeOffOthers(string sessionId, WorkspaceTileViewModel? tile)
+    {
+        var known = tile?.Knows(sessionId) == true;
+        foreach (var other in Tiles.Where(t => t != tile && (t.Knows(sessionId) || (known && t.HasRowOf(sessionId)))).ToList())
+        {
+            other.Remove(sessionId);
         }
     }
 
@@ -2070,6 +2079,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         _order.PutLast(tile.Id, BelongsIn(tile, Now));
         _order.Save();
         GroupOf(ShownIn(tile)).Tiles.Add(tile);
+        foreach (var row in tile.Chats.ToList())
+        {
+            TakeOffOthers(row.SessionId, tile);
+        }
+
         Resort();
         TilesChanged?.Invoke();
         _ = RefreshGitAsync(CancellationToken.None);
@@ -2152,6 +2166,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 }
                 TilesChanged?.Invoke();
                 TileRemoved?.Invoke(workspaceId);
+                CurrentTabsRefresh = RefreshTabsAsync(); // the chats that were its own, though other windows list them too, get their tile among those (#522)
                 return;
             }
         }

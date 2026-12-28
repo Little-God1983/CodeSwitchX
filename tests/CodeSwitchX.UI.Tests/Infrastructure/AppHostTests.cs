@@ -6,6 +6,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Data;
+using CodeSwitchX.Hosting.VsCode;
 using CodeSwitchX.Ingest.Api;
 using CodeSwitchX.Ingest.Live;
 using CodeSwitchX.Ingest.Transcripts;
@@ -538,6 +539,35 @@ public class AppHostTests
         {
             Directory.Delete(paths.Root, recursive: true);
         }
+    }
+
+    /// <summary>#522: the Yard asks the database through an optional parameter: without it an old chat open in two windows would silently show on the wrong tile.</summary>
+    [Fact]
+    public async Task The_app_s_Yard_asks_the_database_which_workspace_an_old_chat_open_in_two_windows_was_in()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var track = new Track { Name = "General" };
+        Workspace[] both = [new() { Name = "Harbor", RootPath = @"c:\repo\harbor", TrackId = track.Id, Number = 1 }, new() { Name = "Quay", RootPath = @"c:\repo\quay", TrackId = track.Id, Number = 2 }];
+        var workspaces = Substitute.For<IWorkspaceStore>();
+        workspaces.GetTracksAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Track>>([track]));
+        workspaces.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Workspace>>(both));
+        var tabs = Substitute.For<IVsCodeOpenTabs>();
+        tabs.Read(Arg.Any<IReadOnlyList<Workspace>>()).Returns(both.ToDictionary(w => w.Id, _ => new OpenChatTabs(TimeProvider.System.GetUtcNow(), [new OpenChatTab("old", "An old chat")])));
+        var sessions = Substitute.For<ISessionStore>();
+        sessions.GetLastUseByWorkspaceAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>()));
+        sessions.GetWorkspacesOfAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid> { ["old"] = both[1].Id }));
+        var builder = WithoutLedgerReads(Builder());
+        builder.Services.Replace(ServiceDescriptor.Singleton(workspaces));
+        builder.Services.Replace(ServiceDescriptor.Singleton(tabs));
+        builder.Services.Replace(ServiceDescriptor.Singleton(sessions));
+        builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<ISettingsStore>()));
+        using var host = builder.Build();
+        var yard = host.Services.GetRequiredService<YardViewModel>();
+
+        await yard.InitializeAsync(ct);
+
+        yard.Tiles.Where(t => t.Chats.Any(c => c.SessionId == "old")).Select(t => t.Name).ShouldBe(["Quay"]);
     }
 
     /// <summary>
