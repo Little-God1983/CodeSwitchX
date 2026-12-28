@@ -253,4 +253,16 @@ public sealed class YardToolsTests
 
         error.Message.ShouldContain("2 chats");
     }
+
+    /// <summary>#520: a workspace with a place of its own says where it opens, any other nothing.</summary>
+    [Fact]
+    public async Task A_workspace_s_own_place_to_open_in_is_told()
+    {
+        _yard.Workspaces[0] = _yard.Workspaces[0] with { OpensIn = "CodeSwitchX" };
+
+        var workspaces = await Tools.ListWorkspaces(CancellationToken.None);
+
+        workspaces[0].OpensIn.ShouldBe("CodeSwitchX");
+        workspaces.Skip(1).ShouldAllBe(w => w.OpensIn == null);
+    }
 }

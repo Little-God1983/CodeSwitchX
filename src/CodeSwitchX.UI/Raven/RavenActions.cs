@@ -24,10 +24,11 @@ public interface IRavenShell
     string? SetPlace(Guid workspaceId, ProjectPlace? place);
 
     /// <summary>Brings the window forward and shows the project where projects open, at the chat when one is given; null once it is shown, else why not.</summary>
-    Task<string?> OpenProjectAsync(Guid workspaceId, string? chat);
+    /// <param name="inVsCode">In its VS Code this once, wherever it opens (#520).</param>
+    Task<string?> OpenProjectAsync(Guid workspaceId, string? chat, bool inVsCode = false);
 
     /// <summary>
-    /// Brings the window forward with the project in the app's own view, whatever "Open projects in" says, as no other view can show a place (#517): the item of
+    /// Brings the window forward with the project in the app's own view, wherever projects open, all or this one, as no other view can show a place (#517): the item of
     /// the chat's conversation in the middle, with a frame around it for a moment. Null once it is shown, else why not.
     /// </summary>
     /// <param name="open">False: only where that chat is on screen already, and nothing is opened for it.</param>
@@ -517,9 +518,9 @@ public sealed class RavenActions : IYardActions
         return _chats.Defaults;
     }
 
-    public async Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, CancellationToken ct)
+    public async Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct)
     {
-        var (problem, here) = await ShowAsync(workspace.Id, chat?.Id, ct).ConfigureAwait(false);
+        var (problem, here) = await ShowAsync(workspace.Id, chat?.Id, inVsCode, ct).ConfigureAwait(false);
         if (problem is not null)
         {
             throw new YardActionException($"{workspace.Name} could not be opened: {problem}");
@@ -554,7 +555,7 @@ public sealed class RavenActions : IYardActions
     /// Shows the workspace where projects open: why it does not show, null once it does, and whether that is the app's own view, which shows
     /// the chat with it (#516). In the Cab the chat is VS Code's to show, once its window is there. Never throws for a window that is slow.
     /// </summary>
-    private async Task<(string? Problem, bool Here)> ShowAsync(Guid workspaceId, string? chat, CancellationToken ct)
+    private async Task<(string? Problem, bool Here)> ShowAsync(Guid workspaceId, string? chat, bool inVsCode, CancellationToken ct)
     {
         Task<string?> shown;
         var here = false;
@@ -563,8 +564,8 @@ public sealed class RavenActions : IYardActions
             (shown, here) = await _ui.InvokeAsync(() =>
             {
                 var shell = _shell();
-                var opensHere = shell.OpensHere(workspaceId);
-                return (shell.OpenProjectAsync(workspaceId, opensHere ? chat : null), opensHere);
+                var opensHere = !inVsCode && shell.OpensHere(workspaceId);
+                return (shell.OpenProjectAsync(workspaceId, opensHere ? chat : null, inVsCode), opensHere);
             }, UiTimeout, ct).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -817,7 +818,7 @@ public sealed class RavenActions : IYardActions
             throw new YardActionException($"No window has the number {target.Number}: list_workspaces shows each one's number.");
         }
 
-        if (target.Open && done.WorkspaceId is { } workspace && (await ShowAsync(workspace, null, ct).ConfigureAwait(false)).Problem is { } problem)
+        if (target.Open && done.WorkspaceId is { } workspace && (await ShowAsync(workspace, null, false, ct).ConfigureAwait(false)).Problem is { } problem)
         {
             throw new YardActionException($"{done.Said} Its window could not be opened: {problem}");
         }

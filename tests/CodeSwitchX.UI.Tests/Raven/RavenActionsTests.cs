@@ -690,7 +690,7 @@ public sealed class RavenActionsTests
     [Fact]
     public async Task Opening_a_workspace_shows_it_in_the_Cab()
     {
-        (await _actions.OpenWorkspaceAsync(Diffusion, null, Ct)).ShouldBe("Diffusion-Full is open.");
+        (await _actions.OpenWorkspaceAsync(Diffusion, null, false, Ct)).ShouldBe("Diffusion-Full is open.");
 
         _shell.Opened.ShouldBe([Diffusion.Id]);
         _sequence.ShouldBeEmpty("no chat is asked for");
@@ -700,7 +700,7 @@ public sealed class RavenActionsTests
     [Fact]
     public async Task Opening_a_chat_shows_its_workspace_with_the_chat_s_tab_in_front()
     {
-        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
+        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, false, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
 
         _shell.Opened.ShouldBe([Diffusion.Id]);
         _sequence.ShouldBe(["show Diffusion-Full abc-123"]);
@@ -712,7 +712,7 @@ public sealed class RavenActionsTests
     {
         _vsCode.Failure = "VS Code did not show the chat: no.";
 
-        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct));
+        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, AChat, false, Ct));
 
         error.Message.ShouldBe("Diffusion-Full is open, but the chat \"Fix the installer\" is not in front: VS Code did not show the chat: no.");
         _shell.Opened.ShouldBe([Diffusion.Id]);
@@ -723,7 +723,7 @@ public sealed class RavenActionsTests
     {
         _shell.OpenProblem = "VS Code did not start.";
 
-        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct));
+        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, AChat, false, Ct));
 
         error.Message.ShouldBe("Diffusion-Full could not be opened: VS Code did not start.");
         _sequence.ShouldBeEmpty();
@@ -737,7 +737,7 @@ public sealed class RavenActionsTests
     {
         _shell.OpenProblem = "VS Code did not start.";
 
-        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, null, Ct));
+        var error = await Should.ThrowAsync<YardActionException>(() => _actions.OpenWorkspaceAsync(Diffusion, null, false, Ct));
 
         error.Message.ShouldBe("Diffusion-Full could not be opened: VS Code did not start.");
     }
@@ -748,11 +748,25 @@ public sealed class RavenActionsTests
     {
         _shell.Here.Add(Diffusion.Id);
 
-        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
+        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, false, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
 
         _shell.Opened.ShouldBe([Diffusion.Id]);
         _shell.OpenedAt.ShouldBe([AChat.Id]);
         _sequence.ShouldBeEmpty();
+    }
+
+    /// <summary>#520: "open it in VS Code" for a project that opens here: its VS Code shows the chat, and the project's place stays.</summary>
+    [Fact]
+    public async Task A_project_that_opens_here_is_shown_in_VS_Code_when_asked_for_once()
+    {
+        _shell.Here.Add(Diffusion.Id);
+
+        (await _actions.OpenWorkspaceAsync(Diffusion, AChat, true, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the installer\" in front.");
+
+        _shell.OpenedInVsCode.ShouldBe([Diffusion.Id]);
+        _shell.OpenedAt.ShouldBe([null]);
+        _sequence.ShouldNotBeEmpty("VS Code is asked for the chat");
+        _shell.Places.ShouldBeEmpty();
     }
 
     /// <summary>#520: the place is read as the user says it; one nobody knows changes nothing.</summary>
@@ -783,7 +797,7 @@ public sealed class RavenActionsTests
     public async Task A_workspace_that_takes_too_long_to_show_is_said()
     {
         _shell.Showing = new TaskCompletionSource<string?>().Task; // VS Code never shows its window
-        var open = _actions.OpenWorkspaceAsync(Diffusion, null, Ct);
+        var open = _actions.OpenWorkspaceAsync(Diffusion, null, false, Ct);
         for (var i = 0; i < 200 && !open.IsCompleted; i++)
         {
             await Task.Delay(5, Ct);
@@ -857,8 +871,16 @@ public sealed class RavenActionsTests
             return Pointing ?? Task.FromResult(PointProblem);
         }
 
-        public Task<string?> OpenProjectAsync(Guid workspaceId, string? chat)
+        /// <summary>The projects opened in VS Code whatever their place.</summary>
+        public List<Guid> OpenedInVsCode { get; } = [];
+
+        public Task<string?> OpenProjectAsync(Guid workspaceId, string? chat, bool inVsCode = false)
         {
+            if (inVsCode)
+            {
+                OpenedInVsCode.Add(workspaceId);
+            }
+
             Opened.Add(workspaceId);
             OpenedAt.Add(chat);
             return Showing ?? Task.FromResult(OpenProblem);

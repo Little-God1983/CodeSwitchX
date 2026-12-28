@@ -144,7 +144,7 @@ public sealed class YardActionToolsTests
     [Fact]
     public async Task A_chat_given_with_a_workspace_is_still_shown_in_front()
     {
-        await Tools.OpenWorkspace("Diffusion-Full", "cccccccc", Ct);
+        await Tools.OpenWorkspace("Diffusion-Full", "cccccccc", cancellationToken: Ct);
 
         _actions.Opened.ShouldNotBeNull().Name.ShouldBe("Diffusion-Full");
         _actions.OpenedChat.ShouldNotBeNull().Id.ShouldStartWith("cccccccc");
@@ -153,7 +153,7 @@ public sealed class YardActionToolsTests
     [Fact]
     public async Task A_workspace_named_with_a_chat_that_is_not_found_still_opens()
     {
-        var said = await Tools.OpenWorkspace("code switch ex", "zzzz", Ct);
+        var said = await Tools.OpenWorkspace("code switch ex", "zzzz", cancellationToken: Ct);
 
         _actions.Opened!.Name.ShouldBe("CodeSwitchX");
         _actions.OpenedChat.ShouldBeNull();
@@ -735,5 +735,27 @@ public sealed class YardActionToolsTests
 
         (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).SetWorkspacePlace("VS Code", cancellationToken: Ct)))
             .Message.ShouldContain("which workspace");
+    }
+
+    /// <summary>#520: "open it in VS Code", however the workspace is meant: by name, by its chat, or as the window the user is in.</summary>
+    [Fact]
+    public async Task A_workspace_is_opened_in_VS_Code_when_asked_for_once()
+    {
+        var chat = _yard.Chats[0];
+        await Tools.OpenWorkspace("code switch ex", vscode: true, cancellationToken: Ct);
+        _actions.OpenedInVsCode.ShouldBeTrue();
+        await Tools.OpenWorkspace("code switch ex", cancellationToken: Ct);
+        _actions.OpenedInVsCode.ShouldBeFalse();
+
+        await Tools.OpenWorkspace(chat: chat.Id, vscode: true, cancellationToken: Ct);
+        (_actions.OpenedInVsCode, _actions.OpenedChat).ShouldBe((true, chat));
+        await Tools.OpenWorkspace("code switch ex", cancellationToken: Ct);
+
+        await Tools.OpenWorkspace("code switch ex", "no such chat", true, Ct);
+        _actions.OpenedInVsCode.ShouldBeTrue();
+        await Tools.OpenWorkspace("code switch ex", cancellationToken: Ct);
+
+        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).OpenWorkspace(vscode: true, cancellationToken: Ct);
+        _actions.OpenedInVsCode.ShouldBeTrue();
     }
 }

@@ -347,8 +347,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     public bool ShowsProject => Mode is ShellMode.Cab or ShellMode.Project;
 
     /// <summary>
-    /// Opens the project where the user has projects open (#516): the one way in from a tile, a chat row, a hotkey, Raven's numbers,
-    /// a news line and by voice.
+    /// Opens the project where it opens, in its own place (#520) or as set for all (#516): the one way in from a tile, a chat row, a hotkey,
+    /// Raven's numbers, the Cab's strip, a news line and by voice.
     /// </summary>
     /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
     public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
@@ -828,14 +828,14 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         return place is null ? $"{tile.Name} opens as Settings say again: in {opensIn}." : $"{tile.Name} opens in {opensIn} from now on.";
     }
 
-    async Task<string?> IRavenShell.OpenProjectAsync(Guid workspaceId, string? chat)
+    async Task<string?> IRavenShell.OpenProjectAsync(Guid workspaceId, string? chat, bool inVsCode)
     {
         if (Yard.FindTile(workspaceId) is null)
         {
             return "it is not on the Yard any more.";
         }
 
-        if (Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX)
+        if (!inVsCode && Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX)
         {
             ShowProject(workspaceId, chat);
             ForwardRequested?.Invoke();

@@ -83,19 +83,20 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     public async Task<string> OpenWorkspace(
         [Description("The workspace as the user named it; may be left out when a chat is given.")] string? workspace = null,
         [Description("A chat's id from start_chat or list_chats, to show it in the workspace it runs in.")] string? chat = null,
+        [Description("True when the user asks for its VS Code (\"open it in VS Code\"), also where it opens in CodeSwitchX: this once, its place stays.")] bool vscode = false,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(workspace) && string.IsNullOrWhiteSpace(chat))
         {
             var window = await WindowAsync(cancellationToken).ConfigureAwait(false)
                 ?? throw new McpException("Say which workspace or chat to open.");
-            return await Act(() => actions.OpenWorkspaceAsync(Showing(window), null, cancellationToken)).ConfigureAwait(false);
+            return await Act(() => actions.OpenWorkspaceAsync(Showing(window), null, vscode, cancellationToken)).ConfigureAwait(false);
         }
 
         if (string.IsNullOrWhiteSpace(chat))
         {
             var named = (await OneWorkspaceAsync(workspace!, cancellationToken).ConfigureAwait(false)).Workspace;
-            return await Act(() => actions.OpenWorkspaceAsync(Showing(named), null, cancellationToken)).ConfigureAwait(false);
+            return await Act(() => actions.OpenWorkspaceAsync(Showing(named), null, vscode, cancellationToken)).ConfigureAwait(false);
         }
 
         // A chat is in one workspace only, so it says which. A workspace named with it still opens when the chat is not found.
@@ -107,19 +108,20 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         catch (McpException ex) when (!string.IsNullOrWhiteSpace(workspace))
         {
             var named = (await OneWorkspaceAsync(workspace, cancellationToken).ConfigureAwait(false)).Workspace;
-            return await Act(() => actions.OpenWorkspaceAsync(Showing(named), null, cancellationToken)).ConfigureAwait(false)
+            return await Act(() => actions.OpenWorkspaceAsync(Showing(named), null, vscode, cancellationToken)).ConfigureAwait(false)
                 + $" No chat was brought to the front: {ex.Message}";
         }
 
         var target = (await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(w => w.Id == one.WorkspaceId)
             ?? throw new McpException($"The workspace of chat '{chat}' is not on the Yard any more.");
-        return await Act(() => actions.OpenWorkspaceAsync(Showing(target), one, cancellationToken)).ConfigureAwait(false);
+        return await Act(() => actions.OpenWorkspaceAsync(Showing(target), one, vscode, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "set_workspace_place", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Sets where one workspace opens from now on: on CodeSwitchX's own page with its chats, or in its VS Code (\"open Shop in CodeSwitchX from now on\", "
         + "\"move Shop over to CodeSwitchX\"). It opens nothing: call open_workspace as well when they want to see it now. Only for a lasting wish about "
-        + "workspaces they name; where all the others open is the setting \"open projects in\". Returns what you say.")]
+        + "workspaces they name, never for \"open it in VS Code\" alone. A workspace's own place is opens_in in list_workspaces; one without it opens as the "
+        + "setting \"open projects in\" says. Returns what you say.")]
     public async Task<string> SetWorkspacePlace(
         [Description("\"CodeSwitchX\", \"VS Code\", or \"settings\" for as set for all workspaces.")] string place,
         [Description("The workspace as the user named it; left out for the window the user is in.")] string? workspace = null,

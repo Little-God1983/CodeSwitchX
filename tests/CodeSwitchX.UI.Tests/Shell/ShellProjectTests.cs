@@ -513,4 +513,24 @@ public sealed class ShellProjectTests
         shell.SetPlace(Guid.NewGuid(), ProjectPlace.CodeSwitchX).ShouldBeNull();
         _h.Shell.Mode.ShouldBe(ShellMode.Yard, "it opens nothing");
     }
+
+    /// <summary>#520: Raven opens each project where it opens, and in VS Code when asked for once, which changes no place.</summary>
+    [Fact]
+    public async Task Raven_opens_each_project_in_its_own_place_or_once_in_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        IRavenShell shell = _h.Shell;
+        shell.SetPlace(_shop.Id, ProjectPlace.CodeSwitchX);
+
+        await shell.OpenProjectAsync(_shop.Id, null);
+        ShouldShowHere(_shop);
+        await shell.OpenProjectAsync(_h.App.Id, null);
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+
+        await shell.OpenProjectAsync(_shop.Id, null, inVsCode: true);
+
+        (_h.Shell.Mode, _h.Shell.ActiveWorkspaceId).ShouldBe((ShellMode.Cab, _shop.Id));
+        shell.OpensHere(_shop.Id).ShouldBeTrue();
+    }
 }
