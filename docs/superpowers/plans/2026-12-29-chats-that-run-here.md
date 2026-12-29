@@ -82,7 +82,7 @@ The host references no project of this repo and compiles `Protocol/*.cs` as link
 
 ---
 
-# Issue A: write in a project's chats
+# Issue A (#530): write in a project's chats
 
 ### Task 1: The protocol, and what a chat's lines say
 
@@ -371,7 +371,7 @@ Decided:
 
 ---
 
-# Issue B: Raven works with the chats that run here
+# Issue B (#531): Raven works with the chats that run here
 
 After A, Raven reads and explains hosted chats, but tells them nothing, and starts chats in VS Code only.
 
