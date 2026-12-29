@@ -588,7 +588,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await WindowChatAsync(c => (c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs) || c is { RunsHere: true, NeedsYou: true }, "to stop", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await WindowChatAsync(c => AtWork(c) || c is { RunsHere: true, NeedsYou: true }, "to stop", "is working", cancellationToken, asSeen: true, sooner: AtWork).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "stop_chat");
         if (one is { NeedsYou: true, RunsHere: false })
         {
@@ -606,6 +606,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         }
 
         return await Act(() => actions.StopChatAsync(one, cancellationToken)).ConfigureAwait(false);
+
+        static bool AtWork(YardChat chat) => chat is { State: SessionState.Working, NeedsYou: false, WaitsOnJobs: false };
     }
 
     // Not read-only: what it notes starts a turn of the brain later on, which only the user may ask for (#489).
@@ -853,7 +855,9 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     /// What the user has on screen is what they mean (#517): that chat, and when it does not fit, none, for "stop it" said while looking at an idle chat is no
     /// word on another. Not for the answer to a card: the card read out can be another chat's of the window.
     /// </param>
-    private async Task<YardChat> WindowChatAsync(Func<YardChat, bool> fits, string what, string doing, CancellationToken ct, bool asSeen = false)
+    /// <param name="sooner">Of several that fit with none on screen, those the words mean before the others: a chat at work before one that stands still.</param>
+    private async Task<YardChat> WindowChatAsync(Func<YardChat, bool> fits, string what, string doing, CancellationToken ct, bool asSeen = false,
+        Func<YardChat, bool>? sooner = null)
     {
         var window = await WindowAsync(ct).ConfigureAwait(false)
             ?? throw new McpException($"Say which chat {what}: give its id from list_chats.");
@@ -863,6 +867,11 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         {
             return chats.Contains(seen) ? seen : throw new McpException($"The user has {seen.Title} on screen, and no chat that {doing}, so nothing was done. "
                 + $"In {window.Name} this {doing}: {Listed(chats)}. Ask the user whether they mean that.");
+        }
+
+        if (sooner is not null && chats.Where(sooner).ToList() is { Count: > 0 } meant)
+        {
+            chats = meant;
         }
 
         return chats switch
