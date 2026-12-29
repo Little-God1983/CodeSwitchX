@@ -24,7 +24,7 @@ public class HostedChatStoreTests : IAsyncLifetime
     {
         var chat = new HostedChatRecord
         {
-            SessionId = "a", WorkspaceId = Guid.NewGuid(), Folder = @"C:\lamp", OtherFolders = """["C:\\shade"]""", Model = "haiku", Effort = "high", AddedAt = _now, Draft = "And then",
+            SessionId = "a", WorkspaceId = Guid.NewGuid(), Folder = @"C:\lamp", OtherFolders = """["C:\\shade"]""", Model = "haiku", Effort = "high", AddedAt = _now, Draft = "And then", BeganHere = true,
         };
         await _store.SaveAsync(chat, Ct);
         await _store.SaveAsync(new HostedChatRecord { SessionId = "b", WorkspaceId = Guid.NewGuid(), Folder = @"C:\door", AddedAt = _now.AddMinutes(-1) }, Ct);

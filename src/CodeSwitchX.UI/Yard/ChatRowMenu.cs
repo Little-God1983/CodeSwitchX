@@ -1,11 +1,12 @@
 using System.Windows;
+using CodeSwitchX.Chats;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Yard;
 
-/// <summary>What a chat row's right-click menu does (#386): Compact now, and Keep warm. Called on the UI thread.</summary>
+/// <summary>What a chat row's right-click menu does (#386): Compact now, Keep warm, and Close chat (#530). Called on the UI thread.</summary>
 public interface IChatRowMenu
 {
     /// <summary>
@@ -27,6 +28,9 @@ public interface IChatRowMenu
     void KeepWarm(string sessionId, TimeSpan duration);
 
     void StopKeepingWarm(string sessionId);
+
+    /// <summary>Closes a chat that runs in CodeSwitchX, asking first when that stops it or it is hard to find again. Its conversation stays on disk. Never throws.</summary>
+    Task CloseAsync(string sessionId);
 }
 
 /// <summary>The Yard's own questions and messages to the user, in a box over the window.</summary>
@@ -80,7 +84,8 @@ public sealed class YardDialogs : IYardDialogs
 /// the same question before a turn is cut off, and keeping warm is <see cref="Core.Yard.KeepWarm"/>'s. The Yard's directory
 /// and actions are asked for when first needed: both are made after the Yard that owns the rows.
 /// </summary>
-public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> actions, KeepWarm keepWarm, IYardDialogs dialogs, ILogger<ChatRowMenu> logger)
+public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> actions, KeepWarm keepWarm, IYardDialogs dialogs, IHostedChats hosted,
+    ILogger<ChatRowMenu> logger)
     : IChatRowMenu
 {
     public async Task CompactAsync(string sessionId)
@@ -88,9 +93,7 @@ public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> ac
         var title = "";
         try
         {
-            // Off the UI thread: the directory reads the board on it, and must not wait for the thread it is called on.
-            var chats = await Task.Run(() => yard().ChatsAsync(CancellationToken.None)).ConfigureAwait(true);
-            if (chats.FirstOrDefault(c => string.Equals(c.Id, sessionId, StringComparison.OrdinalIgnoreCase)) is not { } chat)
+            if (await FindAsync(sessionId).ConfigureAwait(true) is not { } chat)
             {
                 dialogs.Tell("The chat is no longer on the Yard, so it was not compacted.");
                 return;
@@ -117,11 +120,46 @@ public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> ac
         }
     }
 
+    /// <summary>Off the UI thread: the directory reads the board on it, and must not wait for the thread it is called on.</summary>
+    private async Task<YardChat?> FindAsync(string sessionId)
+    {
+        var chats = await Task.Run(() => yard().ChatsAsync(CancellationToken.None)).ConfigureAwait(true);
+        return chats.FirstOrDefault(c => string.Equals(c.Id, sessionId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task CloseAsync(string sessionId)
+    {
+        try
+        {
+            if (hosted.Get(sessionId) is not { } chat)
+            {
+                return;
+            }
+
+            var title = (await FindAsync(sessionId).ConfigureAwait(true))?.Title ?? ChatRowViewModel.NewChatTitle;
+            const string Again = "Until CodeSwitchX has its list of earlier chats, it can only be opened again in a terminal.";
+            var isLost = chat.BeganHere && !hosted.IsUnused(sessionId); // one of VS Code's stays in VS Code's list
+            var question = chat.Status is { AtWork: true } ? $"The {title} chat is still working. Closing it stops it. {(isLost ? Again + " " : "")}Close it anyway?"
+                : isLost ? $"Close the {title} chat? {Again}"
+                : null;
+            if (question is null || dialogs.Confirm(question))
+            {
+                await hosted.CloseAsync(sessionId, CancellationToken.None).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Closing chat {Id} failed", sessionId);
+            dialogs.Tell(ex is YardActionException ? ex.Message : "Closing the chat failed. The log says why.");
+        }
+    }
+
     public bool IsCompacting(string sessionId) => actions().IsCompacting(sessionId);
 
     public DateTimeOffset? KeptWarmUntil(string sessionId) => keepWarm.Until(sessionId);
 
-    public string? WhyNotKeptWarm(string sessionId) => keepWarm.WhyNot(sessionId);
+    public string? WhyNotKeptWarm(string sessionId) =>
+        hosted.Has(sessionId) ? "Not yet for a chat that runs in CodeSwitchX." : keepWarm.WhyNot(sessionId);
 
     public void KeepWarm(string sessionId, TimeSpan duration)
     {

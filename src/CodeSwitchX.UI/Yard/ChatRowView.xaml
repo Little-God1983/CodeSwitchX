@@ -14,7 +14,7 @@
     <Button.ContextMenu>
       <ContextMenu Visibility="{Binding HasMenu, Converter={StaticResource BoolVisible}}">
         <MenuItem Header="Compact now" Command="{Binding CompactNowCommand}"
-                  ToolTip="Sums the conversation up now, as /compact in its tab would: its tab closes and opens again" />
+                  ToolTip="{Binding CompactTip}" ToolTipService.ShowOnDisabled="True" />
         <MenuItem Header="{Binding KeepWarmHeader}" IsEnabled="{Binding CanKeepWarm}" ToolTip="{Binding KeepWarmBlock}"
                   ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Keep warm">
           <MenuItem Header="2 hours" Command="{Binding KeepWarmCommand}" CommandParameter="2" />
@@ -23,6 +23,8 @@
         </MenuItem>
         <MenuItem Header="Stop keeping warm" Command="{Binding StopKeepingWarmCommand}"
                   Visibility="{Binding IsKeptWarm, Converter={StaticResource BoolVisible}}" />
+        <MenuItem Header="Close chat" Command="{Binding CloseCommand}" ToolTip="Takes it off the list. Its conversation stays on disk."
+                  Visibility="{Binding IsHosted, Converter={StaticResource BoolVisible}}" />
       </ContextMenu>
     </Button.ContextMenu>
     <Button.Template>

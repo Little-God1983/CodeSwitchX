@@ -37,6 +37,7 @@
 
     <Border Grid.Row="1" Grid.Column="0" Background="#0F172A" BorderBrush="#1F2937" BorderThickness="0,0,1,0">
       <DockPanel>
+        <project:NewChatButton DockPanel.Dock="Top" Margin="12,12,12,0" />
         <TextBlock DockPanel.Dock="Top" Text="Chats" FontSize="12" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="14,12,14,6" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <!-- A row's click opens the project at that chat, here as on its tile. -->
@@ -80,7 +81,13 @@
       <Border DockPanel.Dock="Bottom" Padding="0,8,0,10" Visibility="{Binding Prompt, Converter={StaticResource NullToCollapsed}}">
         <project:ChatPromptCard x:Name="Asking" DataContext="{Binding Prompt}" />
       </Border>
-      <project:ChatView x:Name="Conversation" DataContext="{Binding Chat}" />
+      <Grid>
+        <project:ChatView x:Name="Conversation" DataContext="{Binding Chat}" />
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding HasNoChat, Converter={StaticResource BoolVisible}}">
+          <TextBlock Text="{Binding Footer}" Foreground="#9CA3AF" FontSize="14" HorizontalAlignment="Center" Margin="0,0,0,12" />
+          <project:NewChatButton HorizontalAlignment="Center" />
+        </StackPanel>
+      </Grid>
     </DockPanel>
   </Grid>
   </Border>

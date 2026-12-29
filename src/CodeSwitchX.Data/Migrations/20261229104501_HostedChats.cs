@@ -22,6 +22,7 @@ namespace CodeSwitchX.Data.Migrations
                     Model = table.Column<string>(type: "TEXT", maxLength: 128, nullable: true),
                     Effort = table.Column<string>(type: "TEXT", maxLength: 32, nullable: true),
                     AddedAt = table.Column<long>(type: "INTEGER", nullable: false),
+                    BeganHere = table.Column<bool>(type: "INTEGER", nullable: false),
                     Draft = table.Column<string>(type: "TEXT", nullable: true)
                 },
                 constraints: table =>

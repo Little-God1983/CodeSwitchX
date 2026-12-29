@@ -2,6 +2,8 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using CodeSwitchX.Chats;
 using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -24,13 +26,18 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     /// <summary>The project's tile, whose rows are the chat list; null before the first and once the project is removed.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenInVsCodeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenInVsCodeCommand), nameof(NewChatCommand))]
     private WorkspaceTileViewModel? _tile;
 
     /// <summary>The chat shown, by its session id; null for none. It stays when its row leaves the list, until another is chosen.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere))]
+    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere), nameof(HasNoChat), nameof(IsReadOnly))]
     private string? _chatId;
+
+    /// <summary>Where a new chat of the project can start, its first folder first.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSeveralFolders))]
+    private IReadOnlyList<YardFolder> _folders = [];
 
     /// <summary>The row of the chat shown; null when it has none.</summary>
     [ObservableProperty]
@@ -103,7 +110,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     public bool CanAnswerHere => SelectedChat is { NeedsUser: true } chat && _asks.Holds(chat.SessionId);
 
     /// <summary>The chat shown is only read here: a line says where to write.</summary>
-    public bool IsReadOnly => Writer is null;
+    public bool IsReadOnly => Writer is null && ChatId is not null;
+
+    public bool HasNoChat => ChatId is null;
+
+    public bool HasSeveralFolders => Folders.Count > 1;
 
     /// <summary>What the line below the conversation says: the view is there to read, and this is where to write or answer.</summary>
     public string Footer => ChatId is null ? "No chat is open in this project."
@@ -115,6 +126,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     public void Show(WorkspaceTileViewModel tile, string? chat)
     {
         Tile = tile;
+        Folders = YardDirectory.FoldersOf(tile.Workspace, WorkspaceProbe.FoldersOf);
         ShowChat(chat
             ?? (_lastShown.GetValueOrDefault(tile.Id) is { } last && RowOf(last) is not null ? last : null)
             ?? FirstChat());
@@ -162,10 +174,48 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     private bool HasProject => Tile is not null;
 
+    /// <summary>Starts a chat that runs in CodeSwitchX and shows it at once; its Claude Code starts meanwhile.</summary>
+    /// <param name="folder">Null for the project's first. The others go along.</param>
+    [RelayCommand(CanExecute = nameof(CanStartChat))]
+    private async Task NewChatAsync(YardFolder? folder)
+    {
+        if (Tile is not { } tile || _hosted is null || Folders.Count == 0)
+        {
+            return;
+        }
+
+        folder ??= Folders[0];
+        var id = await _hosted.NewAsync(tile.Id, folder.Path, [.. Folders.Where(f => f != folder).Select(f => f.Path)], model: null, effort: null, CancellationToken.None).ConfigureAwait(false);
+        _ui.Post(() =>
+        {
+            if (Tile == tile)
+            {
+                ShowChat(id);
+            }
+        });
+        try
+        {
+            await _hosted.WakeAsync(id, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (YardActionException ex)
+        {
+            _ui.Post(() =>
+            {
+                if (Writer?.SessionId == id)
+                {
+                    Writer.Tell(ex.Message);
+                }
+            });
+        }
+    }
+
+    private bool CanStartChat => HasProject && _hosted is not null;
+
     private string? FirstChat() => (Tile?.Chats.FirstOrDefault(c => c.NeedsUser) ?? Tile?.Chats.FirstOrDefault())?.SessionId;
 
     private void ShowChat(string? chat)
     {
+        var left = ChatId;
         ChatId = chat;
         SelectedChat = chat is null ? null : RowOf(chat);
         if (chat is not null && Tile is { } tile)
@@ -174,6 +224,10 @@ public sealed partial class ProjectViewModel : ObservableObject
         }
 
         Read();
+        if (left is not null && left != chat)
+        {
+            _ = _hosted?.CloseUnusedAsync(left); // after the read: what was written in it is its draft now
+        }
     }
 
     /// <summary>The chat shown is read, and written to when it runs in CodeSwitchX.</summary>

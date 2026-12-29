@@ -53,7 +53,7 @@ public sealed class YardDirectory : IYardDirectory
                 t.Workspace.Name,
                 t.Track,
                 t.Workspace.RootPath,
-                FoldersOf(t.Workspace),
+                FoldersOf(t.Workspace, _foldersOf),
                 t.Git.Select(l => new YardGitLine(l.Folder, l.Branch, l.GitStateText)).ToList(),
                 t.Workspace.Number,
                 t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null))
@@ -95,10 +95,10 @@ public sealed class YardDirectory : IYardDirectory
     /// The folders its .code-workspace file lists, the root first: the root is the tile's folder even when the file lists
     /// only folders below it. The root alone when there is no file or it cannot be read now.
     /// </summary>
-    private IReadOnlyList<YardFolder> FoldersOf(Workspace workspace)
+    internal static IReadOnlyList<YardFolder> FoldersOf(Workspace workspace, Func<string, IReadOnlyList<WorkspaceFolder>?> foldersOf)
     {
         var root = new YardFolder(WorkspaceProbe.FolderName(workspace.RootPath), workspace.RootPath);
-        if (workspace.WorkspaceFile is not { } file || _foldersOf(file) is not { Count: > 0 } folders)
+        if (workspace.WorkspaceFile is not { } file || foldersOf(file) is not { Count: > 0 } folders)
         {
             return [root];
         }

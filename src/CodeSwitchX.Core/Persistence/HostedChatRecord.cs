@@ -19,6 +19,9 @@ public sealed class HostedChatRecord
     public string? Effort { get; set; }
     public DateTimeOffset AddedAt { get; set; }
 
+    /// <summary>It is no chat of VS Code's taken over: VS Code never lists it.</summary>
+    public bool BeganHere { get; set; }
+
     /// <summary>What the user wrote and has not sent.</summary>
     public string? Draft { get; set; }
 }

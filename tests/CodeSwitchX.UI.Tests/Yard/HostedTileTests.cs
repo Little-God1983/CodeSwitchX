@@ -53,7 +53,7 @@ public sealed class HostedTileTests
         _hosted.Put(Chat("a"));
 
         var row = App.Chats.ShouldHaveSingleItem();
-        (row.SessionId, row.Title, row.State, row.NotRunning).ShouldBe(("a", "New chat", SessionState.Idle, false));
+        (row.SessionId, row.Title, row.State, row.NotRunning, row.IsHosted).ShouldBe(("a", "New chat", SessionState.Idle, false, true));
         _yard.FindTile(_shop.Id)!.Chats.ShouldBeEmpty();
 
         _hosted.Take("a");
@@ -132,7 +132,7 @@ public sealed class HostedTileTests
         await _yard.InitializeAsync(CancellationToken.None);
 
         var row = App.Chats.Single(c => c.SessionId == "v");
-        (row.Title, row.NotRunning).ShouldBe(("Its tab", true));
+        (row.Title, row.NotRunning, row.IsHosted).ShouldBe(("Its tab", true, false));
     }
 
     [Fact]

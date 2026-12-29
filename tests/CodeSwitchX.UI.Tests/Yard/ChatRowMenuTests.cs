@@ -1,3 +1,5 @@
+using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -19,6 +21,7 @@ public sealed class ChatRowMenuTests
     private readonly IYardActions _actions = Substitute.For<IYardActions>();
     private readonly Dialogs _dialogs = new();
     private readonly Dictionary<string, SessionSnapshot> _sessions = new(StringComparer.Ordinal);
+    private readonly FakeHostedChats _hosted = new();
     private readonly KeepWarm _keepWarm;
     private readonly ChatRowMenu _menu;
 
@@ -26,7 +29,7 @@ public sealed class ChatRowMenuTests
     {
         _keepWarm = new KeepWarm(id => _sessions.GetValueOrDefault(id), id => _sessions.ContainsKey(id) ? "ws-" + id : null, Substitute.For<IKeepAliveSender>(),
             Substitute.For<ISettingsStore>(), _time, NullLogger<KeepWarm>.Instance);
-        _menu = new ChatRowMenu(() => _yard, () => _actions, _keepWarm, _dialogs, NullLogger<ChatRowMenu>.Instance);
+        _menu = new ChatRowMenu(() => _yard, () => _actions, _keepWarm, _dialogs, _hosted, NullLogger<ChatRowMenu>.Instance);
         _yard.Show("a", "CodeSwitchX", "Fix the upload");
         _actions.CompactChatNowAsync(Arg.Any<YardChat>(), Arg.Any<CancellationToken>()).Returns("compacted");
     }
@@ -36,6 +39,66 @@ public sealed class ChatRowMenuTests
     {
         SessionId = id, State = SessionState.Idle, StartedAt = Start, LastEventAt = Start, StateSince = Start, LastRequestAt = Start.AddMinutes(-10),
     };
+
+    private void Host(string id, bool beganHere, HostedState state = HostedState.Idle) =>
+        _hosted.Put(new HostedChat(id, Guid.NewGuid(), @"C:\lamp", Start, FakeHostedChats.Status(id, state), BeganHere: beganHere));
+
+    [Fact]
+    public async Task A_chat_at_work_is_closed_only_after_a_yes()
+    {
+        Host("a", beganHere: false, HostedState.Working);
+        _dialogs.Answer = false;
+
+        await _menu.CloseAsync("a");
+
+        _dialogs.Asked.ShouldBe(["The Fix the upload chat is still working. Closing it stops it. Close it anyway?"]);
+        _hosted.Has("a").ShouldBeTrue();
+
+        _dialogs.Answer = true;
+        await _menu.CloseAsync("a");
+        _hosted.Has("a").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_chat_that_began_here_says_how_it_is_opened_again()
+    {
+        const string Again = "Until CodeSwitchX has its list of earlier chats, it can only be opened again in a terminal.";
+        Host("a", beganHere: true);
+        _hosted.Used.Add("a");
+        _dialogs.Answer = false;
+
+        await _menu.CloseAsync("a");
+        _dialogs.Asked.ShouldBe(["Close the Fix the upload chat? " + Again]);
+        _hosted.Has("a").ShouldBeTrue();
+
+        Host("a", beganHere: true, HostedState.Working);
+        await _menu.CloseAsync("a");
+        _dialogs.Asked[1].ShouldBe($"The Fix the upload chat is still working. Closing it stops it. {Again} Close it anyway?");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_VS_Code_still_lists_and_one_nobody_wrote_in_are_closed_without_a_question(bool isNew)
+    {
+        Host("a", beganHere: isNew);
+
+        await _menu.CloseAsync("a");
+
+        _dialogs.Asked.ShouldBeEmpty();
+        _hosted.Has("a").ShouldBeFalse();
+        await _menu.CloseAsync("a");
+        _dialogs.Told.ShouldBeEmpty("it is closed: that is what was asked for");
+    }
+
+    [Fact]
+    public void A_chat_that_runs_here_is_not_kept_warm_yet()
+    {
+        Warm("a");
+        Host("a", beganHere: true);
+
+        _menu.WhyNotKeptWarm("a").ShouldBe("Not yet for a chat that runs in CodeSwitchX.");
+    }
 
     [Fact]
     public async Task An_idle_chat_is_compacted_without_a_question()

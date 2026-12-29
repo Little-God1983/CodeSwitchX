@@ -4,6 +4,7 @@ using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Yard;
@@ -70,6 +71,11 @@ public sealed class ProjectViewModelTests : IDisposable
             }
         });
         Patience.Shared.Within(done.Wait, "the step never got its turn");
+
+        // What the step posted itself runs behind it, and on another thread when a read of a chat has the turn: that is waited for too.
+        using var after = new ManualResetEventSlim();
+        _ui.Post(after.Set);
+        Patience.Shared.Within(after.Wait, "what the step posted never got its turn");
         failure?.Throw();
     }
 
@@ -304,6 +310,92 @@ public sealed class ProjectViewModelTests : IDisposable
 
         _hosted.DraftOf("one").ShouldBe("Brigh");
     }
+
+    private string NewChat(YardFolder? folder = null)
+    {
+        Act(() => _project.NewChatCommand.Execute(folder));
+        return _hosted.LastNew.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_new_chat_is_shown_at_once_and_takes_a_message()
+    {
+        Act(() => _project.Show(_tile, null));
+        _project.HasNoChat.ShouldBeTrue();
+        _project.IsReadOnly.ShouldBeFalse("there is nothing to read");
+        var starts = new TaskCompletionSource();
+        _hosted.On = what => what.StartsWith("wake", StringComparison.Ordinal) ? starts.Task : Task.CompletedTask;
+
+        var id = NewChat();
+
+        _hosted.Asked.ShouldBe([$@"new c:\repo\shop []", $"wake {id}"]);
+        (_project.ChatId, _project.HasNoChat).ShouldBe((id, false));
+        var writer = _project.Writer.ShouldNotBeNull();
+        writer.Text = "Make a lamp";
+        writer.SendCommand.Execute(null);
+        _hosted.Asked[^1].ShouldBe($"send {id}: Make a lamp");
+        starts.SetResult();
+    }
+
+    [Fact]
+    public void A_new_chat_that_does_not_start_says_why()
+    {
+        Act(() => _project.Show(_tile, null));
+        _hosted.On = what => what.StartsWith("wake", StringComparison.Ordinal) ? throw new YardActionException("Claude Code was not found on this PC.") : Task.CompletedTask;
+
+        NewChat();
+
+        _project.Writer!.Problem.ShouldBe("Claude Code was not found on this PC.");
+    }
+
+    [Fact]
+    public void It_starts_in_the_folder_chosen_with_the_others_along()
+    {
+        var file = Path.Combine(_folder, "shop.code-workspace");
+        File.WriteAllText(file, """{"folders":[{"path":"c:\\repo\\shop","name":"Shop"},{"path":"c:\\repo\\shelf"},{"path":"c:\\repo\\till"}]}""");
+        var tile = new WorkspaceTileViewModel(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop", WorkspaceFile = file }, null!);
+        Act(() => _project.Show(tile, null));
+        _project.Folders.Select(f => f.Name).ShouldBe(["Shop", "shelf", "till"]);
+        _project.HasSeveralFolders.ShouldBeTrue();
+
+        NewChat(_project.Folders[1]);
+        NewChat();
+
+        _hosted.Asked.Where(a => a.StartsWith("new", StringComparison.Ordinal)).ShouldBe([@"new c:\repo\shelf [c:\repo\shop, c:\repo\till]", @"new c:\repo\shop [c:\repo\shelf, c:\repo\till]"]);
+
+        Act(() => _project.Show(_tile, null));
+        _project.HasSeveralFolders.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_chat_nobody_wrote_in_goes_when_another_is_chosen()
+    {
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+        var id = NewChat();
+        Act(() => _project.Show(_tile, id));
+        _hosted.Has(id).ShouldBeTrue("it is still the one shown");
+
+        Act(() => _project.SelectedChat = _tile.Chats[0]);
+
+        _hosted.Has(id).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_chat_nobody_wrote_in_does_not_go_with_a_draft()
+    {
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+        var id = NewChat();
+        Act(() => _project.Writer!.Text = "Make");
+
+        Act(() => _project.SelectedChat = _tile.Chats[0]);
+
+        _hosted.Has(id).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Without_a_project_there_is_nowhere_to_start_a_chat() => _project.NewChatCommand.CanExecute(null).ShouldBeFalse();
 
     private HostedPrompt Asks(string question) =>
         new(question, "", $$$"""{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"{{{question}}}"}]}}""", _time.GetUtcNow());

@@ -96,7 +96,8 @@ internal sealed class FakeHostedChats : IHostedChats
     {
         await AskAsync($"new {folder} [{string.Join(", ", otherFolders)}]");
         var id = Guid.NewGuid().ToString();
-        Put(new HostedChat(id, workspaceId, folder, DateTimeOffset.MinValue, null));
+        LastNew = id;
+        Put(new HostedChat(id, workspaceId, folder, DateTimeOffset.MinValue, null, BeganHere: true));
         return id;
     }
 
@@ -131,6 +132,15 @@ internal sealed class FakeHostedChats : IHostedChats
             await CloseAsync(chat.Id, ct);
         }
     }
+
+    /// <summary>The new chats something was said in.</summary>
+    public HashSet<string> Used { get; } = [];
+
+    public string? LastNew { get; private set; }
+
+    public bool IsUnused(string sessionId) => Get(sessionId) is { BeganHere: true } && !Used.Contains(sessionId) && string.IsNullOrWhiteSpace(DraftOf(sessionId));
+
+    public Task CloseUnusedAsync(string sessionId) => IsUnused(sessionId) ? CloseAsync(sessionId, CancellationToken.None) : Task.CompletedTask;
 
     public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
 

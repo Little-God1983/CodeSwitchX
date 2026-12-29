@@ -462,6 +462,11 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
                 waits: chat.Status is { State: HostedState.Waiting });
         }
 
+        foreach (var row in Chats)
+        {
+            row.IsHosted = HostedChatOf(row.SessionId) is not null;
+        }
+
         if (!_owner.OrderHeld)
         {
             Order();

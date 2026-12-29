@@ -13,7 +13,8 @@ namespace CodeSwitchX.Chats;
 /// <summary>A chat that runs in CodeSwitchX.</summary>
 /// <param name="Status">Null while its Claude Code does not run: at rest.</param>
 /// <param name="Trouble">How its Claude Code ended by itself, for the user; null once it runs again.</param>
-public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, DateTimeOffset AddedAt, ChatStatus? Status, string? Trouble = null);
+/// <param name="BeganHere">It was started here, so VS Code never lists it; not one of VS Code's taken over.</param>
+public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, DateTimeOffset AddedAt, ChatStatus? Status, string? Trouble = null, bool BeganHere = false);
 
 /// <summary>What a chat was sent and had not taken when its Claude Code ended.</summary>
 public sealed class ReturnedText(string sessionId, IReadOnlyList<WaitingMessage> messages)
@@ -76,6 +77,12 @@ public interface IHostedChats
     Task CloseAsync(string sessionId, CancellationToken ct);
 
     Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct);
+
+    /// <summary>It began here, and nobody said anything in it or wrote something to send.</summary>
+    bool IsUnused(string sessionId);
+
+    /// <summary>Closes the chat if it is unused still. Never fails: it is logged, and the chat stays.</summary>
+    Task CloseUnusedAsync(string sessionId);
 
     /// <summary>What the user wrote in it and has not sent; null for nothing.</summary>
     string? DraftOf(string sessionId);
@@ -170,7 +177,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
     public async Task<string> NewAsync(Guid workspaceId, string folder, IReadOnlyList<string> otherFolders, string? model, string? effort, CancellationToken ct)
     {
         var chat = NewRecord(Guid.NewGuid().ToString(), workspaceId, folder, otherFolders);
-        (chat.Model, chat.Effort) = (model, effort);
+        (chat.Model, chat.Effort, chat.BeganHere) = (model, effort, true);
         await InTurnAsync(chat.SessionId, () => ListAsync(chat, ct), ct).ConfigureAwait(false);
         return chat.SessionId;
     }
@@ -210,7 +217,30 @@ public sealed class HostedChats : IHostedChats, IHostedService
     public Task AnswerAsync(string sessionId, string requestId, string responseJson, CancellationToken ct) =>
         TellRunningAsync(ask => new AnswerPrompt(ask, sessionId, requestId, responseJson), ct);
 
-    public Task CloseAsync(string sessionId, CancellationToken ct) => InTurnAsync(sessionId, async () =>
+    public Task CloseAsync(string sessionId, CancellationToken ct) => InTurnAsync(sessionId, () => CloseInTurnAsync(sessionId, ct), ct);
+
+    public bool IsUnused(string sessionId) =>
+        Get(sessionId) is { BeganHere: true, Status: null or { AtWork: false } } && string.IsNullOrWhiteSpace(DraftOf(sessionId)) && !_hasConversation(sessionId);
+
+    public async Task CloseUnusedAsync(string sessionId)
+    {
+        if (!Has(sessionId))
+        {
+            return;
+        }
+
+        try
+        {
+            // In its turn: a message sent to it just now is on its way first.
+            await InTurnAsync(sessionId, () => IsUnused(sessionId) ? CloseInTurnAsync(sessionId, CancellationToken.None) : Task.CompletedTask, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The chat {SessionId}, in which nothing was said, was not closed", sessionId);
+        }
+    }
+
+    private async Task CloseInTurnAsync(string sessionId, CancellationToken ct)
     {
         if (!Has(sessionId))
         {
@@ -236,7 +266,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         }
 
         _engine().End(sessionId);
-    }, ct);
+    }
 
     public async Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct) => await Task.WhenAll(Of(workspaceId).Select(c => CloseAsync(c.Id, ct))).ConfigureAwait(false);
 
@@ -263,8 +293,8 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     private HostedChat Shown(HostedChatRecord chat) =>
         _host.Chats.GetValueOrDefault(chat.SessionId) is { Pid: not null } status
-            ? new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, status)
-            : new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, Status: null, _troubles.GetValueOrDefault(chat.SessionId));
+            ? new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, status, BeganHere: chat.BeganHere)
+            : new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, Status: null, _troubles.GetValueOrDefault(chat.SessionId), chat.BeganHere);
 
     private HostedChatRecord NewRecord(string sessionId, Guid workspaceId, string folder, IReadOnlyList<string> otherFolders) => new()
     {

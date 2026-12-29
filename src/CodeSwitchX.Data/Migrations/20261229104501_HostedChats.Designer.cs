@@ -29,6 +29,9 @@ namespace CodeSwitchX.Data.Migrations
                     b.Property<long>("AddedAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("BeganHere")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Draft")
                         .HasColumnType("TEXT");
 

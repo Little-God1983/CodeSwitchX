@@ -97,6 +97,13 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         _ = SaveDraftAsync();
     }
 
+    /// <summary>Says why the chat did not start.</summary>
+    internal void Tell(string problem)
+    {
+        _notSent = problem;
+        Show();
+    }
+
     /// <summary>Never fails: the list logs what goes wrong.</summary>
     internal Task SaveDraftAsync() => _hosted.SaveDraftAsync(SessionId, Text);
 

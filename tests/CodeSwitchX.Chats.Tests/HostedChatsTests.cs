@@ -378,6 +378,59 @@ public sealed class HostedChatsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_chat_nobody_wrote_in_is_unused_and_can_go()
+    {
+        await StartAsync();
+        var id = await _chats.NewAsync(Lamp, _folder, [], null, null, Ct);
+        await _chats.WakeAsync(id, Ct);
+        _chats.Get(id)!.BeganHere.ShouldBeTrue();
+        _chats.IsUnused(id).ShouldBeTrue();
+
+        await _chats.CloseUnusedAsync(id);
+
+        _chats.Has(id).ShouldBeFalse();
+        _host.Asked.OfType<EndChat>().Count().ShouldBe(1);
+        await _chats.CloseUnusedAsync(id); // it is gone: nothing to do
+    }
+
+    [Theory]
+    [InlineData("a conversation")]
+    [InlineData("a draft")]
+    [InlineData("a message on its way")]
+    [InlineData("from VS Code")]
+    public async Task One_with_anything_in_it_stays(string with)
+    {
+        await StartAsync();
+        var id = "v";
+        if (with == "from VS Code")
+        {
+            await _chats.ContinueAsync(id, Lamp, _folder, [], Ct);
+        }
+        else
+        {
+            id = await _chats.NewAsync(Lamp, _folder, [], null, null, Ct);
+        }
+
+        switch (with)
+        {
+            case "a conversation":
+                _conversations.Add(id);
+                break;
+            case "a draft":
+                await _chats.SaveDraftAsync(id, "Bri");
+                break;
+            case "a message on its way":
+                await _chats.SendAsync(id, "m-1", "Brighter", Ct);
+                break;
+        }
+
+        _chats.IsUnused(id).ShouldBeFalse();
+        await _chats.CloseUnusedAsync(id);
+
+        _chats.Has(id).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_removed_workspace_closes_its_chats()
     {
         await StartAsync(Record("a"), Record("b", workspace: Guid.NewGuid()));
