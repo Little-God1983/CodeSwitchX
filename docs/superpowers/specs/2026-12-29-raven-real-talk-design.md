@@ -23,18 +23,18 @@ without their having looked for a window.
 
 ## How it should sound
 
-The user called this a real improvement **[user]**:
+The user called this a real improvement **[user]** (its names since brought in line with "How Raven names the work"):
 
 > **User:** Raven, what's going on?
 >
-> **Raven:** Two things need you. The lamp chat is waiting on a decision, and something in the Yard broke overnight. The
-> rest is just progress. Want the lamp one first?
+> **Raven:** Two things need you. In Atlas, the lamp is waiting on a decision, and in Harbor the upload broke overnight. The
+> rest is just progress. Want the lamp first?
 >
 > **User:** Sure, what's the decision?
 >
 > **Raven:** *(the gist, which way it leans and why, and asks what the user thinks)*
 >
-> **User:** Go with that, and tell the Yard chat to retry.
+> **User:** Go with that, and tell the upload to retry.
 >
 > **Raven:** *(says which chat gets what, and sends it on a yes)*
 
@@ -50,7 +50,7 @@ What this asks of Raven:
 
 - Raven tells the user by itself when something needs them. **[user]**
 - Ignored, it does not mention it once and drop it. It comes back, more insistent the longer it waits: a friendly nag that
-  escalates ("the lamp chat is still waiting, it's been an hour"). **[user]**
+  escalates ("the lamp in Atlas is still waiting, it's been an hour"). **[user]**
 - "Snooze that for an hour" or "I'm on it" quiets it. **[user]**
 - What is truly urgent breaks through a snooze. **[user, to be confirmed: the spoken answer was short]**
 
@@ -85,10 +85,10 @@ Partly settled. What there is today:
 
 ### Sending something to a chat
 
-- **Raven says what it will send and to which chat, and waits for a yes.** **[user]** "Okay, I'll tell the lamp chat: go with
+- **Raven says what it will send and to which chat, and waits for a yes.** **[user]** "Okay, for the lamp in Atlas: go with
   presets for the color picker and drop the free-form option. Send it?" It catches a wrong chat and a wrong meaning alike.
-- **A setting switches to the short form**: Raven sends at once and says so, "Done, sent to the lamp chat." **[user]**
-- **When it is unclear which chat is meant, Raven always asks**, and never guesses: "The lamp chat or the settings chat? Both
+- **A setting switches to the short form**: Raven sends at once and says so, "Done, the lamp has it." **[user]**
+- **When it is unclear which chat is meant, Raven always asks**, and never guesses: "The lamp or the settings page? Both
   work on the color picker." **[user]** So in the short form as well, which only leaves out the yes to a chat that is clear.
 
 Proposals:
@@ -100,11 +100,25 @@ Proposals:
 - What needs a yes today (closing a chat, anything on GitHub, a permission prompt) needs one in the short form as well.
   **[proposal]**
 
-### What chats are called
+### How Raven names the work
 
-- By the project, with the work where several of its chats are busy: "Atlas is waiting on you", "the lamp chat in Atlas". Once
-  it is being talked about, "the lamp chat" alone. A nickname the user gives is used instead. No window numbers and no long
-  titles. **[proposal, put to the user and not answered yet]**
+- **The project, and in a few words what it is about. Raven does not say "chat".** **[user]** "In Atlas, the lamp that
+  flickers at dusk: the fix is in."
+- **The longer ago the user was last on it, the more Raven tells of what it was about.** **[user]** After a minute nothing: they
+  still know. After twelve hours enough to remember what was worked on.
+
+How that could sound **[proposal]**; the steps between are for trying out:
+
+| Last on it | Raven says |
+|---|---|
+| A minute ago | "The tests pass now." |
+| An hour or two ago | "In Atlas, the flickering lamp: the tests pass now." |
+| Twelve hours ago or more | "In Atlas, you were working on the lamp that flickers at dusk. Last night you had the old timer taken out, as it fired twice. The tests pass now, and it asks whether to merge." |
+
+- "Last on it" is the user's own last word on that work, to it or to Raven about it, and not when it last did something: work
+  that ran all night is still twelve hours away for them. **[proposal]**
+- When two pieces of work could be mixed up, Raven names them, however fresh they are. **[proposal]**
+- The user may go on calling it "the lamp chat", and Raven understands. **[proposal]**
 
 ### To settle, one at a time
 
