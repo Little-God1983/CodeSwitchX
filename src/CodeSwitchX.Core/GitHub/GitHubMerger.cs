@@ -54,7 +54,9 @@ public sealed class GitHubMerger
         {
             // Also for one that was ready by now: gh exits 0 with a warning.
             var outcome = await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
-            return outcome with { MadeReady = true };
+            // Refused as a draft all the same: GitHub has not caught up with its own answer. The line neither promises the step that was
+            // just done nor says that it is ready, which GitHub denies; the list is read again as for any draft.
+            return outcome.Draft ? outcome with { Text = "GitHub still has it as a draft. Merge again in a moment." } : outcome with { MadeReady = true };
         }
 
         if (ready.TimedOut)

@@ -250,6 +250,17 @@ public class GitHubMergerTests
     }
 
     [Fact]
+    public async Task A_draft_marked_ready_that_GitHub_still_refuses_as_a_draft_says_neither_that_it_is_ready_nor_that_it_will_be()
+    {
+        // GitHub has not caught up with its own answer: "it is marked ready first" was just done, and "ready now" is not what it says (review of #528).
+        var gh = new FakeGh(new GhAnswer(string.Empty), new GhAnswer(null, ErrorOutput: "GraphQL: Pull Request is still a draft (mergePullRequest)\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "GitHub still has it as a draft. Merge again in a moment.", Draft: true));
+    }
+
+    [Fact]
     public async Task A_draft_whose_branch_moved_since_the_read_is_neither_marked_ready_nor_merged()
     {
         // Marking it ready at a commit nobody looked at may call reviewers and start checks for nothing (review of #528).
