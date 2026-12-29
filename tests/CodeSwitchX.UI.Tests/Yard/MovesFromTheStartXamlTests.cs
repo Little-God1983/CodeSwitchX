@@ -59,7 +59,7 @@ public sealed class MovesFromTheStartXamlTests
         Is(finished: true);
     });
 
-    /// <summary>The number of a chat is made anew when the list folds or the panel comes up, also within the pulse's three beats.</summary>
+    /// <summary>The number of a chat is made when its row or the folded strip is first shown, also within the pulse's three beats.</summary>
     [Fact]
     public Task The_number_of_a_chat_whose_news_pulses_is_drawn_and_pulses() => StaThread.RunAsync(() =>
     {
@@ -69,13 +69,14 @@ public sealed class MovesFromTheStartXamlTests
         using var window = KeyboardFocusCollection.NewWindow(shown);
 
         var scale = (ScaleTransform)((Border)VisualTreeHelper.GetChild(shown, 0)).RenderTransform;
-        for (var frame = 0; frame < 100 && scale.ScaleX == 1 && SystemParameters.ClientAreaAnimation; frame++)
+        for (var frame = 0; frame < 100 && !scale.HasAnimatedProperties && SystemParameters.ClientAreaAnimation; frame++)
         {
             Thread.Sleep(10);
             shown.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         }
 
-        (scale.ScaleX > 1).ShouldBe(SystemParameters.ClientAreaAnimation);
+        // not its size, which is back at 1 after the three beats
+        scale.HasAnimatedProperties.ShouldBe(SystemParameters.ClientAreaAnimation);
     });
 
     /// <summary>The template of a chat's number with nothing but the count of its news.</summary>
