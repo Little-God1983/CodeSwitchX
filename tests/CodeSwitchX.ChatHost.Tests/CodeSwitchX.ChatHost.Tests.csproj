@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeSwitchX.ChatHost\CodeSwitchX.ChatHost.csproj" />
+    <ProjectReference Include="..\CodeSwitchX.FakeClaude\CodeSwitchX.FakeClaude.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- For tests\Shared: the host itself logs to a file of its own. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+</Project>

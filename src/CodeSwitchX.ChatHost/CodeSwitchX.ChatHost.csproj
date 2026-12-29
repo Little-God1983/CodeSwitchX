@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!--
+      The app replaces a running host when this program's own file differs (ChatHostFiles.Version), and that waits until no chat is at work. So its
+      bytes come from its code alone: not from the app's version, nor from the commit or the folder it is built in (#530).
+    -->
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..\..'))=/csx/</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compiled in and not referenced: with a reference, every change to the app's libraries would make another host. -->
+    <Compile Include="..\CodeSwitchX.Chats\Protocol\*.cs" LinkBase="Protocol" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodeSwitchX.ChatHost.Tests" />
+  </ItemGroup>
+</Project>
