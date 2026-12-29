@@ -32,6 +32,10 @@ public sealed class HostedPrompts
         _bus = bus;
         _time = time;
         _hosted.Changed += Look;
+        foreach (var chat in _hosted.AtWork)
+        {
+            Look(chat.Id); // it asked before the app was started anew
+        }
     }
 
     /// <summary>A prompt of the chat came or went.</summary>

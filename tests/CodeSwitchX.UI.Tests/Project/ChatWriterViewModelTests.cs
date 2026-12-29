@@ -2,6 +2,7 @@ using CodeSwitchX.Chats;
 using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Project;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -161,7 +162,7 @@ public sealed class ChatWriterViewModelTests : IDisposable
         gate.SetException(new YardActionException("no"));
         await sending;
 
-        _hosted.DraftOf("a").ShouldBe("Brighter\r\n\r\nAnd then");
+        _hosted.DraftOf("a").ShouldBe("Brighter\n\nAnd then");
     }
 
     [Fact]
@@ -229,13 +230,48 @@ public sealed class ChatWriterViewModelTests : IDisposable
         _hosted.Return(other);
         _hosted.Put(_hosted.Get("a")! with { Status = null, Trouble = "Its Claude Code ended: exit code 1. Your next message starts it again." });
 
-        (returned.IsTaken, other.IsTaken).ShouldBe((true, false));
         writer.Text.ShouldBe("Brighter\r\n\r\nAnd then");
         writer.Waiting.ShouldBeEmpty();
         writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
 
         _hosted.Put(_hosted.Get("a")! with { Status = FakeHostedChats.Status("a"), Trouble = null });
         writer.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_message_on_its_way_is_there_when_the_user_comes_back_and_so_is_one_that_does_not_get_there()
+    {
+        var gate = new TaskCompletionSource();
+        _hosted.On = _ => gate.Task;
+        var left = await WriterAsync();
+        left.Text = "Brighter";
+        var sending = left.SendCommand.ExecuteAsync(null);
+        left.Dispose();
+
+        using var writer = await WriterAsync();
+        Waits(writer).ShouldBe(["Brighter"]);
+
+        gate.SetException(new YardActionException("Claude Code was not found on this PC."));
+        await sending;
+
+        (writer.Text, writer.Problem).ShouldBe(("Brighter", "Claude Code was not found on this PC."));
+        writer.Waiting.ShouldBeEmpty();
+        _hosted.DraftOf("a").ShouldBe("Brighter");
+    }
+
+    [Fact]
+    public async Task What_comes_back_as_the_chat_is_left_is_in_its_draft()
+    {
+        var ui = new HeldDispatcher();
+        await _chat.LoadAsync(CancellationToken.None);
+        var writer = new ChatWriterViewModel(_chat, _hosted, ui, _time) { Text = "And then" };
+        ui.Hold();
+
+        _hosted.Return(new ReturnedText("a", [new WaitingMessage("m-1", "Brighter", _time.GetUtcNow())]));
+        writer.Dispose();
+        ui.LetGo();
+
+        _hosted.DraftOf("a").ShouldBe("Brighter\r\n\r\nAnd then");
     }
 
     [Fact]
@@ -259,4 +295,33 @@ public sealed class ChatWriterViewModelTests : IDisposable
     }
 
     private static ChatStatus Status(HostedState state, params WaitingMessage[] waiting) => FakeHostedChats.Status("a", state) with { Waiting = waiting };
+
+    /// <summary>Runs a post at once, or once it is let go.</summary>
+    private sealed class HeldDispatcher : IUiDispatcher
+    {
+        private readonly List<Action> _held = [];
+        private bool _holds;
+
+        public void Hold() => _holds = true;
+
+        public void LetGo()
+        {
+            _holds = false;
+            _held.ForEach(a => a());
+        }
+
+        public void Post<T>(Action<T> action, T state) => Post(() => action(state));
+
+        public void Post(Action action)
+        {
+            if (_holds)
+            {
+                _held.Add(action);
+            }
+            else
+            {
+                action();
+            }
+        }
+    }
 }

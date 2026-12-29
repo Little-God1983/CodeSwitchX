@@ -79,7 +79,7 @@ internal sealed class HostedProcessStarter(TimeSpan? grace = null) : IHostedProc
         }
 
         info.Environment["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1";
-        info.Environment["CODESWITCHX_HOSTED"] = "1"; // csx-hook leaves the chat's prompts to the host by it
+        info.Environment[HostPipe.HostedVariable] = "1";
         return info;
     }
 
@@ -134,7 +134,7 @@ internal sealed class HostedProcessStarter(TimeSpan? grace = null) : IHostedProc
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or AggregateException)
             {
-                // it ended meanwhile, or a part of its tree cannot be reached; the job has that
+                // it ended meanwhile, or a part of its tree cannot be reached; the chat itself is in the job
             }
 
             await _ended.ConfigureAwait(false);
@@ -166,7 +166,9 @@ internal sealed class HostedProcessStarter(TimeSpan? grace = null) : IHostedProc
             await _process.WaitForExitAsync().ConfigureAwait(false);
             await Task.WhenAny(lines, Task.Delay(LastLines)).ConfigureAwait(false); // a command it left running may hold its output open for good
             _input.Writer.TryComplete();
-            ended(_trouble is { } trouble ? $"exit code {_process.ExitCode}: {trouble}" : $"exit code {_process.ExitCode}");
+            var code = _process.ExitCode;
+            _process.Dispose();
+            ended(_trouble is { } trouble ? $"exit code {code}: {trouble}" : $"exit code {code}");
         }
 
         private static async Task ReadAsync(StreamReader from, Action<string> read)

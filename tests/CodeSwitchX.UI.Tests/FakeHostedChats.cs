@@ -107,10 +107,36 @@ internal sealed class FakeHostedChats : IHostedChats
         Put(new HostedChat(sessionId, workspaceId, folder, DateTimeOffset.MinValue, Status(sessionId)));
     }
 
-    public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    public async Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct)
     {
         LastMessageId = messageId;
-        return AskAsync($"send {sessionId}: {text}");
+        var message = new WaitingMessage(messageId, text, default);
+        Sending(sessionId, s => [.. s, message]);
+        try
+        {
+            await AskAsync($"send {sessionId}: {text}");
+        }
+        catch (Exception ex)
+        {
+            Sending(sessionId, s => [.. s.Where(m => m != message)]);
+            _drafts[sessionId] = DraftOf(sessionId) is { Length: > 0 } draft ? $"{text}\n\n{draft}" : text;
+            Returned?.Invoke(new ReturnedText(sessionId, [message], ex.Message));
+            throw;
+        }
+
+        Sending(sessionId, s => [.. s.Where(m => m != message)]);
+    }
+
+    private void Sending(string sessionId, Func<IReadOnlyList<WaitingMessage>, IReadOnlyList<WaitingMessage>> change)
+    {
+        lock (_gate)
+        {
+            var at = _chats.FindIndex(c => c.Id == sessionId);
+            if (at >= 0)
+            {
+                _chats[at] = _chats[at] with { Sending = change(_chats[at].Sending) };
+            }
+        }
     }
 
     public Task WakeAsync(string sessionId, CancellationToken ct) => AskAsync($"wake {sessionId}");
