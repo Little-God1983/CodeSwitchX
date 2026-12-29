@@ -11,7 +11,7 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="Checkout">The checkout's folder, as the job was given it.</param>
 /// <param name="Name">The repository's name, for a line that is not in its panel.</param>
 /// <param name="Merged">The pull request a merge job merged (#408), whatever the pull after it came to; null when nothing was merged.</param>
-/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, GitHub's server failed on it, the job threw): the Yard reads GitHub again; so does one that sent a draft to be marked ready (#528). Any other refusal changed nothing.</param>
+/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, GitHub's server failed on it, the job threw): the Yard reads GitHub again; so does one on a draft (#528), marked ready first or refused as one. Any other refusal changed nothing.</param>
 /// <param name="Key">The checkout's key the job ran under (<see cref="YardGitJobs.Key"/>).</param>
 /// <param name="Reread">
 /// The pull request moved since the panel read it (#414), the merge may have gone through (#469), or it was a draft and its row stays, whose
@@ -168,13 +168,13 @@ public sealed class YardGitJobs
             {
                 // One that may have merged is read again in the open panel too: "if the pull request is still listed" is said of that list, and
                 // the Yard's own read reaches only the pills (#469). So is one that was a draft: once it was sent to be marked ready, the row's
-                // mark may be wrong, whatever came of it (#528).
+                // mark may be wrong, whatever came of it (#528). And one refused as a draft, whose row has no mark yet and would be refused for good.
                 // gh's own words end without a full stop, where the reasons worded here have one.
                 var ready = !merge.MadeReady ? string.Empty
                     : merge.Text.Length > 0 && merge.Text[^1] is '.' or '!' or '?' ? " It is marked ready now."
                     : ". It is marked ready now.";
                 var unknown = merge.Unknown ? notPulled : string.Empty;
-                var readAgain = merge.Unknown || merge.Moved || markReady;
+                var readAgain = merge.Unknown || merge.Moved || merge.Draft || markReady;
                 return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}{ready}{unknown}", ChangedGitHub: readAgain, Reread: readAgain);
             }
 

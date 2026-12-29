@@ -94,6 +94,20 @@ with the issue number. Reason: grey as GitHub shows a draft, and in the template
 **D7. Nothing else changes.** Not Raven's tools (`YardInsightTools`), not `PullRequestState`, not the row's Merge button or its tooltip, not
 `docs/review/decisions.md`, no new package, no way to turn a pull request back into a draft.
 
+**D8 (review round 1). A merge that GitHub refuses as a draft reads the list again.** A row that was ready when the list was read, and was turned into a
+draft since, is sent without `markReady` and refused with "Pull Request is still a draft". `MergeOutcome` gets `bool Draft = false` (last parameter, with a
+`<param>` line). The merge's own part of `GitHubMerger` (`MergeNowAsync`) recognises `still a draft` in what gh printed (ordinal, ignoring case), before the
+general reason, and returns `new MergeOutcome(false, "it is a draft now. Merge again, and it is marked ready first.", Draft: true)`. In
+`YardGitJobs.MergeAsync` the re-read becomes `merge.Unknown || merge.Moved || merge.Draft || markReady`. Reason: without the re-read the row never gets its
+mark, and every further press is refused the same way until the panel is closed.
+
+**D9 (review round 1). A draft whose branch moved is not marked ready.** With `markReady` and a `headSha`, `GitHubMerger.MergeAsync` first reads the head:
+`["pr", "view", "<number>", "-R", repo.Slug, "--json", "headRefOid"]` through `_gh.AnswerAsAsync` (a single read, the short timeout). When the answer is
+JSON with a string `headRefOid` that differs from `headSha`, it returns the outcome a moved head has today (`Moved: true`, the same text, taken from one
+constant) and runs neither `pr ready` nor the merge. A read that fails, times out or cannot be parsed changes nothing: `pr ready` and the merge run, and
+the merge's own `--match-head-commit` still guards the merge. Without a `headSha`, and without `markReady`, there is no such read. Reason: a draft is the
+pull request a chat is most likely still pushing to; marking it ready at a commit nobody looked at may call reviewers and start checks for nothing.
+
 ## Tasks
 
 Work test-first: write the tests of a task, see them fail for the right reason, then the code. Commit after each task on `feature/draft-pull-requests`
@@ -159,6 +173,26 @@ Depends on task 3.
 - No render test is asked for. Check every binding path by hand against `GitHubRow` and `MergeStrip` (WPF does not report a wrong path).
 
 Check: `dotnet build CodeSwitchX.slnx` is green (XAML errors show only there), then the whole suite: `dotnet test --solution CodeSwitchX.slnx`.
+
+### Task 5: what review round 1 found
+
+Depends on tasks 1 to 4.
+
+- `GitHubMerger.cs`, `YardGitJobs.cs`: D8 and D9.
+- `GitHubMergerTests.cs`: a merge refused with `GraphQL: Pull Request is still a draft (mergePullRequest)` gives the outcome of D8; with `markReady` and a
+  head: a moved head gives one run (the read) and `Moved`, the same head gives read, ready, merge in that order, a read that fails or answers no JSON goes
+  on to ready and merge; no head, or no `markReady`, gives no read.
+- `FakeMergeGh.cs`: a `ViewAnswer` for runs that start with `pr`, `view`; its default is a failed read (`new(null)`), so the tests that exist go on as before.
+- `GitHubListViewModelTests.Merge.cs`:
+  - a row that is no draft, refused as a draft: the line is "Can't merge #9: it is a draft now. Merge again, and it is marked ready first.", the list is
+    read again, the row then is a draft and the strip opened on it has the draft line;
+  - the strip's word holds (D5): a strip opened on a draft still runs `pr ready` after a list read brought the row as ready, and a strip opened on a ready
+    row runs none after a list read brought it as a draft;
+  - Merge and pull on a draft that goes through: `pr ready`, `pr merge`, then the pull, and the line says both;
+  - a draft marked ready whose merge ran out of time, with a pull asked for: "Can't merge #9: gh took too long. Check the pull request on GitHub. It is
+    marked ready now. Nothing was pulled."
+
+Check: the three test classes pass, `dotnet build CodeSwitchX.slnx` is green.
 
 ## Out of scope
 

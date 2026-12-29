@@ -19,7 +19,14 @@ public class GitHubMergerTests
             return Task.FromResult(answers[Math.Min(Runs.Count, answers.Length) - 1]);
         }
 
-        public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct) => ListAsAsync(login, arguments, ct);
+        /// <summary>Those of <see cref="Runs"/> with a single read's short time.</summary>
+        public List<IReadOnlyList<string>> Reads { get; } = [];
+
+        public Task<GhAnswer> AnswerAsAsync(string login, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            Reads.Add(arguments);
+            return ListAsAsync(login, arguments, ct);
+        }
     }
 
     [Fact]
@@ -227,6 +234,73 @@ public class GitHubMergerTests
 
         gh.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("merge");
         outcome.MadeReady.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_turned_into_a_draft_since_the_read_is_refused_as_a_draft(bool onStderr)
+    {
+        const string Refusal = "GraphQL: Pull Request is still a draft (mergePullRequest)\n";
+        var gh = new FakeGh(onStderr ? new GhAnswer(null, ErrorOutput: Refusal) : new GhAnswer(null, FailureOutput: Refusal, ErrorOutput: string.Empty));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "it is a draft now. Merge again, and it is marked ready first.", Draft: true));
+    }
+
+    [Fact]
+    public async Task A_draft_whose_branch_moved_since_the_read_is_neither_marked_ready_nor_merged()
+    {
+        // Marking it ready at a commit nobody looked at may call reviewers and start checks for nothing (review of #528).
+        var gh = new FakeGh(new GhAnswer("{\"headRefOid\":\"pushed-since\"}\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "it changed since the panel read it. Look at it, then merge again.", Moved: true));
+        var run = gh.Runs.ShouldHaveSingleItem();
+        run.Login.ShouldBe("reader");
+        run.Arguments.ShouldBe(["pr", "view", "405", "-R", "acme/tool", "--json", "headRefOid"]);
+        gh.Reads.Count.ShouldBe(1, "a single read, with a single read's time");
+    }
+
+    public static TheoryData<GhAnswer> HeadsThatAreNoReasonToStop =>
+    [
+        new GhAnswer("{\"headRefOid\":\"abc123\"}\n"), // where the panel read it
+        new GhAnswer(null, ErrorOutput: "GraphQL: Could not resolve to a PullRequest\n"),
+        new GhAnswer(null, TimedOut: true),
+        new GhAnswer("not json at all"),
+        new GhAnswer("[]"),
+        new GhAnswer("{}"),
+        new GhAnswer("{\"headRefOid\":7}"),
+    ];
+
+    [Theory]
+    [MemberData(nameof(HeadsThatAreNoReasonToStop))]
+    public async Task A_draft_that_did_not_move_or_whose_head_cannot_be_read_is_marked_ready_and_merged(GhAnswer head)
+    {
+        var gh = new FakeGh(head, new GhAnswer(string.Empty));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 405, "main", "abc123", true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(true, MadeReady: true));
+        gh.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "ready", "merge"]);
+        gh.Reads.Count.ShouldBe(1, "marking it ready and the merge are writes, with the long time");
+        gh.Runs[2].Arguments.ShouldBe(["pr", "merge", "405", "-R", "acme/tool", "--merge", "--match-head-commit", "abc123"], "the merge guards the head all the same");
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("abc123", false)]
+    public async Task Without_a_head_or_a_draft_no_head_is_read(string? headSha, bool markReady)
+    {
+        var gh = new FakeGh(new GhAnswer(string.Empty));
+
+        await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", headSha, markReady, CancellationToken.None);
+
+        gh.Reads.ShouldBeEmpty();
+        gh.Runs.ShouldNotContain(r => r.Arguments[1] == "view");
     }
 
     [Theory]
