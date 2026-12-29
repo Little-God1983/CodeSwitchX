@@ -404,7 +404,7 @@ public sealed class IssueChatsTests
     {
         foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
         {
-            prompt.ShouldContain($"Send it the job with SendMessage, beginning with \"{IssueChats.JobStart}\"");
+            prompt.ShouldContain($"Send it the job, in the way it is told something, beginning with \"{IssueChats.JobStart}\"");
         }
     }
 
