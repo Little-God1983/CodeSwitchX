@@ -23,10 +23,10 @@ public partial class GitHubListViewModelTests
     /// and merges into <paramref name="into"/>; the repository's default branch is main.
     /// </summary>
     private async Task<GitHubPanelViewModel> OpenForMerge(string? branch = "b", string into = "main", bool fromFork = false, Func<bool>? working = null, YardGitJobs? jobs = null,
-        string? head = null, int? changed = 0, Action? readGit = null)
+        string? head = null, int? changed = 0, Action? readGit = null, bool draft = false)
     {
         var (activity, pill) = await PillAsync();
-        var pr = pill.Activity.NewestPullRequests.Single() with { BaseBranch = into, IsCrossRepository = fromFork, HeadSha = head };
+        var pr = pill.Activity.NewestPullRequests.Single() with { BaseBranch = into, IsCrossRepository = fromFork, HeadSha = head, IsDraft = draft };
         var repo = pill.Activity with { DefaultBranch = "main", NewestPullRequests = [pr] };
         return new GitHubPanelViewModel(repo, GitHubItemKind.PullRequest, new GitHubReader(_gh), activity, Browsers(), _clipboard, new ImmediateDispatcher(), _time,
             NullLogger.Instance, _closedLists.Add, new PanelCheckout(@"C:\app", branch, working ?? (() => false), jobs ?? MergingJobs(), ChangedFiles: changed, ReadGit: readGit));
@@ -35,9 +35,9 @@ public partial class GitHubListViewModelTests
     private static GitHubRow Row(GitHubPanelViewModel model) => model.PullRequests.Rows.Single();
 
     /// <summary>gh's list of one open pull request, #9 from branch b, at head <paramref name="head"/>.</summary>
-    private static string PullRequestNine(string head) =>
+    private static string PullRequestNine(string head, bool draft = false) =>
         PullRequestsOf(1).Replace("\"number\":1", "\"number\":9", StringComparison.Ordinal)
-            .Replace("\"headRefName\":\"b1\"", $"\"headRefName\":\"b\",\"headRefOid\":\"{head}\"", StringComparison.Ordinal);
+            .Replace("\"headRefName\":\"b1\"", $"\"headRefName\":\"b\",\"headRefOid\":\"{head}\",\"isDraft\":{(draft ? "true" : "false")}", StringComparison.Ordinal);
 
     [Fact]
     public async Task Merge_only_opens_the_strip_and_merges_nothing()
@@ -625,6 +625,223 @@ public partial class GitHubListViewModelTests
         model.IsActionFailed.ShouldBeFalse();
         model.PullRequests.Rows.Count.ShouldBe(1, "it is not merged yet");
         _git.Ran.ShouldBeEmpty("main does not have it yet");
+    }
+
+    [Fact]
+    public async Task The_strip_of_a_draft_says_that_merging_marks_it_ready_first()
+    {
+        var model = await OpenForMerge("b", draft: true);
+
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeStrip.ShouldBe(new MergeStrip(Row(model), "Merge #9 into main?", "This workspace is on its branch. Merge and pull switches it to main and pulls.", true, "Merge only", "main",
+            "It is a draft. Merging marks it ready for review first."));
+    }
+
+    [Fact]
+    public async Task Merging_a_draft_marks_it_ready_and_then_merges_it()
+    {
+        var model = await OpenForMerge("b", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Merged #9.");
+        model.IsActionFailed.ShouldBeFalse();
+        _merge.Runs.Select(r => r.Login).ShouldBe(["me", "me", "me"]);
+        _merge.Runs[0].Arguments[1].ShouldBe("view", "where it stands now");
+        _merge.Runs[1].Arguments.ShouldBe(["pr", "ready", "9", "-R", "acme/app"]);
+        _merge.Runs[2].Arguments.ShouldBe(["pr", "merge", "9", "-R", "acme/app", "--merge"]);
+        model.PullRequests.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Merging_one_that_is_no_draft_marks_nothing_ready()
+    {
+        var model = await OpenForMerge("b");
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        _merge.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("merge");
+    }
+
+    [Fact]
+    public async Task A_draft_refused_after_it_was_marked_ready_says_so_and_the_list_is_read_again()
+    {
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 is not mergeable: the merge commit cannot be cleanly created.\n");
+        var model = await OpenForMerge("b", draft: true);
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.AskedCount("pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Can't merge #9: it has conflicts with main. It is marked ready now.");
+        model.IsActionFailed.ShouldBeTrue();
+        await Eventually(() => _gh.AskedCount("pr") == 2);
+        _gh.PullRequestList.SetResult(PullRequestNine("new"));
+        await Eventually(() => !model.PullRequests.IsLoading);
+        Row(model).Item.IsDraft.ShouldBeFalse("the mark leaves the row");
+    }
+
+    [Fact]
+    public async Task A_draft_that_could_not_be_marked_ready_is_not_merged_and_GitHub_is_read_again()
+    {
+        _merge.ReadyAnswer = new GhAnswer(null, ErrorOutput: "GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", "main", () => false, markReady: true));
+
+        var outcome = ended.ShouldHaveSingleItem();
+        outcome.Message.ShouldBe("Can't merge #9: it is a draft, and marking it ready failed: GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)");
+        outcome.Succeeded.ShouldBeFalse();
+        outcome.Merged.ShouldBeNull();
+        outcome.Reread.ShouldBeTrue("the row's mark may be wrong, whatever came of it");
+        outcome.ChangedGitHub.ShouldBeTrue();
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "ready"]);
+        _git.Ran.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refusal_in_ghs_own_words_ends_before_the_line_says_that_the_draft_is_ready_now()
+    {
+        // gh's raw errors end without a full stop, where the reasons the app words itself have one (#528).
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Resource not accessible by integration (mergePullRequest)\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, markReady: true));
+
+        ended.ShouldHaveSingleItem().Message.ShouldBe("Can't merge #9: GraphQL: Resource not accessible by integration (mergePullRequest). It is marked ready now.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_queued_pull_request_is_read_again_in_the_panel_when_it_was_a_draft(bool draft)
+    {
+        // The row stays, as it is not merged yet, but its mark must go (#528).
+        _merge.Answer = new GhAnswer(string.Empty, ErrorOutput: "! The merge strategy for main is set by the merge queue\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, markReady: draft));
+
+        ended.ShouldHaveSingleItem().Succeeded.ShouldBeTrue();
+        ended[0].Reread.ShouldBe(draft);
+        ended[0].ChangedGitHub.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task One_turned_into_a_draft_since_the_read_is_refused_and_the_list_brings_its_mark()
+    {
+        // Without the list read again the row would never get its mark, and every further press would be refused the same way (review of #528).
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Pull Request is still a draft (mergePullRequest)\n");
+        var model = await OpenForMerge("b");
+        _ = model.PullRequests.LoadAsync(TestContext.Current.CancellationToken); // the tab in front is read when the panel opens; its answer is held
+        await Eventually(() => _gh.AskedCount("pr") == 1);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Can't merge #9: it is a draft now. Merge again, and it is marked ready first.");
+        model.IsActionFailed.ShouldBeTrue();
+        await Eventually(() => _gh.AskedCount("pr") == 2);
+        _gh.PullRequestList.SetResult(PullRequestNine("head", draft: true));
+        await Eventually(() => !model.PullRequests.IsLoading);
+        Row(model).Item.IsDraft.ShouldBeTrue();
+        model.OpenMergeCommand.Execute(Row(model));
+        model.MergeStrip.ShouldNotBeNull().DraftLine.ShouldBe("It is a draft. Merging marks it ready for review first.");
+    }
+
+    [Theory]
+    [InlineData(true)] // the strip said that it marks it ready, and a list read since says that it is ready
+    [InlineData(false)] // the strip said nothing of a draft, and a list read since says that it is one
+    public async Task The_merge_does_what_the_open_strip_said_whatever_a_list_read_since_says(bool draft)
+    {
+        var model = await OpenForMerge("b", draft: draft);
+        model.OpenMergeCommand.Execute(Row(model));
+        _gh.PullRequestList.SetResult(PullRequestNine("head", draft: !draft));
+        await WithinAsync(model.PullRequests.LoadAsync(TestContext.Current.CancellationToken));
+        Row(model).Item.IsDraft.ShouldBe(!draft);
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(draft ? ["view", "ready", "merge"] : ["merge"]);
+    }
+
+    [Fact]
+    public async Task Merge_and_pull_on_a_draft_marks_it_ready_merges_it_and_pulls()
+    {
+        var model = await OpenForMerge("b", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeAndPullCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Merged #9. app is on main, 3 new commits.");
+        model.IsActionFailed.ShouldBeFalse();
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "ready", "merge"]);
+        _git.Ran.ShouldContain(r => r.Contains("origin/main", StringComparison.Ordinal), "main is pulled");
+        model.PullRequests.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Merge_and_pull_on_a_draft_merged_elsewhere_since_pulls_as_for_any_row_merged_already()
+    {
+        // A chat pushed to it, marked it ready and merged it: "it changed since" would leave the row and pull nothing (review of #528).
+        _merge.ViewAnswer = new GhAnswer("{\"headRefOid\":\"pushed-since\",\"state\":\"MERGED\"}\n");
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 was already merged\n");
+        var model = await OpenForMerge("b", head: "looked-at", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeAndPullCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("#9 was merged already. app is on main, 3 new commits.");
+        model.IsActionFailed.ShouldBeFalse();
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "merge"]);
+        _git.Ran.ShouldContain(r => r.Contains("origin/main", StringComparison.Ordinal), "main is pulled");
+        model.PullRequests.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_draft_whose_merge_may_have_gone_through_says_that_it_is_ready_and_that_nothing_was_pulled()
+    {
+        _merge.Answer = new GhAnswer(null, TimedOut: true);
+        var model = await OpenForMerge("b", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeAndPullCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Can't merge #9: gh took too long. Check the pull request on GitHub. It is marked ready now. Nothing was pulled.");
+        model.IsActionFailed.ShouldBeTrue();
+        _git.Ran.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_draft_whose_branch_moved_is_not_marked_ready_and_the_line_does_not_say_so()
+    {
+        _merge.ViewAnswer = new GhAnswer("{\"headRefOid\":\"pushed-since\",\"state\":\"OPEN\"}\n");
+        var model = await OpenForMerge("b", head: "looked-at", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeOnlyCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("Can't merge #9: it changed since the panel read it. Look at it, then merge again.");
+        _merge.Runs.ShouldHaveSingleItem().Arguments[1].ShouldBe("view");
     }
 
     [Fact]

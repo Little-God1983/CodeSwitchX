@@ -526,7 +526,8 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
             : changed is not null ? $"This workspace is on its branch with {changed}, so the switch is left out."
             : pullable ? $"This workspace is on its branch. Merge and pull switches it to {into} and pulls."
             : stays;
-        return new MergeStrip(row, $"Merge {row.NumberText} into {into}?", line, pullable && !busy && changed is null, pullable ? "Merge only" : "Merge", into);
+        return new MergeStrip(row, $"Merge {row.NumberText} into {into}?", line, pullable && !busy && changed is null, pullable ? "Merge only" : "Merge", into,
+            item.IsDraft ? "It is a draft. Merging marks it ready for review first." : null);
     }
 
     /// <summary>The merge, then the switch to the branch it landed on and the pull (#408, #428).</summary>
@@ -565,7 +566,9 @@ public sealed partial class GitHubPanelViewModel : ObservableObject
         _ = _checkout.Jobs.MergeAsync(_checkout.Path, _repo.Repo.Name, _repo.Repo, _repo.Account, strip.Row.Item.Number, strip.BaseBranch,
             // The branch the merge lands on: the one the workspace is on (#428), or the default one it switches to from the pull request's own.
             pull && strip.OffersPull ? strip.BaseBranch : null, _checkout.ChatIsWorking, _checkout.Key, _checkout.Tree, opened,
-            onPullBranch: Branch == strip.BaseBranch);
+            onPullBranch: Branch == strip.BaseBranch,
+            // What the strip said, not what a list read since says (#528): marking one ready that is ready by now does nothing.
+            markReady: strip.DraftLine is not null);
     }
 
     private void OnJobChanged(string key)

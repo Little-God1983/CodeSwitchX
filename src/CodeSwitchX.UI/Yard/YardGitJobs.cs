@@ -11,11 +11,11 @@ namespace CodeSwitchX.UI.Yard;
 /// <param name="Checkout">The checkout's folder, as the job was given it.</param>
 /// <param name="Name">The repository's name, for a line that is not in its panel.</param>
 /// <param name="Merged">The pull request a merge job merged (#408), whatever the pull after it came to; null when nothing was merged.</param>
-/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, GitHub's server failed on it, the job threw): the Yard reads GitHub again. A refusal changed nothing.</param>
+/// <param name="ChangedGitHub">A merge job that merged, or may have (gh ran out of time, GitHub's server failed on it, the job threw): the Yard reads GitHub again; so does one on a draft (#528), marked ready first or refused as one. Any other refusal changed nothing.</param>
 /// <param name="Key">The checkout's key the job ran under (<see cref="YardGitJobs.Key"/>).</param>
 /// <param name="Reread">
-/// The pull request moved since the panel read it (#414), or the merge may have gone through (#469): the panel reads its list again before
-/// another try.
+/// The pull request moved since the panel read it (#414), the merge may have gone through (#469), or it was a draft and its row stays, whose
+/// mark may be wrong now (#528): the panel reads its list again before another try.
 /// </param>
 /// <param name="Tree">The working tree the job ran in, by its own git directory: a subfolder's line shares it, a linked worktree has one of its own.</param>
 /// <param name="PulledBranch">
@@ -141,8 +141,9 @@ public sealed class YardGitJobs
     /// <param name="baseBranch">What the pull request merges into, for the conflict's reason.</param>
     /// <param name="pullBranch">The branch Merge and pull switches to and pulls: the one the merge lands on, the default one or another (#428); null for Merge only.</param>
     /// <param name="onPullBranch">The checkout was on <paramref name="pullBranch"/> when the merge was asked for (#426): a pull that stops there did not pull, there was no switch to make.</param>
+    /// <param name="markReady">The strip said that it is a draft (#528): it is marked ready for review first, and not merged when that fails.</param>
     public Task MergeAsync(string checkout, string name, GitHubRepo repo, string account, int number, string baseBranch, string? pullBranch, Func<bool> chatIsWorking,
-        string? key = null, string? tree = null, string? headSha = null, bool onPullBranch = false)
+        string? key = null, string? tree = null, string? headSha = null, bool onPullBranch = false, bool markReady = false)
     {
         if (_merger is null)
         {
@@ -156,19 +157,25 @@ public sealed class YardGitJobs
         var pulling = false;
         return Run(checkout, key, tree, name, $"Merging #{number}…", "A merge", async () =>
         {
-            var merge = await _merger.MergeAsync(repo, account, number, baseBranch, headSha, CancellationToken.None).ConfigureAwait(false);
+            var merge = await _merger.MergeAsync(repo, account, number, baseBranch, headSha, markReady, CancellationToken.None).ConfigureAwait(false);
             if (merge.Queued)
             {
-                // Not merged yet: nothing is pulled and the row stays; the pills are read again.
-                return new GitJobOutcome(checkout, name, true, $"#{number} {merge.Text} Pull when GitHub has merged it.", ChangedGitHub: true);
+                // Not merged yet: nothing is pulled and the row stays; the pills are read again, and for a draft the list too: its mark must go (#528).
+                return new GitJobOutcome(checkout, name, true, $"#{number} {merge.Text} Pull when GitHub has merged it.", ChangedGitHub: true, Reread: markReady);
             }
 
             if (!merge.Merged)
             {
                 // One that may have merged is read again in the open panel too: "if the pull request is still listed" is said of that list, and
-                // the Yard's own read reaches only the pills (#469).
-                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}{(merge.Unknown ? notPulled : string.Empty)}",
-                    ChangedGitHub: merge.Unknown || merge.Moved, Reread: merge.Unknown || merge.Moved);
+                // the Yard's own read reaches only the pills (#469). So is one that was a draft: once it was sent to be marked ready, the row's
+                // mark may be wrong, whatever came of it (#528). And one refused as a draft, whose row has no mark yet and would be refused for good.
+                // gh's own words end without a full stop, where the reasons worded here have one.
+                var ready = !merge.MadeReady ? string.Empty
+                    : merge.Text.Length > 0 && merge.Text[^1] is '.' or '!' or '?' ? " It is marked ready now."
+                    : ". It is marked ready now.";
+                var unknown = merge.Unknown ? notPulled : string.Empty;
+                var readAgain = merge.Unknown || merge.Moved || merge.Draft || markReady;
+                return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}{ready}{unknown}", ChangedGitHub: readAgain, Reread: readAgain);
             }
 
             var merged = merge.AlreadyMerged ? $"#{number} was merged already" : $"Merged #{number}";

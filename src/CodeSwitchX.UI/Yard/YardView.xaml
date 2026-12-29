@@ -590,6 +590,9 @@
                     </Border.Visibility>
                     <StackPanel DataContext="{Binding DataContext.MergeStrip, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                       <TextBlock Text="{Binding Question}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <!-- at full strength, unlike the line below: the merge does this to the pull request first (#528) -->
+                      <TextBlock Text="{Binding DraftLine}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                 Visibility="{Binding DraftLine, Converter={StaticResource NullToCollapsed}}" />
                       <TextBlock Text="{Binding CheckoutLine}" Margin="0,2,0,8" Opacity="0.8" TextWrapping="Wrap" />
                       <StackPanel Orientation="Horizontal">
                         <Button Content="Merge and pull" Padding="10,3" Margin="0,0,6,0" Style="{DynamicResource AccentButtonStyle}"
