@@ -121,6 +121,20 @@ public class GitHubMergerTests
         (await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", null, false, CancellationToken.None)).Text.ShouldBe("the base branch policy prohibits the merge.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_merged_already_is_no_merge_of_this_run_though_gh_ends_well(bool draft)
+    {
+        // What gh 2.89 does without a terminal, seen on a real merged pull request (#528): it exits 0 and only warns on stderr.
+        var merged = new GhAnswer(string.Empty, ErrorOutput: "! Pull request acme/tool#9 was already merged\n");
+        var gh = draft ? new FakeGh(Stands("MERGED", head: "pushed-since"), merged) : new FakeGh(merged);
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", "abc123", draft, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
+    }
+
     [Fact]
     public async Task A_run_out_of_time_says_to_look_on_GitHub()
     {
@@ -248,7 +262,6 @@ public class GitHubMergerTests
     [Theory]
     [InlineData("MERGED")]
     [InlineData("merged")]
-    [InlineData("CLOSED")]
     public async Task A_draft_that_is_no_longer_open_goes_straight_to_the_merge_whose_answer_says_what_it_is(string state)
     {
         // A chat pushed to it, marked it ready and merged it: its head moved too, and "it changed" would be the wrong word for it (review of #528).
@@ -268,6 +281,7 @@ public class GitHubMergerTests
 
         var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", "abc123", true, CancellationToken.None);
 
+        gh.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "merge"], "nothing is marked ready that is closed");
         outcome.ShouldBe(new MergeOutcome(false, "it was closed on GitHub.", Draft: true));
     }
 

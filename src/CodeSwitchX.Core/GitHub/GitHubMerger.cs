@@ -12,8 +12,8 @@ namespace CodeSwitchX.Core.GitHub;
 /// <param name="Moved">The branch moved since the row was read (#414): GitHub refused, or a draft was not marked ready for it (#528), and the list is read again before another try.</param>
 /// <param name="MadeReady">It was a draft, and was marked ready for review on the way (#528): it stays ready when the merge is then refused.</param>
 /// <param name="Draft">
-/// GitHub refused it as a draft (#528), which its row did not show, or right after it was marked ready, which GitHub had not caught up with.
-/// Either way the list is read again before another try.
+/// GitHub refused it as a draft (#528): one its row did not show, one just marked ready that GitHub had not caught up with, or one closed
+/// since. In each case the list is read again before another try.
 /// </param>
 public sealed record MergeOutcome(bool Merged, string Text = "", bool AlreadyMerged = false, bool Unknown = false, bool Queued = false, bool Moved = false,
     bool MadeReady = false, bool Draft = false);
@@ -29,6 +29,9 @@ public sealed class GitHubMerger
 
     /// <summary>How GitHub words a failure of its own server, before a time and a request id that are of no use in the panel (#469).</summary>
     private const string GitHubFailed = "Something went wrong while executing your query";
+
+    /// <summary>What gh says of a pull request that was merged before, whether it then ends well or not.</summary>
+    private const string AlreadyMergedText = "was already merged";
 
     private readonly IGhCli _gh;
 
@@ -140,6 +143,12 @@ public sealed class GitHubMerger
             // gh exits 0 when it only queued it. Without a terminal it prints no "will be added to the merge queue"; what reaches here is its
             // warning "The merge strategy for main is set by the merge queue", or "is already queued to merge" (#414, review).
             var said = $"{answer.Output}\n{answer.ErrorOutput}";
+            // gh exits 0 for one merged before as well, and only warns: "! Pull request acme/tool#9 was already merged" (review of #528).
+            if (said.Contains(AlreadyMergedText, StringComparison.OrdinalIgnoreCase))
+            {
+                return new MergeOutcome(true, AlreadyMerged: true);
+            }
+
             if (said.Contains("queued to merge", StringComparison.OrdinalIgnoreCase))
             {
                 return new MergeOutcome(false, "is already in the merge queue.", Queued: true);
@@ -156,7 +165,7 @@ public sealed class GitHubMerger
         }
 
         var printed = $"{answer.ErrorOutput}\n{answer.FailureOutput}";
-        if (printed.Contains("was already merged", StringComparison.OrdinalIgnoreCase))
+        if (printed.Contains(AlreadyMergedText, StringComparison.OrdinalIgnoreCase))
         {
             return new MergeOutcome(true, AlreadyMerged: true);
         }
