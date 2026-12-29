@@ -465,7 +465,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token));
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -484,6 +484,22 @@ public partial class App : Application
         // Last: until the host has stopped, this process still holds the pipe and the database.
         _instance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>What is written in a chat and not sent is there again at the next start (#530).</summary>
+    private async Task FlushDraftAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<ProjectViewModel>() is { } project)
+            {
+                await project.FlushAsync().WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Saving what is written in a chat before the exit failed");
+        }
     }
 
     /// <summary>A tile that changed groups right before the exit: its new place must reach the database before the host stops.</summary>

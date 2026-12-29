@@ -297,8 +297,10 @@ public sealed class HostedChatsTests : IDisposable
 
         (_engine.Get("a")!.State, _engine.Get("a")!.LastNotification)
             .ShouldBe((SessionState.Errored, "Its Claude Code ended: exit code 1: no login. Your next message starts it again."));
-        _chats.Get("a")!.Status.ShouldBeNull();
+        (_chats.Get("a")!.Status, _chats.Get("a")!.Trouble).ShouldBe((null, "Its Claude Code ended: exit code 1: no login. Your next message starts it again."));
         await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any(), "the host was not told to forget it");
+        await _chats.WakeAsync("a", Ct);
+        _chats.Get("a")!.Trouble.ShouldBeNull();
     }
 
     [Fact]
@@ -311,7 +313,7 @@ public sealed class HostedChatsTests : IDisposable
 
         _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
 
-        await Patience.Shared.UntilAsync(async () => await _chats.DraftOfAsync("a") == "Brighter\n\nWarmer\n\nAnd then");
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Brighter\n\nWarmer\n\nAnd then");
         await Patience.Shared.UntilAsync(async () => (await _store.LoadAsync(Ct)).Single().Draft == "Brighter\n\nWarmer\n\nAnd then");
     }
 
@@ -328,7 +330,7 @@ public sealed class HostedChatsTests : IDisposable
 
         await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any());
         (returned!.SessionId, returned.Text).ShouldBe(("a", "Brighter"));
-        (await _chats.DraftOfAsync("a")).ShouldBe("And then");
+        _chats.DraftOf("a").ShouldBe("And then");
     }
 
     [Fact]
@@ -345,7 +347,7 @@ public sealed class HostedChatsTests : IDisposable
 
         (_engine.Get("a")!.State, _engine.Get("a")!.LastNotification).ShouldBe((SessionState.Errored, "The chat was cut off. Your next message continues it."));
         _engine.Get("b")!.State.ShouldBe(SessionState.Idle);
-        await Patience.Shared.UntilAsync(async () => await _chats.DraftOfAsync("a") == "Brighter");
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Brighter");
         await _chats.WakeAsync("a", Ct);
         _host.Asked.OfType<StartChat>().Count().ShouldBe(3);
     }

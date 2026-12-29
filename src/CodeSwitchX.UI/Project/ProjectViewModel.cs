@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using CodeSwitchX.Chats;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Yard;
@@ -13,6 +14,9 @@ public sealed partial class ProjectViewModel : ObservableObject
 {
     private readonly Func<string, ChatViewModel> _open;
     private readonly ChatAsks _asks;
+    private readonly IUiDispatcher _ui;
+    private readonly IHostedChats? _hosted;
+    private readonly TimeProvider _time;
 
     /// <summary>The chat each project showed last in this run: it comes back at it.</summary>
     private readonly Dictionary<Guid, string> _lastShown = [];
@@ -36,14 +40,33 @@ public sealed partial class ProjectViewModel : ObservableObject
     [ObservableProperty]
     private ChatViewModel? _chat;
 
+    /// <summary>What the chat shown is written to with; null for one that runs in VS Code (#530), and while the project is not on screen.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsReadOnly))]
+    private ChatWriterViewModel? _writer;
+
     /// <summary>The shell shows the project: off the screen, nobody reads and no transcript is followed.</summary>
     [ObservableProperty]
     private bool _isOnScreen;
 
-    public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui)
+    public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui, IHostedChats? hosted = null, TimeProvider? time = null)
     {
         _open = open;
         _asks = asks;
+        _ui = ui;
+        _hosted = hosted;
+        _time = time ?? TimeProvider.System;
+        if (hosted is not null)
+        {
+            hosted.Changed += id => ui.Post(() =>
+            {
+                if (string.Equals(id, ChatId, StringComparison.OrdinalIgnoreCase))
+                {
+                    TakeWriter();
+                }
+            });
+        }
+
         // Who holds a prompt changes while the chat waits all along.
         asks.Opened += _ => ui.Post(TellWhereToAnswer);
         asks.Closed += _ => ui.Post(TellWhereToAnswer);
@@ -60,6 +83,9 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     /// <summary>Raven's panel holds the prompt this chat waits with; else VS Code has it, or it waits for nothing.</summary>
     public bool CanAnswerHere => SelectedChat is { NeedsUser: true } chat && _asks.Holds(chat.SessionId);
+
+    /// <summary>The chat shown is only read here: a line says where to write.</summary>
+    public bool IsReadOnly => Writer is null;
 
     /// <summary>What the line below the conversation says: the view is there to read, and this is where to write or answer.</summary>
     public string Footer => ChatId is null ? "No chat is open in this project."
@@ -91,6 +117,9 @@ public sealed partial class ProjectViewModel : ObservableObject
         Tile = null;
         ShowChat(null);
     }
+
+    /// <summary>What is written and not sent is kept: the app ends.</summary>
+    public Task FlushAsync() => Writer?.SaveDraftAsync() ?? Task.CompletedTask;
 
     [RelayCommand]
     private void Back() => BackRequested?.Invoke();
@@ -129,8 +158,27 @@ public sealed partial class ProjectViewModel : ObservableObject
         Read();
     }
 
-    /// <summary>Reads the chat shown, while the project is on screen; the one before is closed. One that is read already goes on.</summary>
+    /// <summary>The chat shown is read, and written to when it runs in CodeSwitchX.</summary>
     private void Read()
+    {
+        ReadChat();
+        TakeWriter();
+    }
+
+    private void TakeWriter()
+    {
+        var chat = Chat is { IsClosed: false } shown && _hosted?.Has(shown.SessionId) == true ? shown : null;
+        if (Writer?.SessionId == chat?.SessionId && Writer?.IsOf(chat) != false)
+        {
+            return;
+        }
+
+        Writer?.Dispose();
+        Writer = chat is null ? null : new ChatWriterViewModel(chat, _hosted!, _ui, _time);
+    }
+
+    /// <summary>Reads the chat shown, while the project is on screen; the one before is closed. One that is read already goes on.</summary>
+    private void ReadChat()
     {
         var chat = ChatId;
         if (!IsOnScreen && Chat?.SessionId == chat)

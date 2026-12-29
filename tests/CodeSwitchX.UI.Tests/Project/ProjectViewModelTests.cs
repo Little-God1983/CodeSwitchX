@@ -18,6 +18,7 @@ public sealed class ProjectViewModelTests : IDisposable
     private readonly FakeTimeProvider _time = new();
     private readonly ChatAsks _asks;
     private readonly OneAtATimeDispatcher _ui = new();
+    private readonly FakeHostedChats _hosted = new();
     private readonly List<ChatViewModel> _opened = [];
     private readonly WorkspaceTileViewModel _tile = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
     private readonly ProjectViewModel _project;
@@ -26,7 +27,7 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         Directory.CreateDirectory(_folder);
         _asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time) { Takes = _ => true };
-        _project = new ProjectViewModel(Open, _asks, new ImmediateDispatcher()) { IsOnScreen = true };
+        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, _time) { IsOnScreen = true };
     }
 
     public void Dispose()
@@ -248,6 +249,61 @@ public sealed class ProjectViewModelTests : IDisposable
         told.ShouldContain(nameof(ProjectViewModel.Footer));
         told.ShouldContain(nameof(ProjectViewModel.CanAnswerHere));
     }
+
+    [Fact]
+    public void A_chat_of_VS_Codes_has_no_box_and_a_hosted_one_has()
+    {
+        Row("one");
+        Row("two");
+        Host("two");
+
+        Act(() => _project.Show(_tile, "one"));
+        _project.Writer.ShouldBeNull();
+
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
+        var writer = _project.Writer.ShouldNotBeNull();
+        writer.SessionId.ShouldBe("two");
+        writer.Text = "Brigh";
+
+        Act(() => _project.SelectedChat = _tile.Chats[0]);
+        _project.Writer.ShouldBeNull();
+        _hosted.DraftOf("two").ShouldBe("Brigh", "what is written stays when the chat is left");
+    }
+
+    [Fact]
+    public void The_box_comes_and_goes_as_the_chat_on_screen_does()
+    {
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+
+        Act(() => Host("one")); // continued here
+        var writer = _project.Writer.ShouldNotBeNull();
+        Act(() => Host("one"));
+        _project.Writer.ShouldBeSameAs(writer);
+
+        Act(() => _project.IsOnScreen = false);
+        _project.Writer.ShouldBeNull();
+        Act(() => _project.IsOnScreen = true);
+        _project.Writer.ShouldNotBeNull();
+
+        Act(() => _hosted.Take("one"));
+        _project.Writer.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task What_is_written_is_kept_as_the_app_ends()
+    {
+        Row("one");
+        Host("one");
+        Act(() => _project.Show(_tile, "one"));
+        Act(() => _project.Writer!.Text = "Brigh");
+
+        await _project.FlushAsync();
+
+        _hosted.DraftOf("one").ShouldBe("Brigh");
+    }
+
+    private void Host(string id) => _hosted.Put(new HostedChat(id, _tile.Id, _folder, _time.GetUtcNow(), FakeHostedChats.Status(id)));
 
     [Fact]
     public async Task Only_the_chat_on_screen_is_pointed_at()

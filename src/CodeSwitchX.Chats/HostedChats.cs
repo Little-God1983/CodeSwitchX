@@ -12,14 +12,17 @@ namespace CodeSwitchX.Chats;
 
 /// <summary>A chat that runs in CodeSwitchX.</summary>
 /// <param name="Status">Null while its Claude Code does not run: at rest.</param>
-public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, DateTimeOffset AddedAt, ChatStatus? Status);
+/// <param name="Trouble">How its Claude Code ended by itself, for the user; null once it runs again.</param>
+public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, DateTimeOffset AddedAt, ChatStatus? Status, string? Trouble = null);
 
 /// <summary>What a chat was sent and had not taken when its Claude Code ended.</summary>
-public sealed class ReturnedText(string sessionId, string text)
+public sealed class ReturnedText(string sessionId, IReadOnlyList<WaitingMessage> messages)
 {
     public string SessionId => sessionId;
 
-    public string Text => text;
+    public IReadOnlyList<WaitingMessage> Messages => messages;
+
+    public string Text => string.Join("\n\n", messages.Select(m => m.Text));
 
     /// <summary>Set by whoever shows it to the user, before the event returns; else it goes in front of the chat's saved draft.</summary>
     public bool IsTaken { get; set; }
@@ -74,7 +77,8 @@ public interface IHostedChats
 
     Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct);
 
-    Task<string?> DraftOfAsync(string sessionId);
+    /// <summary>What the user wrote in it and has not sent; null for nothing.</summary>
+    string? DraftOf(string sessionId);
 
     Task SaveDraftAsync(string sessionId, string? text);
 }
@@ -95,6 +99,9 @@ public sealed class HostedChats : IHostedChats, IHostedService
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _savingDrafts = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _drafts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How the Claude Code of each chat ended last, for one that ended by itself.</summary>
+    private readonly ConcurrentDictionary<string, string> _troubles = new(StringComparer.OrdinalIgnoreCase);
     private ImmutableDictionary<string, HostedChatRecord> _list = ImmutableDictionary.Create<string, HostedChatRecord>(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="engine">Asked for when first needed: the engine asks this list in turn (<see cref="HostedChatTabs"/>).</param>
@@ -213,6 +220,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         await _store.RemoveAsync(sessionId, ct).ConfigureAwait(false);
         ImmutableInterlocked.TryRemove(ref _list, sessionId, out _); // first, so that the end of its process is the chat's end
         _drafts.TryRemove(sessionId, out _);
+        _troubles.TryRemove(sessionId, out _);
         Changed?.Invoke(sessionId);
         try
         {
@@ -232,7 +240,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     public async Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct) => await Task.WhenAll(Of(workspaceId).Select(c => CloseAsync(c.Id, ct))).ConfigureAwait(false);
 
-    public Task<string?> DraftOfAsync(string sessionId) => Task.FromResult(_drafts.GetValueOrDefault(sessionId));
+    public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
 
     public Task SaveDraftAsync(string sessionId, string? text)
     {
@@ -254,7 +262,9 @@ public sealed class HostedChats : IHostedChats, IHostedService
     }
 
     private HostedChat Shown(HostedChatRecord chat) =>
-        new(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, _host.Chats.GetValueOrDefault(chat.SessionId) is { Pid: not null } status ? status : null);
+        _host.Chats.GetValueOrDefault(chat.SessionId) is { Pid: not null } status
+            ? new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, status)
+            : new HostedChat(chat.SessionId, chat.WorkspaceId, chat.Folder, chat.AddedAt, Status: null, _troubles.GetValueOrDefault(chat.SessionId));
 
     private HostedChatRecord NewRecord(string sessionId, Guid workspaceId, string folder, IReadOnlyList<string> otherFolders) => new()
     {
@@ -375,7 +385,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         {
             if (status.Ended is { } why)
             {
-                _engine().CutOff(status.ChatId, $"Its Claude Code ended: {why}. Your next message starts it again.");
+                CutOff(status.ChatId, $"Its Claude Code ended: {why}. Your next message starts it again.");
             }
             else
             {
@@ -388,13 +398,19 @@ public sealed class HostedChats : IHostedChats, IHostedService
         Changed?.Invoke(status.ChatId);
     }
 
+    private void CutOff(string sessionId, string why)
+    {
+        _troubles[sessionId] = why;
+        _engine().CutOff(sessionId, why);
+    }
+
     private void OnDied(IReadOnlyList<ChatStatus> chats)
     {
         foreach (var chat in chats.Where(c => Has(c.ChatId)))
         {
             if (chat.AtWork)
             {
-                _engine().CutOff(chat.ChatId, "The chat was cut off. Your next message continues it.");
+                CutOff(chat.ChatId, "The chat was cut off. Your next message continues it.");
             }
             else
             {
@@ -414,7 +430,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         {
             if (ended.Waiting.Count > 0)
             {
-                var returned = new ReturnedText(id, string.Join("\n\n", ended.Waiting.Select(m => m.Text)));
+                var returned = new ReturnedText(id, ended.Waiting);
                 Returned?.Invoke(returned);
                 if (!returned.IsTaken)
                 {

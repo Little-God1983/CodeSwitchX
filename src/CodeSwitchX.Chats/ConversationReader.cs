@@ -53,7 +53,7 @@ public sealed partial class ConversationReader
                 "assistant" when Content(root) is { ValueKind: JsonValueKind.Array } content => [.. AssistantLine(content, id, at, ofModel: Object(root, "message") is not { } message || Text(message, "model") != "<synthetic>")],
                 "system" when Text(root, "subtype") == "compact_boundary" => [new NoteItem(id, at, NoteKind.Compacted, CompactedText(root))],
                 "attachment" when Object(root, "attachment") is { } queued && Text(queued, "type") == "queued_command" && queued.TryGetProperty("prompt", out var prompt) =>
-                    Words(prompt, id, at, own: false),
+                    Words(prompt, Text(queued, "source_uuid") ?? id, at, own: false), // the id it was sent with, by which the app knows it again (#530)
                 _ => [],
             };
         }

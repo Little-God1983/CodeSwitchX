@@ -199,6 +199,39 @@ public sealed class ChatViewTests : IDisposable
         rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
     });
 
+    /// <summary>#530: the answer is drawn as it is written.</summary>
+    [Fact]
+    public Task Scrolled_up_the_text_stays_as_the_answer_grows() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 120);
+        Rig.Settle();
+        Grow(3);
+        rig.IsAtEnd.ShouldBeTrue("at the end it is followed");
+
+        rig.Wheel(12);
+        var (id, top) = rig.First();
+        Grow(40);
+        Write(Lines.Answer(string.Join("\n\n", Enumerable.Repeat("word", 40)), "live-1"));
+        rig.Chat.ShowLive("", "live-1");
+        StaThread.PumpUntil(() => rig.Chat.Shows("live-1#0"));
+        Rig.Settle();
+
+        rig.First().Id.ShouldBe(id);
+        rig.First().Top.ShouldBe(top, 1);
+        rig.Chat.Items.Count.ShouldBe(121);
+
+        void Grow(int words)
+        {
+            for (var i = 1; i <= words; i++)
+            {
+                rig.Chat.ShowLive(string.Join("\n\n", Enumerable.Repeat("word", i)), null);
+                Rig.Settle();
+            }
+        }
+    });
+
     [Fact]
     public Task Older_items_leave_the_text_where_it_is() => StaThread.RunAsync(() =>
     {

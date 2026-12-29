@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 
 namespace CodeSwitchX.UI.Project;
@@ -10,6 +11,27 @@ public partial class ProjectView : UserControl
         InitializeComponent();
     }
 
-    /// <summary>The keyboard scrolls the conversation.</summary>
-    internal void TakeKeyboard() => Conversation.Scroller.Focus();
+    /// <summary>The keyboard writes in the chat, or scrolls the conversation of one that is only read.</summary>
+    internal void TakeKeyboard()
+    {
+        if (DataContext is ProjectViewModel { Writer: not null })
+        {
+            Writing.TakeKeyboard();
+        }
+        else
+        {
+            Conversation.Scroller.Focus();
+        }
+    }
+
+    /// <summary>The user chose a chat, or took one over: they write next.</summary>
+    private void OnWriterChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is ChatWriterViewModel && IsKeyboardFocusWithin)
+        {
+            Writing.TakeKeyboard();
+        }
+    }
+
+    private void OnReadingSized(object sender, SizeChangedEventArgs e) => Writing.MostHeight = e.NewSize.Height * 0.4;
 }

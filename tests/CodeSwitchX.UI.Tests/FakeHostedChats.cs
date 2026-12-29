@@ -54,7 +54,19 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public void Show(ChatStatus status) => Put(Get(status.ChatId)! with { Status = status });
 
-    public void Write(string id, string text) => Written?.Invoke(id, text);
+    /// <param name="all">What the answer says with it.</param>
+    public void Write(string id, string text, string all)
+    {
+        lock (_gate)
+        {
+            var at = _chats.FindIndex(c => c.Id == id);
+            _chats[at] = _chats[at] with { Status = _chats[at].Status! with { LiveText = all } };
+        }
+
+        Written?.Invoke(id, text);
+    }
+
+    public string? LastMessageId { get; private set; }
 
     public void Return(ReturnedText text) => Returned?.Invoke(text);
 
@@ -90,7 +102,11 @@ internal sealed class FakeHostedChats : IHostedChats
         Put(new HostedChat(sessionId, workspaceId, folder, DateTimeOffset.MinValue, Status(sessionId)));
     }
 
-    public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct) => AskAsync($"send {sessionId}: {text}");
+    public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    {
+        LastMessageId = messageId;
+        return AskAsync($"send {sessionId}: {text}");
+    }
 
     public Task WakeAsync(string sessionId, CancellationToken ct) => AskAsync($"wake {sessionId}");
 
@@ -112,7 +128,7 @@ internal sealed class FakeHostedChats : IHostedChats
         }
     }
 
-    public Task<string?> DraftOfAsync(string sessionId) => Task.FromResult(_drafts.GetValueOrDefault(sessionId));
+    public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
 
     public Task SaveDraftAsync(string sessionId, string? text)
     {

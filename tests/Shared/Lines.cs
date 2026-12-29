@@ -44,10 +44,11 @@ internal static class Lines
         compactMetadata = new { trigger = "manual", preTokens = before, postTokens = after },
     });
 
-    public static string Queued(string prompt, string kind) => JsonSerializer.Serialize(new
+    /// <param name="source">The id the message was sent with, for one sent by its program (#530).</param>
+    public static string Queued(string prompt, string kind, string? source = null) => JsonSerializer.Serialize(new
     {
         type = "attachment", uuid = "q1", timestamp = At, isSidechain = false,
-        attachment = new { type = "queued_command", prompt = new object[] { new { type = "text", text = prompt } }, commandMode = "prompt", origin = new { kind } },
+        attachment = new { type = "queued_command", prompt = new object[] { new { type = "text", text = prompt } }, commandMode = "prompt", origin = new { kind }, source_uuid = source },
     });
 
     public static string User(object content, string id, bool meta = false, bool side = false, bool summary = false) => JsonSerializer.Serialize(new
