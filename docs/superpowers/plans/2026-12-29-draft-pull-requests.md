@@ -108,6 +108,31 @@ constant) and runs neither `pr ready` nor the merge. A read that fails, times ou
 the merge's own `--match-head-commit` still guards the merge. Without a `headSha`, and without `markReady`, there is no such read. Reason: a draft is the
 pull request a chat is most likely still pushing to; marking it ready at a commit nobody looked at may call reviewers and start checks for nothing.
 
+**D10 (review round 2). The read before `pr ready` also asks whether the pull request is still open, and it is made for every draft.** It replaces
+D9's read: with `markReady`, with or without a `headSha`, `["pr", "view", "<number>", "-R", repo.Slug, "--json", "headRefOid,state"]` through
+`_gh.AnswerAsAsync`. In this order:
+
+1. `state` is `MERGED` or `CLOSED` (ordinal, ignoring case): neither the head check nor `pr ready` runs; the merge runs, and its own answer says what the
+   pull request is ("was already merged" makes the row leave and the pull follow, as for a row that is no draft). `MadeReady` stays false.
+2. Otherwise, with a `headSha` and a `headRefOid` that differs: the moved outcome of D9.
+3. Otherwise, and for a read that fails or cannot be parsed: `pr ready`, then the merge, as before.
+
+Reason: a draft that a chat pushed to, marked ready and merged since the read has a moved head too; the head check alone said "Can't merge … it changed"
+and pulled nothing, where a row that is no draft says "was merged already" and pulls.
+
+Three smaller points of the same round:
+
+- When `pr ready` said `is closed` (the read of D10 failed, so D3's row is reached) and the merge then answers as a draft (`outcome.Draft`), the text is
+  the ready step's own reason (`Reason(ready.ErrorOutput, …) ?? Reason(ready.FailureOutput, …)`), not "Merge again, and it is marked ready first", which
+  was just refused.
+- When `pr ready` fails with GitHub's `Something went wrong while executing your query` (take the phrase from one constant shared with the merge's test of
+  it), nothing is merged and the text is "it is a draft, and GitHub had a problem on its side while marking it ready. Merge again." No time, no request id,
+  as for the merge (#469).
+- The "Draft" mark's `Border` in `GitHubRowTemplate` gets `VerticalAlignment="Top"`: in the outer `WrapPanel` it stretched to the height of labels that
+  wrap to two lines.
+- The `<param>` line of `MergeOutcome.Draft` covers both of its cases: refused as a draft the row did not show, and refused as a draft right after it was
+  marked ready.
+
 ## Tasks
 
 Work test-first: write the tests of a task, see them fail for the right reason, then the code. Commit after each task on `feature/draft-pull-requests`
@@ -193,6 +218,22 @@ Depends on tasks 1 to 4.
     marked ready now. Nothing was pulled."
 
 Check: the three test classes pass, `dotnet build CodeSwitchX.slnx` is green.
+
+### Task 6: what review round 2 found
+
+Depends on task 5.
+
+- `GitHubMerger.cs`: D10 and its three smaller points. `App.xaml`: the mark's `VerticalAlignment`.
+- `GitHubMergerTests.cs`: the read's arguments are the new ones; a draft that is `MERGED` at another head runs the read and the merge only, and a merge
+  answering "was already merged" comes to `new MergeOutcome(true, AlreadyMerged: true)`; a `CLOSED` one likewise goes to the merge without `pr ready`; an
+  `OPEN` one at the same head runs read, ready, merge; a draft without a `headSha` is read too, and an open one is marked ready and merged; `pr ready`
+  saying `is closed` followed by a merge refused as a draft gives the ready step's reason and `Draft` true; `pr ready` failing with GitHub's server error
+  gives the text above with no time and no id, and one run after the read.
+- `GitHubListViewModelTests.Merge.cs`: Merge and pull on a draft row that was merged elsewhere at another head (the fake's `ViewAnswer` says `MERGED` and a
+  new head, the merge says "was already merged"): the line starts "#9 was merged already", the pull runs, no `pr ready` ran.
+- The tests that pinned D9's read (arguments, "no read without a head") follow D10.
+
+Check: the three test classes pass, `dotnet build CodeSwitchX.slnx` is green, then the whole suite.
 
 ## Out of scope
 

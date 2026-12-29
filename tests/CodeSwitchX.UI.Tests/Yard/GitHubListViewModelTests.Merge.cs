@@ -649,9 +649,10 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
         model.ActionMessage.ShouldBe("Merged #9.");
         model.IsActionFailed.ShouldBeFalse();
-        _merge.Runs.Select(r => r.Login).ShouldBe(["me", "me"]);
-        _merge.Runs[0].Arguments.ShouldBe(["pr", "ready", "9", "-R", "acme/app"]);
-        _merge.Runs[1].Arguments.ShouldBe(["pr", "merge", "9", "-R", "acme/app", "--merge"]);
+        _merge.Runs.Select(r => r.Login).ShouldBe(["me", "me", "me"]);
+        _merge.Runs[0].Arguments[1].ShouldBe("view", "where it stands now");
+        _merge.Runs[1].Arguments.ShouldBe(["pr", "ready", "9", "-R", "acme/app"]);
+        _merge.Runs[2].Arguments.ShouldBe(["pr", "merge", "9", "-R", "acme/app", "--merge"]);
         model.PullRequests.Rows.ShouldBeEmpty();
     }
 
@@ -703,7 +704,7 @@ public partial class GitHubListViewModelTests
         outcome.Merged.ShouldBeNull();
         outcome.Reread.ShouldBeTrue("the row's mark may be wrong, whatever came of it");
         outcome.ChangedGitHub.ShouldBeTrue();
-        _merge.Runs.ShouldHaveSingleItem();
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "ready"]);
         _git.Ran.ShouldBeEmpty();
     }
 
@@ -776,7 +777,7 @@ public partial class GitHubListViewModelTests
         model.MergeOnlyCommand.Execute(null);
 
         await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
-        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(draft ? ["ready", "merge"] : ["merge"]);
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(draft ? ["view", "ready", "merge"] : ["merge"]);
     }
 
     [Fact]
@@ -790,7 +791,26 @@ public partial class GitHubListViewModelTests
         await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
         model.ActionMessage.ShouldBe("Merged #9. app is on main, 3 new commits.");
         model.IsActionFailed.ShouldBeFalse();
-        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["ready", "merge"]);
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "ready", "merge"]);
+        _git.Ran.ShouldContain(r => r.Contains("origin/main", StringComparison.Ordinal), "main is pulled");
+        model.PullRequests.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Merge_and_pull_on_a_draft_merged_elsewhere_since_pulls_as_for_any_row_merged_already()
+    {
+        // A chat pushed to it, marked it ready and merged it: "it changed since" would leave the row and pull nothing (review of #528).
+        _merge.ViewAnswer = new GhAnswer("{\"headRefOid\":\"pushed-since\",\"state\":\"MERGED\"}\n");
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "X Pull request acme/app#9 was already merged\n");
+        var model = await OpenForMerge("b", head: "looked-at", draft: true);
+        model.OpenMergeCommand.Execute(Row(model));
+
+        model.MergeAndPullCommand.Execute(null);
+
+        await Eventually(() => !model.IsBusy && model.ActionMessage is not null);
+        model.ActionMessage.ShouldBe("#9 was merged already. app is on main, 3 new commits.");
+        model.IsActionFailed.ShouldBeFalse();
+        _merge.Runs.Select(r => r.Arguments[1]).ShouldBe(["view", "merge"]);
         _git.Ran.ShouldContain(r => r.Contains("origin/main", StringComparison.Ordinal), "main is pulled");
         model.PullRequests.Rows.ShouldBeEmpty();
     }
@@ -813,7 +833,7 @@ public partial class GitHubListViewModelTests
     [Fact]
     public async Task A_draft_whose_branch_moved_is_not_marked_ready_and_the_line_does_not_say_so()
     {
-        _merge.ViewAnswer = new GhAnswer("{\"headRefOid\":\"pushed-since\"}");
+        _merge.ViewAnswer = new GhAnswer("{\"headRefOid\":\"pushed-since\",\"state\":\"OPEN\"}\n");
         var model = await OpenForMerge("b", head: "looked-at", draft: true);
         model.OpenMergeCommand.Execute(Row(model));
 

@@ -11,7 +11,10 @@ namespace CodeSwitchX.Core.GitHub;
 /// <param name="Queued">GitHub put it in the merge queue, or had it there already (#414): not merged yet, so nothing is pulled and the row stays. <paramref name="Text"/> says which.</param>
 /// <param name="Moved">The branch moved since the row was read (#414): GitHub refused, or a draft was not marked ready for it (#528), and the list is read again before another try.</param>
 /// <param name="MadeReady">It was a draft, and was marked ready for review on the way (#528): it stays ready when the merge is then refused.</param>
-/// <param name="Draft">GitHub refused it as a draft, which it was not when the row was read (#528): the list is read again, and the next merge marks it ready first.</param>
+/// <param name="Draft">
+/// GitHub refused it as a draft (#528), which its row did not show, or right after it was marked ready, which GitHub had not caught up with.
+/// Either way the list is read again before another try.
+/// </param>
 public sealed record MergeOutcome(bool Merged, string Text = "", bool AlreadyMerged = false, bool Unknown = false, bool Queued = false, bool Moved = false,
     bool MadeReady = false, bool Draft = false);
 
@@ -24,6 +27,9 @@ public sealed class GitHubMerger
 {
     private static readonly MergeOutcome MovedSinceRead = new(false, "it changed since the panel read it. Look at it, then merge again.", Moved: true);
 
+    /// <summary>How GitHub words a failure of its own server, before a time and a request id that are of no use in the panel (#469).</summary>
+    private const string GitHubFailed = "Something went wrong while executing your query";
+
     private readonly IGhCli _gh;
 
     public GitHubMerger(IGhCli gh)
@@ -33,7 +39,7 @@ public sealed class GitHubMerger
 
     /// <param name="baseBranch">The branch it merges into, for the conflict's reason.</param>
     /// <param name="headSha">The head commit the panel read (#414): GitHub merges only that, and refuses once the branch has moved. Null merges whatever is there.</param>
-    /// <param name="markReady">The row was a draft (#528): it is marked ready for review first, and not merged when that fails. Neither when its branch has moved from <paramref name="headSha"/>.</param>
+    /// <param name="markReady">The row was a draft (#528): it is marked ready for review first, and not merged when that fails. Neither when its branch has moved from <paramref name="headSha"/>. One merged or closed since is only sent to the merge.</param>
     public async Task<MergeOutcome> MergeAsync(GitHubRepo repo, string account, int number, string baseBranch, string? headSha, bool markReady, CancellationToken ct)
     {
         if (!markReady)
@@ -41,9 +47,17 @@ public sealed class GitHubMerger
             return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
         }
 
+        // Merged or closed elsewhere since the row was read: the merge's own answer says which, and one merged already leaves the list. Before
+        // the head is looked at: one that a chat pushed to, marked ready and merged has moved too (review of #528).
+        var (state, head) = await StandsAsync(repo, account, number, ct).ConfigureAwait(false);
+        if ("MERGED".Equals(state, StringComparison.OrdinalIgnoreCase) || "CLOSED".Equals(state, StringComparison.OrdinalIgnoreCase))
+        {
+            return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+        }
+
         // A draft is what a chat is most likely still pushing to: marked ready at a commit nobody looked at, it may call reviewers and start
         // checks for nothing. The merge's own guard would come too late for that (review of #528).
-        if (headSha is { Length: > 0 } && await HeadNowAsync(repo, account, number, ct).ConfigureAwait(false) is { } now && now != headSha)
+        if (headSha is { Length: > 0 } && head is not null && head != headSha)
         {
             return MovedSinceRead;
         }
@@ -64,35 +78,49 @@ public sealed class GitHubMerger
             return new MergeOutcome(false, "it is a draft, and gh took too long to mark it ready. Check the pull request on GitHub.");
         }
 
-        // Merged or closed elsewhere since the row was read: "... is closed. Only draft pull requests can be marked as "ready for review"". The
-        // merge's own answer says which, and one merged already leaves the list.
-        if ($"{ready.ErrorOutput}\n{ready.FailureOutput}".Contains("is closed", StringComparison.OrdinalIgnoreCase))
+        var why = Reason(ready.ErrorOutput, baseBranch) ?? Reason(ready.FailureOutput, baseBranch);
+        var printed = $"{ready.ErrorOutput}\n{ready.FailureOutput}";
+        // The read above failed, and it was merged or closed: "... is closed. Only draft pull requests can be marked as "ready for review"".
+        if (printed.Contains("is closed", StringComparison.OrdinalIgnoreCase))
         {
-            return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+            var outcome = await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+            // Refused as a draft: "merge again, and it is marked ready first" would promise what was just refused (review of #528).
+            return outcome.Draft ? outcome with { Text = why ?? outcome.Text } : outcome;
         }
 
-        var why = Reason(ready.ErrorOutput, baseBranch) ?? Reason(ready.FailureOutput, baseBranch) ?? "is gh signed in?";
-        return new MergeOutcome(false, $"it is a draft, and marking it ready failed: {why}");
+        if (printed.Contains(GitHubFailed, StringComparison.OrdinalIgnoreCase))
+        {
+            return new MergeOutcome(false, "it is a draft, and GitHub had a problem on its side while marking it ready. Merge again.");
+        }
+
+        return new MergeOutcome(false, $"it is a draft, and marking it ready failed: {why ?? "is gh signed in?"}");
     }
 
-    /// <summary>The pull request's head commit as GitHub has it now; null when it could not be read, which stops nothing: <c>--match-head-commit</c> still guards the merge.</summary>
-    private async Task<string?> HeadNowAsync(GitHubRepo repo, string account, int number, CancellationToken ct)
+    /// <summary>
+    /// Where the pull request stands on GitHub now (<c>OPEN</c>, <c>CLOSED</c>, <c>MERGED</c>), and at which head commit; null for what could
+    /// not be read, which stops nothing: <c>gh pr ready</c> says when it is closed, and <c>--match-head-commit</c> still guards the merge.
+    /// </summary>
+    private async Task<(string? State, string? Head)> StandsAsync(GitHubRepo repo, string account, int number, CancellationToken ct)
     {
-        var answer = await _gh.AnswerAsAsync(account, ["pr", "view", number.ToString(CultureInfo.InvariantCulture), "-R", repo.Slug, "--json", "headRefOid"], ct).ConfigureAwait(false);
+        var answer = await _gh.AnswerAsAsync(account, ["pr", "view", number.ToString(CultureInfo.InvariantCulture), "-R", repo.Slug, "--json", "headRefOid,state"], ct)
+            .ConfigureAwait(false);
         if (answer.Output is not { } output)
         {
-            return null;
+            return default;
         }
 
         try
         {
             using var doc = JsonDocument.Parse(output);
-            return doc.RootElement.TryGetProperty("headRefOid", out var head) && head.ValueKind == JsonValueKind.String && head.GetString() is { Length: > 0 } sha ? sha : null;
+            return (TextOf(doc.RootElement, "state"), TextOf(doc.RootElement, "headRefOid"));
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return null;
+            return default;
         }
+
+        static string? TextOf(JsonElement json, string name) =>
+            json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
     }
 
     private async Task<MergeOutcome> MergeNowAsync(GitHubRepo repo, string account, int number, string baseBranch, string? headSha, CancellationToken ct)
@@ -141,7 +169,7 @@ public sealed class GitHubMerger
         // GitHub's own server failed partway through the write: "GraphQL: Something went wrong while executing your query on <time>. Please
         // include `<request id>` when reporting this issue." It is no refusal, and like the timeout it may have merged or not, so GitHub is
         // read again; the time and the id are of no use in the panel (#469).
-        if (printed.Contains("Something went wrong while executing your query", StringComparison.OrdinalIgnoreCase))
+        if (printed.Contains(GitHubFailed, StringComparison.OrdinalIgnoreCase))
         {
             return new MergeOutcome(false, "GitHub had a problem on its side. If the pull request is still listed, merge again.", Unknown: true);
         }

@@ -4,7 +4,7 @@ namespace CodeSwitchX.UI.Tests.Yard;
 
 /// <summary>
 /// gh as <see cref="GitHubMerger"/> sees it (#408): every merge answers <see cref="Answer"/>, merged by default, and every draft marked
-/// ready (#528) <see cref="ReadyAnswer"/>, done by default. The read of a draft's head before it answers <see cref="ViewAnswer"/>.
+/// ready (#528) <see cref="ReadyAnswer"/>, done by default. The read of a draft before it answers <see cref="ViewAnswer"/>.
 /// </summary>
 internal sealed class FakeMergeGh : IGhCli
 {
@@ -19,7 +19,7 @@ internal sealed class FakeMergeGh : IGhCli
     /// <summary>Set to make every run throw instead of answering.</summary>
     public Exception? Throws { get; set; }
 
-    /// <summary>The login and arguments of each run: a merge's, a mark's, a head's read.</summary>
+    /// <summary>The login and arguments of each run: a merge's, a mark's, a draft's read.</summary>
     public List<(string Login, IReadOnlyList<string> Arguments)> Runs { get; } = [];
 
     public Task<GhAccounts> AccountsAsync(CancellationToken ct) => Task.FromResult(GhAccounts.Of(["me"]));
