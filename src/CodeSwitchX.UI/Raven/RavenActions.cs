@@ -35,19 +35,13 @@ public interface IRavenShell
     Task<string?> PointAtAsync(Guid workspaceId, string chat, string itemId, bool open = true, CancellationToken ct = default);
 
     /// <summary>
-    /// Reads out what the chat wrote once Raven's answer is over, and writes it in the Raven chat of its window (#517): in the app's voice, not given to a brain.
+    /// Reads out what the chat wrote once Raven's answer is over, and writes it in the log (#517): in the app's voice, not given to a brain.
     /// Returns what the brain is to say of it.
     /// </summary>
-    /// <param name="askedIn">The key of the Raven chat whose brain asks; null for a caller that is no Raven chat.</param>
+    /// <param name="askedIn">Raven's key; null for a caller that is not Raven.</param>
     string ReadOut(string? askedIn, YardChat chat, string markdown);
 
     void ShowYard();
-
-    /// <summary>
-    /// Shows the chat in Raven's panel, its window in the Cab too when it says open; what Raven says of it and its
-    /// workspace (none for the Yard and Activity), or null when no chat has the number.
-    /// </summary>
-    (string Said, Guid? WorkspaceId)? SwitchChat(ChatSwitch target);
 
     /// <summary>Shows, stores and uses the defaults, as if they were picked in Settings.</summary>
     void SetChatDefaults(ChatDefaults defaults);
@@ -58,35 +52,32 @@ public interface IRavenShell
     /// <summary>Takes a chat that was closed on purpose off its tile at once; it shows again only if it is opened again.</summary>
     void ForgetChat(string sessionId);
 
-    /// <summary>
-    /// Writes Raven's line in the window's Raven chat, unspoken: what came of something after its question was answered.
-    /// It counts as unread where the user does not see it; a failure is a warning.
-    /// </summary>
+    /// <summary>Writes Raven's line about the project, unspoken: what came of something after its question was answered. A failure is a warning.</summary>
     void Tell(Guid workspaceId, string text, bool failed);
 
     /// <summary>Minimizes, maximizes or restores the window, as its title bar buttons do; returns what Raven says of it.</summary>
     string SetWindow(WindowRequest request);
 
-    /// <summary>Mutes or unmutes a window's Raven chat (#153); what Raven says of it, or null when no window's chat has the number.</summary>
+    /// <summary>Mutes or unmutes a project (#153); what Raven says of it, or null when none has the number.</summary>
     string? MuteChat(int number, bool muted);
 
     /// <summary>
-    /// Shows the chat of the oldest question or permission prompt waiting in any window, whose card is read out once Raven's
+    /// Shows the card of the oldest question or permission prompt waiting in any project, which is read out once Raven's
     /// answer is over (#230); what Raven says of it. With none waiting, which chats asked something at the end of their turn, or
     /// that no questions are waiting (#499).
     /// </summary>
-    /// <param name="askedIn">The key of the Raven chat whose brain asks; null for a caller that is no Raven chat.</param>
+    /// <param name="askedIn">Raven's key; null for a caller that is not Raven.</param>
     /// <remarks>With none waiting the Yard is read for it, which takes a moment. Started on the UI thread.</remarks>
     Task<string> NextQuestionAsync(string? askedIn);
 
     /// <summary>
-    /// Notes that the brain of the Raven chat <paramref name="askedIn"/> names is to be told when the chat's turn ends (#489); what it is told
+    /// Notes that Raven is to be told when the chat's turn ends (#489); what it is told
     /// of that now.
     /// </summary>
     string Watch(string? askedIn, YardChat chat);
 
     /// <summary>
-    /// Adds what the user says in the question asked in <paramref name="askedIn"/>'s chat to what Raven follows for them of the chat, or follows it no longer (#503);
+    /// Adds what the user says in the question under way to what Raven follows for them of the chat, or follows it no longer (#503);
     /// what the brain is told of that. By the start of the chat's id, on the Yard or not; null for the one follow-up there is.
     /// </summary>
     /// <remarks>The Yard is read for what the chats are called now, which takes a moment. Started on the UI thread.</remarks>
@@ -94,26 +85,19 @@ public interface IRavenShell
     Task<string?> ChangeFollowUpAsync(string? askedIn, string? chat, bool drop);
 
     /// <summary>
-    /// The news not read yet in every window's Raven chat, the chat <paramref name="askedIn"/> names first, or only chat
+    /// The news not heard yet of every project, the one last talked about first, or only project
     /// <paramref name="number"/>'s, and what waits for the user (#243), with what chats asked at the end of their turns (#499);
     /// the news is counted read once the answer telling it is heard.
     /// </summary>
     /// <remarks>News still held back for the pause or a busy floor is told too (#256). Started on the UI thread.</remarks>
     Task<string> WhatsNewAsync(string? askedIn, int? number);
 
-    /// <summary>
-    /// Writes a chat's summary (#234) in the Raven chat <paramref name="askedIn"/> names, unspoken; the one the user is in
-    /// for null. Written in the turn that asked for it, it goes with that answer, wherever the user followed it (#289).
-    /// </summary>
-    /// <param name="late">Done after that turn ended (a long recap): written where it was asked.</param>
+    /// <summary>Writes a chat's summary (#234) in the log, unspoken.</summary>
+    /// <param name="late">Done after the turn that asked for it had ended (a long recap).</param>
     void WriteSummary(string? askedIn, string text, bool late = false);
 
-    /// <summary>
-    /// Raven, asked in the chat <paramref name="askedIn"/> names, started a chat in <paramref name="workspaceId"/>'s window
-    /// (#180), or acted on it otherwise with <paramref name="tool"/> (#289): the user is moved to that window's Raven chat,
-    /// chat 0 for null, with the question and its answer.
-    /// </summary>
-    void FollowWork(string askedIn, Guid? workspaceId, string tool);
+    /// <summary>Raven started a chat in the project, or acted on it or looked at it otherwise (#534): the talk is about that from here on. Null for the Yard.</summary>
+    void TalkedAbout(Guid? workspaceId, string? sessionId);
 }
 
 /// <summary>
@@ -293,11 +277,11 @@ public sealed class RavenActions : IYardActions
 
     public bool StartedByRaven(string chatId) => _started.ContainsKey(chatId);
 
-    public void ActedOn(string? askedIn, Guid? workspaceId, string tool)
+    public void ActedOn(string? askedIn, Guid? workspaceId, string? sessionId = null)
     {
         if (askedIn is not null)
         {
-            _ui.Post(() => _shell().FollowWork(askedIn, workspaceId, tool)); // the panel knows whether the user is there already
+            _ui.Post(() => _shell().TalkedAbout(workspaceId, sessionId));
         }
     }
 
@@ -326,9 +310,7 @@ public sealed class RavenActions : IYardActions
         _ui.Post(() => _shell().MarkVoice(chat.Id, Label(modelId, level)));
         if (askedIn is not null)
         {
-            // The user follows the work to the window's chat, where the chat's news comes (#180); the panel knows whether
-            // that is where they are.
-            _ui.Post(() => _shell().FollowWork(askedIn, workspace.Id, "start_chat"));
+            _ui.Post(() => _shell().TalkedAbout(workspace.Id, chat.Id));
         }
 
         _logger.LogInformation("Raven opened chat {Id} in {Workspace}", chat.Id, workspace.Name);
@@ -870,26 +852,8 @@ public sealed class RavenActions : IYardActions
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct) => _ui.InvokeAsync(() => _shell().MuteChat(number, muted)
         ?? throw new YardActionException(number == 0
-            ? "Chat 0 has no mute of its own: Raven's mute button quiets everything. Nothing was changed."
-            : $"No window has the number {number}: list_workspaces shows each one's number. Nothing was changed."), UiTimeout, ct);
-
-    /// <summary>The window is opened as open_workspace opens it, so a failure or a window that never shows is said.</summary>
-    public async Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct)
-    {
-        (string Said, Guid? WorkspaceId)? switched = null;
-        await OnUiAsync(() => switched = _shell().SwitchChat(target with { Open = false }), ct).ConfigureAwait(false);
-        if (switched is not { } done)
-        {
-            throw new YardActionException($"No window has the number {target.Number}: list_workspaces shows each one's number.");
-        }
-
-        if (target.Open && done.WorkspaceId is { } workspace && (await ShowAsync(workspace, null, false, ct).ConfigureAwait(false)).Problem is { } problem)
-        {
-            throw new YardActionException($"{done.Said} Its window could not be opened: {problem}");
-        }
-
-        return done.Said;
-    }
+            ? "The Yard has no mute of its own: Raven's mute button quiets everything. Nothing was changed."
+            : $"No project has the number {number}: list_workspaces shows each one's number. Nothing was changed."), UiTimeout, ct);
 
     /// <summary>How the row's voice mark reads: "Fable 5.1 · high".</summary>
     internal static string Label(string? model, string? effort) =>

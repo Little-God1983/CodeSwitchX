@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace CodeSwitchX.UI.Infrastructure;
 
 /// <summary>
-/// The global hotkeys that switch Raven's chat (#121), set in Settings → Shortcuts: chat 0 (the Yard's), chats 1–11, the
-/// previous and next chat, and the chat of the next question waiting (#230), which is read out. Like push to talk they work while VS Code has the focus and do not bring the shell up.
+/// The global hotkeys that open a project by its number (#121, #534), set in Settings → Shortcuts: the Yard, projects 1–11, the
+/// previous and next one, and the next question waiting (#230), which is read out. They work while VS Code has the focus.
 /// <see cref="HotkeyService"/> registers them, again after every change, and marks a binding Windows refuses as taken.
 /// Ctrl+Alt+digit is not offered: AltGr counts as Ctrl+Alt (<see cref="HotkeyChord.WhyNot"/>).
 /// </summary>
@@ -18,7 +18,7 @@ public sealed partial class ChatHotkeys : ObservableObject
 {
     public const string SettingKey = "raven.chatHotkeys";
 
-    /// <summary>The highest chat number a hotkey is offered for: more windows than this are not expected.</summary>
+    /// <summary>The highest project number a hotkey is offered for: more of them than this are not expected.</summary>
     public const int HighestChat = 11;
 
     private readonly ISettingsStore? _store;
@@ -29,14 +29,14 @@ public sealed partial class ChatHotkeys : ObservableObject
     {
         _store = store;
         _logger = logger ?? (ILogger)NullLogger.Instance;
-        var rows = new List<ChatHotkeyRow> { new("chat0", "Chat 0, the Yard", "Ctrl+Alt+F12", new ChatSwitch(0, false, false), 0, this) };
+        var rows = new List<ChatHotkeyRow> { new("chat0", "The Yard", "Ctrl+Alt+F12", 0, 0, this) };
         for (var n = 1; n <= HighestChat; n++)
         {
-            rows.Add(new($"chat{n}", $"Chat {n}", $"Ctrl+Alt+F{n}", new ChatSwitch(n, false, false), 0, this));
+            rows.Add(new($"chat{n}", $"Project {n}", $"Ctrl+Alt+F{n}", n, 0, this));
         }
 
-        rows.Add(new("previous", "Previous chat", "Ctrl+Alt+PageUp", null, -1, this));
-        rows.Add(new("next", "Next chat", "Ctrl+Alt+PageDown", null, 1, this));
+        rows.Add(new("previous", "Previous project", "Ctrl+Alt+PageUp", null, -1, this));
+        rows.Add(new("next", "Next project", "Ctrl+Alt+PageDown", null, 1, this));
         rows.Add(new("nextQuestion", "Next question", "Ctrl+Alt+Insert", null, 0, this)); // #230; not End: Remote Desktop takes Ctrl+Alt+End
         Rows = rows;
         Check();
@@ -48,8 +48,8 @@ public sealed partial class ChatHotkeys : ObservableObject
     public event Action? Changed;
 
     /// <summary>
-    /// A chord box in Settings has the keyboard: the chat hotkeys are let go meanwhile, or pressing the chord to set would
-    /// switch the chat instead of reaching the box.
+    /// A chord box in Settings has the keyboard: these hotkeys are let go meanwhile, or pressing the chord to set would
+    /// open a project instead of reaching the box.
     /// </summary>
     [ObservableProperty]
     private bool _capturing;
@@ -189,10 +189,10 @@ public sealed partial class ChatHotkeys : ObservableObject
     }
 }
 
-/// <summary>One chat hotkey: its chord ("Ctrl+Alt+F3", empty for none) and why it does not work, if it does not.</summary>
-/// <param name="Target">The chat it switches to; null for a step.</param>
-/// <param name="Step">-1 or 1: the previous or next chat; 0 for a chat of its own.</param>
-public sealed partial class ChatHotkeyRow(string id, string label, string defaultChord, ChatSwitch? target, int step, ChatHotkeys owner)
+/// <summary>One of these hotkeys: its chord ("Ctrl+Alt+F3", empty for none) and why it does not work, if it does not.</summary>
+/// <param name="Target">The number of the project it opens, 0 for the Yard; null for a step.</param>
+/// <param name="Step">-1 or 1: the previous or next project; 0 for one of its own.</param>
+public sealed partial class ChatHotkeyRow(string id, string label, string defaultChord, int? target, int step, ChatHotkeys owner)
     : ObservableObject
 {
     public string Id { get; } = id;
@@ -201,7 +201,7 @@ public sealed partial class ChatHotkeyRow(string id, string label, string defaul
 
     public string Default { get; } = defaultChord;
 
-    public ChatSwitch? Target { get; } = target;
+    public int? Target { get; } = target;
 
     public int Step { get; } = step;
 

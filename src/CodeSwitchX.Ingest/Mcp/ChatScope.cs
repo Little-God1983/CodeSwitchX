@@ -3,28 +3,22 @@ using Microsoft.AspNetCore.Http;
 
 namespace CodeSwitchX.Ingest.Mcp;
 
-/// <summary>
-/// The Raven chat a tool call comes from: a window's chat names its workspace in <see cref="YardMcp.ChatHeader"/>, and
-/// the tools act on that window when the brain names no other. Chat 0, the Yard, is the overview (#124): no window in
-/// particular, and briefed on what every window's chats did but not on what their cards ask (#487), so it is shown no card's
-/// text and answers none.
-/// </summary>
-/// <param name="Overview">Chat 0's: cards are named, not read, and are answered in their window's chat.</param>
-/// <param name="Unknown">A chat header was sent that names no Raven chat: it acts on no window, and is refused what acts (#193).</param>
-public sealed record ChatScope(Guid? WorkspaceId, bool Overview = false, bool Unknown = false)
+/// <summary>Who a tool call comes from, by <see cref="YardMcp.ChatHeader"/>: Raven, which is one for every project (#534), or a caller that is not Raven.</summary>
+/// <param name="IsRaven">Raven's brain: what acts is refused outside its user's question (#193).</param>
+/// <param name="Unknown">A header was sent that is not Raven's: refused what acts, always.</param>
+public sealed record ChatScope(bool IsRaven, bool Unknown = false)
 {
-    public static readonly ChatScope None = new((Guid?)null);
+    public static readonly ChatScope None = new(false);
 
-    public static readonly ChatScope Yard = new(null, Overview: true);
+    public static readonly ChatScope Raven = new(true);
 
-    /// <summary>What its brain sends as <see cref="YardMcp.ChatHeader"/>, by which <see cref="AskedChats"/> knows it; null for no Raven chat.</summary>
-    public string? Key => YardMcp.ChatKey(WorkspaceId, Overview);
+    /// <summary>What the caller sends as <see cref="YardMcp.ChatHeader"/>, by which <see cref="AskedChats"/> knows it; null for a caller that is not Raven.</summary>
+    public string? Key => IsRaven ? YardMcp.RavenChat : null;
 
     public static ChatScope Of(HttpContext? context) => context?.Request.Headers[YardMcp.ChatHeader].ToString() switch
     {
         null or "" => None,
-        YardMcp.OverviewChat => Yard,
-        var header when Guid.TryParse(header, out var id) => new ChatScope(id),
-        _ => new ChatScope(null, Unknown: true),
+        YardMcp.RavenChat => Raven,
+        _ => new ChatScope(false, Unknown: true),
     };
 }

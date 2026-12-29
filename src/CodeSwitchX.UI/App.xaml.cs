@@ -265,34 +265,27 @@ public partial class App : Application
 
         // Raven's brain, and the Yard it looks at through the MCP tools the Event API serves.
         services.AddSingleton<BrainSettings>();
-        // A brain per Raven chat, each with its conversation kept (and picked up again after a restart) and its tools on its
-        // window; few run at a time. Chat 0's is the Yard's overview. The panel sends each of them a briefing with every question
-        // (#487), made from the chat ledger below: chat 0's on every window, a window's on its own.
-        services.AddSingleton(sp =>
+        // One Raven for every project (#534), its conversation kept, and picked up again after a restart. The panel sends it a briefing with every question
+        // (#487), made from the chat ledger below.
+        services.AddSingleton<IConductorBrain>(sp =>
         {
             var paths = sp.GetRequiredService<AppPaths>();
-            var sessions = new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"));
             ChatMcpConfig.Reset(ClaudeCliBrain.McpDirectory(paths)); // a crash left them, and it is the user's alone; each process writes its own
-            return new ChatBrains(window => new ClaudeCliBrain(paths, sp.GetRequiredService<BrainSettings>(), sp.GetRequiredService<ILogger<ClaudeCliBrain>>(),
-                window is null ? BrainRole.Overview : BrainRole.Raven, BrainChat.Of(window, sessions), sp.GetRequiredService<UnaskedTurns>(),
-                sp.GetRequiredService<AskedChats>()) { RestartSettle = TimeSpan.FromSeconds(1) });
+            return new ClaudeCliBrain(paths, sp.GetRequiredService<BrainSettings>(), sp.GetRequiredService<ILogger<ClaudeCliBrain>>(), BrainRole.Raven,
+                new BrainChat(new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), sp.GetRequiredService<UnaskedTurns>(),
+                sp.GetRequiredService<AskedChats>(), sp.GetRequiredService<TimeProvider>()) { RestartSettle = TimeSpan.FromSeconds(1) };
         });
-        // What a brain says in a turn of its own (a chat messaged it, #181), shown in its Raven chat.
+        // What a brain says in a turn of its own (a chat messaged it, #181), shown on the panel.
         services.AddSingleton<UnaskedTurns>();
-        // Which Raven chats are in their user's question: the Yard's tools act for those only (#193). And which are in the turn of a report of the
+        // Whether Raven is in its user's question: the Yard's tools act for it only then (#193). And whether it is in the turn of a report of the
         // app's, in which start_chat does too (#489).
         services.AddSingleton<AskedChats>();
-        services.AddSingleton<IChatBrains>(sp => sp.GetRequiredService<ChatBrains>());
-        services.AddSingleton<IConductorBrain>(sp => sp.GetRequiredService<ChatBrains>().For(null));
         // The teller words chat news with no tools and a conversation of its own: what other chats said never reaches a brain
         // that acts.
         services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.TellerKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
         // Another teller for the chat ledger (#486), which asks it as the turns end: the two never wait for each other. The line it
         // makes of a turn, what came of it and what it asks, does reach the brains that act, in their briefing (#487).
         services.AddKeyedSingleton<IConductorBrain>(ChatLedger.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.Teller));
-        // The summarizer, likewise with no tools, words the line chat 0 knows each window's chat by when there is no ledger to
-        // brief it from: the panel built below has one, and never asks it (#487).
-        services.AddKeyedSingleton<IConductorBrain>(RavenPanelViewModel.SummarizerKey, (sp, _) => ToollessBrain(sp, BrainRole.Summarizer));
         // Sums a Claude Code chat up from its conversation when Raven is asked to (#234).
         services.AddKeyedSingleton<IConductorBrain>(ChatSummaries.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.ChatSummarizer));
         // Sums the user's last working session up when Raven is asked to (#237).

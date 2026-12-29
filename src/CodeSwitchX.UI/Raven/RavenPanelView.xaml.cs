@@ -21,37 +21,23 @@ public partial class RavenPanelView : UserControl
         _modeSwitch = new MicModeSwitch(() => _viewModel);
         InitializeComponent();
         DataContextChanged += (_, _) => Bind(DataContext as RavenPanelViewModel);
-        // Every release in the list ends the press, a handled one too (the mute button's), after the row had its say.
-        ChatList.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler((_, _) => _chatClick.Forget()), handledEventsToo: true);
     }
 
     private void Bind(RavenPanelViewModel? viewModel)
     {
         if (_viewModel is not null)
         {
-            _viewModel.Shown.CollectionChanged -= OnLogChanged;
+            _viewModel.Log.CollectionChanged -= OnLogChanged;
+            _viewModel.CardRequested -= OnCardRequested;
             _viewModel.PropertyChanged -= OnViewModelChanged;
         }
 
         _viewModel = viewModel;
         if (_viewModel is not null)
         {
-            _viewModel.Shown.CollectionChanged += OnLogChanged;
+            _viewModel.Log.CollectionChanged += OnLogChanged;
+            _viewModel.CardRequested += OnCardRequested;
             _viewModel.PropertyChanged += OnViewModelChanged;
-        }
-    }
-
-    private readonly ChatClick _chatClick = new();
-
-    private void OnChatListPress(object sender, MouseButtonEventArgs e) =>
-        _chatClick.Press(e.OriginalSource is DependencyObject source ? ItemsControl.ContainerFromElement(ChatList, source) : null);
-
-    /// <summary>A click on a chat in the list: its window comes up in the Cab too (#311). Arrow keys select without this.</summary>
-    private void OnChatClick(object sender, MouseButtonEventArgs e)
-    {
-        if (_chatClick.Release(sender) && sender is ListBoxItem { DataContext: RavenChat chat })
-        {
-            _viewModel?.PickChat(chat);
         }
     }
 
@@ -65,8 +51,7 @@ public partial class RavenPanelView : UserControl
     }
 
     /// <summary>
-    /// The newest line is the one to read: scroll to it once the new item has been laid out, and in a chat just chosen
-    /// (its entries come in anew).
+    /// The newest line is the one to read: scroll to it once the new item has been laid out.
     /// </summary>
     private void OnLogChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -78,6 +63,10 @@ public partial class RavenPanelView : UserControl
 
     /// <summary>Once the layout has caught up with the change.</summary>
     private void ScrollLogToEnd() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => LogScroller.ScrollToEnd());
+
+    /// <summary>A card is to be seen: after the scrolling to the end that lines written with it have asked for.</summary>
+    private void OnCardRequested(RavenLogEntry entry) => Dispatcher.BeginInvoke(DispatcherPriority.Background,
+        () => (LogList.ItemContainerGenerator.ContainerFromItem(entry) as FrameworkElement)?.BringIntoView());
 
     /// <summary>
     /// A reply grows in place as it streams in, which adds no entry: the log follows it while its end was in view before

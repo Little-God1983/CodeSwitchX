@@ -11,9 +11,6 @@ public sealed class BrainSettings
     /// </summary>
     public const string DefaultModel = "claude-sonnet-5-6";
 
-    /// <summary>Chat 0's: as a window chat's, with every window to weigh.</summary>
-    public const string DefaultOverviewModel = "claude-sonnet-5-6";
-
     /// <summary>What the tellers and summarizers run on: they pass short texts on, once per finished turn, and need no more (#487).</summary>
     public const string SmallModel = "claude-haiku-5-5";
 
@@ -21,7 +18,6 @@ public sealed class BrainSettings
     public static readonly IReadOnlyList<string> KnownModels = [DefaultModel, "claude-opus-5-6", SmallModel];
 
     private volatile string _model = DefaultModel;
-    private volatile string _overviewModel = DefaultOverviewModel;
     private volatile string? _effort;
 
     /// <summary>A window chat's model: a full model id (aliases move to newer models without notice). Blank means <see cref="DefaultModel"/>.</summary>
@@ -29,13 +25,6 @@ public sealed class BrainSettings
     {
         get => _model;
         set => _model = string.IsNullOrWhiteSpace(value) ? DefaultModel : value.Trim();
-    }
-
-    /// <summary>Chat 0's model, the overview's. Blank means <see cref="DefaultOverviewModel"/>.</summary>
-    public string OverviewModel
-    {
-        get => _overviewModel;
-        set => _overviewModel = string.IsNullOrWhiteSpace(value) ? DefaultOverviewModel : value.Trim();
     }
 
     /// <summary>

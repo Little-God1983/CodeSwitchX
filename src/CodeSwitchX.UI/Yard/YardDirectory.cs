@@ -54,7 +54,7 @@ public sealed class YardDirectory : IYardDirectory
     public async Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct)
     {
         var tiles = await _ui.InvokeAsync(() => _yard.Tiles
-            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList(), Place: _yard.OwnPlaceOf(tile.Id)))
+            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList(), Place: _yard.OwnPlaceOf(tile.Id), OnScreen: _yard.ShownProject == tile.Id))
             .ToList(), UiTimeout, ct).ConfigureAwait(false);
 
         // Off the UI thread from here: InvokeAsync resumes on the thread pool.
@@ -66,7 +66,8 @@ public sealed class YardDirectory : IYardDirectory
                 FoldersOf(t.Workspace, _foldersOf),
                 t.Git.Select(l => new YardGitLine(l.Folder, l.Branch, l.GitStateText)).ToList(),
                 t.Workspace.Number,
-                t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null))
+                t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null,
+                t.OnScreen))
             .ToList();
     }
 

@@ -20,6 +20,9 @@ internal interface IClaudeSession : IDisposable
 
     /// <inheritdoc cref="ClaudeCliSession.RestartWhenIdle"/>
     void RestartWhenIdle();
+
+    /// <inheritdoc cref="ClaudeCliSession.NewConversation"/>
+    void NewConversation();
 }
 
 /// <summary>The package's session, as a brain uses it.</summary>
@@ -32,6 +35,8 @@ internal sealed class ClaudeSession(ClaudeCliSession session) : IClaudeSession
     public void Rest() => session.Rest();
 
     public void RestartWhenIdle() => session.RestartWhenIdle();
+
+    public void NewConversation() => session.NewConversation();
 
     public void Dispose() => session.Dispose();
 }

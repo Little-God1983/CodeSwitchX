@@ -14,8 +14,8 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// <summary>
 /// What the Yard shows beyond the board, as MCP tools for Raven's brain (#488): a workspace's repositories with their changed files and
 /// stable build, their latest commits, their open issues and pull requests, one pull request's checks, and the plan's limits. They only
-/// look, so no chat is started to read a number off the Yard. Asked from a window's Raven chat (<see cref="ChatScope"/>), a tool given no
-/// workspace is about that window; looking at one is talk of it, and the user follows (<see cref="IYardActions.ActedOn"/>, #289). What
+/// look, so no chat is started to read a number off the Yard. A tool given no
+/// workspace is about the project on screen; looking at one makes it what the talk is about (<see cref="IYardActions.ActedOn"/>). What
 /// they return is in words to repeat, like <see cref="YardTools"/>', and what cannot be told is a tool error in words.
 /// </summary>
 [McpServerToolType]
@@ -29,7 +29,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
 
     private const string WorkspaceText = "The workspace, project or repository as the user named it. It is matched like find_workspace, but with the names of the "
         + "repositories on the tiles too, which find_workspace does not know: do not look it up there first. Named by one of its folders or repositories, "
-        + "that one is meant. Left out: the window of the chat the user is in.";
+        + "that one is meant. Left out: the project on screen.";
 
     private const string FolderText = "The repository's folder as the user named it, only in a workspace with several repositories.";
 
@@ -46,8 +46,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         + "moved on since), and buildBlocked, why a new one cannot be built now; without it, one can. For \"what did I change in …?\", "
         + "\"which branch is … on?\", \"is … behind?\", \"which version of … is installed?\", \"can I build …?\". At most 40 changed files are "
         + "listed; changedFilesInAll is how many there are, left out while that is not known. Without openOnGitHub it is not on GitHub or not "
-        + "read there yet, and the state then says nothing about being behind; without stableBuild no installed build is known for it. In a "
-        + "window's chat, leave workspace out for that window. " + OthersWords)]
+        + "read there yet, and the state then says nothing about being behind; without stableBuild no installed build is known for it. Leave workspace out for the project on screen. " + OthersWords)]
     public Task<IReadOnlyList<RepositoryView>> GetRepository(
         [Description(WorkspaceText)] string? workspace = null,
         [Description(FolderText + " Left out: all of them, or the one workspace names.")] string? folder = null,
@@ -62,8 +61,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         + "user's clock), by whom, the subject and the short hash; repository and branch say whose they are. Another branch's commits are not in "
         + "it: asked about one that is not checked out, say which branch these are of. For \"what was the last commit in …?\", "
         + "\"what was committed today?\", \"when did I last commit?\". A note says when there may be more than it lists: asked about a day, ask "
-        + "again with a higher count unless the last one is from before it. None means the branch has no commit yet. In a window's chat, leave "
-        + "workspace out for that window. " + OthersWords)]
+        + "again with a higher count unless the last one is from before it. None means the branch has no commit yet. Leave workspace out for the project on screen. " + OthersWords)]
     public Task<CommitsView> GetCommits(
         [Description(WorkspaceText)] string? workspace = null,
         [Description(FolderText)] string? folder = null,
@@ -83,7 +81,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     [Description("The open issues or pull requests of a repository on GitHub: how many there are, and the newest five by title, as the tile "
         + "shows them; repository says which one they are of. With all true every one of them, 50 at most, read from GitHub now, which can take "
         + "some seconds. For \"which pull requests are open?\", \"how many issues does … have?\", \"are there open issues?\". What an issue says, "
-        + "closed ones and a search are not in it. In a window's chat, leave workspace out for that window. " + OthersWords)]
+        + "closed ones and a search are not in it. Leave workspace out for the project on screen. " + OthersWords)]
     public Task<GitHubView> GetGitHub(
         [Description("pull_requests or issues.")] string kind,
         [Description(WorkspaceText)] string? workspace = null,
@@ -113,8 +111,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         + "again in a few seconds then), its review if one is "
         + "asked for, and its checks in words, the failing ones by name; repository says which one it is of. A draft, a review still required or a "
         + "failing check can hold it back all the same: say those when you answer \"can it be merged?\". For \"is PR 72 green?\", \"can it be "
-        + "merged?\", \"is 72 in yet?\", \"what fails on it?\". get_github gives the numbers of the open ones. In a window's chat, leave workspace "
-        + "out for that window. " + OthersWords)]
+        + "merged?\", \"is 72 in yet?\", \"what fails on it?\". get_github gives the numbers of the open ones. Leave workspace out for the project on screen. " + OthersWords)]
     public Task<PullRequestView> GetPullRequest(
         [Description("Its number, as the user said it or get_github gives it.")] int number,
         [Description(WorkspaceText)] string? workspace = null,
@@ -140,9 +137,9 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
     });
 
     /// <summary>
-    /// The workspace a tool is about, by its name or as the window of the chat that asks, and the lines of its tile that are meant: all of
+    /// The workspace a tool is about, by its name or as the project on screen, and the lines of its tile that are meant: all of
     /// them, or those of one folder (<see cref="OfFolderAsync"/>), named as such or the one the workspace was found by. The user follows the
-    /// look to that window's chat. Whatever is not there is an error that says what is.
+    /// look to that project. Whatever is not there is an error that says what is.
     /// </summary>
     /// <returns>Name is what an error calls the workspace, or the folder in it.</returns>
     private async Task<(YardWorkspace Workspace, string Name, IReadOnlyList<YardRepository> Repositories)> RepositoriesAsync(string? workspace, string? folder, string tool, CancellationToken ct)
@@ -150,15 +147,15 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
         if (string.Equals(workspace?.Trim(), YardTools.AllWorkspaces, StringComparison.OrdinalIgnoreCase))
         {
             // list_chats takes it, so a brain may give it here too: as a name it fits a workspace that has it in its own, and one
-            // window's numbers would be told as every one's.
+            // project's numbers would be told as every one's.
             throw new McpException("This looks at one workspace at a time. Name one; list_workspaces gives the branch and state of every one.");
         }
 
         YardWorkspace found;
         if (string.IsNullOrWhiteSpace(workspace))
         {
-            found = await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
-                ?? throw new McpException("Say which workspace: the user is in chat 0, the Yard, no window in particular.");
+            found = await YardLookup.OnScreenAsync(yard, ct).ConfigureAwait(false)
+                ?? throw new McpException("Say which workspace: the user has the Yard on screen, no project in particular.");
         }
         else
         {
@@ -168,7 +165,7 @@ public sealed class YardInsightTools(IYardInsight insight, IYardDirectory yard, 
             folder = named ?? folder;
         }
 
-        actions?.ActedOn(scope?.Key, found.Id, tool);
+        actions?.ActedOn(scope?.Key, found.Id);
 
         var lines = await insight.RepositoriesAsync(found.Id, ct).ConfigureAwait(false);
         if (lines.Count == 0)

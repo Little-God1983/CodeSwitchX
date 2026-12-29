@@ -5,8 +5,8 @@ using CodeSwitchX.Core.Yard;
 namespace CodeSwitchX.UI.Raven;
 
 /// <summary>
-/// What Raven handed out and is to follow up on (#489): a task a brain of its gave a chat, or a chat it watches for the user. Once that chat's
-/// turn has ended, as the chat ledger has it (#486), the mission is due, and the brain that handed it out is told what came of it
+/// What Raven handed out and is to follow up on (#489): a task it gave a chat, or a chat it watches for the user. Once that chat's
+/// turn has ended, as the chat ledger has it (#486), the mission is due, and Raven's brain is told what came of it
 /// (<see cref="Report"/>). Used on the UI thread only.
 /// </summary>
 /// <remarks>
@@ -70,8 +70,6 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
 
     /// <summary>A chat Raven gave a task, or watches for the user, and whom to tell what came of it.</summary>
     /// <param name="CallId">The tool call that sent the task; null for a watch.</param>
-    /// <param name="Brain">The brain that handed it out: the same is told what came of it.</param>
-    /// <param name="Chat">Where its report is written (<see cref="Chat"/>).</param>
     /// <param name="UserLines">
     /// What the user said, in order (<see cref="UserLines"/>), and what Raven had asked right before a line of it. The report repeats it: the brain's conversation may have begun anew since.
     /// </param>
@@ -80,17 +78,8 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// <param name="Aloud">The user said it, not typed it (<see cref="Aloud"/>).</param>
     /// <param name="WasWorking">The chat was in a turn when the task was sent: the message is folded into that turn, mostly (<see cref="IsInDoubt"/>).</param>
     internal sealed record Mission(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace,
-        IConductorBrain Brain, RavenChat Chat, IReadOnlyList<UserLine> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool WasWorking)
+        IReadOnlyList<UserLine> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool WasWorking)
     {
-        /// <summary>The Raven chat its report is written in: the one the answer that handed it out is in, which may move with the user (#289).</summary>
-        public RavenChat Chat { get; set; } = Chat;
-
-        /// <summary>
-        /// The Raven chat it was asked in, whose brain <see cref="Brain"/> is, wherever the answer went: what a question there is given goes in front
-        /// of the report, and with that chat the mission goes.
-        /// </summary>
-        public RavenChat AskedIn { get; init; } = Chat;
-
         /// <summary>
         /// The user's lines of the exchange it was handed out in, the last one the question whose turn did, and in front of them those of a mission it
         /// took the place of (<see cref="Note"/>).
@@ -191,27 +180,23 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         /// What its brain hands out in the turn its report started, one step further: for the same words of the user's, as nothing else asked for it.
         /// </summary>
         /// <param name="chat">The chat that is told, as the Yard shows it.</param>
-        /// <param name="writtenIn">The Raven chat this one's report is written in: the next one's is too.</param>
-        public Mission Next(YardChat chat, RavenChat writtenIn, string callId, string sent, DateTimeOffset at, bool wasWorking) =>
-            new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, Brain, writtenIn, UserLines, sent, at, Step + 1, Aloud, wasWorking)
+        public Mission Next(YardChat chat, string callId, string sent, DateTimeOffset at, bool wasWorking) =>
+            new(callId, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, UserLines, sent, at, Step + 1, Aloud, wasWorking)
             {
-                AskedIn = AskedIn, OnlyWritten = OnlyWritten,
+                OnlyWritten = OnlyWritten,
             };
 
         /// <summary>The mission as it is saved (#503).</summary>
-        internal FollowUpRecord ToRecord() => new(CallId, SessionId, WorkspaceId, Title, Workspace, AskedIn.WorkspaceId, Chat.WorkspaceId,
+        internal FollowUpRecord ToRecord() => new(CallId, SessionId, WorkspaceId, Title, Workspace, AskedIn: null, WrittenIn: null,
             [.. UserLines.Select(l => l.Text)], Sent, NotedAt, Step, Aloud, OnlyWritten, WasWorking, LetGo, Replaced?.ToRecord(),
             UserLines.Any(l => l.Answers is not null) ? [.. UserLines.Select(l => l.Answers)] : null);
 
-        /// <summary>The mission that was saved so, to be followed again; null when the Raven chat it was asked in is gone, and its brain with it.</summary>
-        /// <param name="chatOf">As for <see cref="Missions.Restore"/>.</param>
-        /// <param name="brainOf">As for <see cref="Missions.Restore"/>.</param>
-        internal static Mission? Of(FollowUpRecord record, Func<Guid?, RavenChat?> chatOf, Func<RavenChat, IConductorBrain> brainOf) => chatOf(record.AskedIn) is not { } askedIn ? null
-            : new Mission(record.CallId, record.SessionId, record.WorkspaceId, record.Title, record.Workspace, brainOf(askedIn), chatOf(record.WrittenIn) ?? askedIn,
-                LinesOf(record), record.Sent, record.NotedAt, record.Step, record.Aloud, record.WasWorking)
+        /// <summary>The mission that was saved so, to be followed again.</summary>
+        internal static Mission Of(FollowUpRecord record) =>
+            new(record.CallId, record.SessionId, record.WorkspaceId, record.Title, record.Workspace, LinesOf(record), record.Sent, record.NotedAt, record.Step, record.Aloud,
+                record.WasWorking)
             {
-                AskedIn = askedIn, OnlyWritten = record.OnlyWritten, LetGo = record.LetGo, Restored = true,
-                Replaced = record.Replaced is { } replaced ? Of(replaced, chatOf, brainOf) : null,
+                OnlyWritten = record.OnlyWritten, LetGo = record.LetGo, Restored = true, Replaced = record.Replaced is { } replaced ? Of(replaced) : null,
             };
 
         /// <summary>The user's lines, each with what Raven had asked right before it (#511). Without that where the two do not fit together: which question is whose would be a guess.</summary>
@@ -224,20 +209,19 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     internal IReadOnlyList<FollowUpRecord> Records() => [.. _missions.Select(m => m.ToRecord())];
 
     /// <summary>
-    /// Follows again what was followed as the app was last closed (#503), each for the brain of the Raven chat it was asked in, and in front of what was noted since. Left out is
-    /// what nobody waits for any more: one that has waited long enough (<see cref="KeptFor"/>), and one whose Raven chat is gone, or the window of its chat. So is one whose brain
-    /// has given that chat something since the start: the user has heard of that, and one turn answers both.
+    /// Follows again what was followed as the app was last closed (#503), in front of what was noted since. Left out is what nobody waits for any more: one that has waited long
+    /// enough (<see cref="KeptFor"/>), and one whose project is gone. So is one whose chat Raven has given something since the start: the user has heard of that, and one turn
+    /// answers both.
     /// </summary>
-    /// <param name="chatOf">The Raven chat of a window, chat 0 for null; null for a window that is gone.</param>
-    /// <param name="brainOf">Whose brain is asked in a Raven chat.</param>
+    /// <param name="isThere">Whether a project is on the Yard.</param>
     /// <returns>Those that are followed again.</returns>
-    internal IReadOnlyList<Mission> Restore(IReadOnlyList<FollowUpRecord> records, Func<Guid?, RavenChat?> chatOf, Func<RavenChat, IConductorBrain> brainOf)
+    internal IReadOnlyList<Mission> Restore(IReadOnlyList<FollowUpRecord> records, Func<Guid, bool> isThere)
     {
         var now = time.GetUtcNow();
         List<Mission> restored =
         [
-            .. records.Where(r => now - r.NotedAt <= KeptFor && chatOf(r.WorkspaceId) is not null).Select(r => Mission.Of(r, chatOf, brainOf)).OfType<Mission>()
-                .Where(m => !_missions.Exists(open => open.SessionId == m.SessionId && open.Brain == m.Brain)),
+            .. records.Where(r => now - r.NotedAt <= KeptFor && isThere(r.WorkspaceId)).Select(Mission.Of)
+                .Where(m => !_missions.Exists(open => open.SessionId == m.SessionId)),
         ];
         _missions.InsertRange(0, restored);
         if (records.Count > 0 || _missions.Count > 0)
@@ -248,21 +232,14 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         return restored;
     }
 
-    /// <summary>The answer that handed the mission out goes on in another Raven chat, and what comes of it is written there (<see cref="Mission.Chat"/>).</summary>
-    internal void MoveTo(Mission mission, RavenChat chat)
-    {
-        mission.Chat = chat;
-        changed?.Invoke();
-    }
-
     /// <summary>
-    /// Follows the mission from now on. One of the same chat and brain whose chat is still at it is replaced: one turn answers both, so what the user
+    /// Follows the mission from now on. One of the same chat that is still at it is replaced: one turn answers both, so what the user
     /// said for that one is part of what they want told, and of what they want done next. "Tell me when it is done" took a further step named before
     /// it away. One that is due stays: the user has not heard yet what came of it.
     /// </summary>
     internal Mission Note(Mission mission)
     {
-        var open = _missions.FindIndex(m => m.Due is null && m.SessionId == mission.SessionId && m.Brain == mission.Brain);
+        var open = _missions.FindIndex(m => m.Due is null && m.SessionId == mission.SessionId);
         if (open >= 0)
         {
             mission.Replaced = _missions[open];
@@ -408,13 +385,13 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     }
 
     /// <summary>
-    /// The mission is about to be told, and any other of its brain that the same turn ended goes with it: two tasks may have gone into one turn, and a brain is
+    /// The mission is about to be told, and any other that the same turn ended goes with it: two tasks may have gone into one turn, and a brain is
     /// told of one turn once, for what the user said for each. Not one in doubt when the chat has begun a turn since: that may be its own.
     /// </summary>
     /// <param name="begunSince">The chat has begun a turn since the one that is told.</param>
     internal void TakeIn(Mission mission, bool begunSince)
     {
-        foreach (var other in _missions.Where(m => !ReferenceEquals(m, mission) && m.Brain == mission.Brain && m.Due is { } due && IsOf(mission.Due, due)
+        foreach (var other in _missions.Where(m => !ReferenceEquals(m, mission) && m.Due is { } due && IsOf(mission.Due, due)
             && !(begunSince && m.IsInDoubt)).ToList())
         {
             mission.Join(other);
@@ -610,13 +587,12 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// <param name="UserLines">What the user said for it (<see cref="Mission.UserLines"/>).</param>
     /// <param name="Sent">The task that chat was given; null for one that is only watched.</param>
     /// <param name="NotedAt">When it was given that, or since when it is watched.</param>
-    /// <param name="AskedElsewhere">The Raven chat it was asked for in, "chat 2 Harbor", where that is another than the one that is asked now; null for this one.</param>
     internal sealed record FollowedLine(string Title, string Workspace, string SessionId, IReadOnlyList<UserLine> UserLines, string? Sent, DateTimeOffset NotedAt,
-        Standing Stands, string? AskedElsewhere);
+        Standing Stands);
 
     /// <summary>
-    /// What Raven follows for the user, as every brain of its is told it in front of a question or a report (#503). Without it "what are you waiting for?" was
-    /// answered with a guess: the brain's conversation may have begun anew, and another chat's brain never knew. With it the chat's id is at hand when the user calls
+    /// What Raven follows for the user, as its brain is told it in front of a question or a report (#503). Without it "what are you waiting for?" was
+    /// answered with a guess: the brain's conversation may have begun anew. With it the chat's id is at hand when the user calls
     /// a step off. A line each, in the order they are given; "" for none. Of more than <see cref="MostFollowed"/> the last ones are told: what the user has only just asked for is
     /// what they go on about.
     /// </summary>
@@ -648,7 +624,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
                     Standing.OffTheYard => "its chat is not on the Yard now",
                     _ => "whether it is still at work is not known",
                 }
-                + (line.AskedElsewhere is { } where ? $"; asked in {Plain(where)}." : ".");
+                + ".";
         }
 
         static string Words(UserLine line) => line.Text + (line.Answers is { } question ? $" (said after Raven's question: {question})" : "");

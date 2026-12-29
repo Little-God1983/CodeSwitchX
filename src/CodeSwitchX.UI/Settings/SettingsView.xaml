@@ -705,16 +705,7 @@
                 <StackPanel>
                   <TextBlock Text="Pause between messages" FontSize="14.5" FontWeight="SemiBold" />
                   <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
-                             Text="What Raven says on its own (news, a catch-up, a question read out) waits this long after Raven last spoke or a chat made its sound, so it never comes all at once. The chats' sounds never wait for it, nor do Raven's answers to you." />
-                </StackPanel>
-              </DockPanel>
-              <DockPanel Margin="0,16,0,0">
-                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenCatchUp}"
-                          AutomationProperties.Name="Catch-up when I switch chats" Margin="16,0,0,0" />
-                <StackPanel>
-                  <TextBlock Text="Catch-up when I switch chats" FontSize="14.5" FontWeight="SemiBold" />
-                  <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
-                             Text="On, switching to a chat with something new makes Raven say in a short sentence for each Claude Code chat what happened there while you were away, then read its questions if chat news is spoken. Also right after the chat's sound: it waits the pause between messages." />
+                             Text="What Raven says on its own (news, a question read out) waits this long after Raven last spoke or a chat made its sound, so it never comes all at once. The chats' sounds never wait for it, nor do Raven's answers to you." />
                 </StackPanel>
               </DockPanel>
             </StackPanel>
@@ -1046,24 +1037,17 @@
             <StackPanel>
               <TextBlock Style="{StaticResource H3}" Text="Raven's brain" />
               <TextBlock Style="{StaticResource Help}" Text="The model Raven answers with, through the Yard's tools only. A faster model answers sooner. A change of model starts a new conversation." />
-              <TextBlock Style="{StaticResource Label}" Text="Window chats" />
+              <TextBlock Style="{StaticResource Label}" Text="Model" />
               <ContentControl Style="{StaticResource FieldWidth}">
                 <ComboBox IsEditable="True" FontFamily="{StaticResource Mono}" FontSize="13.5" AutomationProperties.Name="Raven model"
                           ItemsSource="{Binding KnownBrainModels, Mode=OneTime}"
                           Text="{Binding RavenBrainModel, UpdateSourceTrigger=PropertyChanged, Delay=600}"
                           ToolTip="A full model id. Pick one or type another." />
               </ContentControl>
-              <TextBlock Style="{StaticResource Label}" Text="Chat 0, the overview" Margin="0,18,0,6" />
-              <ContentControl Style="{StaticResource FieldWidth}">
-                <ComboBox IsEditable="True" FontFamily="{StaticResource Mono}" FontSize="13.5" AutomationProperties.Name="Chat 0 model"
-                          ItemsSource="{Binding KnownBrainModels, Mode=OneTime}"
-                          Text="{Binding RavenOverviewModel, UpdateSourceTrigger=PropertyChanged, Delay=600}"
-                          ToolTip="Chat 0 answers for every window, from what the app knows of all their chats. A full model id. Pick one or type another." />
-              </ContentControl>
               <TextBlock Style="{StaticResource Label}" Text="Effort" Margin="0,18,0,6" />
               <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding EffortChoices, Mode=OneTime}" SelectedItem="{Binding RavenEffort}"
                        AutomationProperties.Name="Raven effort"
-                       ToolTip="How hard all of Raven's chats think before they answer. Higher follows its rules more reliably and answers later. Default leaves it to Claude Code; a change keeps the conversation." />
+                       ToolTip="How hard Raven thinks before it answers. Higher follows its rules more reliably and answers later. Default leaves it to Claude Code; a change keeps the conversation." />
             </StackPanel>
           </Border>
 

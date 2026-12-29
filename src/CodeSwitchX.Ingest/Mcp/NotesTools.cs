@@ -11,10 +11,10 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// The notes Raven keeps on the user's word, as MCP tools for its brain (#490): keep one, forget one, say which there are. A note goes along with
 /// every question from the next one on, so keeping and forgetting are refused a Raven chat's brain in a turn no question of its user's started, by
 /// the server's filter (<see cref="ToolActs.AskedOnly"/>, #193): no chat's message makes Raven remember something, nor what the app reports of a
-/// chat's turn (#489). The panel stays where it is: a note about a window is no talk of what goes on there.
+/// chat's turn (#489). The panel stays where it is: a note about a project is no talk of what goes on there.
 /// </summary>
 [McpServerToolType]
-public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope? scope = null)
+public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard)
 {
     /// <summary>What a note for all workspaces is about.</summary>
     private const string Everything = "everything";
@@ -41,11 +41,11 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     public Task<string> Remember(
         [Description("What to keep: \"answer in short sentences\", \"merge without deleting the branch\". A day said from today (\"tomorrow\", \"on "
             + "Friday\") goes in as its date: the note is read on other days.")] string note,
-        [Description("The workspace, project or repository it is about, only when it is about one: its name as the user said it, or \"this\" for the window "
-            + "of the chat the user is in. It is matched like find_workspace, but with the names of the repositories on the tiles too: do not look it up "
+        [Description("The workspace, project or repository it is about, only when it is about one: its name, as the user said it or as the talk "
+            + "has it when they say \"this project\". It is matched like find_workspace, but with the names of the repositories on the tiles too: do not look it up "
             + "there first. When they named one repository of a workspace, give that and not the workspace: the note then says which it is about. Left "
-            + "out, in a window's chat too: a note about everything. What a name means (\"… means …\") is one, also when it means a project: the "
-            + "user says the name in every window.")] string? workspace = null,
+            + "out: a note about everything. What a name means (\"… means …\") is one, also when it means a project: the "
+            + "user says the name wherever they are.")] string? workspace = null,
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var (about, folder) = await AboutAsync(workspace, folderToo: true, cancellationToken).ConfigureAwait(false);
@@ -65,10 +65,10 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
     // Not destructive, and nothing asks for a yes before it: a note is one sentence the user can say again.
     [McpServerTool(Name = "forget", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Forgets a note the user told you to keep (\"forget that\", \"forget what I said about the branches\"). " + OnlyTheUser + "Do not ask "
-        + "first: they can say it again. Returns the note forgotten and what it was for: say both in a few words, as it can be another window's.")]
+        + "first: they can say it again. Returns the note forgotten and what it was for: say both in a few words, as it can be another project's.")]
     public Task<string> Forget(
-        [Description("The note: its id from list_notes, its text, or whole words from it as they stand there (\"short sentences\"). In a window's chat a "
-            + "note that holds there is meant before another window's.")] string note,
+        [Description("The note: its id from list_notes, its text, or whole words from it as they stand there (\"short sentences\"). Of two "
+            + "projects' notes that fit, the id says which.")] string note,
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var said = Compared(note);
@@ -104,15 +104,15 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
 
     [McpServerTool(Name = "list_notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Lists the notes the user told you to keep, oldest first: each with its id, what it is about (a workspace, or everything) and its "
-        + "text. For \"what do you remember?\", \"what did I tell you about …?\", to find the one to forget, and in a window's chat, with the workspace, "
-        + "before you hand work to a chat of another window: those that bear on it go into the message. Asked for them, say them briefly, without the ids; "
+        + "text. For \"what do you remember?\", \"what did I tell you about …?\", to find the one to forget, and with the workspace "
+        + "before you hand work to one of its chats: those that bear on it go into the message. Asked for them, say them briefly, without the ids; "
         + "none means the user told you nothing to keep.")]
     public Task<IReadOnlyList<NoteView>> ListNotes(
         [Description("Only the notes that hold for one workspace, its own and those about everything: its name as the user said it, or \"this\" for "
-            + "the window of the chat the user is in. Left out: every note.")] string? workspace = null,
+            + "the project on screen. Left out: every note.")] string? workspace = null,
         CancellationToken cancellationToken = default) => Act<IReadOnlyList<NoteView>>(async () =>
     {
-        var (about, _) = await AboutAsync(workspace, folderToo: false, cancellationToken).ConfigureAwait(false);
+        var (about, _) = await AboutAsync(workspace, folderToo: false, cancellationToken, onScreen: true).ConfigureAwait(false);
         var workspaces = await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false);
         var all = Read();
         return [.. (about is null ? all : notes.For(Noted(about), Noted(workspaces))).Select(n => new NoteView(n.Id, AboutOf(n, workspaces), n.Text))];
@@ -156,27 +156,22 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
         static bool IsOfAWord(char c) => char.IsLetterOrDigit(c) || c == '_';
     }
 
-    /// <summary>
-    /// The chat the call comes from is given the note with its questions, as the panel sends them: every one is given those for everything, a window's
-    /// chat also its own, and chat 0 those of all the workspaces on the Yard, but not of one that left it.
-    /// </summary>
-    private bool IsGiven(RavenNote note, List<NoteWorkspace> onTheYard) => note.WorkspaceId is null || (scope?.WorkspaceId is { } window
-        ? note.IsOf(onTheYard.Find(w => w.Id == window) ?? new NoteWorkspace(window, null), onTheYard)
-        : onTheYard.Exists(w => note.IsOf(w, onTheYard)));
+    /// <summary>Raven is given the note with every question: those for everything, and those of the workspaces on the Yard, but not of one that left it.</summary>
+    private static bool IsGiven(RavenNote note, List<NoteWorkspace> onTheYard) => note.WorkspaceId is null || onTheYard.Exists(w => note.IsOf(w, onTheYard));
 
     /// <summary>What was done, for the brain to say; with it that it does not last, when it could not be saved: a restart would undo it unsaid.</summary>
     private static string Done(string what, bool saved) => saved ? what
         : $"{what}{(what[^1] is '.' or '!' or '?' or '…' ? "" : ".")} It could not be saved, so it holds only until CodeSwitchX closes.";
 
     /// <summary>
-    /// The workspace named, "this" for the window of the chat the user is in; null for none, which is everything. A brain may name that too, as the
+    /// The workspace named; null for none, which is everything. "This" is refused. A brain may name that too, as the
     /// tools do ("everything") or as list_chats takes it ("all"): matched as a name, "all" would fit a workspace that has it in its own.
     /// </summary>
     /// <param name="folderToo">
     /// The folder counts that the workspace was found by. False when it does not matter which one it was: then nobody is asked back for it either.
     /// </param>
     /// <returns>Folder is what its tile calls the folder named; null for the workspace itself.</returns>
-    private async Task<(YardWorkspace? Workspace, string? Folder)> AboutAsync(string? workspace, bool folderToo, CancellationToken ct)
+    private async Task<(YardWorkspace? Workspace, string? Folder)> AboutAsync(string? workspace, bool folderToo, CancellationToken ct, bool onScreen = false)
     {
         var said = workspace?.Trim() ?? "";
         if (said.Length == 0 || YardActionTools.EveryChat(said))
@@ -186,18 +181,21 @@ public sealed class NotesTools(IRavenNotes notes, IYardDirectory yard, ChatScope
 
         if (IsThis(said))
         {
-            var window = await YardLookup.WindowAsync(yard, scope, ct).ConfigureAwait(false)
-                ?? throw new McpException("The user is in chat 0, the Yard, no window in particular. Name the workspace, or leave it out for everything.");
-            return (window, null);
+            if (onScreen)
+            {
+                return (await YardLookup.OnScreenAsync(yard, ct).ConfigureAwait(false) ?? throw new McpException("Say which project: the user has the Yard on screen."), null);
+            }
+
+            throw new McpException("Say which project: what is on screen is not enough to keep a note by. Name it, or leave it out for everything. When it is not clear from the talk, ask the user.");
         }
 
         var (found, folder) = await YardLookup.OnePlaceAsync(yard, said, folderApart: !folderToo, ct).ConfigureAwait(false);
         return (found, folder is null ? null : YardLookup.FolderName(found, folder));
     }
 
-    /// <summary>The window of the chat the user is in, also in the words they say it in: "in this repo, merge without deleting the branch".</summary>
-    private static bool IsThis(string said) => YardActionTools.ThisChat(said)
-        || said.ToLowerInvariant() is "this workspace" or "this project" or "this repo" or "this repository";
+    /// <summary>"In this repo, merge without deleting the branch": no name, which a note to keep needs.</summary>
+    private static bool IsThis(string said) => YardActionTools.ThisOne(said)
+        || said.ToLowerInvariant() is "this repository";
 
     /// <summary>The workspace as its notes know it.</summary>
     private static NoteWorkspace Noted(YardWorkspace workspace) => new(workspace.Id, workspace.RootPath);
