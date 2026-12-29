@@ -512,8 +512,8 @@ public sealed class ProjectViewModelTests : IDisposable
     {
         Act(() => _project.Show(_tile, null));
         var id = NewChat();
-        var row = Row(id);
-        File.Delete(PathOf(id)); // nothing was said in it
+        var row = new ChatRowViewModel(id); // without a transcript: nothing was said in it
+        Act(() => _tile.Chats.Add(row));
         Row("one");
         await Patience.Shared.UntilAsync(() => _project.Chat is { IsLoading: false });
 
