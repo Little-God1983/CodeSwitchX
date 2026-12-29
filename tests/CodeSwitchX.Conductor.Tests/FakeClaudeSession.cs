@@ -29,6 +29,8 @@ internal sealed class FakeClaudeSession(ClaudeCliSessionOptions options, ClaudeC
 
     public int Restarts { get; private set; }
 
+    public int NewConversations { get; private set; }
+
     public bool Disposed { get; private set; }
 
     /// <summary>What each question is answered with; a short reply by default.</summary>
@@ -58,6 +60,8 @@ internal sealed class FakeClaudeSession(ClaudeCliSessionOptions options, ClaudeC
     public void Rest() => Rests++;
 
     public void RestartWhenIdle() => Restarts++;
+
+    public void NewConversation() => NewConversations++;
 
     public void Dispose() => Disposed = true;
 

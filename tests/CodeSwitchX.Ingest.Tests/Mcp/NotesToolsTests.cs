@@ -36,11 +36,10 @@ public sealed class NotesToolsTests : IDisposable
     private RavenNote Kept(Guid? workspace, string text) =>
         _notes.Add(workspace is { } id ? new NoteWorkspace(id, _yard.Workspaces.Find(w => w.Id == id)?.RootPath) : null, text, []).Note;
 
-    /// <summary>The tools as chat 0's brain has them; as that of a window's chat with its scope.</summary>
-    private NotesTools Tools(ChatScope? scope = null) => new(_notes, _yard, scope ?? ChatScope.Yard);
+    private NotesTools Tools() => new(_notes, _yard);
 
-    private async Task<string> RefusedAsync(Func<NotesTools, Task> call, ChatScope? scope = null) =>
-        (await Should.ThrowAsync<McpException>(() => call(Tools(scope)))).Message;
+    private async Task<string> RefusedAsync(Func<NotesTools, Task> call) =>
+        (await Should.ThrowAsync<McpException>(() => call(Tools()))).Message;
 
     /// <summary>Notes with ids the test knows, as an earlier run left them.</summary>
     private void Left(params (string Id, string Text)[] notes) =>
@@ -51,9 +50,9 @@ public sealed class NotesToolsTests : IDisposable
     {
         (await Tools().Remember("Answer in short\nsentences", cancellationToken: Ct)).ShouldBe("Kept for everything: Answer in short sentences");
         (await Tools().Remember("Never delete branches", "the harbor", Ct)).ShouldBe("Kept for Harbor: Never delete branches", "found as the user said it");
-        (await Tools(new ChatScope(Harbor)).Remember("Push at noon", "number two", Ct)).ShouldBe("Kept for Marina: Push at noon");
-        (await Tools(new ChatScope(Harbor)).Remember("Say when you are unsure", cancellationToken: Ct))
-            .ShouldBe("Kept for everything: Say when you are unsure", "in a window's chat too, a note is about its window only when that is said");
+        (await Tools().Remember("Push at noon", "number two", Ct)).ShouldBe("Kept for Marina: Push at noon");
+        (await Tools().Remember("Say when you are unsure", cancellationToken: Ct))
+            .ShouldBe("Kept for everything: Say when you are unsure", "a note is about one project only when that is said");
 
         _notes.All.Select(n => (n.WorkspaceId, n.Text)).ShouldBe(
         [
@@ -68,17 +67,16 @@ public sealed class NotesToolsTests : IDisposable
     [InlineData("this repo")]
     [InlineData("This project")]
     [InlineData("here")]
-    public async Task This_is_the_window_of_the_chat_the_user_is_in(string said)
+    public async Task This_is_the_project_on_screen_for_a_look_and_not_enough_to_keep_a_note_by(string said)
     {
         await Tools().Remember("Push at noon", "Marina", Ct);
 
-        (await Tools(new ChatScope(Harbor)).Remember("Never delete branches", said, Ct)).ShouldBe("Kept for Harbor: Never delete branches");
-        (await Tools(new ChatScope(Harbor)).ListNotes(said, Ct)).ShouldHaveSingleItem().Text.ShouldBe("Never delete branches");
+        (await RefusedAsync(t => t.ListNotes(said, Ct))).ShouldBe("Say which project: the user has the Yard on screen.");
 
-        (await RefusedAsync(t => t.Remember("Never delete branches", said, Ct)))
-            .ShouldBe("The user is in chat 0, the Yard, no window in particular. Name the workspace, or leave it out for everything.");
-        (await RefusedAsync(t => t.Remember("Never delete branches", said, Ct), new ChatScope(Guid.NewGuid()))).ShouldContain("not on the Yard any more");
-        _notes.All.Count.ShouldBe(2, "a note is never kept for something else than was said");
+        _yard.Workspaces[1] = _yard.Workspaces[1] with { OnScreen = true };
+        (await Tools().ListNotes(said, Ct)).ShouldHaveSingleItem().Text.ShouldBe("Push at noon", "Marina's, which is on screen");
+        (await RefusedAsync(t => t.Remember("Never delete branches", said, Ct))).ShouldStartWith("Say which project: what is on screen is not enough to keep a note by.");
+        _notes.All.Count.ShouldBe(1, "a note is never kept for something else than was said");
     }
 
     [Theory]
@@ -90,10 +88,10 @@ public sealed class NotesToolsTests : IDisposable
         // list_chats takes "all", and the tools here say "everything": matched as a name, "all" fits this one.
         OnTheYard(Guid.NewGuid(), "Small boats");
 
-        (await Tools(new ChatScope(Harbor)).Remember("Answer in short sentences", said, Ct)).ShouldBe("Kept for everything: Answer in short sentences");
+        (await Tools().Remember("Answer in short sentences", said, Ct)).ShouldBe("Kept for everything: Answer in short sentences");
         await Tools().Remember("Never delete branches", "Harbor", Ct);
 
-        (await Tools(new ChatScope(Marina)).ListNotes(said, Ct)).Count.ShouldBe(2);
+        (await Tools().ListNotes(said, Ct)).Count.ShouldBe(2);
     }
 
     [Fact]
@@ -138,7 +136,7 @@ public sealed class NotesToolsTests : IDisposable
         var kept = _notes.All.ShouldHaveSingleItem("told again, it is the note there is");
         (kept.WorkspaceId, kept.Text).ShouldBe((Harbor, "Tide.Sdk: push straight to main"), "it is Harbor's");
         (await Tools().ListNotes(named, Ct)).ShouldBe([new NoteView(kept.Id, "Harbor", "Tide.Sdk: push straight to main")]);
-        (await Tools(new ChatScope(Marina)).Forget("straight to main", Ct)).ShouldBe("Forgotten for Harbor: Tide.Sdk: push straight to main");
+        (await Tools().Forget("straight to main", Ct)).ShouldBe("Forgotten for Harbor: Tide.Sdk: push straight to main");
     }
 
     [Fact]
@@ -147,7 +145,7 @@ public sealed class NotesToolsTests : IDisposable
         HarborHas("Tide.Sdk");
 
         (await Tools().Remember("Push at noon", "harbor", Ct)).ShouldBe("Kept for Harbor: Push at noon", "it has a folder of that name too");
-        (await Tools(new ChatScope(Harbor)).Remember("Never delete branches", "this", Ct)).ShouldBe("Kept for Harbor: Never delete branches");
+        (await Tools().Remember("Never delete branches", "Harbor", Ct)).ShouldBe("Kept for Harbor: Never delete branches");
     }
 
     [Fact]
@@ -492,26 +490,15 @@ public sealed class NotesToolsTests : IDisposable
         (await Tools().Forget("2", Ct)).ShouldBe("Forgotten for everything: Push at five");
     }
 
-    /// <summary>
-    /// Review of #490: said in one window, "the branch" took another one's note, and nothing told the user so. What holds where they are is meant first,
-    /// and the answer says whose note went.
-    /// </summary>
+    /// <summary>Review of #490: "the branch" took one project's note where the user meant another's, and nothing told them so.</summary>
     [Fact]
-    public async Task In_a_window_s_chat_a_note_that_holds_there_is_meant_before_another_window_s()
+    public async Task Words_that_fit_the_notes_of_two_projects_are_asked_back()
     {
         Kept(Marina, "Merge without deleting the branch");
         Kept(Harbor, "Name the branch after the issue");
-        Kept(null, "Say which branch you are on");
 
-        (await RefusedAsync(t => t.Forget("the branch", Ct))).ShouldStartWith("'the branch' fits 2 notes: Merge without deleting the branch (id ",
-            customMessage: "chat 0 is given both");
-        (await RefusedAsync(t => t.Forget("branch", Ct), new ChatScope(Harbor))).ShouldStartWith("'branch' fits 2 notes: Name the branch after the issue (id ",
-            customMessage: "its own and the one for all");
-
-        (await Tools(new ChatScope(Harbor)).Forget("the branch", Ct)).ShouldBe("Forgotten for Harbor: Name the branch after the issue");
-        (await Tools(new ChatScope(Harbor)).Forget("branch", Ct)).ShouldBe("Forgotten for everything: Say which branch you are on");
-        (await Tools(new ChatScope(Harbor)).Forget("the branch", Ct)).ShouldBe("Forgotten for Marina: Merge without deleting the branch",
-            "none that holds there fits any more, and the user hears that it was another window's");
+        (await RefusedAsync(t => t.Forget("the branch", Ct))).ShouldStartWith("'the branch' fits 2 notes: Merge without deleting the branch (id ");
+        _notes.All.Count.ShouldBe(2);
     }
 
     /// <summary>Review of #490: "PR" took "Keep project names short", and "the branch" a note of "the branches".</summary>
@@ -550,8 +537,8 @@ public sealed class NotesToolsTests : IDisposable
         var general = Kept(null, "Push at noon");
         var harbors = Kept(Harbor, "Push at noon");
 
-        (await Tools(new ChatScope(Harbor)).Forget("never delete branches", Ct)).ShouldBe("Forgotten for Harbor: Never delete branches.");
-        (await RefusedAsync(t => t.Forget("Push at noon.", Ct), new ChatScope(Harbor))).ShouldBe($"'Push at noon.' fits 2 notes: Push at noon (id {general.Id}, for "
+        (await Tools().Forget("never delete branches", Ct)).ShouldBe("Forgotten for Harbor: Never delete branches.");
+        (await RefusedAsync(t => t.Forget("Push at noon.", Ct))).ShouldBe($"'Push at noon.' fits 2 notes: Push at noon (id {general.Id}, for "
             + $"everything); Push at noon (id {harbors.Id}, for Harbor). Nothing was forgotten. Ask the user which one, and give its id.");
     }
 
@@ -642,7 +629,6 @@ public sealed class NotesToolsTests : IDisposable
             new NoteView(harbors.Id, "Harbor", "Never delete branches"),
             new NoteView(gone.Id, "a workspace no longer on the Yard", "Push at noon"),
         ]);
-        (await Tools(new ChatScope(Marina)).ListNotes(cancellationToken: Ct)).Count.ShouldBe(3, "every one, in a window's chat too");
         (await Tools().ListNotes("harbor", Ct)).Select(n => n.Id).ShouldBe([general.Id, harbors.Id], "what holds in Harbor");
         (await Tools().ListNotes("Marina", Ct)).Select(n => n.Id).ShouldBe([general.Id]);
         (await RefusedAsync(t => t.ListNotes("Submarine", Ct))).ShouldBe("No workspace matches 'Submarine'. list_workspaces lists them all.");
@@ -662,7 +648,7 @@ public sealed class NotesToolsTests : IDisposable
 
         (await Tools().ListNotes(cancellationToken: Ct)).ShouldBe(
             [new NoteView(harbors.Id, "Old Harbor", "Never delete branches"), new NoteView(general.Id, "everything", "Answer in short sentences")]);
-        (await Tools(new ChatScope(again)).ListNotes("this", Ct)).Count.ShouldBe(2);
+        (await Tools().ListNotes("Old Harbor", Ct)).Count.ShouldBe(2);
 
         (await Tools().Remember("never delete branches", "Old Harbor", Ct)).ShouldBe("Kept for Old Harbor: Never delete branches");
 
@@ -687,9 +673,9 @@ public sealed class NotesToolsTests : IDisposable
     {
         var yard = Substitute.For<IYardDirectory>();
         yard.WorkspacesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<YardWorkspace>>(new TimeoutException()));
-        var tools = new NotesTools(_notes, yard, new ChatScope(Harbor));
+        var tools = new NotesTools(_notes, yard);
 
-        (await Should.ThrowAsync<McpException>(() => tools.Remember("Never delete branches", "this", Ct))).Message.ShouldContain("did not respond in time");
+        (await Should.ThrowAsync<McpException>(() => tools.Remember("Never delete branches", "Harbor", Ct))).Message.ShouldContain("did not respond in time");
         (await Should.ThrowAsync<McpException>(() => tools.ListNotes(cancellationToken: Ct))).Message.ShouldContain("did not respond in time");
         _notes.All.ShouldBeEmpty();
     }
@@ -737,7 +723,7 @@ public sealed class NotesToolsTests : IDisposable
     /// part of its task. Only those that bear on the work go along, as the prompt says.
     /// </summary>
     [Fact]
-    public void The_brain_is_told_to_look_up_another_window_s_notes_before_it_hands_work_there() =>
-        DescriptionOf(nameof(NotesTools.ListNotes)).ShouldContain("in a window's chat, with the workspace, before you hand work to a chat of another window: "
+    public void The_brain_is_told_to_look_up_a_project_s_notes_before_it_hands_work_there() =>
+        DescriptionOf(nameof(NotesTools.ListNotes)).ShouldContain("with the workspace before you hand work to one of its chats: "
             + "those that bear on it go into the message.");
 }

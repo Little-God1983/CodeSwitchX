@@ -134,8 +134,6 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult(Defaults);
     }
 
-    public ChatSwitch? Switched { get; private set; }
-
     public (int Number, bool Muted)? MuteSet { get; private set; }
 
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct)
@@ -208,13 +206,6 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult("Chat 3, RawCutX. Its question is read out next.");
     }
 
-    public Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct)
-    {
-        Act("switch_chat");
-        Switched = target;
-        return Task.FromResult($"Chat {target.Number}.");
-    }
-
     public Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct)
     {
         Act("open_workspace");
@@ -249,10 +240,10 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"CodeSwitchX: {request}.");
     }
 
-    /// <summary>The windows the tools said they acted on, in order: the chat that asked, the window (null for the Yard) and the tool.</summary>
-    public List<(string? AskedIn, Guid? Workspace, string Tool)> Acted { get; } = [];
+    /// <summary>What the tools said they acted on, in order: who asked, the project and the chat (null for none in particular).</summary>
+    public List<(string? AskedIn, Guid? Workspace, string? Session)> Acted { get; } = [];
 
-    public void ActedOn(string? askedIn, Guid? workspaceId, string tool) => Acted.Add((askedIn, workspaceId, tool));
+    public void ActedOn(string? askedIn, Guid? workspaceId, string? sessionId = null) => Acted.Add((askedIn, workspaceId, sessionId));
 
     private void Act(string call)
     {
