@@ -62,7 +62,10 @@ Proposals:
 - Raven muted means muted: no nagging then. **[proposal]**
 - "I'm on it" ends the nagging about that thing until its chat has had another turn. **[proposal]**
 
-**[open]** What counts as urgent. How long between reminders, and where the escalation ends. What happens at night or when
+- Urgent, so that it breaks through a snooze: work that failed, or that stands still halfway for want of an answer. Something
+  finished that asks "shall I merge?" waits the snooze out. **[proposal, put to the user]**
+
+**[open]** How long between reminders, and where the escalation ends. What happens at night or when
 the user is away.
 
 This changes an earlier principle. Since 2026-10-05 everything Raven says unasked was kept rare, so as not to overwhelm.
@@ -168,6 +171,50 @@ that, some 470 turns, is worth shortening. So reports fit the numbers:
 One Raven that knows what every card asks reads more text that chats wrote than chat 0 does today. The software part has to
 say how the first two bounds hold then.
 
+## What is there, and what has to come first
+
+The chats are moving from docked VS Code windows into CodeSwitchX's own project view, where a background program (the chat
+host) runs them with Claude Code's command line (milestone 7, `2026-12-27-own-chat-view-design.md`). Looked up 2026-12-29:
+
+| Step of that move | State |
+|---|---|
+| Reading a project's chats in CodeSwitchX; Raven answers questions about them | On `main` |
+| #530: writing there, new chats, "Continue here", answering prompts, chats that outlive a rebuild | Built on its branch (tasks 1 to 9 of 10); not reviewed, not merged |
+| #531: Raven starts, tells, wakes, stops and closes those chats and answers their prompts | Planned, not begun |
+| Pictures, model, project files, two side by side, the switch, the end of docking | Later steps |
+
+Against that, what this draft wants:
+
+| Ability | Today | Needs first |
+|---|---|---|
+| Lead with what needs the user, sum up the rest | Works in chat 0, from the briefing | Nothing |
+| Explain any project's decision in one talk | Chat 0 is not told what a card asks, and may answer none | One Raven for all projects; #531 for the cards of chats that run in CodeSwitchX |
+| Understand "that one" across projects | A conversation per window | One Raven for all projects |
+| Send to any chat | Only to one open in a VS Code tab | #531 |
+| Read a message back and wait for a yes | Not there. As an instruction to the brain it is small. As a lock it is more: the brain sends with Claude Code's own `SendMessage`, which does not pass through the app | Nothing for the instruction; a way to send of the app's own for the lock |
+| Ask when it is unclear which chat is meant | Told so already; measured in the cases of #502 | Nothing |
+| Name the project and the work, more of it the longer ago | Titles and window numbers. When the user last wrote is in the stored events, for 14 days | The memory of the day, for what to remind them of |
+| Remember the day and the week, write reports | One entry a chat, and 20 minutes of talk | A record of its own; after #530, which changes the database too |
+| Nag, snooze | Nothing: a waiting chat is mentioned once | #531 for prompts, see below |
+
+**Nagging needs the chats that run here.** A question or permission prompt of a VS Code chat stays on Raven's card for ten
+minutes and is then VS Code's alone, so after an hour Raven could remind the user of it but not take the answer. In
+CodeSwitchX's own chats a prompt waits without a limit (#531). A question at the end of a finished turn has no limit in
+either.
+
+### Order
+
+1. **#530**, then **#531**, as planned. Both go on without this draft. The work below changes the same files as #531
+   (Raven's prompts, the briefing, the cards), so it does not run beside it.
+2. **One Raven for all projects**, with the read-back and its setting, and the new way of naming things.
+3. **The memory**: the day, the reports, and the longer reminders that need it.
+4. **Speaking up**: nagging, snooze, what is urgent.
+
+Each is to be an issue and a pull request of its own that can be heard and judged. **[proposal]**
+
+What a chat in VS Code cannot do is not made up for: it keeps what it has today, and gets of the new what comes by itself.
+**[proposal, put to the user]**
+
 ## Approaches
 
 Not chosen yet. They come once the talk and the handling of the chats are settled.
@@ -175,4 +222,5 @@ Not chosen yet. They come once the talk and the handling of the chats are settle
 ## Not in this
 
 - Faster answers, a faster voice, a cloud speech model.
-- The chat host and the project view (milestone 7), which go their own way.
+- Building the chat host and the project view: milestone 7 does. This draft builds on them (see "What is there, and what has to
+  come first").
