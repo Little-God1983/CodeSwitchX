@@ -75,7 +75,7 @@ Partly settled. What there is today:
 - **A Raven per window, and one for all.** Each window's Raven knows its own window. Of the others it is told only *that*
   something waits. Chat 0 is told of every window, but not what a card (a question or a permission prompt) asks, and it may
   answer none: it sends the user to that window's Raven. So the talk above cannot be held in one place today.
-- **A new conversation after 20 quiet minutes**, so "that" and "the other one" are lost over a coffee.
+- **A new conversation after 20 quiet minutes**, so "that" and "the other one" are lost over a coffee (see "What Raven remembers").
 - **Who gets a task.** The user names the chat, or the workspace, and then a new chat is started. When two chats fit, Raven
   asks. It never says "the lamp chat already knows this code, shall I give it to that one?".
 - **What is sent** is the user's request in their own words. Raven adds nothing from the talk but the notes that bear on it.
@@ -100,12 +100,44 @@ Proposals:
 - What needs a yes today (closing a chat, anything on GitHub, a permission prompt) needs one in the short form as well.
   **[proposal]**
 
+### What chats are called
+
+- By the project, with the work where several of its chats are busy: "Atlas is waiting on you", "the lamp chat in Atlas". Once
+  it is being talked about, "the lamp chat" alone. A nickname the user gives is used instead. No window numbers and no long
+  titles. **[proposal, put to the user and not answered yet]**
+
 ### To settle, one at a time
 
-1. How are chats called in speech: by number, by title, or by what they work on?
-2. May Raven add what was worked out in the talk to the message it sends? The read-back would show it.
-3. What becomes of chats that are done: does Raven offer to close them?
-4. May Raven carry a result from one chat to another by itself?
+1. May Raven add what was worked out in the talk to the message it sends? The read-back would show it.
+2. What becomes of chats that are done: does Raven offer to close them?
+3. May Raven carry a result from one chat to another by itself?
+
+## What Raven remembers
+
+- **The whole day.** "What about that thing from this morning?" is understood in the evening. **[user]**
+- **The week too, if that is not too much.** **[user]**
+- **Daily and weekly reports**, as a way to do it. **[user, as a thought: "maybe we need to write daily and weekly reports"]**
+
+What there is today: the talk is forgotten after 20 quiet minutes, on purpose, as a conversation kept all day sends more with
+every turn. Of each chat only the last turn is kept (the chat ledger has one entry a chat), so what a chat did this morning is
+gone once it does something else. The notes last, but hold only what the user told Raven to remember. "What did I do
+yesterday?" is worked out anew from the conversations each time.
+
+Is it too much? Counted 2026-12-23 to 29: up to 124 finished turns a day, about 100 characters each as the ledger words them.
+A busy day is some 12,000 characters, little beside what a brain reads with each question now (about 20,000 tokens). A week of
+that, some 470 turns, is worth shortening. So reports fit the numbers:
+
+- **Today** goes along whole: every finished turn in a line, and what was talked about and decided with Raven. **[proposal]**
+- **The week** goes along as its daily reports: what got done in each project, what was decided, what stayed open. **[proposal]**
+- **Before that**, weekly reports, which Raven looks up when asked. **[proposal]**
+- What was sent to a chat and what the user decided is kept word for word in the day, not only summed up: "what did I tell the
+  lamp chat?" needs the words. **[proposal]**
+- What Raven remembers of a chat's state is never told as how it stands now: that comes from the Yard, as today. **[proposal]**
+- All of it stays on this PC, beside Raven's notes, and can be deleted. The model that reads it is Claude, as for everything
+  Raven is asked today. **[proposal]**
+
+**[open]** Whether the reports are for the user as well, to hear or to read, or only Raven's memory. When a day ends, for one
+who works past midnight.
 
 ## Bounds that stay
 
