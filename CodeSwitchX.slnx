@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/CodeSwitchX.ChatHost/CodeSwitchX.ChatHost.csproj" />
     <Project Path="src/CodeSwitchX.Chats/CodeSwitchX.Chats.csproj" />
     <Project Path="src/CodeSwitchX.Conductor/CodeSwitchX.Conductor.csproj" />
     <Project Path="src/CodeSwitchX.Core/CodeSwitchX.Core.csproj" />
@@ -12,10 +13,12 @@
     <Project Path="src/CodeSwitchX.Voice/CodeSwitchX.Voice.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CodeSwitchX.ChatHost.Tests/CodeSwitchX.ChatHost.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Chats.Tests/CodeSwitchX.Chats.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Conductor.Tests/CodeSwitchX.Conductor.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Core.Tests/CodeSwitchX.Core.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Data.Tests/CodeSwitchX.Data.Tests.csproj" />
+    <Project Path="tests/CodeSwitchX.FakeClaude/CodeSwitchX.FakeClaude.csproj" />
     <Project Path="tests/CodeSwitchX.Hook.Tests/CodeSwitchX.Hook.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Hosting.Tests/CodeSwitchX.Hosting.Tests.csproj" />
     <Project Path="tests/CodeSwitchX.Ingest.Tests/CodeSwitchX.Ingest.Tests.csproj" />

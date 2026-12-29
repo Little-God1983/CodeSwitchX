@@ -50,8 +50,8 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
     [Description("Lists the Claude Code chats the Yard shows: title, workspace, state, how long it has been in it, model, last tool "
         + "and how full its context is. \"needs you\" means the chat is stopped on the user: a question to answer or something "
         + "to allow. \"idle\" means its turn is over and it waits for a new prompt; it is not in needs_me. send_to is the name "
-        + "SendMessage takes to tell the chat something; a chat without one is not open in a VS Code tab (closed, or run in a "
-        + "terminal) and cannot be told anything from here. for_issues marks a chat Raven keeps for GitHub issues in its "
+        + "SendMessage takes to tell the chat something; a chat that runs_here runs in CodeSwitchX, at rest or not, and tell_chat "
+        + "tells it something; one with neither is closed, or runs in a terminal, and cannot be told anything from here. for_issues marks a chat Raven keeps for GitHub issues in its "
         + "workspace. asks is the question the chat waits on in Raven's panel, with its "
         + "options: answer_question answers it; or the permission it asks there (\"permission to run a command: …\", with its ask "
         + "id): answer_permission denies it on the user's word, or proposes an allow that only the user's next yes, checked by the "
@@ -219,23 +219,26 @@ public sealed record WorkspaceMatchView(string MatchedName, double Score, Worksp
 /// </param>
 /// <param name="WorkspaceNumber">The number of the chat's workspace.</param>
 /// <param name="OnScreen">The user has it in front of them now (<see cref="YardChat.OnScreen"/>, #517).</param>
+/// <param name="RunsHere">It runs in CodeSwitchX (<see cref="YardChat.RunsHere"/>, #531), and tell_chat tells it something.</param>
 public sealed record ChatView(string Id, string Title, string Workspace, int WorkspaceNumber, string State, string For, string? Model, string? LastTool, string Context,
-    bool StartedByRaven, bool ForIssues, string? SendTo, string? Asks = null, bool OnScreen = false)
+    bool StartedByRaven, bool ForIssues, string? SendTo, string? Asks = null, bool OnScreen = false, bool RunsHere = false)
 {
     internal static ChatView Of(YardChat chat, string? asks = null) => new(
         chat.Id, chat.Title, chat.Workspace, chat.WorkspaceNumber, YardTools.StateText(chat), chat.StateFor, chat.Model, chat.LastTool,
-        YardTools.Percent(chat.ContextFill), chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen);
+        YardTools.Percent(chat.ContextFill), chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen, chat.RunsHere);
 }
 
 /// <param name="ForIssues">As <see cref="ChatView.ForIssues"/>.</param>
 /// <param name="SendTo">As <see cref="ChatView.SendTo"/>.</param>
 /// <param name="Asks">As <see cref="ChatView.Asks"/>.</param>
 /// <param name="OnScreen">As <see cref="ChatView.OnScreen"/>.</param>
+/// <param name="RunsHere">As <see cref="ChatView.RunsHere"/>.</param>
 public sealed record ChatDetailView(string Id, string Title, string Workspace, int WorkspaceNumber, string State, string For, DateTimeOffset Since, string? Model,
-    string? LastTool, string Context, string? LastNotification, string? Folder, bool StartedByRaven, bool ForIssues, string? SendTo, string? Asks = null, bool OnScreen = false)
+    string? LastTool, string Context, string? LastNotification, string? Folder, bool StartedByRaven, bool ForIssues, string? SendTo, string? Asks = null, bool OnScreen = false,
+    bool RunsHere = false)
 {
     /// <param name="overview">For chat 0: without the last notification, which can tell what a card asks: chat 0 is shown no card's text.</param>
     internal static ChatDetailView Of(YardChat chat, string? asks = null, bool overview = false) => new(
         chat.Id, chat.Title, chat.Workspace, chat.WorkspaceNumber, YardTools.StateText(chat), chat.StateFor, chat.StateSince, chat.Model, chat.LastTool,
-        YardTools.Percent(chat.ContextFill), overview ? null : chat.LastNotification, chat.Cwd, chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen);
+        YardTools.Percent(chat.ContextFill), overview ? null : chat.LastNotification, chat.Cwd, chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen, chat.RunsHere);
 }

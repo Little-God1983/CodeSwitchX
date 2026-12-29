@@ -17,10 +17,11 @@ Load it before writing C#/XAML here.
 | `src/CodeSwitchX.Hosting` | VS Code windows: launch, hide/show, dock, Win32 (CsWin32), the companion extension installer. |
 | `src/CodeSwitchX.Telemetry` | Token usage, cost estimate, context fill, cache warmth. |
 | `src/CodeSwitchX.Chats` | Claude Code's transcripts read as the items of a conversation (prompt, answer, step, change, question, note), for the project view. No UI. |
+| `src/CodeSwitchX.ChatHost` | `CodeSwitchX.ChatHost.exe`: the background program that runs the chats CodeSwitchX hosts, one `claude` process each, and serves the app over a named pipe. References no project here; compiles `Chats/Protocol` in, so a build of the app does not make another host. |
 | `src/CodeSwitchX.Conductor` | Raven's brains on `LittleGod.Llm.ClaudeCli` (headless Claude Code sessions). |
 | `src/CodeSwitchX.Voice` | Raven's voice wired onto the shared `LittleGod.Speech` packages (Whisper, microphone and Open mic, Kokoro/Qwen3-TTS sidecars, speakers); the app's own part: the engine picks (`SpeechSettings`) and the chat sounds. |
 | `src/CodeSwitchX.UI` | WPF app (`CodeSwitchX.exe`): App/DI, views and ViewModels per feature folder. |
-| `tests/<Project>.Tests` | One xUnit v3 project per `src` project; `tests/Shared` is compiled into all of them. |
+| `tests/<Project>.Tests` | One xUnit v3 project per `src` project; `tests/Shared` is compiled into all of them. `tests/CodeSwitchX.FakeClaude` plays Claude Code for the chat host's tests. |
 | `vscode-companion/` | JS VS Code extension, embedded into Hosting as resources and packed at run time. |
 | `scripts/build.ps1` | The **stable build**: bumps `<Version>`, publishes to `E:\StableVersion` (or the folder in the user environment variable `STABLE_VERSION_ROOT`), commits and pushes. `-NoBump`: same build, no version change, no commit, no push. Only run when asked. |
 
@@ -37,7 +38,7 @@ Load it before writing C#/XAML here.
   (see below), so a green build means zero warnings.
 - Raven's prompts are measured, not felt (#502): `scripts/measure-raven.ps1` has a real headless Claude Code play made-up
   cases (`tests/CodeSwitchX.UI.Tests/Raven/Measure/MeasureCases*.cs`) with the prompts the code has, on the app's own
-  tools, and prints a score. It uses the plan's limit, 161 turns for every case once, so run it only when asked:
+  tools, and prints a score. It uses the plan's limit, 167 turns for every case once, so run it only when asked:
   `.\scripts\measure-raven.ps1 -Runs 2 -Label baseline`; the result is a file in `artifacts/raven-measure`, which a run
   after a change takes as `-Compare`. No other test run starts it.
   A change to the prompts (`BrainSettings.cs` in Conductor) is measured with it before and after: ask for both runs.

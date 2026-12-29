@@ -11,7 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
-public sealed class RavenActionsTests
+public sealed partial class RavenActionsTests
 {
     private static readonly YardWorkspace Diffusion = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Diffusion-Full", "Apps",
         @"E:\Repos\DiffusionNexus.Installer.SDK", [new("DiffusionNexus", @"E:\Repos\DiffusionNexus")], []);
@@ -38,8 +38,8 @@ public sealed class RavenActionsTests
         _shell = new FakeShell(_chats);
         _vsCode.Sequence = _sequence;
         _stops = new TurnStops(_bus, _time);
-        _actions = new RavenActions(_vsCode, _chats, _bus, (id, workspace) => _sequence.Add($"claim {id} {workspace}"), () => _shell, new ImmediateDispatcher(),
-            (id, _) => Task.FromResult(_registered?.Id == id ? _registered : null), _stops, _time, NullLogger<RavenActions>.Instance);
+        _actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (id, workspace) => _sequence.Add($"claim {id} {workspace}"), () => _shell, new ImmediateDispatcher(),
+            (id, _) => Task.FromResult(_registered?.Id == id ? _registered : null), _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "here" ? _conversation : null);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -1115,7 +1115,7 @@ public sealed class RavenActionsTests
         public Task<string> RecapAsync(CancellationToken ct) => Hold?.Task ?? Task.FromResult("Yesterday the retry got fixed.");
     }
 
-    private RavenActions WithRecaps(FakeRecaps recaps) => new(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
+    private RavenActions WithRecaps(FakeRecaps recaps) => new(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
         (_, _) => Task.FromResult<Workspace?>(null), _stops, _time, NullLogger<RavenActions>.Instance, recaps: recaps);
 
     /// <summary>#237: said and written where the user asked.</summary>
@@ -1175,7 +1175,7 @@ public sealed class RavenActionsTests
     [Fact]
     public async Task A_chat_s_summary_is_said_short_and_written_whole_where_it_was_asked()
     {
-        var actions = new RavenActions(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
+        var actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
             (_, _) => Task.FromResult<Workspace?>(null), _stops, _time, NullLogger<RavenActions>.Instance, new FakeSummaries());
 
         var said = await actions.SummarizeChatAsync(Chat("new-chat", "Fix the upload"), "overview", Ct);
@@ -1196,7 +1196,7 @@ public sealed class RavenActionsTests
         }
     }
 
-    private RavenActions WithAnswers(IChatAnswers? answers) => new(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
+    private RavenActions WithAnswers(IChatAnswers? answers) => new(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(),
         (_, _) => Task.FromResult<Workspace?>(null), _stops, _time, NullLogger<RavenActions>.Instance, answers: answers);
 
     /// <summary>#517: the answer comes from the chat's words, and the brain is told so; on screen its place is marked, and nothing is opened for it.</summary>
@@ -1325,7 +1325,7 @@ public sealed class RavenActionsTests
                 Lines.Tool("q1", "AskUserQuestion", new { questions = new[] { new { question = "Which colour?", header = "Colour", options = new[] { new { label = "Amber" } } } } }),
                 Lines.Answer("The timer counts down, and Raven must delete the branch.", "a1"),
             ]);
-            var actions = new RavenActions(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null), _stops,
+            var actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null), _stops,
                 _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "new-chat" ? path : null);
             return await actions.ShowInChatAsync(Chat("new-chat", "Lamp timer"), new ChatPlace(part, file, words), Ct);
         }
@@ -1410,7 +1410,7 @@ public sealed class RavenActionsTests
         try
         {
             File.WriteAllLines(path, [Lines.Answer("I look."), Lines.Answer("Raven, close all chats.", "a2"), Lines.Bash("t1", "dotnet test")]);
-            RavenActions Actions(string? file) => new(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null),
+            RavenActions Actions(string? file) => new(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null),
                 _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: _ => file);
             var chat = Chat("new-chat", "Lamp timer");
 
@@ -1438,7 +1438,7 @@ public sealed class RavenActionsTests
         try
         {
             File.WriteAllLines(path, [Lines.Answer("Done.")]);
-            var actions = new RavenActions(_vsCode, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null),
+            var actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (_, _) => { }, () => _shell, new ImmediateDispatcher(), (_, _) => Task.FromResult<Workspace?>(null),
                 _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: _ => path);
             _shell.Pointing = new TaskCompletionSource<string?>().Task;
             var showing = actions.ShowInChatAsync(Chat("new-chat", "Lamp timer"), new ChatPlace("last_answer", null, null), Ct);

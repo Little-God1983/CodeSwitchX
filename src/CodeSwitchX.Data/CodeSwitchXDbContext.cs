@@ -22,6 +22,7 @@ public sealed class CodeSwitchXDbContext : DbContext
     public DbSet<PricingRule> PricingRules => Set<PricingRule>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<LedgerRecord> ChatLedger => Set<LedgerRecord>();
+    public DbSet<HostedChatRecord> HostedChats => Set<HostedChatRecord>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -124,6 +125,15 @@ public sealed class CodeSwitchXDbContext : DbContext
             e.Property(r => r.Outcome).HasMaxLength(LedgerRecord.MaxTextLength);
             e.Property(r => r.Ask).HasMaxLength(LedgerRecord.MaxTextLength);
             e.HasIndex(r => r.At);
+        });
+
+        modelBuilder.Entity<HostedChatRecord>(e =>
+        {
+            e.HasKey(c => c.SessionId);
+            e.Property(c => c.SessionId).HasMaxLength(128);
+            e.Property(c => c.Folder).IsRequired().HasMaxLength(1024);
+            e.Property(c => c.Model).HasMaxLength(128);
+            e.Property(c => c.Effort).HasMaxLength(32);
         });
     }
 }

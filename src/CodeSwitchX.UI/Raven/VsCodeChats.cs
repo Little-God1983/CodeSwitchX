@@ -146,6 +146,7 @@ public sealed class VsCodeChats : IVsCodeChats
     private readonly Func<string, bool> _hasConversation;
     private readonly Func<string, bool> _runsOutside;
     private readonly Func<string, ConversationStart?> _startOf;
+    private readonly Func<string, bool> _runsHere;
     private readonly string _pendingSettings;
     private readonly TimeProvider _time;
     private readonly ILogger<VsCodeChats> _logger;
@@ -159,10 +160,13 @@ public sealed class VsCodeChats : IVsCodeChats
     /// <param name="pendingSettings">Where what puts a folder's settings back is kept while a chat starts (<see cref="StartSettings"/>).</param>
     /// <param name="compactor">Compacts a conversation whose tab is closed (#226).</param>
     /// <param name="startOf">What a session's conversation says of how it started (<see cref="StartOf"/>); null when it cannot be read.</param>
+    /// <param name="runsHere">Whether a chat is on the list of those that run in CodeSwitchX (#530), at rest or not; null for none.</param>
     public VsCodeChats(ICompanionWindows windows, ICompanionInstaller installer, Func<Workspace, CancellationToken, Task<string?>> openVsCode,
         Func<IReadOnlySet<int>?, IReadOnlyList<LiveChat>> running, Func<IReadOnlyDictionary<int, int>> parents, Func<string, bool> hasConversation,
-        Func<string, bool> runsOutside, string pendingSettings, IChatCompactor compactor, Func<string, ConversationStart?> startOf, TimeProvider time, ILogger<VsCodeChats> logger)
+        Func<string, bool> runsOutside, string pendingSettings, IChatCompactor compactor, Func<string, ConversationStart?> startOf, TimeProvider time, ILogger<VsCodeChats> logger,
+        Func<string, bool>? runsHere = null)
     {
+        _runsHere = runsHere ?? (_ => false);
         _compactor = compactor;
         _startOf = startOf;
         _runsOutside = runsOutside;
@@ -318,7 +322,7 @@ public sealed class VsCodeChats : IVsCodeChats
 
         // VS Code is closed and keeps the tab to bring back (seen on screen, #297): it can only be closed once it is open.
         var listing = _windows.Find(listedIn)
-            ?? throw new YardActionException($"{listedIn.Name}'s VS Code is not open: it brings the chat's tab back when it opens, and "
+            ?? throw new VsCodeNotOpenException($"{listedIn.Name}'s VS Code is not open: it brings the chat's tab back when it opens, and "
                 + "it can be closed then.");
         Requires(listing, ClosesSince, $"{listedIn.Name}'s VS Code still runs an older CodeSwitchX companion, which cannot close chats. Reload "
             + "that window (Developer: Reload Window) and try again.");
@@ -473,6 +477,11 @@ public sealed class VsCodeChats : IVsCodeChats
 
     public async Task ShowAsync(Workspace workspace, string sessionId, CancellationToken ct)
     {
+        if (_runsHere(sessionId))
+        {
+            throw new YardActionException("This chat runs in CodeSwitchX.");
+        }
+
         // Running in a terminal, by claude -p, or in a tab of another window (the same folder opened twice), it would be
         // opened here a second time: two Claude Codes on one conversation. Looked at before VS Code is started for nothing.
         if (_runsOutside(sessionId))

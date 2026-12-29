@@ -63,7 +63,8 @@ public sealed class VsCodeChatsTests : IDisposable
                     return new Dictionary<int, int>(_parents);
                 }
             },
-            id => _conversations.Contains(id), id => _outside.Contains(id), Path.Combine(_root, "pending"), _compactor, id => _unreadable.Contains(id) ? null : new ConversationStart(!_nameless.Contains(id), _startedIn.GetValueOrDefault(id)), _time, NullLogger<VsCodeChats>.Instance);
+            id => _conversations.Contains(id), id => _outside.Contains(id), Path.Combine(_root, "pending"), _compactor, id => _unreadable.Contains(id) ? null : new ConversationStart(!_nameless.Contains(id), _startedIn.GetValueOrDefault(id)), _time, NullLogger<VsCodeChats>.Instance,
+            runsHere: id => id == "hosted");
         _compactor.Commands = _windows.Commands;
     }
 
@@ -93,6 +94,18 @@ public sealed class VsCodeChatsTests : IDisposable
         chat.ShouldBe(new VsCodeChat("new-chat", _workspace.RootPath, "app-200"));
         _windows.Commands.ShouldBe([CompanionWindows.NewChat]);
         _opened.ShouldBeEmpty("VS Code runs already");
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_in_CodeSwitchX_is_not_opened_in_a_tab_too()
+    {
+        _windows.Shown = Window();
+        _outside.Add("hosted"); // its process has a record as one in a terminal has
+
+        (await Should.ThrowAsync<YardActionException>(() => _chats.ShowAsync(_workspace, "hosted", Ct))).Message.ShouldBe("This chat runs in CodeSwitchX.");
+
+        _windows.Commands.ShouldBeEmpty();
+        _opened.ShouldBeEmpty();
     }
 
     [Fact]
@@ -487,7 +500,7 @@ public sealed class VsCodeChatsTests : IDisposable
     {
         _windows.Shown = null;
 
-        (await Should.ThrowAsync<YardActionException>(() => _chats.CloseAsync("brought-back", _workspace, Ct))).Message
+        (await Should.ThrowAsync<VsCodeNotOpenException>(() => _chats.CloseAsync("brought-back", _workspace, Ct))).Message
             .ShouldBe("App's VS Code is not open: it brings the chat's tab back when it opens, and it can be closed then.");
         _windows.Commands.ShouldBeEmpty();
     }

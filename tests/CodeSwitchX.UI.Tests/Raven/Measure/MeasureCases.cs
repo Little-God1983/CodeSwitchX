@@ -16,7 +16,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static partial class MeasureCases
 {
     public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest,
-        ChiefOfStaff, InTheChats];
+        ChiefOfStaff, InTheChats, RunningHere];
 
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 

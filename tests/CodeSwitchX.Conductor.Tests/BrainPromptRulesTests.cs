@@ -43,7 +43,7 @@ public class BrainPromptRulesTests
         + "what it says or asks, so the user can decide. ")]
     [InlineData("a model said with a request is a default, but for one chat (#71)", "changes the defaults: call set_defaults first, then start_chat without model and effort. Only when "
         + "the user says it is for this one chat, give model and effort to start_chat instead. ")]
-    [InlineData("a message that was refused is not told as sent (#74)", "If SendMessage answers that the message was not sent, was refused or is held for approval, say exactly that, not that "
+    [InlineData("a message that was refused is not told as sent (#74)", "If SendMessage or tell_chat answers that the message was not sent, was refused or is held for approval, say exactly that, not that "
         + "it was sent.")]
     [InlineData("nobody but the Yard's chats is told anything (#96)", "and never use it to reach anything but a chat on the Yard. ")]
     [InlineData("no chat is stopped or closed on a guess between two (#502)", "Closing, compacting, stopping. When two chats fit, ask which. ")]
@@ -64,11 +64,11 @@ public class BrainPromptRulesTests
     [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "never give SendMessage any other name, unless it asks for that same name with a ref added, ")]
     [InlineData("in chat 0 no window's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user; in chat 0 with no window named, ask which window.")]
     [InlineData("no id is read out", "Then say in one sentence what it returns: where the chat can be opened again, without reading out an id. ")]
-    [InlineData("a job for an issue begins so that its chat is found again (#240)", "Send it the job with SendMessage, beginning with \"Run gh issue\": the one case where you word "
+    [InlineData("a job for an issue begins so that its chat is found again (#240)", "Send it the job, in the way it is told something, beginning with \"Run gh issue\": the one case where you word "
         + "the message yourself")]
     [InlineData("what goes out on GitHub is what the user said, in English (#240)", "The title, the text of an issue and a comment say what the user said, in English like the "
         + "repository's issues, with words speech recognition clearly got wrong put right; ")]
-    [InlineData("a chat that is open can be read (#211)", "A chat with a send_to name is open in a VS Code tab and can be opened to read: offer that.")]
+    [InlineData("a chat that is open can be read (#211)", "A chat that runs in CodeSwitchX or has a send_to name can be opened to read: offer that.")]
     [InlineData("a setting that is not changed by voice is shown", "One that is not changed by voice (list_settings says why): call open_settings at its page, so the user can do it "
         + "there, and say why. ")]
     [InlineData("a setting is changed on the user's word (#126)", "Change one only when the user asked for it, and say what you set. ")]

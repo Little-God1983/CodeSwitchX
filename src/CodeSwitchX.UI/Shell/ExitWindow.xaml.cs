@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace CodeSwitchX.UI.Shell;
 
-/// <summary>Asks whether Exit closes the VS Code windows too, or only CodeSwitchX (#420).</summary>
+/// <summary>Asks whether Exit closes the VS Code windows too, or only CodeSwitchX (#420), and whether it stops the chats at work here (#530).</summary>
 public partial class ExitWindow : Window
 {
     public ExitWindow(string question, string detail)
@@ -21,9 +21,23 @@ public partial class ExitWindow : Window
     /// So then the question stands on its own, centred, in the taskbar and on top: the shell, restored meanwhile by the tray
     /// or a hotkey, takes no input while it is open, and the Cab's VS Code must not cover it. The shell stays as it was.
     /// </summary>
-    public static ExitChoice Ask(Window owner, string question, string detail)
+    public static ExitChoice Ask(Window owner, string question, string detail) => Ask(owner, new ExitWindow(question, detail));
+
+    public static ChatsExitChoice AskAboutChats(Window owner, string question, string detail)
     {
         var dialog = new ExitWindow(question, detail);
+        (dialog.All.Content, dialog.All.ToolTip) = ("Stop all chats", "Ends what the chats are doing and closes CodeSwitchX");
+        (dialog.Only.Content, dialog.Only.ToolTip) = ("Keep the chats running", "Closes CodeSwitchX; the chats go on in the background");
+        return Ask(owner, dialog) switch
+        {
+            ExitChoice.CloseAll => ChatsExitChoice.Stop,
+            ExitChoice.CloseOnly => ChatsExitChoice.Keep,
+            _ => ChatsExitChoice.Cancel,
+        };
+    }
+
+    private static ExitChoice Ask(Window owner, ExitWindow dialog)
+    {
         if (owner.WindowState != WindowState.Minimized && owner.IsVisible)
         {
             dialog.Owner = owner;

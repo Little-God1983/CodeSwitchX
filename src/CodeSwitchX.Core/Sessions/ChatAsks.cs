@@ -61,6 +61,12 @@ public sealed record ChatQuestion(string Text, string? Header, IReadOnlyList<Cha
 public sealed record ChatAsk(string Id, HookEvent Step, IReadOnlyList<ChatQuestion> Questions, ChatPermission? Permission = null,
     IReadOnlyList<ChatPermissionSuggestion>? Suggestions = null)
 {
+    /// <summary>
+    /// The chat runs in CodeSwitchX (#531): the ask waits without a time limit, and one not held here stands in the chat itself, where VS Code's would in its tab.
+    /// Who runs the chat tells the Yard that it waits.
+    /// </summary>
+    public bool RunsHere { get; init; }
+
     /// <summary>What the brain is shown of a long command or input; the card shows all of it.</summary>
     public const int MaxDescribedChars = 300;
 
@@ -101,7 +107,7 @@ public enum ChatAskOutcome
     /// <summary>The user asked Raven to stop the chat (<see cref="ChatAsks.Stop"/>): the stop goes back in the ask's answer.</summary>
     Stopped,
 
-    /// <summary>A permission prompt was answered in the chat's VS Code tab: the agent that asked has moved on.</summary>
+    /// <summary>A permission prompt was answered in the chat's VS Code tab: the agent that asked has moved on. Or either was, in a chat that runs in CodeSwitchX.</summary>
     AnsweredInVsCode,
 
     /// <summary>The user opened the chat's own VS Code window (the Cab shows it): VS Code asks it in the chat's tab (#298).</summary>
@@ -343,6 +349,16 @@ public sealed class ChatAsks : IDisposable
                 }
             }
 
+            if (ask.RunsHere)
+            {
+                if (_held.ContainsKey(ask.Id))
+                {
+                    return null; // offered by two at once
+                }
+
+                _inVsCode.Remove(ask.Id);
+            }
+
             held = new Held(ask, new TaskCompletionSource<ChatAskClosed>(TaskCreationOptions.RunContinuationsAsynchronously));
             _held.Remove(ask.Id, out replaced);
             _held[ask.Id] = held;
@@ -371,7 +387,7 @@ public sealed class ChatAsks : IDisposable
 
         // The chat waits for the user from now on, as it does with VS Code's own form open. A permission prompt's own
         // PermissionRequest tells that through the hooks for every event.
-        if (ask.Kind == ChatAskKind.Question)
+        if (ask is { Kind: ChatAskKind.Question, RunsHere: false })
         {
             _bus.Publish(new HookEventReceived(Asking(ask)));
         }
@@ -379,7 +395,7 @@ public sealed class ChatAsks : IDisposable
         Opened?.Invoke(ask);
         try
         {
-            return await held.Done.Task.WaitAsync(Lifetime, _time, aborted).ConfigureAwait(false);
+            return await held.Done.Task.WaitAsync(ask.RunsHere ? Timeout.InfiniteTimeSpan : Lifetime, _time, aborted).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -683,6 +699,15 @@ public sealed class ChatAsks : IDisposable
     /// <summary>How long until <paramref name="end"/>; zero when it is past.</summary>
     private TimeSpan Remaining(DateTimeOffset end) => end - _time.GetUtcNow() is { } left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
 
+    /// <summary>The ask of a chat that runs in CodeSwitchX is over in the chat itself: answered there, or taken back. It ends, held or let go; does nothing for any other.</summary>
+    public void EndInChat(string askId, bool answered)
+    {
+        if (!Close(askId, answered ? ChatAskOutcome.AnsweredInVsCode : ChatAskOutcome.Gone, null))
+        {
+            DoneInVsCode(a => a.Id == askId, answered);
+        }
+    }
+
     /// <summary>Lets a held ask go to VS Code, which asks it in the chat's tab. False when it is not held any more.</summary>
     public bool ToVsCode(string askId) => Close(askId, ChatAskOutcome.ToVsCode, null);
 
@@ -780,7 +805,7 @@ public sealed class ChatAsks : IDisposable
         ToolName = ask.Step.ToolName,
         ToolUseId = ask.Step.ToolUseId,
         AgentId = ask.Step.AgentId,
-        Message = ask.Questions[0].Text,
+        Message = ask.Questions is [var first, ..] ? first.Text : null,
         Source = "asked in Raven's panel",
         RelayPid = ask.Step.RelayPid,
         ParentChain = ask.Step.ParentChain,
@@ -802,6 +827,22 @@ public sealed class ChatAsks : IDisposable
         Source = "question let go",
         RelayPid = ask.Step.RelayPid,
         ParentChain = ask.Step.ParentChain,
+    };
+
+    /// <summary>
+    /// The end of the waiting for an ask of a chat that runs in CodeSwitchX, answered (#530): the chat is at work again, with the step it asked for still
+    /// open. Its hooks tell only the end of that step, which a long command reaches much later.
+    /// </summary>
+    public static HookEvent WorksOn(ChatAsk ask, DateTimeOffset at) => new()
+    {
+        SessionId = ask.SessionId,
+        EventName = "PromptAnswered",
+        Signal = SessionSignal.ToolUse,
+        At = at,
+        ToolName = ask.Step.ToolName,
+        ToolUseId = ask.Step.ToolUseId,
+        AgentId = ask.Step.AgentId,
+        Source = "answered in the chat",
     };
 
     /// <summary>A chat whose turn is over, or that ended, asks nothing any more.</summary>
@@ -921,7 +962,7 @@ public sealed class ChatAsks : IDisposable
         lock (_lock)
         {
             // The prompts held, and those left to VS Code that it may not tell the end of.
-            var prompts = _held.Values.Select(h => h.Ask).Concat(_inVsCode.Values).Where(a => a.Kind == ChatAskKind.Permission).ToList();
+            var prompts = _held.Values.Select(h => h.Ask).Concat(_inVsCode.Values).Where(a => a is { Kind: ChatAskKind.Permission, RunsHere: false }).ToList();
             if (prompts.Count == 0)
             {
                 _sweep.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);

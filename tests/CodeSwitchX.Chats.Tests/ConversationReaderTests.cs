@@ -62,6 +62,13 @@ public sealed class ConversationReaderTests
         One<PromptItem>(Lines.Queued("And the docs too", "human")).Text.ShouldBe("And the docs too");
 
     [Fact]
+    public void One_sent_with_an_id_has_that_id() // else it would stand above the box as waiting for good (#530)
+    {
+        One<PromptItem>(Lines.Queued("And the docs too", "human", source: "m-1")).Id.ShouldBe("m-1");
+        One<PromptItem>(Lines.Queued("And the docs too", "human")).Id.ShouldBe("q1");
+    }
+
+    [Fact]
     public void A_job_that_ended_while_the_chat_worked_is_a_note() =>
         One<NoteItem>(Lines.Queued("<task-notification>\n<status>completed</status>\n<summary>Build done</summary>\n</task-notification>", "task-notification"))
             .ShouldSatisfyAllConditions(n => n.Kind.ShouldBe(NoteKind.JobEnded), n => n.Text.ShouldBe("Build done"));

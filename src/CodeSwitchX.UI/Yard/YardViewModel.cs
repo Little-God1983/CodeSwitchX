@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using CodeSwitchX.Chats;
 using CodeSwitchX.Core.ComfyRegistry;
 using CodeSwitchX.Core.GitHub;
 using CodeSwitchX.Core.Messaging;
@@ -179,6 +180,15 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>The Yard's questions to the user, the build's "are you sure" among them (#423).</summary>
     internal IYardDialogs Dialogs { get; }
 
+    /// <summary>The chats that run in CodeSwitchX itself (#530); null in tests without any.</summary>
+    private readonly IHostedChats? _hosted;
+
+    internal IReadOnlyList<HostedChat> HostedOf(Guid workspaceId) => _hosted?.Of(workspaceId) ?? [];
+
+    internal bool IsHosted(string sessionId) => _hosted?.Has(sessionId) == true;
+
+    private void OnHostedChanged(string sessionId) => _ui.Post(Rearrange);
+
     private void Rearrange()
     {
         var now = Now;
@@ -337,8 +347,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         GitHubReader? gitHubReader = null, GitHubBrowsers? gitHubBrowsers = null, ITextClipboard? clipboard = null, IChatRowMenu? rowMenu = null,
         GitPuller? puller = null, GitHubMerger? merger = null, IStableBuildLauncher? stableBuilds = null, IYardDialogs? dialogs = null,
         ComfyRegistryActivity? comfy = null, IChatLedger? ledger = null, ISettingsStore? settings = null,
-        Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, Guid>>>? storedWorkspaces = null)
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, Guid>>>? storedWorkspaces = null, IHostedChats? hosted = null)
     {
+        _hosted = hosted;
         _ledger = ledger;
         RowMenu = rowMenu;
         StableBuilds = stableBuilds ?? new StableBuildLauncher();
@@ -443,6 +454,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         if (_ledger is not null)
         {
             _ledger.Changed += OnLedgerChanged; // before a row is made: it takes the entry there is then, and is told of a later one
+        }
+
+        if (_hosted is not null)
+        {
+            _hosted.Changed += OnHostedChanged;
         }
 
         foreach (var snapshot in _engine.Snapshots)
@@ -697,8 +713,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             var (tabs, activity, running, homes) = await Task.Run(async () =>
             {
                 var read = openTabs.Read(workspaces);
-                // Only for tabs of chats the app has no state of: theirs is the last thing known of them.
-                var unknown = read.Values.SelectMany(t => t.Tabs).Select(t => t.SessionId).Where(id => _engine.Get(id) is null).ToList();
+                // Only for tabs of chats the app has no state of: theirs is the last thing known of them. So for the app's own chats too old for the engine (#530).
+                var unknown = read.Values.SelectMany(t => t.Tabs).Select(t => t.SessionId).Concat(workspaces.SelectMany(w => HostedOf(w.Id)).Select(c => c.Id))
+                    .Where(id => _engine.Get(id) is null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var runs = unknown.Count == 0 ? new Dictionary<string, bool>() : _runningTabs();
                 var written = new Dictionary<string, TabConversation?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var id in unknown.Where(id => !asked.Contains(id)))
@@ -846,7 +863,22 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            if (HostedOf(workspaceId).Where(c => c.Status is { AtWork: true }).ToList() is { Count: > 0 } atWork && FindTile(workspaceId) is { } tile)
+            {
+                var chats = atWork.Count == 1
+                    ? $"The \"{tile.Chats.FirstOrDefault(r => r.SessionId == atWork[0].Id)?.Title ?? ChatRowViewModel.NewChatTitle}\" chat is still working in CodeSwitchX. Removing {tile.Name} stops it."
+                    : $"{atWork.Count} chats of {tile.Name} are still working in CodeSwitchX. Removing it stops them.";
+                if (!Dialogs.Confirm($"{chats} Remove {tile.Name} anyway?"))
+                {
+                    return;
+                }
+            }
+
             await _registry.UnregisterAsync(workspaceId, CancellationToken.None);
+            if (_hosted is not null)
+            {
+                await _hosted.CloseAllOfAsync(workspaceId, CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
@@ -2268,6 +2300,11 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         if (_ledger is not null)
         {
             _ledger.Changed -= OnLedgerChanged;
+        }
+
+        if (_hosted is not null)
+        {
+            _hosted.Changed -= OnHostedChanged;
         }
 
         GitJobs.Ended -= OnGitJobEnded;

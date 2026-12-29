@@ -323,6 +323,50 @@ public class ChatRowViewModelTests
         public string? WhyNotKeptWarm(string sessionId) => WhyNot;
         public void KeepWarm(string sessionId, TimeSpan duration) => Kept.Add((sessionId, duration));
         public void StopKeepingWarm(string sessionId) => Stopped.Add(sessionId);
+
+        public Task CloseAsync(string sessionId)
+        {
+            Closed.Add(sessionId);
+            return Task.CompletedTask;
+        }
+
+        public List<string> Closed { get; } = [];
+    }
+
+    [Fact]
+    public void A_chat_of_VS_Codes_has_no_Close_chat()
+    {
+        var menu = new FakeRowMenu();
+        var row = new ChatRowViewModel("s1", menu: menu);
+        row.Update(Idle(), Pricing);
+
+        row.CloseCommand.CanExecute(null).ShouldBeFalse();
+        row.CompactNowCommand.CanExecute(null).ShouldBeTrue();
+
+        row.IsHosted = true;
+        row.CloseCommand.Execute(null);
+        menu.Closed.ShouldBe(["s1"]);
+    }
+
+    [Fact]
+    public void A_job_in_the_background_is_told_apart_from_the_turn()
+    {
+        var row = new ChatRowViewModel("s1");
+        row.Update(Idle() with { OpenJobs = ["server"] }, Pricing);
+        row.HasOpenJobs.ShouldBeTrue();
+
+        row.Update(Idle(), Pricing);
+        row.HasOpenJobs.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_hosted_chat_is_compacted_by_a_command_written_in_it()
+    {
+        var row = new ChatRowViewModel("s1", menu: new FakeRowMenu()) { IsHosted = true };
+        row.Update(Idle(), Pricing);
+
+        row.CompactNowCommand.CanExecute(null).ShouldBeFalse();
+        row.CompactTip.ShouldBe("Write /compact in the chat.");
     }
 
     [Fact]

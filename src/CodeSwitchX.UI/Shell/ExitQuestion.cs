@@ -12,6 +12,14 @@ public enum ExitChoice
     Cancel,
 }
 
+/// <summary>What Exit does with the chats at work in CodeSwitchX (#530).</summary>
+public enum ChatsExitChoice
+{
+    Keep,
+    Stop,
+    Cancel,
+}
+
 /// <summary>The words of Exit's question (#420): how many VS Code windows are open, and how many of them still work.</summary>
 public static class ExitQuestion
 {
@@ -26,6 +34,12 @@ public static class ExitQuestion
             _ => $"{windows}, and {working} of them have a chat that is still working.",
         };
     }
+
+    public static string Chats(int working) => working == 1 ? "1 chat is still working in CodeSwitchX." : $"{working} chats are still working in CodeSwitchX.";
+
+    public static string ChatsDetail(int working) => working == 1
+        ? "Kept running, it goes on without the window and is here again when you start CodeSwitchX. Stopped, your next message continues it."
+        : "Kept running, they go on without the window and are here again when you start CodeSwitchX. Stopped, your next message continues each of them.";
 
     // Each window closes as by its own X: VS Code asks about unsaved files, except that the last of its windows, with hot exit
     // on (its default), keeps them for the next start instead of asking.

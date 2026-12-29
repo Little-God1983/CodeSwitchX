@@ -35,6 +35,53 @@ public sealed class ChatAskParserTests
         ask.Questions[1].Options.ShouldBe([new ChatQuestionOption("Red", null)], "an option without a label cannot be shown or picked");
     }
 
+    private static ChatAsk Hosted(string request) => ChatAskParser.OfHosted("c1", @"E:\Repo", "ask-1", request, At).ShouldNotBeNull();
+
+    [Fact]
+    public void A_hosted_chat_s_permission_prompt_is_read_from_Claude_Code_s_own_request()
+    {
+        var ask = Hosted("""
+            {"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf ../other","description":"Clear it"},"tool_use_id":"toolu_1","agent_id":"a1",
+             "permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm *"}],"behavior":"allow","destination":"localSettings"}]}
+            """);
+
+        (ask.Id, ask.Kind, ask.SessionId, ask.At).ShouldBe(("ask-1", ChatAskKind.Permission, "c1", At));
+        (ask.Step.ToolName, ask.Step.ToolUseId, ask.Step.AgentId, ask.Step.Cwd).ShouldBe(("Bash", "toolu_1", "a1", @"E:\Repo"));
+        var permission = ask.Permission.ShouldNotBeNull();
+        (permission.Wants, permission.Subject, permission.Agent).ShouldBe(("run a command", "rm -rf ../other", "sub-agent"));
+        permission.Risks.ShouldNotBeNull().ShouldNotBeEmpty();
+        ask.Suggestions.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("Always allow commands starting with rm");
+    }
+
+    [Fact]
+    public void A_hosted_chat_s_question_is_read_as_one()
+    {
+        var ask = Hosted("""{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which fruit?","options":[{"label":"Apple"}]}]}}""");
+
+        ask.Kind.ShouldBe(ChatAskKind.Question);
+        ask.Questions.ShouldHaveSingleItem().Text.ShouldBe("Which fruit?");
+    }
+
+    [Fact]
+    public void A_hosted_chat_s_plan_is_asked_for_as_a_permission()
+    {
+        var permission = Hosted("""{"tool_name":"ExitPlanMode","input":{"plan":"# Lamp\n\n1. Buy it"}}""").Permission.ShouldNotBeNull();
+
+        permission.ShouldBe(new ChatPermission("ExitPlanMode", "go on with this plan", "# Lamp\n\n1. Buy it", null));
+    }
+
+    [Theory]
+    [InlineData("mcp__lamp__switch", """{"on":true,"room":"hall"}""", "on: true\nroom: hall")]
+    [InlineData("ExitPlanMode", """{"other":"x"}""", "other: x")]
+    [InlineData("AskUserQuestion", """{"questions":[{"question":""}]}""", """questions: [{"question":""}]""")]
+    [InlineData("Lamp", "{}", "")]
+    public void No_prompt_of_a_hosted_chat_goes_unseen_as_nobody_else_asks_it(string tool, string input, string shown)
+    {
+        var ask = Hosted($$"""{"tool_name":"{{tool}}","input":{{input}}}""");
+
+        ask.Permission.ShouldBe(new ChatPermission(tool, "use " + tool, shown, null));
+    }
+
     [Theory]
     [InlineData("""{"questions":[]}""")]
     [InlineData("""{"questions":[{"question":"","options":[]}]}""")]

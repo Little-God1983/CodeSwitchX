@@ -1,0 +1,4 @@
+<Project>
+  <!-- Not a test project, so not the props of tests\: it is the program the chat host's tests start in Claude Code's place. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\Directory.Build.props" />
+</Project>

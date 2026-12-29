@@ -69,6 +69,39 @@ public sealed class ChatViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_mark_of_what_came_while_closed_stands_before_the_first_of_it()
+    {
+        var closed = _time.GetUtcNow() - TimeSpan.FromHours(1);
+        // One line a second, the app closed before the 50th and started again before the 150th.
+        Write([.. Enumerable.Range(0, 200).Select(i => Lines.Prompt("line " + i, "u" + i, at: closed.AddSeconds(i)))]);
+        using var chat = Chat(pageBytes: 8 * 1024);
+        chat.MarkClosed(closed.AddSeconds(49.5), closed.AddSeconds(149.5));
+
+        await chat.LoadAsync(CancellationToken.None);
+        while (chat.HasOlder)
+        {
+            chat.Items.Count(i => i.IsFirstWhileClosed).ShouldBeLessThanOrEqualTo(1);
+            await chat.LoadOlderAsync();
+        }
+
+        chat.Items.Single(i => i.IsFirstWhileClosed).Text.ShouldBe("line 50");
+    }
+
+    [Fact]
+    public async Task Nothing_written_meanwhile_has_no_mark()
+    {
+        Write(Lines.Prompt("before", "u1", at: _time.GetUtcNow() - TimeSpan.FromHours(3)));
+        using var chat = Chat();
+        chat.MarkClosed(_time.GetUtcNow() - TimeSpan.FromHours(1), _time.GetUtcNow());
+        await chat.LoadAsync(CancellationToken.None);
+
+        Write(Lines.Prompt("after", "u2", at: _time.GetUtcNow() + TimeSpan.FromSeconds(5)));
+        await TickUntilAsync(() => chat.Items.Count == 2);
+
+        chat.Items.ShouldAllBe(i => !i.IsFirstWhileClosed);
+    }
+
+    [Fact]
     public async Task What_the_chat_writes_on_comes_within_a_tick()
     {
         Write(Lines.Prompt("Fix the lamp"));
@@ -287,7 +320,7 @@ public sealed class ChatViewModelTests : IDisposable
 
         chat.Items.Where(i => i.IsPointedAt).ShouldHaveSingleItem().Text.ShouldBe("line 200");
         _time.Advance(ChatViewModel.PointedFor);
-        chat.Items.ShouldNotContain(i => i.IsPointedAt);
+        await Patience.Shared.UntilAsync(() => !chat.Items.Any(i => i.IsPointedAt)); // it may stand behind a look, on another thread
     }
 
     [Fact]

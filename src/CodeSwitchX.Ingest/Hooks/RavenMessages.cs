@@ -42,6 +42,11 @@ public sealed class RavenMessages(AppPaths paths, Func<string, string, bool> ran
     /// </summary>
     public bool FromRaven(string socket)
     {
+        if (socket == CrossSessionMessage.RavenSender)
+        {
+            return true;
+        }
+
         if (!_brains.ContainsKey(socket) && ranIn(socket, paths.RavenDirectory))
         {
             _brains[socket] = true;

@@ -184,10 +184,11 @@ for is ended by a rest, by an update of the host or by the host's own end. The Y
 
 ### What the app gets
 
-On connecting, the app is told every hosted chat with its state, the prompts that wait, and the messages not taken yet. On
-opening a chat it gets the newest items and the older ones on scrolling up, then each new one as it comes. Items are
-numbered per chat, so after a restart it asks for what came after the last one it showed. **The host is the only source for
-a hosted chat's view**: the app does not mix it with its own reading of the transcript.
+On connecting, the app is told every hosted chat with its state, the prompts that wait, and the messages not taken yet.
+**The conversation itself is read from the transcript**, by the reader of step 1, for a hosted chat as for any other. The
+host adds only what is not in it yet: the answer as it is written, messages not taken, open prompts. The two are put
+together by the ids Claude Code gives a line in both. (Changed 2026-12-29. Before, the host was to be the only source, with
+numbered items: it would have had to keep a history of its own.)
 
 The ledger, usage and Raven's news go on as today, from hooks and transcripts, which hosted chats write too. What counts a
 VS Code tab today counts the list of hosted chats beside it:
@@ -276,7 +277,7 @@ variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `VSCODE_*`). The host starts its chats
 
 ## Steps
 
-One milestone, one issue and one pull request each (step 1 has two), in this order. Raven comes along in every step, not at
+One milestone, one issue and one pull request each (steps 1 and 2 have two), in this order. Raven comes along in every step, not at
 the end: the user asked on 2026-12-27 for the best Raven possible in each. Until step 6 a setting on Settings > Yard, "Open
 projects in", keeps VS Code as the default, so every step can be used and judged beside today's way. A project can have a
 place of its own (its tile's menu, "Opens in", #520), so the user moves the simple projects over first.
@@ -285,10 +286,11 @@ place of its own (its tile's menu, "Opens in", #520), so the user moves the simp
    way between projects. As an issue of its own: Raven knows which chat is on screen, answers questions about what was said
    in a chat, shows the place, and reads an answer aloud.
 2. **Chats that run here.** The host; New chat, writing, Stop, Close chat, questions and permission prompts; a rebuild
-   leaves them running; the Exit question; rest. Raven starts, messages, stops and closes them, and answers their prompts,
+   leaves them running; the Exit question; rest; and Continue here, for the chats that began in VS Code (moved here from
+   step 3 by the user, 2026-12-29). As an issue of its own: Raven starts, messages, stops, compacts and closes them, and answers their prompts,
    which wait without a limit.
 3. **Everything for a day's work.** Pictures, model, effort, permission mode, context, Compact, Keep warm, commands,
-   Earlier chats, Continue here. Raven compacts a chat in place, and changes its model, effort and permission mode.
+   Earlier chats. Raven changes a chat's model, effort and permission mode.
 4. **Project files.** The tree, the file view, changes, file names in chats, the VS Code button.
 5. **Two chats side by side.** Raven puts them there.
 6. **The switch.** The project view is the default. Settings show Claude Code's version and say when it is out of date.

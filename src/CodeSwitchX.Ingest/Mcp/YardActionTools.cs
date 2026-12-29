@@ -16,16 +16,16 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// chat (<see cref="ChatScope"/>), a tool given no workspace or chat acts on that window: "stop it" there stops the chat
 /// working in it. Naming another one acts on that one. A Raven chat's brain in a turn no question of its user's started (a
 /// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193);
-/// in the turn of a report of the app's, every one but start_chat (#489).
+/// in the turn of a report of the app's, every one but start_chat and tell_chat (#489).
 /// </summary>
 [McpServerToolType]
 public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null)
 {
     [McpServerTool(Name = "start_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Opens a new, empty Claude Code chat in a tab of the workspace's VS Code window (VS Code is started in the background "
-        + "when it does not run); it shows on the workspace's tile. VS Code starts every new chat in the workspace's first folder: a "
-        + "workspace named by another of its folders, or another folder named, is refused, and you say so. It returns the chat's "
-        + "send_to name: then send it its task with SendMessage to that name, or it does nothing. Leave model "
+    [Description("Opens a new, empty Claude Code chat of a workspace, where the user has its chats open: in CodeSwitchX, or in a tab of its VS Code "
+        + "window (VS Code is started in the background when it does not run); it shows on the workspace's tile. VS Code starts every new chat in "
+        + "the workspace's first folder: there, a workspace named by another of its folders, or another folder named, is refused, and you say so. "
+        + "It returns how to give the chat its task next, with tell_chat or SendMessage: do that, or it does nothing. Leave model "
         + "and effort out to use the defaults; give them only when the user wants them for this one chat. In a window's chat, leave "
         + "workspace out for that window. A chat started in another window than the chat the user is in moves the user to that "
         + "window's Raven chat, where the new chat's news comes, unless your answer is about other windows too: say so in a few words. "
@@ -65,7 +65,35 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         }
 
         var started = await Act(() => actions.StartChatAsync(target, named, model, effort, scope?.Key, cancellationToken)).ConfigureAwait(false);
-        return new StartedChatView(VoiceChatOf(started), $"Now send it its task: SendMessage to \"{started.SendTo}\".");
+        return new StartedChatView(VoiceChatOf(started), started.SendTo is { } name
+            ? $"Now send it its task: SendMessage to \"{name}\"."
+            : $"Now give it its task: tell_chat with its id, {started.Id}.");
+    }
+
+    [McpServerTool(Name = "tell_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Tells a chat that runs in CodeSwitchX something: its task, an answer, \"continue\". Those are marked runs in CodeSwitchX, or "
+        + "runs_here in list_chats; a chat with a send_to name is told with SendMessage. The message is sent word for word, at once; a chat at rest "
+        + "is started for it, which takes some seconds, and one at work takes it at its next step. Returns once the chat has it, not what it "
+        + "answers: you are told when its turn has ended.")]
+    public async Task<string> TellChat(
+        [Description("The chat's id from the briefing, list_chats or start_chat; its start is enough.")] string chat,
+        [Description("What the chat is to read, complete in itself: it knows nothing of what the user said to you.")] string message,
+        CancellationToken cancellationToken = default)
+    {
+        var one = await OneChatAsync(chat, " Nothing was sent.", cancellationToken).ConfigureAwait(false);
+        if (!one.RunsHere)
+        {
+            throw new McpException(one.SendName is { Length: > 0 } name
+                ? $"The {one.Title} chat runs in VS Code: tell it with SendMessage to \"{name}\". Nothing was sent."
+                : $"The {one.Title} chat is not open in a VS Code tab and does not run in CodeSwitchX, so nothing can be told to it.");
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            throw new McpException("Say what to tell the chat. Nothing was sent.");
+        }
+
+        return await Act(() => actions.TellChatAsync(On(one, "tell_chat"), message.Trim(), cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "set_defaults", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -401,8 +429,9 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         .Where(w => w is not ("it" or "the" or "my" or "to" or "codeswitchx" or "window" or "please")));
 
     [McpServerTool(Name = "close_chat", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
-    [Description("Closes a chat's tab in VS Code (\"close the … chat\"); its row leaves the tile. Any chat open in a VS Code tab can be closed, "
-        + "not only ones you started. Its conversation is not deleted: it stays in VS Code's session list and can be opened again. Never call "
+    [Description("Closes a chat (\"close the … chat\"), in CodeSwitchX or its tab in VS Code; its row leaves the tile. Any chat that runs in CodeSwitchX "
+        + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: one from VS Code stays in its "
+        + "session list and can be opened again. Never call "
         + "it before you have asked the user \"Close the <title> chat?\" and they said yes in their next words. A chat that is working or "
         + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost.")]
     public async Task<string> CloseChat(
@@ -422,9 +451,9 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     [McpServerTool(Name = "close_idle_chats", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Closes every idle chat of one workspace's VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
+    [Description("Closes every idle chat of one workspace, in CodeSwitchX and its VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
         + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open. Their "
-        + "conversations are not deleted: they stay in VS Code's session list. Do not ask first: say \"I close all idle chats in "
+        + "conversations are not deleted: those from VS Code stay in its session list. Do not ask first: say \"I close all idle chats in "
         + "<workspace>\" and call it, then say in one sentence what it returns. In a window's chat, give no workspace for that window; "
         + "it never closes chats of every window at once.")]
     public async Task<string> CloseIdleChats(
@@ -504,9 +533,9 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     }
 
     [McpServerTool(Name = "compact_chat", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
-    [Description("Compacts a chat as /compact typed in its tab would (\"compact the … chat\"): Claude Code sums its conversation up, and the "
-        + "chat goes on from that summary with room in its context again; the whole conversation stays on disk. Its tab closes for the "
-        + "compaction, which takes about half a minute and longer for a long chat, and opens again. Never call it before you have asked "
+    [Description("Compacts a chat as /compact typed in it would (\"compact the … chat\"): Claude Code sums its conversation up, and the "
+        + "chat goes on from that summary with room in its context again; the whole conversation stays on disk. A tab in VS Code closes "
+        + "for the compaction, which takes about half a minute and longer for a long chat, and opens again. Never call it before you have asked "
         + "the user \"Compact the <title> chat?\" and they said yes in their next words. A chat that is working or waiting for the user "
         + "is refused unless anyway is true: compacting it cuts its turn off. Returns once it is done, or after a minute with word that it goes "
         + "on, and what comes of it is then written in Raven's panel; say what it returns.")]
@@ -531,8 +560,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     [McpServerTool(Name = "stop_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Stops what a working chat is doing (\"stop the … chat\"), as its stop button would, and keeps the chat with all it did. "
         + "Call it at once, without asking whether to; only when two chats fit, ask which first. The stop lands at the chat's next tool "
-        + "step: one that is writing its answer or in a long step (a test run, say) stops when that is done. It returns what came of it; "
-        + "say that. To carry on, the user tells the chat to continue, through SendMessage. In a window's chat, leave chat out to stop "
+        + "step: one that is writing its answer or in a long step (a test run, say) stops when that is done; one that runs in CodeSwitchX stops at once. It returns what came of it; "
+        + "say that. To carry on, the user tells the chat to continue, through SendMessage or tell_chat. In a window's chat, leave chat out to stop "
         + "the one on screen, or the one chat working in that window.")]
     public async Task<string> StopChat(
         [Description("The chat's id from list_chats or start_chat; its start is enough. Left out: the one on screen, else the one working in the window of the chat the user is in.")]
@@ -542,7 +571,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         var one = On(string.IsNullOrWhiteSpace(chat)
             ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs, "to stop", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "stop_chat");
-        if (one.NeedsYou)
+        if (one is { NeedsYou: true, RunsHere: false })
         {
             throw new McpException($"The {one.Title} chat is waiting for the user, not working: they can answer or refuse it in its VS Code tab. Nothing was stopped.");
         }
@@ -552,7 +581,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             throw new McpException($"The {one.Title} chat has ended its turn and waits on a background job: there is no turn to stop, and this would not end the job. Nothing was stopped.");
         }
 
-        if (one.State != SessionState.Working)
+        if (one.State != SessionState.Working && !one.NeedsYou)
         {
             throw new McpException($"The {one.Title} chat is not working on anything, so there is nothing to stop.");
         }
@@ -587,7 +616,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
     [McpServerTool(Name = "change_follow_up", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes a follow-up on the user's word. What they say now of a step you are to take once that work is done (\"forget the second step\", "
         + "\"and when it is done, run the tests too\") is added to what they asked. The chat itself is told nothing: what changes its own task goes to it "
-        + "with SendMessage. Call this, and say in a few words that it is noted: the report then has it. With drop true the chat is no longer followed "
+        + "with SendMessage or tell_chat. Call this, and say in a few words that it is noted: the report then has it. With drop true the chat is no longer followed "
         + "(\"stop watching the render\"). The follow-ups stand in front of the question, each with its chat's id.")]
     public async Task<string> ChangeFollowUp(
         [Description("The chat's id from the follow-ups, list_chats or start_chat; its start is enough. Left out: the one follow-up there is.")]
@@ -627,7 +656,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             [] when held.Count > 0 => throw new McpException($"The {one.Title} chat asks for permission, not a question: "
                 + $"{held[0].Describe()}. answer_question cannot answer that: answer_permission denies it on the user's word, or proposes an allow "
                 + "that only the user's next yes, checked by the app, makes real."),
-            [] => throw new McpException($"The {one.Title} chat asks nothing in Raven's panel now: it was answered, left to VS Code, or never asked here."),
+            [] => throw new McpException($"The {one.Title} chat asks nothing in Raven's panel now: it was answered, left to {Itself(one)}, or never asked here."),
             // Its agents ask side by side: an answer meant for one must not land on the other.
             _ => throw new McpException($"The {one.Title} chat waits on {open.Count} questions at once, from agents working side by side. Nothing was "
                 + "answered. Tell the user to answer them on their cards in Raven's panel, where each has its own buttons."),
@@ -641,7 +670,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
         return asks!.Answer(ask.Id, given)
             ? $"The {one.Title} chat has its answer ({string.Join("; ", given)}) and carries on."
-            : $"The {one.Title} chat no longer waits for that answer: it was answered or left to VS Code meanwhile.";
+            : $"The {one.Title} chat no longer waits for that answer: it was answered or left to {Itself(one)} meanwhile.";
     }
 
     /// <summary>The option's own label for an answer that names it, whatever its case; anything else as it was said.</summary>
@@ -703,7 +732,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             [] when prompts.Count == 0 && held.Count > 0 => throw new McpException($"The {one.Title} chat asks a question, not for permission: "
                 + $"{held[0].Describe()}. answer_question answers it."),
             [] when prompts.Count == 0 => throw new McpException($"The {one.Title} chat asks for no permission in Raven's panel now: it was "
-                + "answered, left to VS Code, or never asked here."),
+                + $"answered, left to {Itself(one)}, or never asked here."),
             [] => throw new McpException($"The {one.Title} chat has no prompt with ask id '{ask}'. It asks: {Listed()}. Nothing was answered."),
             // Its agents ask side by side: an answer meant for one must not land on the other.
             _ => throw new McpException($"The {one.Title} chat waits on {prompts.Count} permission prompts at once, from agents working side by "
@@ -741,7 +770,10 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "words are a yes, the app allows it and tells them; you are not asked and must never say it was allowed. Any other words cancel "
         + "the proposal, and the card stays open.";
 
-    private static string NoLonger(YardChat chat) => $"The {chat.Title} chat no longer waits for that: it was answered, left to VS Code, or its turn ended meanwhile.";
+    private static string NoLonger(YardChat chat) => $"The {chat.Title} chat no longer waits for that: it was answered, left to {Itself(chat)}, or its turn ended meanwhile.";
+
+    /// <summary>Where a chat asks what Raven does not: a chat that runs in CodeSwitchX asks it on its own page, while the user has that open.</summary>
+    private static string Itself(YardChat chat) => chat.RunsHere ? "the chat itself" : "VS Code";
 
     /// <summary>The one chat on the Yard whose id starts so; none or more than one is an error.</summary>
     /// <param name="otherwise">Said after "no chat": what the brain can do instead.</param>
@@ -840,12 +872,14 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
     private static VoiceChatInfo VoiceChatOf(VoiceChatView chat) => new(chat.Id, chat.Workspace, Path.GetFileName(Path.TrimEndingDirectorySeparator(chat.Folder)),
-        chat.Model ?? "VS Code's default", chat.Effort ?? "VS Code's default", chat.SendTo);
+        chat.Model ?? DefaultOf(chat), chat.Effort ?? DefaultOf(chat), chat.SendTo);
+
+    private static string DefaultOf(VoiceChatView chat) => chat.SendTo is null ? "Claude Code's default" : "VS Code's default";
 }
 
 /// <param name="Next">What the brain does next: the chat is empty until it is sent its task.</param>
 public sealed record StartedChatView(VoiceChatInfo Chat, string Next);
 
 /// <param name="Folder">The name of the folder it runs in.</param>
-/// <param name="SendTo">The name SendMessage takes for it.</param>
-public sealed record VoiceChatInfo(string Id, string Workspace, string Folder, string Model, string Effort, string SendTo);
+/// <param name="SendTo">The name SendMessage takes for it; null for one that runs in CodeSwitchX.</param>
+public sealed record VoiceChatInfo(string Id, string Workspace, string Folder, string Model, string Effort, string? SendTo);

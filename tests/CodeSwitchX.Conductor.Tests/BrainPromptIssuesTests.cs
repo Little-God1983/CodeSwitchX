@@ -36,7 +36,7 @@ public class BrainPromptIssuesTests
 
         prompt.ShouldContain("Then, at once: take a chat of that workspace that the briefing or list_chats marks \"for GitHub issues\" (one you started for issues before) if one is at "
             + "rest, looking with list_chats when the briefing shows none, and otherwise call start_chat there; never any other chat, whose work it would get in the way of. Send it "
-            + "the job with SendMessage, beginning with \"Run gh issue\"", customMessage: "the briefing leaves out a name it would change, and has none when the Yard was not read");
+            + "the job, in the way it is told something, beginning with \"Run gh issue\"", customMessage: "the briefing leaves out a name it would change, and has none when the Yard was not read");
         prompt.ShouldNotContain("title starts with");
     }
 

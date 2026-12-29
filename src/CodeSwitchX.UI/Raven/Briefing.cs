@@ -390,10 +390,11 @@ internal static class Briefing
     /// and it is the chat's title more often than not, with whatever a title holds. So it is told whole and in quotes, never cut as the title beside
     /// it is; and one the briefing would change on its way (a square bracket, a quote, a line break, blanks in a row or at an end), or one too
     /// long to be a title (<see cref="MostSendName"/>), is not told at all: changed or cut, it would reach nobody, and the brain has list_chats
-    /// for it.
+    /// for it. A chat that runs in CodeSwitchX has no name, and says that: tell_chat takes its id (#531).
     /// </summary>
     private static string SendTo(YardChat chat) =>
-        chat.SendName is { Length: > 0 and <= MostSendName } name && name.IndexOfAny(['[', ']', '"']) < 0 && TextCut.OneLine(name) == name
+        chat.RunsHere ? ", runs in CodeSwitchX"
+        : chat.SendName is { Length: > 0 and <= MostSendName } name && name.IndexOfAny(['[', ']', '"']) < 0 && TextCut.OneLine(name) == name
             ? $", send_to \"{name}\""
             : "";
 

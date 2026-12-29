@@ -237,7 +237,23 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="Waits for your answer, in VS Code or by voice." Foreground="#F59E0B" FontSize="12" Visibility="{Binding WaitsForAnswer, Converter={StaticResource Visible}}" />
+              <!-- a chat that runs here has the card for it right below the conversation (#530) -->
+              <TextBlock Text="Waits for your answer, in VS Code or by voice." Foreground="#F59E0B" FontSize="12">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                      <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                          <Condition Binding="{Binding WaitsForAnswer}" Value="True" />
+                          <Condition Binding="{Binding DataContext.IsHosted, RelativeSource={RelativeSource AncestorType=project:ChatView}}" Value="False" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Visible" />
+                      </MultiDataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
             </StackPanel>
           </Border>
         </DataTemplate>
@@ -267,9 +283,18 @@
       <ItemsControl.ItemTemplate>
         <DataTemplate DataType="{x:Type project:ChatItemViewModel}">
           <Grid>
-            <ContentPresenter Content="{Binding}" ContentTemplateSelector="{StaticResource Templates}" />
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,14,0,8" Visibility="{Binding IsFirstWhileClosed, Converter={StaticResource Visible}}">
+              <Border DockPanel.Dock="Left" Width="24" Height="1" Background="#7DB7FF" VerticalAlignment="Center" />
+              <TextBlock DockPanel.Dock="Left" Text="While CodeSwitchX was closed" Foreground="#7DB7FF" FontSize="12" Margin="10,0" />
+              <Border Height="1" Background="#7DB7FF" VerticalAlignment="Center" />
+            </DockPanel>
+            <ContentPresenter Grid.Row="1" Content="{Binding}" ContentTemplateSelector="{StaticResource Templates}" />
             <!-- Raven points at it: it lies over the item, so that nothing moves as it comes and goes -->
-            <Border x:Name="Frame" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="6" IsHitTestVisible="False"
+            <Border x:Name="Frame" Grid.Row="1" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="6" IsHitTestVisible="False"
                     Visibility="{Binding IsPointedAt, Converter={StaticResource Visible}}" />
           </Grid>
         </DataTemplate>

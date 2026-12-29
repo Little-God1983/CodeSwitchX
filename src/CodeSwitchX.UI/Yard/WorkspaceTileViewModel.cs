@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Paths;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
@@ -399,6 +401,7 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// </summary>
     private void Arrange(DateTimeOffset now)
     {
+        _hosted = _owner.HostedOf(Id);
         // One whose tab is still listed is kept: forgotten, its tab would bring it back as a tab nothing is known of,
         // the idle time that hides it with it.
         foreach (var ended in _sessions.Values.Where(s => !SessionStateMachine.IsLive(s.State) && now - s.StateSince >= ForgetEndedAfter
@@ -409,8 +412,10 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
 
         var shown = _sessions.Values.Where(s => Shows(s, now)).Select(s => s.SessionId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tabsAlone = (_tabs?.Tabs ?? []).Where(t => !_sessions.ContainsKey(t.SessionId) && !_owner.ClosedOnPurpose(t.SessionId)
-            && !_owner.OnAnotherTile(this, t.SessionId) && !IdleTooLong(t, now)).ToList();
-        foreach (var row in Chats.Where(c => !shown.Contains(c.SessionId) && !tabsAlone.Exists(t => Same(t.SessionId, c.SessionId))).ToList())
+            && !_owner.OnAnotherTile(this, t.SessionId) && !IdleTooLong(t, now) && !_owner.IsHosted(t.SessionId)).ToList();
+        var hostedAlone = _hosted.Where(c => !_sessions.ContainsKey(c.Id)).ToList();
+        foreach (var row in Chats.Where(c => !shown.Contains(c.SessionId) && !tabsAlone.Exists(t => Same(t.SessionId, c.SessionId))
+                     && !hostedAlone.Exists(h => Same(h.Id, c.SessionId))).ToList())
         {
             Chats.Remove(row);
         }
@@ -429,7 +434,7 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
             // Ended with its tab open: the tab does not run. One that crashed keeps its red dot.
             // A closed chat kept a while (Keep a closed chat) holds no tab: the one still listed was closed.
             var inTab = InTab(session);
-            row.ShowTab(inTab ? TabOf(id) : null, notRunning: session.State == SessionState.Ended && inTab);
+            row.ShowTab(inTab ? TabOf(id) : null, notRunning: session.State == SessionState.Ended && inTab && HostedChatOf(id) is null);
         }
 
         foreach (var tab in tabsAlone)
@@ -442,6 +447,24 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
 
             var runs = _runningTabs.TryGetValue(tab.SessionId, out var waits);
             row.ShowTab(tab, notRunning: !runs, _tabActivity.GetValueOrDefault(tab.SessionId), _tabs!.WrittenAt, waits);
+        }
+
+        foreach (var chat in hostedAlone)
+        {
+            var row = Chats.FirstOrDefault(c => Same(c.SessionId, chat.Id));
+            if (row is null)
+            {
+                Chats.Add(row = NewRow(chat.Id));
+            }
+
+            // One nothing was said in yet counts from when it was opened, so it stands first.
+            row.ShowTab(TabOf(chat.Id), notRunning: false, _tabActivity.GetValueOrDefault(chat.Id) ?? new TabConversation(chat.AddedAt, Title: null),
+                waits: chat.Status is { State: HostedState.Waiting });
+        }
+
+        foreach (var row in Chats)
+        {
+            row.IsHosted = HostedChatOf(row.SessionId) is not null;
         }
 
         if (!_owner.OrderHeld)
@@ -507,10 +530,15 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// without shows while it runs (its tab is not written down yet, or it runs outside a tab), and after that for as long
     /// as the user keeps closed chats. A session that is no chat (<see cref="SessionSnapshot.ShowsAsChat"/>) and has no tab
     /// gets none: Claude Code opens and closes such a session each time a VS Code window loads. A chat idle longer than
-    /// the user set is hidden, tab or not.
+    /// the user set is hidden, tab or not. One that runs in CodeSwitchX (#530) has its row until the user closes it, idle or not: no other list has it.
     /// </summary>
     private bool Shows(SessionSnapshot session, DateTimeOffset now)
     {
+        if (HostedChatOf(session.SessionId) is not null)
+        {
+            return true;
+        }
+
         if (session.State is not (SessionState.Working or SessionState.Waiting) && _owner.HideIdleAfter is { } idle && now - session.LastEventAt >= idle)
         {
             return false;
@@ -542,9 +570,10 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// chat whose Claude Code went without saying it ends (it crashed) left its tab open: closing a tab is said.
     /// </summary>
     private bool InTab(SessionSnapshot session) =>
-        _tabs is { } tabs && TabOf(session.SessionId) is not null
+        HostedChatOf(session.SessionId) is not null
+        || (_tabs is { } tabs && TabOf(session.SessionId) is not null
         && (session.State != SessionState.Ended || HostState != HostState.Running || session.StateSince < _runningSince
-            || tabs.WrittenAt >= session.StateSince + ListedAfterEnd);
+            || tabs.WrittenAt >= session.StateSince + ListedAfterEnd));
 
     /// <summary>
     /// VS Code started or stopped: what its list means changes with it (<see cref="InTab"/>). Seen to run since now: a chat
@@ -566,7 +595,14 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         }
     }
 
-    private OpenChatTab? TabOf(string sessionId) => _tabs?.Tabs.FirstOrDefault(t => Same(t.SessionId, sessionId));
+    /// <summary>The chat's tab in VS Code, or for one that runs in CodeSwitchX its place there, which has no title.</summary>
+    private OpenChatTab? TabOf(string sessionId) =>
+        HostedChatOf(sessionId) is { } hosted ? new OpenChatTab(hosted.Id, Title: null) : _tabs?.Tabs.FirstOrDefault(t => Same(t.SessionId, sessionId));
+
+    /// <summary>The workspace's chats that run in CodeSwitchX (#530), as of the last <see cref="Arrange"/>.</summary>
+    private IReadOnlyList<HostedChat> _hosted = [];
+
+    private HostedChat? HostedChatOf(string sessionId) => _hosted.FirstOrDefault(c => Same(c.Id, sessionId));
 
     private bool IdleTooLong(OpenChatTab tab, DateTimeOffset now) =>
         _owner.HideIdleAfter is { } idle && _tabActivity.TryGetValue(tab.SessionId, out var last) && now - last.WrittenAt >= idle;

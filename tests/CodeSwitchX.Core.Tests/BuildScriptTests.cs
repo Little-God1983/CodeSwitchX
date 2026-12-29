@@ -543,6 +543,22 @@ public class BuildScriptTests
         FakeRepo.IsMarkedComplete(folder).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(@"relay\csx-hook.exe")]
+    [InlineData(@"chathost\CodeSwitchX.ChatHost.exe")]
+    public void A_publish_without_a_program_of_the_apps_is_refused(string program)
+    {
+        // The app would come up and look well, and its hooks, or its own chats (#530), would not work.
+        using var repo = new FakeRepo("0.1.0.10");
+
+        var result = repo.Build("-NoBump", before: $"$env:FAKE_LEFT_OUT = '{program}'");
+
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain($"{program} is missing");
+        FakeRepo.IsMarkedComplete(repo.VersionFolder("0.1.0.10")).ShouldBeFalse();
+        repo.CurrentLinkTarget.ShouldBeNull();
+    }
+
     [Fact]
     public void A_build_without_a_bump_commits_and_pushes_nothing()
     {
@@ -1577,7 +1593,7 @@ public class BuildScriptTests
                 }
                 Write-FakeCall "dotnet $($args[0]) $(Split-Path -Leaf $args[1]) $($args[-1])"
                 $out = $args[[array]::IndexOf($args, '--output') + 1]
-                foreach ($file in $AppExeName, $RelayRelativePath) {
+                foreach ($file in $AppExeName, 'relay\csx-hook.exe', 'chathost\CodeSwitchX.ChatHost.exe' | Where-Object { $_ -ne $env:FAKE_LEFT_OUT }) {
                     New-Item -ItemType File -Path (Join-Path $out $file) -Force | Out-Null
                 }
                 if ($env:FAKE_PUBLISH_FAILS) { $global:LASTEXITCODE = 1 }

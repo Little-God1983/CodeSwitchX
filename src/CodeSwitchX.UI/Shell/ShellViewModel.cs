@@ -1,5 +1,7 @@
+using CodeSwitchX.Chats;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Hosting;
 using CodeSwitchX.Hosting.Win32;
@@ -27,6 +29,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private readonly ChatSettings _chats;
     private readonly IssueChats _issueChats;
     private readonly IVsCodeChats? _vsCode;
+    private readonly IHostedChats? _hosted;
+    private readonly LastVisits? _visits;
     private readonly ILogger<ShellViewModel> _logger;
 
     [ObservableProperty]
@@ -54,6 +58,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private readonly Lock _askGate = new();
     private bool _ravenOpen;
     private Guid? _cabShowing;
+    private string? _chatShowing;
 
     /// <summary>The workspaces with a Raven chat (#148): only their chats' questions are taken. Under <see cref="_askGate"/>.</summary>
     private HashSet<Guid> _tiled = [];
@@ -65,8 +70,11 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private CancellationTokenSource? _chatShow;
 
     public ShellViewModel(YardViewModel yard, CabViewModel cab, ProjectViewModel project, SettingsViewModel settings, PerformanceBarViewModel performanceBar,
-        RavenPanelViewModel raven, ChatSettings chats, IssueChats issueChats, HostManager host, ILogger<ShellViewModel> logger, IVsCodeChats? vsCode = null)
+        RavenPanelViewModel raven, ChatSettings chats, IssueChats issueChats, HostManager host, ILogger<ShellViewModel> logger, IVsCodeChats? vsCode = null,
+        IHostedChats? hosted = null, LastVisits? visits = null)
     {
+        _hosted = hosted;
+        _visits = visits;
         _vsCode = vsCode;
         _chats = chats;
         _issueChats = issueChats;
@@ -192,6 +200,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         // chat in Raven's list or on the strip comes here too (#311), and a click on chat 0 goes back to the Yard.
         Raven.CabRequested += (_, workspaceId) => _ = ((IRavenShell)this).OpenProjectAsync(workspaceId, null);
         Raven.YardRequested += (_, _) => BackToYard();
+        Raven.AskingChatRequested += (workspace, chat) => _ = OpenProjectAsync(workspace, chat);
         _ = Raven.RefreshMicrophonesAsync(); // listed off the UI thread: a slow endpoint must not hold up the first frame
         if (Raven.Speakers is { } speakers)
         {
@@ -278,8 +287,29 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             }
         };
         Raven.ScheduleWarmUp();
+        await ComeBackAsync(ct);
         _ = AutoStartAsync();
     }
+
+    /// <summary>A start soon after the app was closed, a rebuild say, goes on at the project and the chat that were on screen (#530).</summary>
+    private async Task ComeBackAsync(CancellationToken ct)
+    {
+        if (_visits is null || await _visits.TakeAsync(ct) is not { } last)
+        {
+            return;
+        }
+
+        var now = _visits.Now;
+        Project.Closed = (last.At, now);
+        if (last.WorkspaceId is { } project && now - last.At <= LastVisits.ComesBackWithin)
+        {
+            ShowProject(project, last.Chat);
+        }
+    }
+
+    /// <summary>The app ends, however it was closed: where the user was is kept for the next start.</summary>
+    public Task LeaveAsync(CancellationToken ct) =>
+        _visits?.KeepAsync(Mode == ShellMode.Project ? Project.Tile?.Id : null, Mode == ShellMode.Project ? Project.ChatId : null, ct) ?? Task.CompletedTask;
 
     private void ShowChatDefaults()
     {
@@ -348,12 +378,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     /// <summary>
     /// Opens the project where it opens, in its own place (#520) or as set for all (#516): the one way in from a tile, a chat row, a hotkey,
-    /// Raven's numbers, the Cab's strip, a news line and by voice.
+    /// Raven's numbers, the Cab's strip, a news line and by voice. A chat that runs in CodeSwitchX has no other place than the app's own view (#530).
     /// </summary>
     /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
     public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
     {
-        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode)
+        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode && !(chat is not null && Project.RunsHere(chat)))
         {
             return EnterCabAsync(workspaceId, chat);
         }
@@ -384,7 +414,19 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private void TellYardWhichChatShows()
     {
         var shows = !_shellMinimized && Mode == ShellMode.Project;
-        Yard.ChatShows(shows ? Project.Tile?.Id : null, shows ? Project.ChatId : null);
+        var chat = shows ? Project.ChatId : null;
+        Yard.ChatShows(shows ? Project.Tile?.Id : null, chat);
+        bool changed;
+        lock (_askGate)
+        {
+            changed = chat != _chatShowing;
+            _chatShowing = chat;
+        }
+
+        if (changed)
+        {
+            AskRulesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     [RelayCommand]
@@ -404,6 +446,11 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             // The strip names the new workspace from here on; the VS Code shown so far must not stay in the Cab while
             // the new one starts, or for good when it does not.
             _host.HideAll();
+        }
+
+        if (chat is not null && Project.RunsHere(chat))
+        {
+            chat = null; // it has no tab there, and must not get one
         }
 
         LeaveChatShow();
@@ -505,11 +552,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// (<see cref="KeepsAsks"/>). Asked on the hook's thread.
     /// </summary>
     /// <param name="workspaceId">The chat's workspace on the Yard; null when it is on none.</param>
-    public bool TakesAsks(Guid? workspaceId)
+    /// <param name="chatHere">The chat, when it runs in CodeSwitchX.</param>
+    public bool TakesAsks(Guid? workspaceId, string? chatHere = null)
     {
         lock (_askGate)
         {
-            return _ravenOpen && Keeps(workspaceId);
+            return _ravenOpen && Keeps(workspaceId, chatHere);
         }
     }
 
@@ -517,18 +565,30 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// Whether Raven keeps a question it holds (<c>ChatAsks.Keeps</c>): only a chat's on a tile, which has a Raven chat to
     /// read it in; a chat on no tile, its folder never added or its workspace removed, is asked in its VS Code tab (#148).
     /// Not once the Cab shows the chat's own VS Code either, where the user answers it in the tab. A collapsed panel keeps
-    /// it: the rail counts it. A minimised window keeps it too: push-to-talk answers what Raven reads out.
+    /// it: the rail counts it. A minimised window keeps it too: push-to-talk answers what Raven reads out. One of a chat that runs in CodeSwitchX (#531) is not
+    /// kept while that chat is on screen, where it stands with its buttons.
     /// </summary>
-    public bool KeepsAsks(Guid? workspaceId)
+    /// <param name="chatHere">The chat, when it runs in CodeSwitchX.</param>
+    public bool KeepsAsks(Guid? workspaceId, string? chatHere = null)
     {
         lock (_askGate)
         {
-            return Keeps(workspaceId);
+            return Keeps(workspaceId, chatHere);
         }
     }
 
     /// <summary>Under <see cref="_askGate"/>.</summary>
-    private bool Keeps(Guid? workspaceId) => workspaceId is { } id && _tiled.Contains(id) && id != _cabShowing;
+    private bool Keeps(Guid? workspaceId, string? chatHere) =>
+        workspaceId is { } id && _tiled.Contains(id) && (chatHere is null ? id != _cabShowing : chatHere != _chatShowing);
+
+    /// <summary>Whether this chat is in front of the user in the app's own view. Asked on any thread.</summary>
+    public bool ShowsChat(string chat)
+    {
+        lock (_askGate)
+        {
+            return chat == _chatShowing;
+        }
+    }
 
     /// <summary>
     /// Whether the Cab shows this workspace's VS Code now (<c>ChatAsks.OpenInVsCode</c>): a question let go then was let go
@@ -542,7 +602,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
     }
 
-    /// <summary>The window changed what <see cref="KeepsAsks"/> says. Raised on the UI thread.</summary>
+    /// <summary>The window changed what <see cref="KeepsAsks"/> or <see cref="TakesAsks"/> says. Raised on the UI thread.</summary>
     public event EventHandler? AskRulesChanged;
 
     /// <summary>The tiles follow the Yard page: how long a closed chat is kept, when an idle one is hidden (#164), and how many show (#295).</summary>
@@ -561,9 +621,16 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     private void TrackRavenOpen()
     {
+        bool changed;
         lock (_askGate)
         {
+            changed = Raven.IsOpen != _ravenOpen;
             _ravenOpen = Raven.IsOpen;
+        }
+
+        if (changed)
+        {
+            AskRulesChanged?.Invoke(this, EventArgs.Empty); // what a chat that runs here asks waits for her
         }
     }
 
@@ -699,13 +766,19 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private bool _exiting;
 
     /// <summary>
-    /// Exit, from the Yard's bar and the tray (#420). With VS Code windows open it asks whether they close too; the window's
-    /// own X never asks and leaves them open.
+    /// Asks the user what Exit does with the chats at work in CodeSwitchX (#530), as <see cref="AskBeforeExit"/> does about VS Code. Null in tests that do
+    /// not ask: the chats run on.
+    /// </summary>
+    public Func<string, string, ChatsExitChoice>? AskAboutChats { get; set; }
+
+    /// <summary>
+    /// Exit, from the Yard's bar and the tray (#420). With a chat at work here it asks whether that one goes on (#530), and with VS Code windows open whether
+    /// they close too; nothing is done before both are answered. The window's own X never asks: the chats run on, and VS Code stays open.
     /// </summary>
     [RelayCommand]
-    private void Exit()
+    private async Task ExitAsync()
     {
-        // The tray's menu stays live while the question is open: a second Exit would stack a second question over it.
+        // The tray's menu stays live while a question is open: a second Exit would stack a second question over it.
         if (_exiting)
         {
             return;
@@ -721,36 +794,70 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         _exiting = true;
         try
         {
-            var open = _host.OpenWorkspaces();
-            if (open.Count > 0)
+            string? notStopped = null;
+            while (true)
             {
-                if (AskBeforeExit is not { } ask)
+                if (AskChats(notStopped) is var chats && chats == ChatsExitChoice.Cancel || AskWindows() is var windows && windows == ExitChoice.Cancel)
                 {
-                    _logger.LogWarning("Not exiting: {Open} VS Code window(s) are open and there is no window to ask in", open.Count);
                     return;
                 }
 
-                // Waiting for the user mid-turn counts too: closing VS Code cuts that turn off as well (as the Yard's pull guard counts).
-                var working = open.Count(id => Yard.FindTile(id) is { } tile && (tile.IsWorking || tile.NeedsAttention));
-                switch (ask(ExitQuestion.Question(open.Count, working), ExitQuestion.Detail(working)))
+                if (chats == ChatsExitChoice.Stop)
                 {
-                    case ExitChoice.CloseAll:
-                        var closed = _host.CloseAll();
-                        _logger.LogInformation("Exit: asked {Closed} VS Code window(s) to close", closed);
-                        break;
-                    case ExitChoice.CloseOnly:
-                        break;
-                    default:
-                        return;
+                    try
+                    {
+                        await _hosted!.StopAllAsync(CancellationToken.None);
+                    }
+                    catch (YardActionException ex)
+                    {
+                        _logger.LogWarning("Exit: the chats were not stopped: {Reason}", ex.Message);
+                        notStopped = ex.Message; // the user said stop: they decide what to do now
+                        continue;
+                    }
                 }
-            }
 
-            window.Close();
+                if (windows == ExitChoice.CloseAll)
+                {
+                    var closed = _host.CloseAll();
+                    _logger.LogInformation("Exit: asked {Closed} VS Code window(s) to close", closed);
+                }
+
+                window.Close();
+                return;
+            }
         }
         finally
         {
             _exiting = false;
         }
+    }
+
+    private ChatsExitChoice AskChats(string? notStopped)
+    {
+        var working = _hosted?.AtWork.Count ?? 0;
+        return working == 0 || AskAboutChats is not { } ask
+            ? ChatsExitChoice.Keep
+            : ask(ExitQuestion.Chats(working), notStopped is null ? ExitQuestion.ChatsDetail(working) : $"They were not stopped: {notStopped}");
+    }
+
+    private ExitChoice AskWindows()
+    {
+        var open = _host.OpenWorkspaces();
+        if (open.Count == 0)
+        {
+            return ExitChoice.CloseOnly;
+        }
+
+        if (AskBeforeExit is not { } ask)
+        {
+            _logger.LogWarning("Not exiting: {Open} VS Code window(s) are open and there is no window to ask in", open.Count);
+            return ExitChoice.Cancel;
+        }
+
+        // Waiting for the user mid-turn counts too: closing VS Code cuts that turn off as well (as the Yard's pull guard counts). A chat that runs here is
+        // none of VS Code's.
+        var working = open.Count(id => Yard.FindTile(id) is { } tile && tile.Chats.Any(c => !c.IsHosted && (c.State == SessionState.Working || c.NeedsUser)));
+        return ask(ExitQuestion.Question(open.Count, working), ExitQuestion.Detail(working));
     }
 
     /// <summary>The window, set by it once it is made; null before, and in tests that do not need one.</summary>

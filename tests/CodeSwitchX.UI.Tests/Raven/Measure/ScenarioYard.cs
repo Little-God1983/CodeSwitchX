@@ -24,6 +24,7 @@ internal sealed class ScenarioYard : IYardDirectory
 
     /// <summary>What Raven follows, in the order it was asked for.</summary>
     private readonly List<FollowUp> _followed = [];
+    private readonly string? _startsHere;
     private int _started;
 
     /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
@@ -35,6 +36,7 @@ internal sealed class ScenarioYard : IYardDirectory
     public ScenarioYard(Scenario scenario, TimeProvider time)
     {
         _time = time;
+        _startsHere = scenario.StartsHere;
         Windows = [.. scenario.Windows.Select((name, at) => WindowOf(name, at + 1))];
         var now = time.GetUtcNow();
         List<ChatAsk> cards = [];
@@ -43,8 +45,8 @@ internal sealed class ScenarioYard : IYardDirectory
             var window = Windows.Single(w => w.Name == chat.Window);
             var since = now.AddMinutes(-chat.Since);
             Show(new YardChat(chat.Id, chat.Title, window.Id, window.Name, chat.State, chat.State == SessionState.Waiting, since, "", "claude-opus-5-5", "Edit",
-                0.3, null, window.RootPath, SendName: chat.SendName, WorkspaceNumber: window.Number, HasTab: chat.SendName is not null,
-                TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed, ForIssues: chat.ForIssues, OnScreen: chat.OnScreen));
+                0.3, null, window.RootPath, SendName: chat.SendName, WorkspaceNumber: window.Number, HasTab: chat.SendName is not null || chat.RunsHere,
+                TurnFailed: chat.LastTurn?.Kind == LedgerKind.Failed, ForIssues: chat.ForIssues, OnScreen: chat.OnScreen, RunsHere: chat.RunsHere));
             if (chat.LastTurn is { } turn)
             {
                 _entries[chat.Id] = new ChatLedgerEntry(chat.Id, window.Id, turn.Kind, since, turn.Asked, turn.Outcome, turn.Asks);
@@ -174,9 +176,10 @@ internal sealed class ScenarioYard : IYardDirectory
         lock (_gate)
         {
             var number = ++_started;
+            var here = window.Name == _startsHere;
             var chat = new YardChat(ScenarioChat.IdOf($"{window.Name}, started {number}"), ChatRowViewModel.NewChatTitle, window.Id, window.Name,
                 SessionState.Idle, false, _time.GetUtcNow(), "", model, null, 0, null, window.RootPath, Voice: true,
-                SendName: $"{window.Name.ToLowerInvariant()}-{0xd0 + number:x2}", WorkspaceNumber: window.Number, HasTab: true);
+                SendName: here ? null : $"{window.Name.ToLowerInvariant()}-{0xd0 + number:x2}", WorkspaceNumber: window.Number, HasTab: true, RunsHere: here);
             Show(chat);
             return chat;
         }
@@ -242,7 +245,7 @@ internal sealed class ScenarioYard : IYardDirectory
             {
                 SessionId = chat.Id, EventName = "PreToolUse", At = at, Cwd = window.RootPath, ToolName = "AskUserQuestion", ToolUseId = $"toolu_{id[..12]}",
             };
-            return new ChatAsk(step.ToolUseId, step, [question]);
+            return new ChatAsk(step.ToolUseId, step, [question]) { RunsHere = chat.RunsHere };
         }
 
         if (chat.Command is { } command)
