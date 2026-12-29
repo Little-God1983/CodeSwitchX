@@ -88,6 +88,8 @@ Partly settled. What there is today:
 - **Raven says what it will send and to which chat, and waits for a yes.** **[user]** "Okay, I'll tell the lamp chat: go with
   presets for the color picker and drop the free-form option. Send it?" It catches a wrong chat and a wrong meaning alike.
 - **A setting switches to the short form**: Raven sends at once and says so, "Done, sent to the lamp chat." **[user]**
+- **When it is unclear which chat is meant, Raven always asks**, and never guesses: "The lamp chat or the settings chat? Both
+  work on the color picker." **[user]** So in the short form as well, which only leaves out the yes to a chat that is clear.
 
 Proposals:
 
@@ -95,7 +97,6 @@ Proposals:
 - Any other answer than a yes or a no changes the message or the chat, and Raven says it again: "no, the other one", "and tell
   it to run the tests". **[proposal]**
 - Orders for several chats in one breath are read back together and take one yes. **[proposal]**
-- In the short form too, Raven asks when two chats fit. **[proposal]**
 - What needs a yes today (closing a chat, anything on GitHub, a permission prompt) needs one in the short form as well.
   **[proposal]**
 
