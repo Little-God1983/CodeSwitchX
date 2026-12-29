@@ -205,7 +205,7 @@ public sealed class ChatWriterViewModelTests : IDisposable
         writer.Text = "Brigh";
         _hosted.DraftOf("a").ShouldBeNull();
         _time.Advance(TimeSpan.FromSeconds(1));
-        _hosted.DraftOf("a").ShouldBe("Brigh");
+        await Patience.Shared.UntilAsync(() => _hosted.DraftOf("a") == "Brigh", "a look at the conversation may post on another thread: the saving then waits its turn");
         writer.Text = "Brighter";
         writer.Dispose();
 
@@ -223,19 +223,19 @@ public sealed class ChatWriterViewModelTests : IDisposable
         writer.Text = "Brighter";
         await writer.SendCommand.ExecuteAsync(null);
         writer.Text = "And then";
-        var returned = new ReturnedText("a", [new WaitingMessage(_hosted.LastMessageId!, "Brighter", _time.GetUtcNow())]);
-        var other = new ReturnedText("b", [new WaitingMessage("m", "Not mine", _time.GetUtcNow())]);
 
-        _hosted.Return(returned);
-        _hosted.Return(other);
+        _hosted.Return("a", new WaitingMessage(_hosted.LastMessageId!, "Brighter", _time.GetUtcNow()));
+        _hosted.Return("b", new WaitingMessage("m", "Not mine", _time.GetUtcNow()));
         _hosted.Put(_hosted.Get("a")! with { Status = null, Trouble = "Its Claude Code ended: exit code 1. Your next message starts it again." });
 
+        // The look that began with the sending may post on another thread: what is posted here then waits its turn.
+        await Patience.Shared.UntilAsync(() => writer.Problem is not null);
+        writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
         writer.Text.ShouldBe("Brighter\r\n\r\nAnd then");
         writer.Waiting.ShouldBeEmpty();
-        writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
 
         _hosted.Put(_hosted.Get("a")! with { Status = FakeHostedChats.Status("a"), Trouble = null });
-        writer.Problem.ShouldBeNull();
+        await Patience.Shared.UntilAsync(() => writer.Problem is null);
     }
 
     [Fact]
@@ -267,11 +267,38 @@ public sealed class ChatWriterViewModelTests : IDisposable
         var writer = new ChatWriterViewModel(_chat, _hosted, ui, _time) { Text = "And then" };
         ui.Hold();
 
-        _hosted.Return(new ReturnedText("a", [new WaitingMessage("m-1", "Brighter", _time.GetUtcNow())]));
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()));
         writer.Dispose();
         ui.LetGo();
 
         _hosted.DraftOf("a").ShouldBe("Brighter\r\n\r\nAnd then");
+    }
+
+    [Fact]
+    public async Task What_came_back_unheard_is_kept_as_the_chat_is_left_and_is_there_again()
+    {
+        var left = await WriterAsync();
+        left.Text = "And then";
+        left.Dispose();
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()), "Claude Code was not found on this PC.", heard: false);
+        left.Dispose();
+
+        using var writer = await WriterAsync();
+
+        (writer.Text, writer.Problem).ShouldBe(("Brighter\n\nAnd then", "Claude Code was not found on this PC."));
+    }
+
+    [Fact]
+    public async Task What_comes_back_later_goes_behind_what_came_back_before()
+    {
+        using var writer = await WriterAsync();
+        writer.Text = "And then";
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()));
+        await Patience.Shared.UntilAsync(() => writer.Text.Length > 10);
+
+        _hosted.Return("a", new WaitingMessage("m-2", "Warmer", _time.GetUtcNow()));
+
+        await Patience.Shared.UntilAsync(() => writer.Text == "Brighter\r\n\r\nWarmer\r\n\r\nAnd then");
     }
 
     [Fact]

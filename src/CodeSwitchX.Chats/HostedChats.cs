@@ -20,18 +20,11 @@ public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, Date
     public IReadOnlyList<WaitingMessage> Sending { get; init; } = [];
 }
 
-/// <summary>What a chat was sent and did not take: it did not get there, or its Claude Code ended before.</summary>
-public sealed class ReturnedText(string sessionId, IReadOnlyList<WaitingMessage> messages, string? reason = null)
-{
-    public string SessionId => sessionId;
-
-    public IReadOnlyList<WaitingMessage> Messages => messages;
-
-    public string Text => string.Join("\n\n", messages.Select(m => m.Text));
-
-    /// <summary>Why it did not get there; null when the chat's end says it.</summary>
-    public string? Reason => reason;
-}
+/// <summary>A chat's draft as a box takes it over.</summary>
+/// <param name="Text">All of it, what came back in front.</param>
+/// <param name="Returned">What the chat was sent and did not take, and no box had yet: it did not get there, or its Claude Code ended before.</param>
+/// <param name="Reason">Why the last of them did not get there; null when the chat's end says it.</param>
+public sealed record TakenDraft(string Text, IReadOnlyList<WaitingMessage> Returned, string? Reason);
 
 /// <summary>Whether a conversation runs in a Claude Code that is not the app's: two would write one conversation.</summary>
 public sealed record ChatsElsewhere(Func<string, bool> InVsCode, Func<string, bool> InTerminal);
@@ -50,8 +43,8 @@ public interface IHostedChats
     /// <summary>A chat, and what to add to its <see cref="ChatStatus.LiveText"/>.</summary>
     event Action<string, string>? Written;
 
-    /// <summary>It is in front of the chat's draft by now. The box on screen has a newer draft, and puts it there itself.</summary>
-    event Action<ReturnedText>? Returned;
+    /// <summary>A message came back to the chat, and is in front of its draft until a box takes it (<see cref="TakeDraft"/>).</summary>
+    event Action<string>? Returned;
 
     bool Has(string sessionId);
 
@@ -104,9 +97,13 @@ public interface IHostedChats
     /// <summary>Ends every chat's Claude Code, whatever it does, and the program they run in. The chats stay on the list.</summary>
     Task StopAllAsync(CancellationToken ct);
 
-    /// <summary>What the user wrote in it and has not sent; null for nothing.</summary>
+    /// <summary>What the user wrote in it and has not sent, what came back in front; null for nothing.</summary>
     string? DraftOf(string sessionId);
 
+    /// <summary>For the box the chat is written to in: from here on what came back is the box's, and in the text it saves.</summary>
+    TakenDraft TakeDraft(string sessionId);
+
+    /// <param name="text">What the box has. A message that came back and that no box has taken stays in front of it.</param>
     Task SaveDraftAsync(string sessionId, string? text);
 }
 
@@ -131,7 +128,13 @@ public sealed class HostedChats : IHostedChats, IHostedService
     /// <summary>One thing at a time is done with a chat, so that two messages start one Claude Code.</summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _savingDrafts = new(1, 1);
-    private readonly ConcurrentDictionary<string, string> _drafts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>For <see cref="_drafts"/> and <see cref="_returned"/>, which make up a draft together.</summary>
+    private readonly Lock _draftGate = new();
+    private readonly Dictionary<string, string> _drafts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What came back and no box has yet, as they were sent: a box that knows nothing of it must not write over it.</summary>
+    private readonly Dictionary<string, (ImmutableList<WaitingMessage> Messages, string? Reason)> _returned = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What is on its way to the host is nobody's else: it is stored with the draft, as the app may end first.</summary>
     private readonly ConcurrentDictionary<string, ImmutableList<WaitingMessage>> _sending = new(StringComparer.OrdinalIgnoreCase);
@@ -174,7 +177,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     public event Action<string, string>? Written;
 
-    public event Action<ReturnedText>? Returned;
+    public event Action<string>? Returned;
 
     public event Action? HostChanged;
 
@@ -191,7 +194,10 @@ public sealed class HostedChats : IHostedChats, IHostedService
                 Add(chat);
                 if (chat.Draft is { Length: > 0 } draft)
                 {
-                    _drafts[chat.SessionId] = draft;
+                    lock (_draftGate)
+                    {
+                        _drafts[chat.SessionId] = draft;
+                    }
                 }
             }
 
@@ -386,7 +392,12 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
         await _store.RemoveAsync(sessionId, ct).ConfigureAwait(false);
         ImmutableInterlocked.TryRemove(ref _list, sessionId, out _); // first, so that the end of its process is the chat's end
-        _drafts.TryRemove(sessionId, out _);
+        lock (_draftGate)
+        {
+            _drafts.Remove(sessionId);
+            _returned.Remove(sessionId);
+        }
+
         _sending.TryRemove(sessionId, out _);
         _troubles.TryRemove(sessionId, out _);
         Changed?.Invoke(sessionId);
@@ -408,22 +419,46 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     public async Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct) => await Task.WhenAll(Of(workspaceId).Select(c => CloseAsync(c.Id, ct))).ConfigureAwait(false);
 
-    public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
+    public string? DraftOf(string sessionId)
+    {
+        lock (_draftGate)
+        {
+            return Joined(_returned.TryGetValue(sessionId, out var back) ? back.Messages : [], _drafts.GetValueOrDefault(sessionId));
+        }
+    }
+
+    public TakenDraft TakeDraft(string sessionId)
+    {
+        lock (_draftGate)
+        {
+            var (messages, reason) = _returned.Remove(sessionId, out var back) ? back : ([], null);
+            if (Joined(messages, _drafts.GetValueOrDefault(sessionId)) is not { } text)
+            {
+                return new TakenDraft("", messages, reason);
+            }
+
+            _drafts[sessionId] = text;
+            return new TakenDraft(text, messages, reason);
+        }
+    }
 
     public Task SaveDraftAsync(string sessionId, string? text)
     {
-        if (!Has(sessionId) || (_drafts.GetValueOrDefault(sessionId) ?? "") == (text ?? ""))
+        lock (_draftGate)
         {
-            return Task.CompletedTask;
-        }
+            if (!Has(sessionId) || (_drafts.GetValueOrDefault(sessionId) ?? "") == (text ?? ""))
+            {
+                return Task.CompletedTask;
+            }
 
-        if (string.IsNullOrEmpty(text))
-        {
-            _drafts.TryRemove(sessionId, out _);
-        }
-        else
-        {
-            _drafts[sessionId] = text;
+            if (string.IsNullOrEmpty(text))
+            {
+                _drafts.Remove(sessionId);
+            }
+            else
+            {
+                _drafts[sessionId] = text;
+            }
         }
 
         return StoreDraftAsync(sessionId);
@@ -527,10 +562,14 @@ public sealed class HostedChats : IHostedChats, IHostedService
         {
             await act().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             var why = ex.Message;
-            if (ex is not (ChatHostException or YardActionException))
+            if (ex is OperationCanceledException)
+            {
+                why = "The message did not get there: CodeSwitchX is closing."; // nobody called it off: the app lets go of the host as it ends
+            }
+            else if (ex is not (ChatHostException or YardActionException))
             {
                 _logger.LogError(ex, "Something went wrong with the chat {SessionId}", sessionId);
                 why = $"That did not work: {why}";
@@ -642,7 +681,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         }
     }
 
-    /// <summary>First into the draft: between the two, a box that opens has it twice rather than not at all.</summary>
+    /// <summary>First to the draft: between the two, the app that ends has it twice rather than not at all.</summary>
     private async Task GiveBackAsync(string sessionId, IReadOnlyList<WaitingMessage> messages, string? reason)
     {
         List<WaitingMessage> back = [.. messages.Where(m => _givenBack.TryAdd(m.Id, true))];
@@ -651,14 +690,24 @@ public sealed class HostedChats : IHostedChats, IHostedService
             return;
         }
 
+        lock (_draftGate)
+        {
+            if (!Has(sessionId))
+            {
+                return; // closed by the user
+            }
+
+            var before = _returned.TryGetValue(sessionId, out var waiting) ? waiting : ([], null);
+            _returned[sessionId] = ([.. before.Messages.Concat(back).OrderBy(m => m.SentAt)], reason ?? before.Reason);
+        }
+
         _sending.AddOrUpdate(sessionId, [], (_, all) => all.RemoveAll(m => back.Exists(b => b.Id == m.Id)));
-        var returned = new ReturnedText(sessionId, back, reason);
-        var saving = SaveDraftAsync(sessionId, Before(returned.Text, DraftOf(sessionId)));
-        Returned?.Invoke(returned);
-        await saving.ConfigureAwait(false);
+        Returned?.Invoke(sessionId);
+        await StoreDraftAsync(sessionId).ConfigureAwait(false);
     }
 
-    private static string Before(string text, string? draft) => string.IsNullOrEmpty(draft) ? text : $"{text}\n\n{draft}";
+    private static string? Joined(IEnumerable<WaitingMessage> messages, string? draft) =>
+        string.Join("\n\n", messages.Select(m => m.Text).Append(draft).Where(t => !string.IsNullOrEmpty(t))) is { Length: > 0 } text ? text : null;
 
     /// <summary>One at a time, each the newest there is, so that an older one is never written over a newer.</summary>
     private async Task StoreDraftAsync(string sessionId)
@@ -666,9 +715,8 @@ public sealed class HostedChats : IHostedChats, IHostedService
         await _savingDrafts.WaitAsync().ConfigureAwait(false);
         try
         {
-            var draft = _drafts.GetValueOrDefault(sessionId);
-            var sending = string.Join("\n\n", SendingTo(sessionId).Select(m => m.Text));
-            await _store.SaveDraftAsync(sessionId, sending.Length > 0 ? Before(sending, draft) : draft).ConfigureAwait(false);
+            var draft = Joined(SendingTo(sessionId).Where(m => !_givenBack.ContainsKey(m.Id)), DraftOf(sessionId));
+            await _store.SaveDraftAsync(sessionId, draft).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
