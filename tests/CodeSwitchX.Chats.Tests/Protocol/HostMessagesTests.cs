@@ -9,7 +9,7 @@ public class HostMessagesTests
     private static readonly DateTimeOffset At = new(2026, 12, 29, 10, 0, 0, TimeSpan.Zero);
 
     private static readonly ChatStatus Full = new("c-1", 42, HostedState.Waiting, At, List(new HostedPrompt("ask-1", "Bash", """{"input":{"command":"lamp"}}""", At)),
-        List(new WaitingMessage("m-1", "And then?\nMore.", At)), List(new HostedJob("job-1", "Watch")), "Hel", "answer-1", null);
+        List(new WaitingMessage("m-1", "And then?\nMore.", At)), List(new HostedJob("job-1", "Watch", "local_agent")), "Hel", "answer-1", null);
 
     public static TheoryData<HostMessage> All =>
     [

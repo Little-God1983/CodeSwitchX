@@ -18,7 +18,12 @@ public sealed record HostedPrompt(string RequestId, string ToolName, string Requ
 public sealed record WaitingMessage(string Id, string Text, DateTimeOffset SentAt);
 
 /// <summary>A command or agent that runs in the background.</summary>
-public sealed record HostedJob(string Id, string Description);
+/// <param name="Kind">Claude Code's <c>task_type</c>.</param>
+public sealed record HostedJob(string Id, string Description, string Kind)
+{
+    /// <summary>A command: a server may run for days without the chat being at anything.</summary>
+    public const string Command = "local_bash";
+}
 
 /// <summary>Where a chat stands.</summary>
 /// <param name="Pid">Null without a process.</param>
@@ -92,7 +97,12 @@ public sealed record StatusChanged(ChatStatus Chat) : HostMessage;
 public sealed record TextWritten(string ChatId, string Text) : HostMessage;
 
 /// <param name="Error">Null when it was done.</param>
-public sealed record Reply(string Ask, string? Error) : HostMessage;
+public sealed record Reply(string Ask, string? Error) : HostMessage
+{
+    // What the app acts on, so it stays as it is.
+    public const string NotRunning = "The chat does not run.";
+    public const string PromptGone = "The prompt is not open any more.";
+}
 
 public static class HostMessages
 {

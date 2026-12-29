@@ -136,7 +136,7 @@ internal sealed class ChatHostServer(string pipeName, IHostedProcessStarter star
                     {
                         if (!chat.State.Answered(answer.RequestId))
                         {
-                            return "The prompt is not open any more.";
+                            return Reply.PromptGone;
                         }
 
                         chat.Process.Write(ClaudeLines.Answer(answer.RequestId, answer.ResponseJson));
@@ -193,7 +193,7 @@ internal sealed class ChatHostServer(string pipeName, IHostedProcessStarter star
     }
 
     private string? With(string chatId, Func<Chat, string?> act) =>
-        _chats.TryGetValue(chatId, out var chat) && chat.State.Status.Pid is not null && !chat.IsEnding ? act(chat) : "The chat does not run.";
+        _chats.TryGetValue(chatId, out var chat) && chat.State.Status.Pid is not null && !chat.IsEnding ? act(chat) : Reply.NotRunning;
 
     private void Read(Chat chat, string line)
     {

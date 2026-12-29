@@ -134,7 +134,7 @@ public class ChatProcessStateTests
         Play("stream-background-job.jsonl", upTo: "\"idle\"");
 
         _chat.Status.State.ShouldBe(HostedState.Idle);
-        _chat.Status.Jobs.ShouldHaveSingleItem().ShouldBe(new HostedJob("job-1", "Watch the lamp"));
+        _chat.Status.Jobs.ShouldHaveSingleItem().ShouldBe(new HostedJob("job-1", "Watch the lamp", HostedJob.Command));
         _chat.Status.AtWork.ShouldBeTrue();
 
         Play("stream-background-job.jsonl");

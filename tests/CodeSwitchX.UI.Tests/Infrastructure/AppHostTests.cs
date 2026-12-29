@@ -1,3 +1,4 @@
+using CodeSwitchX.Chats;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
@@ -70,6 +71,8 @@ public class AppHostTests
 
         StartsBefore<PersistenceWriter, StartupCoordinator>(order,
             "the writer must listen before the engine restores, re-resolves and sweeps, or what those change is never saved");
+        StartsBefore<HostedChats, StartupCoordinator>(order,
+            "the engine asks what the app's own chats do as it restores: unknown, one at work would come up idle (#530)");
         StartsBefore<StartupCoordinator, EventApiService>(order,
             "the engine must listen before the pipe opens, or the first hook events are saved but never applied");
         StartsBefore<EventApiService, TelemetryService>(order,
@@ -97,12 +100,14 @@ public class AppHostTests
 
     /// <summary>#456: the engine's parameter is optional, so without its registration every long command would silently look like a prompt again after a restart.</summary>
     [Fact]
-    public void The_engine_asks_Claude_Codes_own_records_what_a_tab_does()
+    public void The_engine_asks_the_chat_host_and_Claude_Codes_own_records_what_a_tab_does()
     {
         var builder = Builder();
         using (var host = builder.Build())
         {
-            host.Services.GetRequiredService<IChatTabs>().ShouldBeSameAs(host.Services.GetRequiredService<ClaudeLiveSessions>());
+            host.Services.GetRequiredService<IChatTabs>().ShouldBeOfType<HostedChatTabs>();
+            host.Services.GetRequiredService<IHostedChats>().ShouldBeSameAs(host.Services.GetRequiredService<HostedChats>());
+            ActivatorUtilities.CreateInstance<SessionEngine>(host.Services).Dispose(); // no circle: the list asks the engine, and the engine the list
         }
 
         var tabs = Substitute.For<IChatTabs>();

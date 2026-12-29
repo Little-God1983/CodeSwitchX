@@ -1,0 +1,132 @@
+using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
+
+namespace CodeSwitchX.UI.Tests;
+
+/// <summary>The chats that run in CodeSwitchX, as a test puts them, and what was asked of them.</summary>
+internal sealed class FakeHostedChats : IHostedChats
+{
+    private readonly Lock _gate = new();
+    private readonly List<HostedChat> _chats = [];
+    private readonly Dictionary<string, string?> _drafts = [];
+
+    public event Action<string>? Changed;
+
+    public event Action<string, string>? Written;
+
+    public event Action<ReturnedText>? Returned;
+
+    /// <summary>"send a: Brighter" and so on, in their order.</summary>
+    public List<string> Asked { get; } = [];
+
+    /// <summary>What an ask fails with, or waits for; null for neither.</summary>
+    public Func<string, Task>? On { get; set; }
+
+    public static ChatStatus Status(string id, HostedState state = HostedState.Idle, DateTimeOffset since = default) => new(id, 42, state, since, [], [], [], "", null, null);
+
+    public void Put(HostedChat chat)
+    {
+        lock (_gate)
+        {
+            var at = _chats.FindIndex(c => c.Id == chat.Id);
+            if (at < 0)
+            {
+                _chats.Add(chat);
+            }
+            else
+            {
+                _chats[at] = chat;
+            }
+        }
+
+        Changed?.Invoke(chat.Id);
+    }
+
+    public void Take(string id)
+    {
+        lock (_gate)
+        {
+            _chats.RemoveAll(c => c.Id == id);
+        }
+
+        Changed?.Invoke(id);
+    }
+
+    public void Show(ChatStatus status) => Put(Get(status.ChatId)! with { Status = status });
+
+    public void Write(string id, string text) => Written?.Invoke(id, text);
+
+    public void Return(ReturnedText text) => Returned?.Invoke(text);
+
+    public bool Has(string sessionId) => Get(sessionId) is not null;
+
+    public HostedChat? Get(string sessionId)
+    {
+        lock (_gate)
+        {
+            return _chats.Find(c => c.Id == sessionId);
+        }
+    }
+
+    public IReadOnlyList<HostedChat> Of(Guid workspaceId)
+    {
+        lock (_gate)
+        {
+            return [.. _chats.Where(c => c.WorkspaceId == workspaceId)];
+        }
+    }
+
+    public async Task<string> NewAsync(Guid workspaceId, string folder, IReadOnlyList<string> otherFolders, string? model, string? effort, CancellationToken ct)
+    {
+        await AskAsync($"new {folder} [{string.Join(", ", otherFolders)}]");
+        var id = Guid.NewGuid().ToString();
+        Put(new HostedChat(id, workspaceId, folder, DateTimeOffset.MinValue, null));
+        return id;
+    }
+
+    public async Task ContinueAsync(string sessionId, Guid workspaceId, string folder, IReadOnlyList<string> otherFolders, CancellationToken ct)
+    {
+        await AskAsync($"continue {sessionId} in {folder}");
+        Put(new HostedChat(sessionId, workspaceId, folder, DateTimeOffset.MinValue, Status(sessionId)));
+    }
+
+    public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct) => AskAsync($"send {sessionId}: {text}");
+
+    public Task WakeAsync(string sessionId, CancellationToken ct) => AskAsync($"wake {sessionId}");
+
+    public Task StopTurnAsync(string sessionId, CancellationToken ct) => AskAsync($"stop {sessionId}");
+
+    public Task AnswerAsync(string sessionId, string requestId, string responseJson, CancellationToken ct) => AskAsync($"answer {sessionId} {requestId}: {responseJson}");
+
+    public async Task CloseAsync(string sessionId, CancellationToken ct)
+    {
+        await AskAsync($"close {sessionId}");
+        Take(sessionId);
+    }
+
+    public async Task CloseAllOfAsync(Guid workspaceId, CancellationToken ct)
+    {
+        foreach (var chat in Of(workspaceId))
+        {
+            await CloseAsync(chat.Id, ct);
+        }
+    }
+
+    public Task<string?> DraftOfAsync(string sessionId) => Task.FromResult(_drafts.GetValueOrDefault(sessionId));
+
+    public Task SaveDraftAsync(string sessionId, string? text)
+    {
+        _drafts[sessionId] = text;
+        return Task.CompletedTask;
+    }
+
+    private Task AskAsync(string what)
+    {
+        lock (_gate)
+        {
+            Asked.Add(what);
+        }
+
+        return On?.Invoke(what) ?? Task.CompletedTask;
+    }
+}

@@ -1,0 +1,468 @@
+using System.Collections.Concurrent;
+using CodeSwitchX.Chats.Protocol;
+using CodeSwitchX.Core.Messaging;
+using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Workspaces;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CodeSwitchX.Chats.Tests;
+
+/// <summary>The app's list of the chats that run in it (#530).</summary>
+public sealed class HostedChatsTests : IDisposable
+{
+    private static readonly Guid Lamp = Guid.NewGuid();
+
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 29, 10, 0, 0, TimeSpan.Zero));
+    private readonly string _folder = Directory.CreateTempSubdirectory("csx-hosted-").FullName;
+    private readonly FakeStore _store = new();
+    private readonly ListLogger<HostedChats> _log = new();
+    private readonly HashSet<string> _conversations = [];
+    private readonly FakeTabs _vsCode = new();
+    private readonly FakeChatHost _host;
+    private readonly SessionEngine _engine;
+    private readonly HostedChats _chats;
+    private bool _inVsCode;
+    private bool _inTerminal;
+    private string? _claude = @"C:\claude.exe";
+
+    public HostedChatsTests()
+    {
+        _host = new FakeChatHost(_time);
+        SessionEngine? engine = null;
+        _chats = new HostedChats(_host, _store, () => engine!, new ChatsElsewhere(_ => _inVsCode, _ => _inTerminal), () => _claude, _conversations.Contains, _time, _log);
+        engine = new SessionEngine(new EventBus(NullLogger<EventBus>.Instance), new WorkspaceResolver(), _time, NullLogger<SessionEngine>.Instance,
+            tabs: new HostedChatTabs(_chats, _vsCode));
+        _engine = engine;
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        _engine.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public async Task A_message_to_a_chat_at_rest_starts_it_with_its_conversation()
+    {
+        await StartAsync(Record("a", model: "haiku", effort: "high", others: """["C:\\shade"]"""));
+        _conversations.Add("a");
+
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+
+        var start = _host.Asked[0].ShouldBeOfType<StartChat>();
+        (start.ChatId, start.Exe, start.Folder, start.Resume, start.Model, start.Effort).ShouldBe(("a", @"C:\claude.exe", _folder, true, "haiku", "high"));
+        start.OtherFolders.ShouldBe([@"C:\shade"]);
+        _host.Asked[1].ShouldBe(new SendText("1", "a", "m-1", "Brighter"));
+        _chats.Get("a")!.Status!.State.ShouldBe(HostedState.Working);
+    }
+
+    [Fact]
+    public async Task A_chat_without_a_conversation_starts_under_the_same_id()
+    {
+        await StartAsync();
+        var changed = Changes();
+
+        var id = await _chats.NewAsync(Lamp, _folder, [@"C:\shade"], "haiku", null, Ct);
+
+        Guid.TryParse(id, out _).ShouldBeTrue();
+        _host.Asked.ShouldBeEmpty("it is on the list at once, and starts when it is woken");
+        var chat = _chats.Of(Lamp).ShouldHaveSingleItem();
+        (chat.Id, chat.Folder, chat.Status).ShouldBe((id, _folder, null));
+        changed.ShouldContain(id);
+
+        await _chats.WakeAsync(id, Ct);
+
+        var start = _host.Asked.ShouldHaveSingleItem().ShouldBeOfType<StartChat>();
+        (start.ChatId, start.Resume, start.Model).ShouldBe((id, false, "haiku"));
+        (await _store.LoadAsync(Ct)).ShouldHaveSingleItem().SessionId.ShouldBe(id);
+    }
+
+    [Theory]
+    [InlineData(true, false, "This chat is open in VS Code. Close it there first.")]
+    [InlineData(false, true, "This chat runs in a terminal. Close it there first.")]
+    public async Task A_chat_that_runs_elsewhere_is_not_started(bool inVsCode, bool inTerminal, string why)
+    {
+        await StartAsync(Record("a"));
+        (_inVsCode, _inTerminal) = (inVsCode, inTerminal);
+
+        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct))).Message.ShouldBe(why);
+
+        _host.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task One_that_runs_here_takes_a_message_whatever_is_said_of_it_elsewhere()
+    {
+        // Claude Code's own list has the process the host runs, which is none of VS Code's.
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        _inTerminal = true;
+
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+
+        _host.Asked.OfType<SendText>().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Without_Claude_Code_or_its_folder_a_chat_says_so()
+    {
+        await StartAsync(Record("a"), Record("b", folder: Path.Combine(_folder, "gone")));
+
+        (await Should.ThrowAsync<YardActionException>(_chats.WakeAsync("b", Ct))).Message.ShouldBe($"The folder this chat runs in, {Path.Combine(_folder, "gone")}, no longer exists.");
+        _claude = null;
+        (await Should.ThrowAsync<YardActionException>(_chats.WakeAsync("a", Ct))).Message.ShouldBe("Claude Code was not found on this PC.");
+    }
+
+    [Fact]
+    public async Task What_the_host_refuses_is_said()
+    {
+        await StartAsync(Record("a"));
+        _host.Refuses = _ => "The chat host is ending.";
+
+        (await Should.ThrowAsync<YardActionException>(_chats.WakeAsync("a", Ct))).Message.ShouldBe("The chat host is ending.");
+        (await Should.ThrowAsync<YardActionException>(_chats.WakeAsync("nobody", Ct))).Message.ShouldBe("This chat does not run in CodeSwitchX any more.");
+    }
+
+    [Fact]
+    public async Task Two_messages_at_once_start_one_process()
+    {
+        await StartAsync(Record("a"));
+        var gate = new TaskCompletionSource();
+        _host.Starts = gate.Task;
+
+        var first = _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        var second = _chats.SendAsync("a", "m-2", "Warmer", Ct);
+        gate.SetResult();
+        await Patience.Shared.WithinAsync(Task.WhenAll(first, second));
+
+        _host.Asked.OfType<StartChat>().Count().ShouldBe(1);
+        _host.Asked.OfType<SendText>().Select(s => s.Text).ShouldBe(["Brighter", "Warmer"]);
+    }
+
+    [Fact]
+    public async Task A_message_to_a_chat_that_ended_a_moment_ago_starts_it_again()
+    {
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        var refusals = 1;
+        _host.Refuses = asked =>
+        {
+            if (asked is not SendText || refusals-- <= 0)
+            {
+                return null;
+            }
+
+            _host.Show(_host.Status("a") with { Pid = null }); // it came to rest as the message was on its way
+            return Reply.NotRunning;
+        };
+
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+
+        _host.Asked.Select(a => a.GetType().Name).ShouldBe([nameof(StartChat), nameof(SendText), nameof(StartChat), nameof(SendText)]);
+    }
+
+    [Fact]
+    public async Task A_late_answer_does_nothing()
+    {
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        _host.Refuses = _ => Reply.PromptGone;
+        await _chats.AnswerAsync("a", "r-1", "{}", Ct);
+
+        _host.Refuses = _ => Reply.NotRunning;
+        await _chats.AnswerAsync("a", "r-1", "{}", Ct);
+        await _chats.StopTurnAsync("a", Ct);
+
+        _host.Refuses = _ => "The program that runs the chats does not answer.";
+        await Should.ThrowAsync<YardActionException>(_chats.AnswerAsync("a", "r-1", "{}", Ct));
+    }
+
+    [Fact]
+    public async Task Closing_takes_it_off_the_list_and_ends_it()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        var changed = Changes();
+
+        await _chats.CloseAsync("a", Ct);
+
+        _host.Asked[^1].ShouldBeOfType<EndChat>().ChatId.ShouldBe("a");
+        _chats.Has("a").ShouldBeFalse();
+        (await _store.LoadAsync(Ct)).ShouldBeEmpty();
+        _engine.Get("a")!.State.ShouldBe(SessionState.Ended);
+        changed.ShouldContain("a");
+        await _chats.CloseAsync("a", Ct);
+    }
+
+    [Fact]
+    public async Task A_chat_of_VS_Codes_is_continued_with_its_conversation()
+    {
+        await StartAsync();
+        _conversations.Add("a");
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        Hook("SessionEnd", SessionSignal.SessionEnd);
+
+        await _chats.ContinueAsync("a", Lamp, _folder, [], Ct);
+
+        _host.Asked.ShouldHaveSingleItem().ShouldBeOfType<StartChat>().Resume.ShouldBeTrue();
+        _chats.Has("a").ShouldBeTrue();
+        (_engine.Get("a")!.State, _engine.Get("a")!.WorkspaceId).ShouldBe((SessionState.Idle, Lamp));
+    }
+
+    [Fact]
+    public async Task One_that_still_runs_in_VS_Code_is_not_taken_over()
+    {
+        await StartAsync();
+        _inVsCode = true;
+
+        await Should.ThrowAsync<YardActionException>(_chats.ContinueAsync("a", Lamp, _folder, [], Ct));
+
+        _chats.Has("a").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task One_whose_start_fails_is_on_the_list_for_the_next_message()
+    {
+        await StartAsync();
+        _claude = null;
+
+        await Should.ThrowAsync<YardActionException>(_chats.ContinueAsync("a", Lamp, _folder, [], Ct));
+
+        _chats.Has("a").ShouldBeTrue("its tab in VS Code is closed already");
+    }
+
+    [Fact]
+    public async Task An_app_without_such_chats_starts_no_host_and_one_with_them_looks_for_it()
+    {
+        _host.Runs = true;
+        await _chats.StartAsync(Ct);
+        _host.IsConnected.ShouldBeFalse();
+
+        await StartAsync(Record("a"));
+
+        _host.IsConnected.ShouldBeTrue();
+        _host.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_host_that_does_not_run_is_not_started_for_a_list_of_resting_chats()
+    {
+        await StartAsync(Record("a"));
+
+        _host.IsConnected.ShouldBeFalse();
+        _chats.Get("a")!.Status.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_tab_of_a_hosted_chat_is_what_the_host_says()
+    {
+        await StartAsync(Record("a"));
+        var tabs = new HostedChatTabs(_chats, _vsCode);
+        _vsCode.Tab = new ChatTab(ChatTabStatus.Busy, null);
+
+        tabs.TabOf("other").ShouldBe(_vsCode.Tab);
+        (tabs.Keeps("a"), tabs.Keeps("other")).ShouldBe((true, false));
+        tabs.TabOf("a").ShouldBe(new ChatTab(ChatTabStatus.Idle, null), "at rest");
+
+        await _chats.WakeAsync("a", Ct);
+        var idle = _host.Status("a");
+        Tab(idle).ShouldBe(new ChatTab(ChatTabStatus.Idle, idle.Since));
+        Tab(idle with { State = HostedState.Working }).ShouldBe(new ChatTab(ChatTabStatus.Busy, idle.Since));
+        Tab(idle with { State = HostedState.Waiting }).ShouldBe(new ChatTab(ChatTabStatus.Waiting, idle.Since));
+        Tab(idle with { Jobs = [new HostedJob("j", "npm start", HostedJob.Command)] })!.Status.ShouldBe(ChatTabStatus.Idle, "a server keeps no chat working (#458)");
+        Tab(idle with { Jobs = [new HostedJob("j", "Look it up", "local_agent")] })!.Status.ShouldBe(ChatTabStatus.Busy);
+
+        ChatTab? Tab(ChatStatus status)
+        {
+            _host.Show(status);
+            return tabs.TabOf("a");
+        }
+    }
+
+    [Fact]
+    public async Task A_process_that_ended_by_itself_is_an_error_with_its_reason()
+    {
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+
+        _host.Show(_host.Status("a") with { Pid = null, Ended = "exit code 1: no login" });
+
+        (_engine.Get("a")!.State, _engine.Get("a")!.LastNotification)
+            .ShouldBe((SessionState.Errored, "Its Claude Code ended: exit code 1: no login. Your next message starts it again."));
+        _chats.Get("a")!.Status.ShouldBeNull();
+        await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any(), "the host was not told to forget it");
+    }
+
+    [Fact]
+    public async Task What_it_had_not_taken_goes_back_to_the_user()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SaveDraftAsync("a", "And then");
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        await _chats.SendAsync("a", "m-2", "Warmer", Ct);
+
+        _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
+
+        await Patience.Shared.UntilAsync(async () => await _chats.DraftOfAsync("a") == "Brighter\n\nWarmer\n\nAnd then");
+        await Patience.Shared.UntilAsync(async () => (await _store.LoadAsync(Ct)).Single().Draft == "Brighter\n\nWarmer\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task A_box_that_is_on_screen_takes_it_itself()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SaveDraftAsync("a", "And then");
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        ReturnedText? returned = null;
+        _chats.Returned += r => (returned = r).IsTaken = true;
+
+        _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
+
+        await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any());
+        (returned!.SessionId, returned.Text).ShouldBe(("a", "Brighter"));
+        (await _chats.DraftOfAsync("a")).ShouldBe("And then");
+    }
+
+    [Fact]
+    public async Task A_host_that_died_is_said_in_the_chats_it_cut_off()
+    {
+        await StartAsync(Record("a"), Record("b"));
+        await _chats.WakeAsync("b", Ct);
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit, "a");
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit, "b");
+        Hook("Stop", SessionSignal.Stop, "b");
+
+        _host.Die();
+
+        (_engine.Get("a")!.State, _engine.Get("a")!.LastNotification).ShouldBe((SessionState.Errored, "The chat was cut off. Your next message continues it."));
+        _engine.Get("b")!.State.ShouldBe(SessionState.Idle);
+        await Patience.Shared.UntilAsync(async () => await _chats.DraftOfAsync("a") == "Brighter");
+        await _chats.WakeAsync("a", Ct);
+        _host.Asked.OfType<StartChat>().Count().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task A_chat_of_another_apps_is_left_alone()
+    {
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        var changed = Changes();
+
+        _host.Show(_host.Status("x") with { Pid = null, Ended = "exit code 1", Waiting = [new WaitingMessage("m", "Hi", _time.GetUtcNow())] });
+
+        changed.ShouldBeEmpty();
+        _host.Asked.OfType<EndChat>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_is_written_is_passed_on()
+    {
+        await StartAsync(Record("a"));
+        List<(string, string)> written = [];
+        _chats.Written += (id, text) => written.Add((id, text));
+
+        _host.Write("a", "Hel");
+
+        written.ShouldBe([("a", "Hel")]);
+    }
+
+    [Fact]
+    public async Task A_removed_workspace_closes_its_chats()
+    {
+        await StartAsync(Record("a"), Record("b", workspace: Guid.NewGuid()));
+
+        await _chats.CloseAllOfAsync(Lamp, Ct);
+
+        (_chats.Has("a"), _chats.Has("b")).ShouldBe((false, true));
+    }
+
+    private async Task StartAsync(params HostedChatRecord[] list)
+    {
+        _store.Chats.Clear();
+        _store.Chats.AddRange(list);
+        await _chats.StartAsync(Ct);
+    }
+
+    private HostedChatRecord Record(string id, string? folder = null, string? model = null, string? effort = null, string? others = null, Guid? workspace = null) => new()
+    {
+        SessionId = id, WorkspaceId = workspace ?? Lamp, Folder = folder ?? _folder, Model = model, Effort = effort, OtherFolders = others, AddedAt = _time.GetUtcNow(),
+    };
+
+    private ConcurrentQueue<string> Changes()
+    {
+        var changes = new ConcurrentQueue<string>();
+        _chats.Changed += changes.Enqueue;
+        return changes;
+    }
+
+    private void Hook(string name, SessionSignal signal, string id = "a") =>
+        _engine.Apply(new HookEvent { EventName = name, SessionId = id, Signal = signal, At = _time.GetUtcNow(), Cwd = _folder });
+
+    private sealed class FakeTabs : IChatTabs
+    {
+        public ChatTab? Tab { get; set; }
+
+        public ChatTab? TabOf(string sessionId) => Tab;
+    }
+
+    private sealed class FakeStore : IHostedChatStore
+    {
+        private static HostedChatRecord Copy(HostedChatRecord c) => new()
+        {
+            SessionId = c.SessionId, WorkspaceId = c.WorkspaceId, Folder = c.Folder, OtherFolders = c.OtherFolders, Model = c.Model, Effort = c.Effort, AddedAt = c.AddedAt, Draft = c.Draft,
+        };
+
+        public List<HostedChatRecord> Chats { get; } = [];
+
+        public Task<IReadOnlyList<HostedChatRecord>> LoadAsync(CancellationToken ct = default)
+        {
+            lock (Chats)
+            {
+                return Task.FromResult<IReadOnlyList<HostedChatRecord>>([.. Chats.Select(Copy)]);
+            }
+        }
+
+        public Task SaveAsync(HostedChatRecord chat, CancellationToken ct = default)
+        {
+            lock (Chats)
+            {
+                Chats.RemoveAll(c => c.SessionId == chat.SessionId);
+                Chats.Add(Copy(chat));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task SaveDraftAsync(string sessionId, string? draft, CancellationToken ct = default)
+        {
+            lock (Chats)
+            {
+                foreach (var chat in Chats.Where(c => c.SessionId == sessionId))
+                {
+                    chat.Draft = draft;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string sessionId, CancellationToken ct = default)
+        {
+            lock (Chats)
+            {
+                Chats.RemoveAll(c => c.SessionId == sessionId);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+}

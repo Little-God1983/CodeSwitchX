@@ -175,7 +175,7 @@ public sealed class ChatProcessState(string chatId, TimeProvider time)
                 return state is not null;
 
             case "background_tasks_changed" when root.TryGetProperty("tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array:
-                _jobs = [.. tasks.EnumerateArray().Where(t => Text(t, "task_id") is not null).Select(t => new HostedJob(Text(t, "task_id")!, Text(t, "description") ?? ""))];
+                _jobs = [.. tasks.EnumerateArray().Where(t => Text(t, "task_id") is not null).Select(t => new HostedJob(Text(t, "task_id")!, Text(t, "description") ?? "", Text(t, "task_type") ?? HostedJob.Command))];
                 return true;
 
             default:

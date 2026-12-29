@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Threading;
 using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using Microsoft.Extensions.Logging;
@@ -177,6 +179,28 @@ public partial class App : Application
         return builder;
     }
 
+    /// <summary>The chats that run in CodeSwitchX itself (#530): the list of them, and the program they run in.</summary>
+    private static void AddHostedChats(IServiceCollection services, AppPaths paths)
+    {
+        services.AddSingleton(new ChatHostFiles(Path.Combine(AppContext.BaseDirectory, "chathost"), paths.ChatHostDirectory));
+        services.AddSingleton<IChatHostClient>(sp =>
+        {
+            using var user = WindowsIdentity.GetCurrent();
+            return new ChatHostClient(HostPipe.NameFor(user.User!.Value), sp.GetRequiredService<ChatHostFiles>(), AppVersion.Display, sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<ChatHostClient>>(), exe => ChatHostClient.StartProgram(exe, paths.LogsDirectory));
+        });
+        services.AddSingleton(sp =>
+        {
+            var live = sp.GetRequiredService<ClaudeLiveSessions>();
+            var elsewhere = new ChatsElsewhere(id => live.RunningNow().Any(c => c.SessionId.Equals(id, StringComparison.OrdinalIgnoreCase)), live.RunsOutsideVsCode);
+            return new HostedChats(sp.GetRequiredService<IChatHostClient>(), sp.GetRequiredService<IHostedChatStore>(), () => sp.GetRequiredService<SessionEngine>(), elsewhere,
+                () => ClaudeCliLocator.Default().Find(), id => VsCodeChats.HasConversation(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>());
+        });
+        services.AddSingleton<IHostedChats>(sp => sp.GetRequiredService<HostedChats>());
+        services.AddHostedService(sp => sp.GetRequiredService<HostedChats>());
+    }
+
     private static void ConfigureServices(IServiceCollection services, AppPaths paths)
     {
         services.AddSingleton(paths);
@@ -198,8 +222,10 @@ public partial class App : Application
         // matter): the writer listens before the coordinator starts the engine, so what restore, re-resolve and the first
         // sweep change is saved; the engine listens before the pipe opens and before the first scan; the pipe opens before
         // telemetry loads seven days of usage, so a hook fired during the start does not wait for that; and telemetry
-        // listens before the indexer's first scan, so the usage that scan finds reaches it.
+        // listens before the indexer's first scan, so the usage that scan finds reaches it. The app's own chats come before
+        // the coordinator: the engine asks what they do as it restores.
         services.AddCodeSwitchXData(paths.DatabaseFile);
+        AddHostedChats(services, paths);
         services.AddHostedService<StartupCoordinator>();
         services.AddHostedService<ProcessLivenessMonitor>();
         services.AddCodeSwitchXEventApi();
@@ -270,7 +296,7 @@ public partial class App : Application
         // Which chats run right now, and the name Raven's brain messages each by.
         services.AddSingleton<ClaudeLiveSessions>();
         // The engine asks it whether a chat no hook told of waits for the user or only runs a long command (#456).
-        services.AddSingleton<IChatTabs>(sp => sp.GetRequiredService<ClaudeLiveSessions>());
+        services.AddSingleton<IChatTabs>(sp => new HostedChatTabs(sp.GetRequiredService<IHostedChats>(), sp.GetRequiredService<ClaudeLiveSessions>()));
         // A chat that Raven's brain messages is told to ask the user, not Raven (#181); its brains run in Raven's folder.
         services.AddSingleton(sp => new RavenMessages(sp.GetRequiredService<AppPaths>(), sp.GetRequiredService<ClaudeLiveSessions>().RanIn));
         // The chats Raven keeps for GitHub issues (#507): the panel says of what a chat is given whether it is a job for one, the user's own prompts come by their
