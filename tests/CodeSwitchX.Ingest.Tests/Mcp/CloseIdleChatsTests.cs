@@ -51,9 +51,22 @@ public sealed class CloseIdleChatsTests
         _actions.ClosedAll.Select(c => c.Title).ShouldBe(["Installer icons", "Engine uninstall", "NuGet check"]);
         said.ShouldContain("Left open: Build fix (still working), LoRA download (waiting for the user), Package update (closed, only a terminal can open it again).");
 
-        await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct);
+        (await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct)).ShouldContain("Package update (closed, only a terminal can open it again)",
+            customMessage: "the yes may have been for another one");
         _actions.ClosedAll.Select(c => c.Title).ShouldContain("Package update");
         _actions.ClosedAll.Select(c => c.Title).ShouldNotContain("Build fix");
+    }
+
+    /// <summary>#531: a message on its way to it, or a command it left running, shows as idle on the Yard.</summary>
+    [Fact]
+    public async Task One_that_runs_here_and_is_at_something_is_left_open()
+    {
+        var at = _yard.Chats.FindIndex(c => c.Title == "Package update");
+        _yard.Chats[at] = _yard.Chats[at] with { RunsHere = true, HasTab = false, IsBusyHere = true };
+
+        (await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct)).ShouldContain("Package update (still working)");
+
+        _actions.ClosedAll.Select(c => c.Title).ShouldNotContain("Package update");
     }
 
     [Fact]

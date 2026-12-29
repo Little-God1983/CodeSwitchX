@@ -80,6 +80,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         [Description("What the chat is to read, complete in itself: it knows nothing of what the user said to you.")] string message,
         CancellationToken cancellationToken = default)
     {
+        // Before the first wait, in which a report's turn may end: what is not known to be asked goes out as Raven's step.
+        var isAsked = asked is null || scope?.Key is not { } key || asked.IsAsked(key);
         var one = await OneChatAsync(chat, " Nothing was sent.", cancellationToken).ConfigureAwait(false);
         if (!one.RunsHere)
         {
@@ -93,8 +95,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             throw new McpException("Say what to tell the chat. Nothing was sent.");
         }
 
-        var inReport = asked is not null && scope?.Key is { } key && !asked.IsAsked(key) && asked.IsInReport(key);
-        return await Act(() => actions.TellChatAsync(On(one, "tell_chat"), message.Trim(), !inReport, cancellationToken)).ConfigureAwait(false);
+        return await Act(() => actions.TellChatAsync(On(one, "tell_chat"), message.Trim(), isAsked, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "set_defaults", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -442,10 +443,11 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         CancellationToken cancellationToken = default)
     {
         var one = On(await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "close_chat");
-        if (!anyway && (one.State == SessionState.Working || one.NeedsYou))
+        if (!anyway && (one.State == SessionState.Working || one.NeedsYou || one.IsBusyHere))
         {
             throw new McpException($"The {one.Title} chat is {(one.NeedsYou ? "waiting for the user in the middle of its turn" : "still working")}: "
-                + "closing it now cuts that turn off, and what it is writing is lost. Nothing was closed. Tell the user so and ask "
+                + "closing it now cuts that off, and what it is writing is lost. "
+                + (one.ClosingCosts is { } also ? $"Once it is closed, {also}. " : "") + "Nothing was closed. Tell the user so and ask "
                 + "\"Close it anyway?\"; only after a yes call close_chat again with anyway true.");
         }
 
@@ -526,7 +528,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         }
 
         var said = closed.Count > 0
-            ? $"Closed {closed.Count} idle {(closed.Count == 1 ? "chat" : "chats")} in {window.Name}: {string.Join(", ", closed.Select(c => c.Title))}."
+            ? $"Closed {closed.Count} idle {(closed.Count == 1 ? "chat" : "chats")} in {window.Name}: {string.Join(", ", closed.Select(Named))}."
             : failed.Count > 0 ? $"No idle chat in {window.Name} could be closed." : $"No idle chat in {window.Name} to close.";
         if (failed.Count > 0)
         {
@@ -541,7 +543,9 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
         return said;
 
-        static bool Busy(YardChat chat) => chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting;
+        static string Named(YardChat chat) => chat.ClosingCosts is { } lost ? $"{chat.Title} (closed, {lost})" : chat.Title;
+
+        static bool Busy(YardChat chat) => chat.NeedsYou || chat.IsBusyHere || chat.State is SessionState.Working or SessionState.Waiting or SessionState.Starting;
 
         static string Doing(YardChat chat) =>
             chat.NeedsYou || chat.State == SessionState.Waiting ? "waiting for the user" : chat.State == SessionState.Starting ? "starting" : "still working";
@@ -584,7 +588,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await WindowChatAsync(c => c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs, "to stop", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await WindowChatAsync(c => (c.State == SessionState.Working && !c.NeedsYou && !c.WaitsOnJobs) || c is { RunsHere: true, NeedsYou: true }, "to stop", "is working", cancellationToken, asSeen: true).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "stop_chat");
         if (one is { NeedsYou: true, RunsHere: false })
         {

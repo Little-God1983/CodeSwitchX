@@ -139,6 +139,17 @@ public sealed class ChatScopeTests
         _actions.Calls.ShouldBeEmpty("Speech gate works in another window");
     }
 
+    /// <summary>#531: one that runs here is stopped while it waits for the user too.</summary>
+    [Fact]
+    public async Task Stop_it_stops_the_chat_on_screen_that_runs_here_and_waits_on_a_prompt()
+    {
+        _yard.Chats[2] = _yard.Chats[2] with { RunsHere = true, OnScreen = true, NeedsYou = true, State = SessionState.Waiting };
+
+        await new YardActionTools(_yard, _actions, scope: InDiffusion).StopChat(cancellationToken: Ct);
+
+        _actions.Stopped.ShouldNotBeNull().Title.ShouldBe("Installer icons");
+    }
+
     [Fact]
     public async Task Stop_it_with_two_chats_working_in_the_window_asks_which()
     {

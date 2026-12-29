@@ -18,6 +18,9 @@ public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, Date
 {
     /// <summary>The messages on their way to it: one at rest takes a few seconds to start.</summary>
     public IReadOnlyList<WaitingMessage> Sending { get; init; } = [];
+
+    /// <summary>Closing it now would cut something off, or lose a message.</summary>
+    public bool IsBusy => Status is { AtWork: true } || Sending.Count > 0;
 }
 
 /// <summary>A chat's draft as a box takes it over.</summary>
@@ -253,7 +256,15 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct) => SendAsync(sessionId, messageId, text, isUsers: true, ct);
 
-    public Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct) => SendAsync(sessionId, messageId, text, isUsers: false, ct);
+    public Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    {
+        if (text.StartsWith('/'))
+        {
+            _givenBack[messageId] = true; // a command of the app's (/compact) is never the user's to send
+        }
+
+        return SendAsync(sessionId, messageId, text, isUsers: false, ct);
+    }
 
     private async Task SendAsync(string sessionId, string messageId, string text, bool isUsers, CancellationToken ct)
     {

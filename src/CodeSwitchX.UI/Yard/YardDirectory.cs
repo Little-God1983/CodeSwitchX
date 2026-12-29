@@ -23,6 +23,7 @@ public sealed class YardDirectory : IYardDirectory
     private readonly Func<string, bool> _isForIssues;
     private readonly Func<string, bool> _runsHere;
     private readonly Func<string, string?> _closingCosts;
+    private readonly Func<string, bool> _isBusyHere;
 
     /// <param name="sessionOf">The engine's snapshot of a chat (<see cref="SessionEngine.Get"/>).</param>
     /// <param name="isVoice">Whether Raven started the chat while the app runs; none did, without it.</param>
@@ -30,15 +31,17 @@ public sealed class YardDirectory : IYardDirectory
     /// <param name="isForIssues">Whether Raven keeps the chat for GitHub issues (<see cref="Raven.IssueChats.Has"/>); it keeps none, without it.</param>
     /// <param name="runsHere">Whether the chat runs in CodeSwitchX (<see cref="Chats.IHostedChats.Has"/>); none does, without it.</param>
     /// <param name="closingCosts">What closing the chat loses (<see cref="YardChat.ClosingCosts"/>); nothing, without it.</param>
+    /// <param name="isBusyHere">Whether a chat that runs here is at something (<see cref="YardChat.IsBusyHere"/>); none is, without it.</param>
     public YardDirectory(YardViewModel yard, Func<string, SessionSnapshot?> sessionOf, IUiDispatcher ui, Func<string, IReadOnlyList<WorkspaceFolder>?> foldersOf,
         Func<string, bool>? isVoice = null, Func<string, string?>? sendNameOf = null, Func<string, bool>? isForIssues = null,
-        Func<string, bool>? runsHere = null, Func<string, string?>? closingCosts = null)
+        Func<string, bool>? runsHere = null, Func<string, string?>? closingCosts = null, Func<string, bool>? isBusyHere = null)
     {
         _isVoice = isVoice ?? (_ => false);
         _sendNameOf = sendNameOf ?? (_ => null);
         _isForIssues = isForIssues ?? (_ => false);
         _runsHere = runsHere ?? (_ => false);
         _closingCosts = closingCosts ?? (_ => null);
+        _isBusyHere = isBusyHere ?? (_ => false);
         _yard = yard;
         _sessionOf = sessionOf;
         _ui = ui;
@@ -84,7 +87,7 @@ public sealed class YardDirectory : IYardDirectory
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
                     runsHere ? null : _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
                     LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen, runsHere,
-                    runsHere ? _closingCosts(r.Row.Id) : null);
+                    runsHere ? _closingCosts(r.Row.Id) : null, runsHere && _isBusyHere(r.Row.Id));
             })
             .ToList();
     }

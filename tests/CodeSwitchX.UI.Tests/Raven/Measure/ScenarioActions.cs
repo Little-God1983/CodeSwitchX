@@ -79,7 +79,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     /// <summary>
     /// The refusal of close_chat for a chat at work, in its words. It is the tool's own from the second time on, as the board shows the chat at work then.
     /// </summary>
-    private static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that turn off, and what it is writing is lost. "
+    private static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that off, and what it is writing is lost. "
         + "Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.";
 
     public Task<string> CompactChatAsync(YardChat chat, string? keep, CancellationToken ct) =>

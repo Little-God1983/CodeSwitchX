@@ -778,4 +778,28 @@ public sealed class HostedChatsTests : IDisposable
 
         await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Fix the lamp");
     }
+
+    [Fact]
+    public async Task A_compaction_a_chat_left_behind_does_not_come_back_as_the_users_words()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendForAppAsync("a", "m-1", "/compact keep the plan", Ct);
+        await _chats.SendAsync("a", "m-2", "Go on", Ct);
+
+        _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
+
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") is not null);
+        _chats.DraftOf("a").ShouldBe("Go on");
+    }
+
+    [Fact]
+    public async Task A_chat_is_busy_with_a_message_on_its_way_and_with_what_the_host_says_it_does()
+    {
+        await StartAsync(Record("a"));
+        var chat = _chats.Get("a").ShouldNotBeNull();
+
+        chat.IsBusy.ShouldBeFalse();
+        (chat with { Sending = [new WaitingMessage("m-1", "Go on", default)] }).IsBusy.ShouldBeTrue();
+        (chat with { Status = new ChatStatus("a", 7, HostedState.Idle, default, [], [], [new HostedJob("j", "a render", HostedJob.Command)], "", null, null) }).IsBusy.ShouldBeTrue();
+    }
 }

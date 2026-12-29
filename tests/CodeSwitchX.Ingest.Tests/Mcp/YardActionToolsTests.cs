@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Mcp;
 using ModelContextProtocol;
+using NSubstitute;
 
 namespace CodeSwitchX.Ingest.Tests.Mcp;
 
@@ -333,6 +334,20 @@ public sealed class YardActionToolsTests
 
         await Tools.CloseChat("cccccccc", anyway: true, cancellationToken: Ct);
         _actions.Calls.ShouldBe(["close_chat"]);
+    }
+
+    /// <summary>One yes closes it, so all that it costs is said before.</summary>
+    [Theory]
+    [InlineData(SessionState.Working, false)]
+    [InlineData(SessionState.Idle, true)] // a message on its way to it, or a command it left running
+    public async Task One_at_work_that_cannot_be_opened_from_a_list_again_says_both(SessionState state, bool busyHere)
+    {
+        _yard.Chats[2] = _yard.Chats[2] with { State = state, RunsHere = true, IsBusyHere = busyHere, ClosingCosts = "only a terminal can open it again" };
+
+        (await Should.ThrowAsync<McpException>(() => Tools.CloseChat("cccccccc", cancellationToken: Ct))).Message
+            .ShouldBe("The Installer icons chat is still working: closing it now cuts that off, and what it is writing is lost. Once it is closed, "
+                + "only a terminal can open it again. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.");
+        _actions.Calls.ShouldBeEmpty();
     }
 
     [Theory]
@@ -796,6 +811,26 @@ public sealed class YardActionToolsTests
         (await Should.ThrowAsync<McpException>(Tools.TellChat("aaaaaaaa", "Fix the lamp", Ct))).Message.ShouldBe(said);
 
         _actions.Told.ShouldBeNull();
+    }
+
+    /// <summary>The report's turn may end while the Yard is read: what it sends is Raven's step all the same, and not the user's word.</summary>
+    [Fact]
+    public async Task What_a_reports_turn_sends_is_Ravens_step_though_the_turn_ends_meanwhile()
+    {
+        RunsHere();
+        var asked = new AskedChats();
+        var scope = new ChatScope(FakeYard.CodeSwitchXId);
+        asked.BeginReport(scope.Key!);
+        var yard = Substitute.For<IYardDirectory>();
+        yard.ChatsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.EndReport(scope.Key!);
+            return Task.FromResult<IReadOnlyList<YardChat>>(_yard.Chats);
+        });
+
+        await new YardActionTools(yard, _actions, scope: scope, asked: asked).TellChat("aaaaaaaa", "Fix the lamp", Ct);
+
+        _actions.Told.ShouldNotBeNull().Asked.ShouldBeFalse();
     }
 
     [Fact]
