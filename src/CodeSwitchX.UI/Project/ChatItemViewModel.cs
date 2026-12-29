@@ -41,6 +41,10 @@ public sealed partial class ChatItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _isPointedAt;
 
+    /// <summary>The first that came while the app was closed (#530): a line above it says so.</summary>
+    [ObservableProperty]
+    private bool _isFirstWhileClosed;
+
     public ChatItemViewModel(ChatItem item, string sender, string? at, bool isAtWork)
     {
         _item = item;

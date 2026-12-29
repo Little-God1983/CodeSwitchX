@@ -29,6 +29,7 @@ $script:ReleaseBranch      = 'main'
 $script:PropsPath          = Join-Path $RepoRoot 'Directory.Build.props'
 $script:AppExeName         = 'CodeSwitchX.exe'
 $script:RelayRelativePath  = 'relay\csx-hook.exe'
+$script:ChatHostRelativePath = 'chathost\CodeSwitchX.ChatHost.exe'
 $script:ShortcutName       = 'CodeSwitchX.lnk'
 
 # build.ps1 drops this in the install folder. Nothing is ever deleted from a folder that does

@@ -13,6 +13,8 @@ public static class SettingKeys
     public const string YardOpenProjectsIn = "yard.openProjectsIn";
     /// <summary>The projects with a place of their own (#520): a workspace's id to the name of its <see cref="Project.ProjectPlace"/>.</summary>
     public const string YardProjectPlaces = "yard.projectPlaces";
+    /// <summary>When and where the app was closed (#530): a <see cref="Shell.LastVisit"/>.</summary>
+    public const string ProjectLast = "project.last";
     public const string YardMaxChats = "yard.maxChats";
     public const string YardKeepClosedMinutes = "yard.keepClosedMinutes";
     public const string YardHideIdleHours = "yard.hideIdleHours";

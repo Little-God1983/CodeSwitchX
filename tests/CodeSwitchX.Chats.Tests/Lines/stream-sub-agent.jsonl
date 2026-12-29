@@ -1,0 +1,5 @@
+{"type": "system", "subtype": "session_state_changed", "state": "running", "uuid": "00000000-0000-4000-8000-000000000041", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "command_lifecycle", "command_uuid": "m-1", "state": "started", "uuid": "00000000-0000-4000-8000-000000000042", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Looking."}}, "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10", "parent_tool_use_id": null, "uuid": "00000000-0000-4000-8000-000000000043"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "of the sub-agent"}}, "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10", "parent_tool_use_id": "toolu_9", "uuid": "00000000-0000-4000-8000-000000000044"}
+{"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "msg_1", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "of the sub-agent"}]}, "parent_tool_use_id": "toolu_9", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10", "uuid": "sub-1"}

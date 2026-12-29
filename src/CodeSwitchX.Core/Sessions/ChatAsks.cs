@@ -780,7 +780,7 @@ public sealed class ChatAsks : IDisposable
         ToolName = ask.Step.ToolName,
         ToolUseId = ask.Step.ToolUseId,
         AgentId = ask.Step.AgentId,
-        Message = ask.Questions[0].Text,
+        Message = ask.Questions is [var first, ..] ? first.Text : null,
         Source = "asked in Raven's panel",
         RelayPid = ask.Step.RelayPid,
         ParentChain = ask.Step.ParentChain,
@@ -802,6 +802,22 @@ public sealed class ChatAsks : IDisposable
         Source = "question let go",
         RelayPid = ask.Step.RelayPid,
         ParentChain = ask.Step.ParentChain,
+    };
+
+    /// <summary>
+    /// The end of the waiting for an ask of a chat that runs in CodeSwitchX, answered (#530): the chat is at work again, with the step it asked for still
+    /// open. Its hooks tell only the end of that step, which a long command reaches much later.
+    /// </summary>
+    public static HookEvent WorksOn(ChatAsk ask, DateTimeOffset at) => new()
+    {
+        SessionId = ask.SessionId,
+        EventName = "PromptAnswered",
+        Signal = SessionSignal.ToolUse,
+        At = at,
+        ToolName = ask.Step.ToolName,
+        ToolUseId = ask.Step.ToolUseId,
+        AgentId = ask.Step.AgentId,
+        Source = "answered in the chat",
     };
 
     /// <summary>A chat whose turn is over, or that ended, asks nothing any more.</summary>

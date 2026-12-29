@@ -33,6 +33,9 @@ public sealed class AppPaths
     /// <summary>The working folder of Raven's brain: no repository, so it has no code to look at.</summary>
     public string RavenDirectory => Path.Combine(Root, "raven");
 
+    /// <summary>The program that runs the app's own chats, a folder per version (#530): it goes on while the app is closed or replaced.</summary>
+    public string ChatHostDirectory => Path.Combine(Root, "chathost");
+
     /// <summary>What puts a folder's <c>.claude\settings.local.json</c> back while a voice chat starts there; empty between starts.</summary>
     public string StartSettingsDirectory => Path.Combine(Root, "start-settings");
 

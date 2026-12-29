@@ -1,0 +1,10 @@
+{"type": "system", "subtype": "session_state_changed", "state": "running", "uuid": "00000000-0000-4000-8000-000000000031", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "command_lifecycle", "command_uuid": "m-1", "state": "started", "uuid": "00000000-0000-4000-8000-000000000032", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "job-1", "run_id": "r-1", "task_type": "local_bash", "description": "Watch the lamp", "start_time": 1798504756038}], "uuid": "00000000-0000-4000-8000-000000000033", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10", "uuid": "00000000-0000-4000-8000-000000000034"}
+{"type": "command_lifecycle", "command_uuid": "m-1", "state": "completed", "uuid": "00000000-0000-4000-8000-000000000035", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "system", "subtype": "session_state_changed", "state": "idle", "uuid": "00000000-0000-4000-8000-000000000036", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [], "uuid": "00000000-0000-4000-8000-000000000037", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "system", "subtype": "session_state_changed", "state": "running", "uuid": "00000000-0000-4000-8000-000000000038", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10", "uuid": "00000000-0000-4000-8000-000000000039"}
+{"type": "system", "subtype": "session_state_changed", "state": "idle", "uuid": "00000000-0000-4000-8000-000000000040", "session_id": "7d1f0c52-6f0e-4d5b-9b1e-1f0a5c2f7a10"}

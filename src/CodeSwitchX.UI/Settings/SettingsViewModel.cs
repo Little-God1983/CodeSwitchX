@@ -367,8 +367,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         ClaudeCodePaths claude, IVoiceSamples samples, IUiDispatcher ui, ILogger<SettingsViewModel> logger, ChatHotkeys? shortcuts = null,
         IChatSounds? sounds = null, AudioLevels? levels = null, SoundPicks? picks = null, SoundLibrary? library = null,
         ISoundFilePicker? soundFiles = null, GitHubPageViewModel? gitHub = null, IdleCompactionSetting? idleCompaction = null,
-        StableBuildsFolderViewModel? stableBuilds = null)
+        StableBuildsFolderViewModel? stableBuilds = null, ChatHostViewModel? chatHost = null)
     {
+        ChatHost = chatHost;
         GitHub = gitHub;
         StableBuilds = stableBuilds;
         _sounds = sounds;
@@ -426,6 +427,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The Yard page's folder for stable builds (#478).</summary>
     public StableBuildsFolderViewModel? StableBuilds { get; }
+
+    public ChatHostViewModel? ChatHost { get; }
 
     /// <summary>The GitHub page reads the accounts each time it is opened, so a new login shows up by itself.</summary>
     partial void OnSelectedPageChanged(SettingsPageItem value)

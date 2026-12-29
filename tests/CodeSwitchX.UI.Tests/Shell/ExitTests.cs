@@ -58,6 +58,135 @@ public class ExitTests
         }));
     }
 
+    private void ChatHere(string id, CodeSwitchX.Chats.Protocol.HostedState state) =>
+        _h.Hosted.Put(new CodeSwitchX.Chats.HostedChat(id, _h.App.Id, _h.App.RootPath, DateTimeOffset.UtcNow, FakeHostedChats.Status(id, state)));
+
+    /// <summary>What was asked about the chats that run here, and the answers it gets one after another.</summary>
+    private List<(string Question, string Detail)> AboutChats(params ChatsExitChoice[] answers)
+    {
+        List<(string Question, string Detail)> asked = [];
+        _h.Shell.AskAboutChats = (question, detail) =>
+        {
+            asked.Add((question, detail));
+            return answers[asked.Count - 1];
+        };
+        return asked;
+    }
+
+    [Theory]
+    [InlineData(1, "1 chat is still working in CodeSwitchX.")]
+    [InlineData(2, "2 chats are still working in CodeSwitchX.")]
+    public void The_question_about_chats_counts_them(int working, string question) => ExitQuestion.Chats(working).ShouldBe(question);
+
+    [Fact]
+    public async Task Exit_asks_only_with_a_chat_at_work()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        var asked = AboutChats(ChatsExitChoice.Keep);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Idle);
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        asked.ShouldBeEmpty();
+        _window.Closed.ShouldBeTrue();
+
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+        _h.Shell.ExitCommand.Execute(null);
+
+        asked.ShouldHaveSingleItem().ShouldBe(("1 chat is still working in CodeSwitchX.",
+            "Kept running, it goes on without the window and is here again when you start CodeSwitchX. Stopped, your next message continues it."));
+        _h.Hosted.Asked.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ChatsExitChoice.Stop, true)]
+    [InlineData(ChatsExitChoice.Keep, true)]
+    [InlineData(ChatsExitChoice.Cancel, false)]
+    public async Task The_answer_about_the_chats_is_done(ChatsExitChoice answer, bool closes)
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        AboutChats(answer);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        _h.Hosted.Asked.ShouldBe(answer == ChatsExitChoice.Stop ? ["stop all"] : []);
+        _window.Closed.ShouldBe(closes);
+    }
+
+    [Fact]
+    public async Task Cancel_in_the_second_question_stops_no_chat()
+    {
+        await AppIsOpenAsync();
+        AboutChats(ChatsExitChoice.Stop);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        _asked.Count.ShouldBe(1);
+        _h.Hosted.Asked.ShouldBeEmpty();
+        _window.Closed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Cancel_in_the_first_question_asks_no_second()
+    {
+        await AppIsOpenAsync();
+        AboutChats(ChatsExitChoice.Cancel);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+        _answer = ExitChoice.CloseAll;
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        _asked.ShouldBeEmpty();
+        _h.Docker.DidNotReceive().Close(Arg.Any<nint>());
+        _window.Closed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Chats_that_do_not_stop_are_said_and_nothing_closes()
+    {
+        await AppIsOpenAsync();
+        _answer = ExitChoice.CloseAll;
+        var asked = AboutChats(ChatsExitChoice.Stop, ChatsExitChoice.Cancel);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+        _h.Hosted.On = _ => throw new CodeSwitchX.Core.Yard.YardActionException("The chat host does not answer.");
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        asked[1].Detail.ShouldBe("They were not stopped: The chat host does not answer.");
+        _h.Docker.DidNotReceive().Close(Arg.Any<nint>());
+        _window.Closed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_window_closed_by_a_build_asks_nothing()
+    {
+        await AppIsOpenAsync();
+        var asked = AboutChats(ChatsExitChoice.Stop);
+        ChatHere("a", CodeSwitchX.Chats.Protocol.HostedState.Working);
+
+        _window.Close(); // the window's X, a build and Windows do no more than this
+        await _h.Shell.LeaveAsync(CancellationToken.None); // and the app this, as it ends
+
+        (asked.Count, _asked.Count).ShouldBe((0, 0));
+        _h.Hosted.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_is_none_VS_Code_would_stop()
+    {
+        await AppIsOpenAsync();
+        ChatHere("s1", CodeSwitchX.Chats.Protocol.HostedState.Working);
+        AppChatWorks();
+        _h.Shell.Yard.FindTile(_h.App.Id)!.Chats.Single().IsHosted = true;
+        AboutChats(ChatsExitChoice.Keep);
+
+        _h.Shell.ExitCommand.Execute(null);
+
+        _asked.ShouldHaveSingleItem().Question.ShouldBe("1 VS Code window is open.");
+    }
+
     [Fact]
     public async Task With_no_vs_code_window_open_Exit_closes_without_asking()
     {

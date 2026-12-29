@@ -7,7 +7,7 @@ internal static class Lines
 {
     public const string At = "2026-12-27T14:32:05.000Z";
 
-    public static string Prompt(string text, string id = "u1") => User(text, id);
+    public static string Prompt(string text, string id = "u1", DateTimeOffset? at = null) => User(text, id, at: at);
 
     /// <summary>A prompt as VS Code sends it: blocks, a picture among them.</summary>
     public static string PromptWithPicture(string text, string id = "u1") => User(new object[]
@@ -44,15 +44,16 @@ internal static class Lines
         compactMetadata = new { trigger = "manual", preTokens = before, postTokens = after },
     });
 
-    public static string Queued(string prompt, string kind) => JsonSerializer.Serialize(new
+    /// <param name="source">The id the message was sent with, for one sent by its program (#530).</param>
+    public static string Queued(string prompt, string kind, string? source = null) => JsonSerializer.Serialize(new
     {
         type = "attachment", uuid = "q1", timestamp = At, isSidechain = false,
-        attachment = new { type = "queued_command", prompt = new object[] { new { type = "text", text = prompt } }, commandMode = "prompt", origin = new { kind } },
+        attachment = new { type = "queued_command", prompt = new object[] { new { type = "text", text = prompt } }, commandMode = "prompt", origin = new { kind }, source_uuid = source },
     });
 
-    public static string User(object content, string id, bool meta = false, bool side = false, bool summary = false) => JsonSerializer.Serialize(new
+    public static string User(object content, string id, bool meta = false, bool side = false, bool summary = false, DateTimeOffset? at = null) => JsonSerializer.Serialize(new
     {
-        type = "user", uuid = id, timestamp = At, isSidechain = side, isMeta = meta, isCompactSummary = summary, message = new { role = "user", content },
+        type = "user", uuid = id, timestamp = at?.UtcDateTime.ToString("O") ?? At, isSidechain = side, isMeta = meta, isCompactSummary = summary, message = new { role = "user", content },
     });
 
     private static string Assistant(object block, string id) => JsonSerializer.Serialize(new

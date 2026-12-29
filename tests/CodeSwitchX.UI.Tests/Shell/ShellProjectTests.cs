@@ -1,3 +1,4 @@
+using CodeSwitchX.Chats;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
@@ -55,6 +56,92 @@ public sealed class ShellProjectTests
         _h.VsCode.Shown.ShouldBeEmpty();
     }
 
+    private void ClosedBefore(TimeSpan ago, string? chat = "a") => _h.Settings.GetAsync<LastVisit>(SettingKeys.ProjectLast, Arg.Any<CancellationToken>())
+        .Returns(new LastVisit(_h.Time.GetUtcNow() - ago, _h.App.Id, chat));
+
+    [Fact]
+    public async Task A_start_soon_after_opens_the_same_chat()
+    {
+        ClosedBefore(TimeSpan.FromMinutes(10));
+
+        await StartAsync(ProjectPlace.VsCode); // it was closed in the app's own view, whatever is set
+
+        ShouldShowHere(_h.App);
+        Project.ChatId.ShouldBe("a");
+        await _h.Settings.Received().SetAsync<LastVisit?>(SettingKeys.ProjectLast, null, Arg.Any<CancellationToken>()); // a crash later must not bring it back
+    }
+
+    [Fact]
+    public async Task A_start_soon_after_a_late_one_the_Yard()
+    {
+        ClosedBefore(TimeSpan.FromMinutes(11));
+
+        await StartAsync();
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+        Project.ChatId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_place_that_is_gone_or_cannot_be_read_is_the_Yard()
+    {
+        _h.Settings.GetAsync<LastVisit>(SettingKeys.ProjectLast, Arg.Any<CancellationToken>()).Returns(new LastVisit(_h.Time.GetUtcNow(), Guid.NewGuid(), "a"));
+        await StartAsync();
+        _h.Shell.Mode.ShouldBe(ShellMode.Yard);
+
+        var other = new ShellTestHarness();
+        other.Settings.GetAsync<LastVisit>(SettingKeys.ProjectLast, Arg.Any<CancellationToken>()).Returns<LastVisit?>(_ => throw new InvalidOperationException("no table"));
+        await other.Shell.InitializeAsync(CancellationToken.None);
+        other.Shell.Mode.ShouldBe(ShellMode.Yard);
+    }
+
+    [Fact]
+    public async Task Where_the_app_is_closed_is_kept()
+    {
+        await StartAsync();
+        await _h.Shell.LeaveAsync(CancellationToken.None);
+        await _h.Settings.Received().SetAsync<LastVisit?>(SettingKeys.ProjectLast, new LastVisit(_h.Time.GetUtcNow(), null, null), Arg.Any<CancellationToken>());
+
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "a");
+        await _h.Shell.LeaveAsync(CancellationToken.None);
+        await _h.Settings.Received().SetAsync<LastVisit?>(SettingKeys.ProjectLast, new LastVisit(_h.Time.GetUtcNow(), _h.App.Id, "a"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_app_that_never_got_to_start_keeps_what_was_kept()
+    {
+        await _h.Shell.LeaveAsync(CancellationToken.None);
+
+        await _h.Settings.DidNotReceiveWithAnyArgs().SetAsync<LastVisit?>(default!, default, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task What_came_while_closed_is_marked_once()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "csx-away-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        try
+        {
+            var closed = _h.Time.GetUtcNow() - TimeSpan.FromHours(2); // a late start: the Yard, and the mark all the same
+            File.WriteAllLines(path, [Lines.Prompt("before", "u1", at: closed.AddMinutes(-1)), Lines.Prompt("while", "u2", at: closed.AddMinutes(1))]);
+            _h.TranscriptOf = _ => path;
+            ClosedBefore(TimeSpan.FromHours(2));
+            await StartAsync();
+
+            await _h.Shell.OpenProjectAsync(_h.App.Id, "a");
+            await Patience.Shared.UntilAsync(() => Project.Chat is { Items: [{ IsFirstWhileClosed: false }, { IsFirstWhileClosed: true }] });
+
+            _h.Shell.BackToYard();
+            await _h.Shell.OpenProjectAsync(_h.App.Id, "a");
+            await Patience.Shared.UntilAsync(() => Project.Chat is { Items.Count: 2, IsLoading: false });
+            Project.Chat!.Items.ShouldAllBe(i => !i.IsFirstWhileClosed);
+        }
+        finally
+        {
+            _h.Shell.BackToYard();
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task With_VS_Code_set_a_tile_opens_the_Cab_as_before()
     {
@@ -75,6 +162,31 @@ public sealed class ShellProjectTests
         _h.Shell.Yard.RequestOpen(_shop.Id);
 
         ShouldShowHere(_shop);
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_opens_here_also_in_a_project_set_to_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.Hosted.Put(new HostedChat("mine", _h.App.Id, _h.App.RootPath, _h.Time.GetUtcNow(), null));
+
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "mine");
+
+        ShouldShowHere(_h.App);
+        Project.ChatId.ShouldBe("mine");
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_is_not_asked_for_in_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        _h.Hosted.Put(new HostedChat("mine", _h.App.Id, _h.App.RootPath, _h.Time.GetUtcNow(), null));
+
+        await _h.Shell.EnterCabAsync(_h.App.Id, "mine");
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+        _h.VsCode.Shown.ShouldBeEmpty();
     }
 
     [Fact]

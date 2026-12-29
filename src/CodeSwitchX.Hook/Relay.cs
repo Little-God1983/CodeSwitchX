@@ -60,6 +60,16 @@ internal static class Relay
     /// <summary>The argument of the hook that asks a chat's permission prompt (<c>PermissionRequest</c>).</summary>
     internal const string PermitArgument = "Permit";
 
+    /// <summary>Set by the chat host for a chat it runs (#530): the host is asked what that chat asks, and nobody else.</summary>
+    internal const string HostedVariable = "CODESWITCHX_HOSTED";
+
+    /// <summary>Set by Claude Code: what it runs in.</summary>
+    internal const string EntrypointVariable = "CLAUDE_CODE_ENTRYPOINT";
+
+    /// <summary>A VS Code that a hosted chat opened has the host's variable too, and so do its chats, which are none of the host's.</summary>
+    internal static bool IsHosted() =>
+        Environment.GetEnvironmentVariable(HostedVariable) == "1" && Environment.GetEnvironmentVariable(EntrypointVariable) != "claude-vscode";
+
     /// <summary>How long a question or a permission prompt waits for its answer: past CodeSwitchX's own limit, below the hook's timeout.</summary>
     internal const int AskWaitMs = 650_000;
 
@@ -77,6 +87,11 @@ internal static class Relay
             var asks = eventName == AskArgument;
             var permits = eventName == PermitArgument;
             var held = asks || permits;
+            if (held && IsHosted())
+            {
+                return 0;
+            }
+
             var endpoint = ReadEndpoint(Path.Combine(dataDirectory, "endpoint.json"));
             if (endpoint is null || !OwnerIsAlive(endpoint))
             {

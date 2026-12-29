@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Threading;
 using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using Microsoft.Extensions.Logging;
@@ -57,6 +59,8 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Set when a chat that runs in CodeSwitchX started this one. Handed on, every chat of the VS Codes opened from here would pass for such a chat.
+        Environment.SetEnvironmentVariable(HostPipe.HostedVariable, null);
         // Before the log, the database or the pipe is opened: a second instance brings the running one forward and ends.
         var claim = SingleInstance.Claim(SingleInstance.DefaultName, SingleInstance.AnswerTimeout);
         if (claim.Result is not (ClaimResult.Claimed or ClaimResult.Unavailable))
@@ -177,6 +181,37 @@ public partial class App : Application
         return builder;
     }
 
+    /// <summary>The chats that run in CodeSwitchX itself (#530): the list of them, and the program they run in.</summary>
+    private static void AddHostedChats(IServiceCollection services, AppPaths paths)
+    {
+        services.AddSingleton(new ChatHostFiles(Path.Combine(AppContext.BaseDirectory, "chathost"), paths.ChatHostDirectory));
+        services.AddSingleton<IChatHostClient>(sp =>
+        {
+            using var user = WindowsIdentity.GetCurrent();
+            return new ChatHostClient(HostPipe.NameFor(user.User!.Value), sp.GetRequiredService<ChatHostFiles>(), AppVersion.Display, sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<ChatHostClient>>(), exe => ChatHostClient.StartProgram(exe, paths.LogsDirectory));
+        });
+        services.AddSingleton(sp =>
+        {
+            TimeSpan? restAfter = null;
+#if DEBUG
+            // The on-screen check of a chat that rests: nobody waits an hour for it.
+            if (double.TryParse(Environment.GetEnvironmentVariable("CODESWITCHX_REST_AFTER_MINUTES"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes > 0)
+            {
+                restAfter = TimeSpan.FromMinutes(minutes);
+            }
+#endif
+            var live = sp.GetRequiredService<ClaudeLiveSessions>();
+            var elsewhere = new ChatsElsewhere(id => live.RunningNow().Any(c => c.SessionId.Equals(id, StringComparison.OrdinalIgnoreCase)), live.RunsOutsideVsCode);
+            return new HostedChats(sp.GetRequiredService<IChatHostClient>(), sp.GetRequiredService<IHostedChatStore>(), () => sp.GetRequiredService<SessionEngine>(), elsewhere,
+                () => ClaudeCliLocator.Default().Find(), id => VsCodeChats.HasConversation(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter);
+        });
+        services.AddSingleton<IHostedChats>(sp => sp.GetRequiredService<HostedChats>());
+        services.AddHostedService(sp => sp.GetRequiredService<HostedChats>());
+    }
+
     private static void ConfigureServices(IServiceCollection services, AppPaths paths)
     {
         services.AddSingleton(paths);
@@ -198,8 +233,10 @@ public partial class App : Application
         // matter): the writer listens before the coordinator starts the engine, so what restore, re-resolve and the first
         // sweep change is saved; the engine listens before the pipe opens and before the first scan; the pipe opens before
         // telemetry loads seven days of usage, so a hook fired during the start does not wait for that; and telemetry
-        // listens before the indexer's first scan, so the usage that scan finds reaches it.
+        // listens before the indexer's first scan, so the usage that scan finds reaches it. The app's own chats come before
+        // the coordinator: the engine asks what they do as it restores.
         services.AddCodeSwitchXData(paths.DatabaseFile);
+        AddHostedChats(services, paths);
         services.AddHostedService<StartupCoordinator>();
         services.AddHostedService<ProcessLivenessMonitor>();
         services.AddCodeSwitchXEventApi();
@@ -270,7 +307,7 @@ public partial class App : Application
         // Which chats run right now, and the name Raven's brain messages each by.
         services.AddSingleton<ClaudeLiveSessions>();
         // The engine asks it whether a chat no hook told of waits for the user or only runs a long command (#456).
-        services.AddSingleton<IChatTabs>(sp => sp.GetRequiredService<ClaudeLiveSessions>());
+        services.AddSingleton<IChatTabs>(sp => new HostedChatTabs(sp.GetRequiredService<IHostedChats>(), sp.GetRequiredService<ClaudeLiveSessions>()));
         // A chat that Raven's brain messages is told to ask the user, not Raven (#181); its brains run in Raven's folder.
         services.AddSingleton(sp => new RavenMessages(sp.GetRequiredService<AppPaths>(), sp.GetRequiredService<ClaudeLiveSessions>().RanIn));
         // The chats Raven keeps for GitHub issues (#507): the panel says of what a chat is given whether it is a job for one, the user's own prompts come by their
@@ -309,7 +346,8 @@ public partial class App : Application
             new ChatCompactor(new ClaudeCliChatClient(ChatCompactor.Options()), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<ChatCompactor>>()),
             id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<VsCodeChats>>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<VsCodeChats>>(),
+            id => sp.GetRequiredService<IHostedChats>().Has(id)));
         services.AddSingleton<IYardActions>(sp => new RavenActions(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<ChatSettings>(),
             sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<SessionEngine>().Claim, () => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             async (id, ct) => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id),
@@ -365,7 +403,8 @@ public partial class App : Application
         services.AddSingleton<IYardDialogs, YardDialogs>();
         services.AddSingleton<IStableBuildLauncher, StableBuildLauncher>();
         services.AddSingleton<IChatRowMenu>(sp => new ChatRowMenu(() => sp.GetRequiredService<IYardDirectory>(), () => sp.GetRequiredService<IYardActions>(),
-            sp.GetRequiredService<KeepWarm>(), sp.GetRequiredService<IYardDialogs>(), sp.GetRequiredService<ILogger<ChatRowMenu>>()));
+            sp.GetRequiredService<KeepWarm>(), sp.GetRequiredService<IYardDialogs>(), sp.GetRequiredService<IHostedChats>(),
+            sp.GetRequiredService<ILogger<ChatRowMenu>>()));
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<YardViewModel>(sp,
             (Func<string, TabConversation?>)(id => VsCodeChats.ConversationOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)),
             (Func<IReadOnlyDictionary<string, bool>>)(() =>
@@ -386,12 +425,18 @@ public partial class App : Application
             new ConversationFile(() => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)),
             sp.GetRequiredService<RavenMessages>().FromRaven, sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ChatViewModel>>()));
+        services.AddSingleton<HostedPrompts>();
+        services.AddSingleton(sp => new ChatMove(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<IHostedChats>(),
+            id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<ClaudeLiveSessions>().RunsOutsideVsCode,
+            sp.GetRequiredService<ClaudeLiveSessions>().TabOf, sp.GetRequiredService<ILogger<ChatMove>>()));
         services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();
         services.AddSingleton<IStableRootSetting, StableRootSetting>(); // the folder of the stable builds, for every app's scripts (#478)
         services.AddSingleton<StableBuildsFolderViewModel>();
         services.AddSingleton<GitHubPageViewModel>();
+        services.AddSingleton(sp => new ChatHostViewModel(sp.GetRequiredService<IHostedChats>(), id => sp.GetRequiredService<SessionEngine>().Get(id)?.Title,
+            sp.GetRequiredService<IUiDispatcher>()));
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<VoiceStatusViewModel>();
         // The plan's real limits on the bar (#370), through the shared package.
@@ -412,6 +457,7 @@ public partial class App : Application
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();
+        services.AddSingleton<LastVisits>();
         services.AddSingleton<ShellViewModel>();
         services.AddTransient<AddWorkspaceViewModel>();
         services.AddSingleton<Func<AddWorkspaceViewModel>>(sp => () => sp.GetRequiredService<AddWorkspaceViewModel>());
@@ -439,7 +485,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token));
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token), FlushVisitAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -458,6 +504,38 @@ public partial class App : Application
         // Last: until the host has stopped, this process still holds the pipe and the database.
         _instance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>Where the user is comes back when the app is started again soon, after a rebuild say (#530).</summary>
+    private async Task FlushVisitAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<ShellViewModel>() is { } shell)
+            {
+                await shell.LeaveAsync(ct).WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Where the app was closed was not saved before the exit");
+        }
+    }
+
+    /// <summary>What is written in a chat and not sent is there again at the next start (#530).</summary>
+    private async Task FlushDraftAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<ProjectViewModel>() is { } project)
+            {
+                await project.FlushAsync().WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Saving what is written in a chat before the exit failed");
+        }
     }
 
     /// <summary>A tile that changed groups right before the exit: its new place must reach the database before the host stops.</summary>

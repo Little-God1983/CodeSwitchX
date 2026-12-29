@@ -211,6 +211,9 @@ public class YardActionException(string message) : Exception(message);
 /// </summary>
 public sealed class ChatNotInTabException(string message) : YardActionException(message);
 
+/// <summary>The project's VS Code is closed, and keeps the chat's tab to bring it back: nothing of the chat runs there (#530).</summary>
+public sealed class VsCodeNotOpenException(string message) : YardActionException(message);
+
 /// <param name="Model">The alias name or id chats start with; null for Claude Code's own default.</param>
 /// <param name="Effort">The effort level; null for Claude Code's own default.</param>
 public sealed record ChatDefaults(string? Model, string? Effort);

@@ -22,4 +22,10 @@ public interface IChatTabs
 {
     /// <summary>The chat's tab now; null when it is not open in a tab, or that cannot be told. Any thread; never throws.</summary>
     ChatTab? TabOf(string sessionId);
+
+    /// <summary>
+    /// Whether the chat stays open when its Claude Code ends: one that runs in CodeSwitchX is on the app's own list (#530), and its process only comes
+    /// and goes. Any thread; never throws.
+    /// </summary>
+    bool Keeps(string sessionId) => false;
 }

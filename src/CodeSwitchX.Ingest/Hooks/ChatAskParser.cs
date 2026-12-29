@@ -8,7 +8,8 @@ namespace CodeSwitchX.Ingest.Hooks;
 /// <c>AskUserQuestion</c>: <c>tool_input.questions[]</c> with <c>question</c>, <c>header</c>, <c>options[]</c> (<c>label</c>,
 /// <c>description</c>) and <c>multiSelect</c>. A permission prompt is a <c>PermissionRequest</c>: <c>tool_name</c>,
 /// <c>tool_input</c>, and <c>agent_id</c> / <c>agent_type</c> when a sub-agent asks; it has no <c>tool_use_id</c>. Tolerant
-/// like <see cref="HookEnvelopeParser"/>: anything else yields null, and VS Code asks it.
+/// like <see cref="HookEnvelopeParser"/>: anything else yields null, and VS Code asks it. A chat that runs in CodeSwitchX
+/// asks nobody else (#530): what it asks is always shown, if need be as a tool's name and input (<see cref="OfHosted"/>).
 /// </summary>
 public static class ChatAskParser
 {
@@ -16,11 +17,13 @@ public static class ChatAskParser
 
     public const string PermissionEvent = "PermissionRequest";
 
+    public const string PlanTool = "ExitPlanMode";
+
     /// <summary>
     /// Prompts left to VS Code: a question asks there unless its own hook takes it, and a plan to approve has to be read
     /// in its tab.
     /// </summary>
-    private static readonly HashSet<string> LeftToVsCode = new(StringComparer.Ordinal) { QuestionTool, "ExitPlanMode" };
+    private static readonly HashSet<string> LeftToVsCode = new(StringComparer.Ordinal) { QuestionTool, PlanTool };
 
     /// <summary>The ask in the relay's envelope (or a bare payload); null when it holds nothing this can show.</summary>
     public static ChatAsk? Parse(string json, DateTimeOffset receivedAt)
@@ -39,8 +42,51 @@ public static class ChatAskParser
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         var payload = root.TryGetProperty("payload", out var inner) ? inner : root;
-        if (!payload.TryGetProperty("tool_input", out var input) || input.ValueKind != JsonValueKind.Object
-            || !input.TryGetProperty("questions", out var list) || list.ValueKind != JsonValueKind.Array)
+        return payload.TryGetProperty("tool_input", out var input) && QuestionsIn(input) is { } questions
+            ? new ChatAsk(step.ToolUseId ?? Guid.NewGuid().ToString("N"), step, questions)
+            : null;
+    }
+
+    /// <summary>What a chat that runs in CodeSwitchX asks (#530), any tool. Null only for what is no request at all.</summary>
+    /// <param name="requestId">Becomes the ask's id: the answer names it.</param>
+    /// <param name="requestJson">Claude Code's <c>can_use_tool</c> request.</param>
+    public static ChatAsk? OfHosted(string chatId, string folder, string requestId, string requestJson, DateTimeOffset at)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(requestJson);
+            var request = document.RootElement;
+            if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var tool = String(request, "tool_name") is { Length: > 0 } named ? named : "a tool";
+            var step = new HookEvent
+            {
+                SessionId = chatId, EventName = PermissionEvent, Signal = SessionSignal.Notification, At = at, Cwd = folder, ToolName = tool,
+                ToolUseId = String(request, "tool_use_id"), AgentId = String(request, "agent_id"),
+            };
+            if (tool == QuestionTool && QuestionsIn(input) is { } questions)
+            {
+                return new ChatAsk(requestId, step, questions);
+            }
+
+            var permission = tool == PlanTool && String(input, "plan") is { Length: > 0 } plan
+                ? new ChatPermission(tool, "go on with this plan", plan, AgentOf(request, step))
+                : PermissionOf(tool, input, step, AgentOf(request, step));
+            return new ChatAsk(requestId, step, [], permission, Suggestions(request));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The questions in the tool's input; null when one of them cannot be shown.</summary>
+    private static List<ChatQuestion>? QuestionsIn(JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("questions", out var list) || list.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
@@ -50,7 +96,7 @@ public static class ChatAskParser
         {
             if (String(item, "question") is not { Length: > 0 } text)
             {
-                return null; // a question it cannot show would be answered unseen: VS Code asks them all
+                return null; // a question it cannot show would be answered unseen
             }
 
             var options = new List<ChatQuestionOption>();
@@ -69,7 +115,7 @@ public static class ChatAskParser
             questions.Add(new ChatQuestion(text, String(item, "header"), options, multi));
         }
 
-        return questions.Count == 0 ? null : new ChatAsk(step.ToolUseId ?? Guid.NewGuid().ToString("N"), step, questions);
+        return questions.Count == 0 ? null : questions;
     }
 
     /// <summary>
@@ -92,6 +138,17 @@ public static class ChatAskParser
             return null;
         }
 
+        // Only a relay that hands the rule back to Claude Code gets "Always allow": an older one would allow once, keep nothing.
+        return new ChatAsk(Guid.NewGuid().ToString("N"), step, [], PermissionOf(tool, input, step, AgentOf(payload, step)),
+            step.RelayKeepsRules ? Suggestions(payload) : null);
+    }
+
+    /// <summary>The sub-agent that asks; null for the chat's main agent.</summary>
+    private static string? AgentOf(JsonElement asked, HookEvent step) =>
+        step.AgentId is null ? null : String(asked, "agent_type") is { Length: > 0 } type ? type : "sub-agent";
+
+    private static ChatPermission PermissionOf(string tool, JsonElement input, HookEvent step, string? agent)
+    {
         var all = Listing(input);
         var (wants, subject, details) = tool switch
         {
@@ -123,10 +180,7 @@ public static class ChatAskParser
             _ => (IReadOnlyList<PermissionRisk>)[],
         };
 
-        var agent = step.AgentId is null ? null : String(payload, "agent_type") is { Length: > 0 } type ? type : "sub-agent";
-        // Only a relay that hands the rule back to Claude Code gets "Always allow": an older one would allow once, keep nothing.
-        return new ChatAsk(Guid.NewGuid().ToString("N"), step, [], new ChatPermission(tool, wants, subject, agent, details, risks.Count > 0 ? risks : null),
-            step.RelayKeepsRules ? Suggestions(payload) : null);
+        return new ChatPermission(tool, wants, subject, agent, details, risks.Count > 0 ? risks : null);
     }
 
     /// <summary>

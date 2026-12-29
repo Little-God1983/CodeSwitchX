@@ -47,6 +47,15 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _notRunning;
 
+    /// <summary>A command or an agent of the chat runs in the background, also while its turn is over.</summary>
+    [ObservableProperty] private bool _hasOpenJobs;
+
+    /// <summary>It runs in CodeSwitchX (#530).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompactTip))]
+    [NotifyCanExecuteChangedFor(nameof(CompactNowCommand), nameof(CloseCommand))]
+    private bool _isHosted;
+
     /// <summary>What the chat calls itself; null while it said nothing yet, and for a tab the app knows no chat of.</summary>
     private string? _ownTitle;
 
@@ -120,7 +129,9 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// A chat something was said in, not being compacted already. Not a tab the app knows no chat of: it does not know the
     /// folder that one runs in, which Claude Code finds its conversation by.
     /// </summary>
-    private bool CanCompact => _menu is not null && !IsCompacting && _hasSession && _held;
+    private bool CanCompact => _menu is not null && !IsCompacting && _hasSession && _held && !IsHosted;
+
+    public string CompactTip => IsHosted ? "Write /compact in the chat." : "Sums the conversation up now, as /compact in its tab would: its tab closes and opens again";
 
     /// <summary>
     /// The row's menu opens: what it offers is found out now. Whether a chat can be kept warm takes a look at Claude Code's
@@ -135,6 +146,11 @@ public sealed partial class ChatRowViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(CanCompact))]
     private Task CompactNowAsync() => _menu!.CompactAsync(SessionId);
+
+    [RelayCommand(CanExecute = nameof(CanClose))]
+    private Task CloseAsync() => _menu!.CloseAsync(SessionId);
+
+    private bool CanClose => _menu is not null && IsHosted;
 
     /// <param name="hours">How long, as the menu's entry gives it: "2", "4" or "8".</param>
     [RelayCommand]
@@ -197,6 +213,7 @@ public sealed partial class ChatRowViewModel : ObservableObject
         LastTurnAt = snapshot.State == SessionState.Working && !pingSetWorking ? snapshot.StateSince : snapshot.LastUseAt ?? snapshot.StartedAt;
         Inferred = snapshot.Inferred;
         LastToolName = snapshot.LastToolName;
+        HasOpenJobs = snapshot.OpenJobs.Count > 0;
         Model = snapshot.Model;
         ContextFill = ContextFillCalculator.Fill(snapshot.LatestContext, pricing.ContextWindowOf(snapshot.Model));
         Pressure = ContextFillCalculator.Level(ContextFill);

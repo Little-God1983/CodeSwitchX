@@ -102,6 +102,65 @@ public class RelayEndToEndTests : IAsyncLifetime
         (_received[1].At - _received[0].At).ShouldBeGreaterThan(TimeSpan.FromMilliseconds(150), "the turn ends when it is stopped, not when it asked");
     }
 
+    private sealed class Unread : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("nobody reads it");
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new InvalidOperationException("nobody reads it");
+    }
+
+    private async Task AsHostedAsync(Func<Task> run)
+    {
+        var entrypoint = Environment.GetEnvironmentVariable(Relay.EntrypointVariable); // the tests may run in a chat of VS Code's
+        Environment.SetEnvironmentVariable(Relay.HostedVariable, "1");
+        Environment.SetEnvironmentVariable(Relay.EntrypointVariable, "sdk-cli");
+        try
+        {
+            await run();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Relay.HostedVariable, null);
+            Environment.SetEnvironmentVariable(Relay.EntrypointVariable, entrypoint);
+        }
+    }
+
+    [Fact]
+    public Task A_chat_in_a_VS_Code_that_a_hosted_chat_opened_is_none_of_the_host_s() => AsHostedAsync(async () =>
+    {
+        // Such a VS Code has the variable from the chat that opened it.
+        Relay.IsHosted().ShouldBeTrue();
+        Environment.SetEnvironmentVariable(Relay.EntrypointVariable, "claude-vscode");
+        Relay.IsHosted().ShouldBeFalse();
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_relay_holds_no_question_of_a_hosted_chat() => AsHostedAsync(async () =>
+    {
+        var held = 0;
+        _asks.Takes = _ => ++held > 0;
+        _asks.Opened += ask => _asks.ToVsCode(ask.Id);
+
+        // The chat host has the prompt (#530): Claude Code waits for the hook before it asks there.
+        (await Relay.RunAsync([Relay.AskArgument], new Unread(), _stdout, _paths.Root)).ShouldBe(0);
+        (await Relay.RunAsync([Relay.PermitArgument], new Unread(), _stdout, _paths.Root)).ShouldBe(0);
+        (await Relay.RunAsync([Relay.AskArgument], Stdin(Question), _stdout, _paths.Root)).ShouldBe(0);
+        (await Relay.RunAsync([Relay.PermitArgument], Stdin(Prompt), _stdout, _paths.Root)).ShouldBe(0);
+
+        _stdout.ToString().ShouldBeEmpty();
+        _received.ShouldBeEmpty();
+        held.ShouldBe(0);
+    });
+
+    [Fact]
+    public Task The_relay_tells_the_other_events_of_a_hosted_chat() => AsHostedAsync(async () =>
+    {
+        await Relay.RunAsync(["PreToolUse"], Stdin(Question), _stdout, _paths.Root);
+
+        _received.ShouldHaveSingleItem().EventName.ShouldBe("PreToolUse");
+    });
+
     /// <summary>A permission prompt as Claude Code hands it to the hook (extension 2.1.287): no tool_use_id.</summary>
     private const string Prompt = """
         {"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","permission_mode":"default",

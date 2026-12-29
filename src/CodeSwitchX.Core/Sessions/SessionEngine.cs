@@ -243,6 +243,7 @@ public sealed class SessionEngine : IDisposable
         // A job's start told late may be of a turn the tab said idle after: a background command's (#458).
         var tabNow = e.EndedJob is not null || e is { BackgroundJob: not null, AgentId: null } ? _tabs?.TabOf(e.SessionId) : null;
         var tabBusy = e.EndedJob is not null && tabNow?.Status == ChatTabStatus.Busy;
+        var rests = e.Signal == SessionSignal.SessionEnd && _tabs?.Keeps(e.SessionId) == true;
         lock (_gate)
         {
             var previous = _sessions.GetValueOrDefault(e.SessionId);
@@ -264,6 +265,11 @@ public sealed class SessionEngine : IDisposable
             else if (e.Signal is null && !e.Informational)
             {
                 _logger.LogInformation("Unknown hook event {EventName} for session {SessionId}", e.EventName, e.SessionId);
+            }
+
+            if (rests)
+            {
+                state = AtRest(s.State); // its process ended, and the chat goes on (#530)
             }
 
             var jobs = JobsAfterLocked(e, signal, s, late);
@@ -303,7 +309,7 @@ public sealed class SessionEngine : IDisposable
 
             var cwd = e.Cwd ?? s.Cwd;
             var ping = e.EventName == "UserPromptSubmit" && KeepAlive.IsPing(e.Prompt);
-            var claudePid = chainPid ?? s.ClaudePid;
+            var claudePid = rests ? null : chainPid ?? s.ClaudePid;
             var window = WindowOfLocked(s, claudePid, lookup);
             var windowChanged = !SameFolders(window, s.WindowFolders);
             var awaitingToolResult = e.EventName switch
@@ -311,13 +317,14 @@ public sealed class SessionEngine : IDisposable
                 "PreToolUse" when late.StaleStart => s.AwaitingToolResult, // its result came already
                 "PreToolUse" or "PermissionRequest" => true,
                 "PostToolUse" => false,
+                "SessionEnd" when rests => false,
                 _ => s.AwaitingToolResult,
             };
             Commit(previous, s with
             {
                 State = state,
                 StateSince = state == s.State && previous is not null ? s.StateSince : e.At,
-                LastEventAt = e.At > s.LastEventAt ? e.At : s.LastEventAt,
+                LastEventAt = e.At > s.LastEventAt && !(rests && previous is not null) ? e.At : s.LastEventAt, // a rest is no use of the chat
                 // The event's own signal: a tool use the agents make no progress of is still the chat at work.
                 // A keep-alive ping is the app's own, not the user's (#386).
                 LastUseAt = ping ? s.LastUseAt : UsedAt(s, e.Signal, state, e.At),
@@ -1058,6 +1065,7 @@ public sealed class SessionEngine : IDisposable
     /// Errored, when the chat's claude is still <paramref name="pid"/> as of the event the probe was made for
     /// (<paramref name="seenAt"/>, its <see cref="SessionSnapshot.LastEventAt"/> then). A chat that moved on while it
     /// was probed is left alone: a "claude --resume" that got the same PID back was never probed. Returns whether it applied.
+    /// A chat that stays without its process only rests (<see cref="IChatTabs.Keeps"/>): that it was cut off, who runs it says (<see cref="CutOff"/>).
     /// </summary>
     public bool MarkProcessGone(string sessionId, int pid, DateTimeOffset seenAt)
     {
@@ -1065,12 +1073,79 @@ public sealed class SessionEngine : IDisposable
         {
             if (_sessions.TryGetValue(sessionId, out var s) && s.ClaudePid == pid && s.LastEventAt == seenAt)
             {
-                SignalLocked(sessionId, SessionSignal.ProcessGone);
+                if (_tabs?.Keeps(sessionId) == true)
+                {
+                    RestLocked(s);
+                }
+                else
+                {
+                    SignalLocked(sessionId, SessionSignal.ProcessGone);
+                }
+
                 return true;
             }
 
             return false;
         }
+    }
+
+    /// <summary>
+    /// The chat's Claude Code does not run, and the chat goes on (#530): one at work is idle, one that ended elsewhere, before the app took it over, is open
+    /// again. One that was cut off stays so until its next turn.
+    /// </summary>
+    public void Rest(string sessionId)
+    {
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(sessionId, out var s))
+            {
+                RestLocked(s);
+            }
+        }
+    }
+
+    /// <summary>The user closed a chat that runs in CodeSwitchX (#530): one at rest has no process whose end would say so.</summary>
+    public void End(string sessionId)
+    {
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(sessionId, out var s) && s.State != SessionState.Ended)
+            {
+                SignalLocked(sessionId, SessionSignal.SessionEnd);
+            }
+        }
+    }
+
+    /// <summary>The Claude Code of a chat that runs in CodeSwitchX ended by itself (#530): Errored, with <paramref name="why"/> as what it says last.</summary>
+    public void CutOff(string sessionId, string why)
+    {
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(sessionId, out var s))
+            {
+                Commit(s, s with { ClaudePid = null, LastNotification = why });
+                SignalLocked(sessionId, SessionSignal.ProcessGone);
+            }
+        }
+    }
+
+    private static SessionState AtRest(SessionState state) =>
+        state is SessionState.Working or SessionState.Waiting or SessionState.Starting or SessionState.Ended ? SessionState.Idle : state;
+
+    private void RestLocked(SessionSnapshot s)
+    {
+        ForgetWaitingLocked(s.SessionId);
+        var state = AtRest(s.State);
+        Commit(s, s with
+        {
+            State = state,
+            StateSince = state == s.State ? s.StateSince : _time.GetUtcNow(),
+            ClaudePid = null,
+            AwaitingToolResult = false,
+            OpenJobs = [],
+            TurnOverAt = null,
+            JobsEndedAt = null,
+        });
     }
 
     public void Rename(string sessionId, string title)
