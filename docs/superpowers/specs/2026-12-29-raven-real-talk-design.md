@@ -1,6 +1,7 @@
 # Raven: a real talk
 
-**Written out for the user's approval; nothing is built from it yet.** Begun 2026-12-29.
+**Written out, and the user gave the go-ahead for the milestone and the issues, 2026-12-29.** They had not read this text by then:
+what is marked **[call]** is theirs to change. Nothing is built from it yet.
 
 Where each point comes from: **[user]** the user said or agreed to it, by voice or in writing; **[call]** decided in writing
 this up, for the user to check. A section marked at its heading is all of that kind but where a point says otherwise.
@@ -143,6 +144,18 @@ One talk, in time order, instead of one per window. The numbers at the left stay
   Activity view (the talk is one), and the catch-up on entering a chat. "What's going on?" and the reminders do its work.
 - What was written in the old chats of the panel is not carried over.
 
+### What is said aloud by itself **[call]**
+
+With one talk there is no "chat the user is in" any more, whose news alone is spoken today. So:
+
+- **Said, for every project not muted:** what needs the user, what failed, and what came of something Raven handed out or was asked
+  to watch.
+- **Only written:** what merely finished. It is summed up when the user asks what is going on.
+- "Speak chat news" (`raven.speakNews`) keeps a meaning: on, Raven also says what finishes in the project last talked about, for 15
+  minutes after that talk.
+- **A folded panel is no mute.** Today a folded panel reads out nothing. From issue 5 on Raven speaks up and reminds folded or not, and only
+  the mutes silence it; until then it stays as #531 has it.
+
 ### How Raven names the work
 
 - **The project, and in a few words what it is about. Raven does not say "chat".** **[user]** "In Atlas, the lamp that
@@ -168,18 +181,36 @@ One talk, in time order, instead of one per window. The numbers at the left stay
 - **Raven says what it will send and to which work, and waits for a yes.** **[user]** It catches a wrong chat and a wrong meaning
   alike.
 - **A setting switches to the short form**: Raven sends at once and says so, "Done, the lamp has it." **[user]** It is on Settings >
-  Raven, "Ask before sending", on by default, and can be changed by voice. **[call]**
+  Raven, "Ask before sending", on by default, and can be changed by voice. Turning it off by voice takes a yes that the app itself asks
+  for, as it takes a lock away; turning it on does not. **[call]**
 - **When it is unclear which chat is meant, Raven always asks**, and never guesses, in the short form as well. **[user]**
 
 How it goes, for a chat that runs in CodeSwitchX **[call]**:
 
-1. Raven's brain calls a tool of the app, `tell_chat`, with the chat and the text; or with several of each. That sends nothing yet.
+1. Raven's brain proposes with a tool of the app, `tell_chat`: one or several orders in one proposal. An order is a message to a chat, a
+   new chat with its task, or an answer to a card. Nothing is sent or started yet.
 2. The app shows the "Send?" card and reads it out: the work, and the message. A message of up to 40 words is read whole. Of a longer
    one the teller says what it comes to, and the card has all of it.
 3. The app finds the yes in the user's next words itself, by the rules that permission prompts have (`SpokenYes`, only after it was
    heard, 30 seconds), or takes a click on Send. A no drops it. Anything else goes to the brain, which may propose anew: "no, the
    other one", "and have it run the tests". Several messages take one yes.
 4. The app sends what the card said, word for word, and wakes the chat first when it is at rest.
+5. A card nobody answered stays, and is a thing that waits (see "Speaking up"). Only the spoken yes is bound to the 30 seconds: later
+   Raven reads the card again and asks anew.
+
+More cases:
+
+- **A step ordered in advance** ("and when that is done, have it run the tests") is part of the proposal and is read back with it. On
+  the yes the app keeps it, and sends it by itself once the chat's turn has finished, neither failed nor asking something. In those
+  cases it is not sent, and Raven tells the user. Up to three steps, as today (`Missions.MostSteps`).
+- **A step whose words depend on what came of the first** cannot be read back ahead. Raven proposes it when the time comes, and it waits
+  for the yes, in the short form too: that turn was started by a chat's result and not by the user.
+- **A new chat with a task** is one order: after a no there is no empty chat left. A new chat without a task is started at once, as today.
+- **Looking up an issue** ("what is issue 12 about?") needs no yes. A tool of the app words that message itself, and takes from the brain
+  the repository, a number or words to look for, and nothing else. Creating, closing or changing an issue is an order like any other, with
+  one yes: the prompt's own asking goes.
+- **Orders for both kinds of chat in one breath** take one yes. The app sends its part. The part for a chat in a VS Code tab goes back to
+  the brain with the exact text, in a turn that counts as the user's, and Raven then says what went out.
 
 - Raven adds what was worked out in the talk ("presets for the color picker, no free picker"), so that the chat gets the whole of
   it. The read-back has it. In the short form Raven says in a few words what it added. **[call]**
@@ -196,8 +227,10 @@ How it goes, for a chat that runs in CodeSwitchX **[call]**:
 
 - **Raven offers to close what is clearly done**, merged and with no open question: "The lamp in Atlas is merged and done. Shall
   I close it?" It closes on a yes. After a no it does not ask about that one again. **[user]**
-- "Clearly done": its last turn is told as finished, it asks nothing, has no card, no job and no follow-up, and its branch is merged,
-  as the Yard's reading of git and GitHub has it and not as the chat says. **[call]**
+- "Clearly done": its last turn is told as finished, it asks nothing, has no card, no job and no follow-up, and every branch it worked on
+  is merged. Which branches those are is in Claude Code's own record of the conversation (`gitBranch`), and GitHub says whether
+  their pull requests are merged, asked when the offer would be made. Neither is read today. The default branch does not count, and a
+  chat that never had another (questions, reviews) is never offered: a wrong offer is worse than none. **[call]**
 - The offer comes when the user is talking with Raven anyway, one at a time, and is never repeated by itself. **[call]**
 - It is made only for chats that run in CodeSwitchX, and only once "Earlier chats" is there to open one again (step 3 of
   milestone 7). **[call]**
@@ -216,8 +249,10 @@ pass it on?"), and does so on a yes, as with any message. In the short form it s
 How **[call]**:
 
 - **The record of the day.** One line for every finished turn of every project (what was asked, what came of it, what it asks, as the
-  ledger's teller words it), and for the talk: what the user decided, and what was sent to which chat, word for word. The ledger as
+  ledger's teller words it). For the talk: every order that was sent and every answer given, word for word, written by the app. The ledger as
   it is keeps only a chat's last turn; the record is a table of its own beside it, and the ledger stays.
+- **What was only talked about** is written down by a small model without tools, once the talk has paused for 20 minutes: what the user decided
+  and left open, a few lines a talk. It reads what the user and Raven said. The brain that acts writes nothing into the record.
 - **What goes along** when a conversation starts: today whole, the last seven days as their daily reports. What is older Raven looks
   up with a tool when asked, and so the exact lines of an earlier day.
 - **The daily report**: per project what got done, what was decided, what stayed open. Written by a small model without tools from the
@@ -250,8 +285,8 @@ How **[call]**:
 - **The words** are the app's, in a few fixed steps from "by the way" to blunt, picked by how often it was told; a teller may vary
   them. Raven never makes up a consequence to sound urgent.
 - **It ends** when the thing is answered, wherever that was, or its chat has another turn. In the hourly step it goes on until then.
-- **Not while** the user or Raven speaks, a read-back waits for its yes, or the project it is about is on screen in CodeSwitchX. It
-  waits for that to end.
+- **Not while** the user or Raven speaks, a read-back waits for its yes, or the project it is about is on screen: open in CodeSwitchX's window, with
+  that window the active one. It waits for that to end.
 - **Locked:** clocks stand still. Ten seconds after unlocking, Raven tells in one go what waits, and that counts as the first time.
 - **Snooze** is for one thing or for everything, one hour when no time is said, and outlives a restart. "I'm on it" ends the
   reminders about that thing until its chat has had another turn.
@@ -287,7 +322,8 @@ at once and, through the record and the reports, for longer. So:
   reports get the same frame. That is no lock.
 - **The locks are the app's.** A permission prompt is allowed only on a yes the app finds in the user's own words (as today, #102 to
   #109). A message to a chat that runs in CodeSwitchX goes out only on such a yes. In a turn no question of the user's started, no tool
-  that acts is open but proposing.
+  that acts is open but proposing, and a proposal made there waits for a yes in the short form too. A step the user had approved ahead
+  is sent by the app, and needs no brain.
 - **In the short form there is no lock on messages**: the user has chosen that. The setting says so in a line. Permission prompts keep
   theirs.
 - **`SendMessage` stays with the brain while there are chats in VS Code**, and nothing can limit whom it reaches (looked up in
@@ -312,7 +348,7 @@ The chats are moving from docked VS Code windows into CodeSwitchX's own project 
 **#530 and #531 come first.** A card of a VS Code chat leaves Raven after ten minutes, one of a chat that runs in CodeSwitchX waits
 without a limit (#531), and only that makes the nagging worth it. This work also changes the same files, so it does not run beside #531.
 
-**One change to #531 [call]:** its Task 12 has the brain send with `SendMessage` and wake a chat with `wake_chat`. Instead the app sends:
+**One change to #531 [call, to be put to the user before #531 is begun]:** its Task 12 has the brain send with `SendMessage` and wake a chat with `wake_chat`. Instead the app sends:
 `tell_chat`, which wakes the chat itself and, in #531, sends at once, as Raven does today. Issue 2 below then only puts the yes in front. Built
 as planned, Task 12 would be taken out again a few weeks later, and its prompts measured twice.
 
@@ -323,7 +359,7 @@ A milestone, "Raven: a real talk", with one issue and one pull request each, in 
 | # | Issue | The user can judge it by | Needs |
 |---|---|---|---|
 | 1 | One Raven for all projects: one brain, one talk in the panel, every card in it, the work named without "chat" | Asking "what's going on?" and answering two projects' questions in one talk | #531 |
-| 2 | Raven reads a message back and the app sends it on a yes; the short form; several at once | "Go with that, and tell the other one to retry" | 1 |
+| 2 | Raven reads a message back and the app sends it on a yes; the short form; several at once; steps ordered in advance | "Go with that, and tell the other one to retry" | 1 |
 | 3 | Raven remembers the day: the record, a talk that goes on after a pause, the longer reminders | Asking in the evening about the morning | 1 |
 | 4 | Daily and weekly reports, written silently, told and shown when asked | "How was my week?" and the page Reports | 3 |
 | 5 | Nagging, snooze, quiet while locked | Leaving a question lying | 1 |
