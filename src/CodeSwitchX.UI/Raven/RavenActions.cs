@@ -335,6 +335,13 @@ public sealed class RavenActions : IYardActions
         return chat;
     }
 
+    public async Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct)
+    {
+        await _hosted.SendAsync(chat.Id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message), ct).ConfigureAwait(false);
+        _logger.LogInformation("Raven told chat {Id} in {Workspace} something", chat.Id, chat.Workspace);
+        return $"The {chat.Title} chat has it.";
+    }
+
     private async Task<bool> OpensHereAsync(Guid workspaceId, CancellationToken ct)
     {
         try

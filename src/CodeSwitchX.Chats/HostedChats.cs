@@ -67,7 +67,7 @@ public interface IHostedChats
     /// <param name="folder">Where its conversation began.</param>
     Task ContinueAsync(string sessionId, Guid workspaceId, string folder, IReadOnlyList<string> otherFolders, CancellationToken ct);
 
-    /// <summary>Starts the chat first when it is at rest. A message that does not get there is <see cref="Returned"/>, unless it was cancelled.</summary>
+    /// <summary>Starts the chat first when it is at rest. A message that does not get there is <see cref="Returned"/>, unless it was cancelled, or is Raven's: the brain is told.</summary>
     Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct);
 
     /// <summary>Starts the chat's Claude Code, unless it runs.</summary>
@@ -262,7 +262,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
                     await EnsureRunsAsync(sessionId, ct).ConfigureAwait(false); // it ended just now
                     await SendAsync().ConfigureAwait(false);
                 }
-            }, ct, why => GiveBackAsync(sessionId, [message], why)).ConfigureAwait(false);
+            }, ct, why => IsRavens(message) ? Task.CompletedTask : GiveBackAsync(sessionId, [message], why)).ConfigureAwait(false);
         }
         finally
         {
@@ -272,6 +272,11 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
         Task SendAsync() => _host.AskAsync(ask => new SendText(ask, sessionId, messageId, text), ct);
     }
+
+    private static bool IsRavens(WaitingMessage message) => CrossSessionMessage.SenderOf(message.Text) == CrossSessionMessage.RavenSender;
+
+    /// <summary>What Raven sent comes back in its words alone: sent again, it is the user's.</summary>
+    private static WaitingMessage InWords(WaitingMessage message) => message with { Text = CrossSessionMessage.WordsOf(message.Text) };
 
     /// <summary>With one of these, Claude Code goes on under another id (measured on 2.1.358), and the app would show the old conversation for good.</summary>
     private static void RefuseNewChat(string text)
@@ -645,7 +650,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
     /// <summary>First into the draft: between the two, a box that opens has it twice rather than not at all.</summary>
     private async Task GiveBackAsync(string sessionId, IReadOnlyList<WaitingMessage> messages, string? reason)
     {
-        List<WaitingMessage> back = [.. messages.Where(m => _givenBack.TryAdd(m.Id, true))];
+        List<WaitingMessage> back = [.. messages.Where(m => _givenBack.TryAdd(m.Id, true)).Select(InWords)];
         if (back.Count == 0)
         {
             return;
@@ -667,7 +672,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         try
         {
             var draft = _drafts.GetValueOrDefault(sessionId);
-            var sending = string.Join("\n\n", SendingTo(sessionId).Select(m => m.Text));
+            var sending = string.Join("\n\n", SendingTo(sessionId).Select(m => InWords(m).Text));
             await _store.SaveDraftAsync(sessionId, sending.Length > 0 ? Before(sending, draft) : draft).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

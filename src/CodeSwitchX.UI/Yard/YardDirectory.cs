@@ -21,17 +21,21 @@ public sealed class YardDirectory : IYardDirectory
     private readonly Func<string, bool> _isVoice;
     private readonly Func<string, string?> _sendNameOf;
     private readonly Func<string, bool> _isForIssues;
+    private readonly Func<string, bool> _runsHere;
 
     /// <param name="sessionOf">The engine's snapshot of a chat (<see cref="SessionEngine.Get"/>).</param>
     /// <param name="isVoice">Whether Raven started the chat while the app runs; none did, without it.</param>
     /// <param name="sendNameOf">The name a chat open in a VS Code tab is messaged by, null when it is not open in one; none has one, without it.</param>
     /// <param name="isForIssues">Whether Raven keeps the chat for GitHub issues (<see cref="Raven.IssueChats.Has"/>); it keeps none, without it.</param>
+    /// <param name="runsHere">Whether the chat runs in CodeSwitchX (<see cref="Chats.IHostedChats.Has"/>); none does, without it.</param>
     public YardDirectory(YardViewModel yard, Func<string, SessionSnapshot?> sessionOf, IUiDispatcher ui, Func<string, IReadOnlyList<WorkspaceFolder>?> foldersOf,
-        Func<string, bool>? isVoice = null, Func<string, string?>? sendNameOf = null, Func<string, bool>? isForIssues = null)
+        Func<string, bool>? isVoice = null, Func<string, string?>? sendNameOf = null, Func<string, bool>? isForIssues = null,
+        Func<string, bool>? runsHere = null)
     {
         _isVoice = isVoice ?? (_ => false);
         _sendNameOf = sendNameOf ?? (_ => null);
         _isForIssues = isForIssues ?? (_ => false);
+        _runsHere = runsHere ?? (_ => false);
         _yard = yard;
         _sessionOf = sessionOf;
         _ui = ui;
@@ -72,10 +76,11 @@ public sealed class YardDirectory : IYardDirectory
         return rows.Select(r =>
             {
                 var snapshot = _sessionOf(r.Row.Id);
+                var runsHere = _runsHere(r.Row.Id);
                 return new YardChat(r.Row.Id, r.Row.Title, r.Workspace.Id, r.Workspace.Name, r.Row.State, r.Row.NeedsYou, r.Row.StateSince,
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
-                    _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
-                    LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen);
+                    runsHere ? null : _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
+                    LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen, runsHere);
             })
             .ToList();
     }

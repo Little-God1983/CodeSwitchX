@@ -79,4 +79,14 @@ public class RavenMessagesTests
 
         _asked.ShouldBeEmpty("the sessions folder is read only for a message from another session");
     }
+
+    [Fact]
+    public void What_the_app_sent_for_Raven_is_from_Raven()
+    {
+        // #531: to a chat that runs in CodeSwitchX the app itself sends it.
+        _messages.ContextFor(Event("UserPromptSubmit", CrossSessionMessage.OfRaven("Create a bug report"))).ShouldBe(RavenMessages.Context);
+        _messages.FromRaven(CrossSessionMessage.RavenSender).ShouldBeTrue();
+
+        _asked.ShouldBeEmpty("it has no process to look for");
+    }
 }

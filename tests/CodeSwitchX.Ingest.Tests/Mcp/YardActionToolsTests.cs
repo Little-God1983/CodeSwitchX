@@ -758,4 +758,58 @@ public sealed class YardActionToolsTests
         await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).OpenWorkspace(vscode: true, cancellationToken: Ct);
         _actions.OpenedInVsCode.ShouldBeTrue();
     }
+
+    private void RunsHere(SessionState state = SessionState.Idle, bool needsYou = false) =>
+        _yard.Chats[0] = _yard.Chats[0] with { RunsHere = true, SendName = null, State = state, NeedsYou = needsYou };
+
+    [Fact]
+    public async Task A_chat_that_runs_here_is_told_by_the_app()
+    {
+        RunsHere();
+
+        (await Tools.TellChat("aaaaaaaa", " Fix the lamp ", Ct)).ShouldBe("told");
+
+        _actions.Told.ShouldNotBeNull().ShouldSatisfyAllConditions(t => t.Chat.Title.ShouldBe("Speech gate"), t => t.Message.ShouldBe("Fix the lamp"));
+    }
+
+    [Theory]
+    [InlineData("codeswitchx-ea", "The Speech gate chat runs in VS Code: tell it with SendMessage to \"codeswitchx-ea\". Nothing was sent.")]
+    [InlineData(null, "The Speech gate chat is not open in a VS Code tab and does not run in CodeSwitchX, so nothing can be told to it.")]
+    public async Task One_of_VS_Codes_is_not_told_by_it(string? sendName, string said)
+    {
+        _yard.Chats[0] = _yard.Chats[0] with { SendName = sendName };
+
+        (await Should.ThrowAsync<McpException>(Tools.TellChat("aaaaaaaa", "Fix the lamp", Ct))).Message.ShouldBe(said);
+
+        _actions.Told.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Nothing_is_no_message()
+    {
+        RunsHere();
+
+        (await Should.ThrowAsync<McpException>(Tools.TellChat("aaaaaaaa", " ", Ct))).Message.ShouldBe("Say what to tell the chat. Nothing was sent.");
+    }
+
+    [Fact]
+    public async Task A_new_chat_that_runs_here_is_given_its_task_by_its_id()
+    {
+        _actions.StartsHere = true;
+
+        var started = await Tools.StartChat("Diffusion Full", cancellationToken: Ct);
+
+        started.Chat.SendTo.ShouldBeNull();
+        started.Next.ShouldBe("Now give it its task: tell_chat with its id, dddddddd-0004.");
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_stops_while_it_waits_for_the_user_too()
+    {
+        RunsHere(SessionState.Waiting, needsYou: true);
+
+        await Tools.StopChat("aaaaaaaa", Ct);
+
+        _actions.Stopped.ShouldNotBeNull();
+    }
 }

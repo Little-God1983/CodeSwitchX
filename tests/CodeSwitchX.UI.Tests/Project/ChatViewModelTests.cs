@@ -320,7 +320,7 @@ public sealed class ChatViewModelTests : IDisposable
 
         chat.Items.Where(i => i.IsPointedAt).ShouldHaveSingleItem().Text.ShouldBe("line 200");
         _time.Advance(ChatViewModel.PointedFor);
-        chat.Items.ShouldNotContain(i => i.IsPointedAt);
+        await Patience.Shared.UntilAsync(() => !chat.Items.Any(i => i.IsPointedAt)); // it may stand behind a look, on another thread
     }
 
     [Fact]

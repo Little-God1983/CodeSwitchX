@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using CodeSwitchX.Chats;
 using CodeSwitchX.Chats.Protocol;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Infrastructure;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -271,7 +272,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
             Waiting.Clear();
             foreach (var sent in _sent)
             {
-                Waiting.Add(sent.Message);
+                Waiting.Add(sent.Message with { Text = CrossSessionMessage.WordsOf(sent.Message.Text) });
             }
         }
     }

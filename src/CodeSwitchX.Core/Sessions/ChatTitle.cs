@@ -13,18 +13,9 @@ public static class ChatTitle
     /// </summary>
     public static string? FromPrompt(string? prompt, int maxLength = DefaultMaxLength)
     {
-        // The task is between the opening tag's end and the closing tag.
-        if (CrossSessionMessage.EnvelopeOf(prompt) is { } envelope)
+        if (CrossSessionMessage.EnvelopeOf(prompt) is not null)
         {
-            prompt = envelope;
-            var tagEnd = prompt.IndexOf('>');
-            if (tagEnd < 0)
-            {
-                return null;
-            }
-
-            var close = prompt.IndexOf(CrossSessionMessage.EnvelopeClose, tagEnd, StringComparison.Ordinal);
-            prompt = close < 0 ? prompt[(tagEnd + 1)..] : prompt[(tagEnd + 1)..close];
+            prompt = CrossSessionMessage.BodyOf(prompt);
         }
 
         if (string.IsNullOrWhiteSpace(prompt))

@@ -2679,15 +2679,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>What a turn of Raven's tells a chat with SendMessage, from the call until it has come back.</summary>
-    /// <param name="To">The chat's send name (<see cref="YardChat.SendName"/>); null for a call that names none.</param>
-    /// <param name="Named">The name as the call has it, with a ref where it has one (<see cref="SentTo"/>).</param>
+    /// <summary>Whom a call tells something.</summary>
+    /// <param name="Name">The chat's send name (<see cref="YardChat.SendName"/>), or the start of its id for one that runs in CodeSwitchX (#531).</param>
+    /// <param name="Whole">The name as the call has it, with a ref where it has one (<see cref="SentTo"/>).</param>
+    private sealed record Addressee(string Name, string Whole, bool IsId)
+    {
+        /// <summary>Null for a call that names nobody.</summary>
+        public static Addressee? Of(BrainToolCall call) => call.Tool == TellTool
+            ? SentText(call.Input, "chat")?.Trim() is { Length: > 0 } id ? new Addressee(id, id, IsId: true) : null
+            : SentTo(call.Input) is { } name ? new Addressee(name, SentText(call.Input, "to") ?? name, IsId: false) : null;
+    }
+
+    /// <summary>What a turn of Raven's tells a chat (<see cref="Tells"/>), from the call until it has come back.</summary>
+    /// <param name="To">Null for a call that names none.</param>
     /// <param name="Told">What the chat is told, when that is to be followed up on (#489); null when it is not.</param>
     /// <param name="Question">The question the turn answers; null in the turn a mission's report started.</param>
     /// <param name="Reported">The mission whose report started the turn, which this is the next step of; null in a question's turn.</param>
     /// <param name="Chat">The Raven chat the report's answer is written in; of a question's the question says it (<see cref="Question.Chat"/>).</param>
     /// <param name="Mutes">How often Raven had been muted as the question was asked, or as the report's turn told the chat (<see cref="_mutes"/>).</param>
-    private sealed record Handout(string CallId, string? To, string? Named, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat,
+    private sealed record Handout(string CallId, string Tool, Addressee? To, string? Told, IConductorBrain Brain, Question? Question, Missions.Mission? Reported, RavenChat Chat,
         int Mutes)
     {
         /// <summary>The Raven chat whose brain hands it out.</summary>
@@ -2710,7 +2720,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The turn tells a chat something (SendMessage): the user follows the talk to that chat's window with their question, as for a tool of the
+    /// The turn tells a chat something (<see cref="Tells"/>): the user follows the talk to that chat's window with their question, as for a tool of the
     /// app's (#289), and what the chat was told is noted, to be followed up on (#489); both from one look at the Yard. A name no chat on the Yard has
     /// moves and notes nothing. Never faults. UI thread.
     /// </summary>
@@ -2725,7 +2735,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             if (handout.Question is { Ended: false } question && ChatOf(chat.WorkspaceId) is { WorkspaceId: not null } window)
             {
-                Follow(question, window, SendTool);
+                Follow(question, window, handout.Tool);
             }
 
             // At work, or stopped on the user, the chat takes the message into the turn it is in; at rest it begins one for it.
@@ -2815,7 +2825,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             if (_time.GetElapsedTime(began) >= StartedWait)
             {
-                _logger.LogInformation("Raven gave {Name} a task, and {Seconds:0} s later the Yard shows no such chat: it is not followed", handout.To, StartedWait.TotalSeconds);
+                _logger.LogInformation("Raven gave {Name} a task, and {Seconds:0} s later the Yard shows no such chat: it is not followed", handout.To?.Name, StartedWait.TotalSeconds);
                 return;
             }
 
@@ -2824,25 +2834,28 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The chat the message goes to, as the Yard shows it now: the first of that name, and null for none. All of the name are kept with the handout.</summary>
-    private async Task<YardChat?> ChatToldAsync(Handout handout) => (handout.Called = await ChatsCalledAsync(handout.Named, handout.To)).FirstOrDefault();
+    private async Task<YardChat?> ChatToldAsync(Handout handout) => (handout.Called = await ChatsCalledAsync(handout.To)).FirstOrDefault();
 
     /// <summary>
     /// The chats a message to this name goes to, as the Yard shows them now. By the whole name first, as Claude Code looks it up: a title may end like a ref, "Release notes
     /// [20261223]" (#503), and the message goes to that chat and to none called by the half of it. Two can have the same name, as when Claude Code titles two chats alike: it then
     /// has the message sent again with a ref added, by which it knows them apart, and the app does not (#507).
     /// </summary>
-    /// <param name="whole">The name as the call has it, with a ref where it has one.</param>
-    /// <param name="name">The name without that (<see cref="SentTo"/>).</param>
-    private async Task<IReadOnlyList<YardChat>> ChatsCalledAsync(string? whole, string? name)
+    private async Task<IReadOnlyList<YardChat>> ChatsCalledAsync(Addressee? to)
     {
-        if (_yard is null || name is null)
+        if (_yard is null || to is null)
         {
             return [];
         }
 
         var chats = await _yard.ChatsAsync(CancellationToken.None);
-        List<YardChat> called = [.. chats.Where(c => c.SendName == whole)];
-        return called.Count > 0 ? called : [.. chats.Where(c => c.SendName == name)];
+        if (to.IsId)
+        {
+            return [.. chats.Where(c => c.RunsHere && c.Id.StartsWith(to.Name, StringComparison.OrdinalIgnoreCase))];
+        }
+
+        List<YardChat> called = [.. chats.Where(c => c.SendName == to.Whole)];
+        return called.Count > 0 ? called : [.. chats.Where(c => c.SendName == to.Name)];
     }
 
     /// <summary>
@@ -2899,6 +2912,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>The tool Raven's brain tells a chat something with, by its send name (<see cref="YardChat.SendName"/>).</summary>
     private const string SendTool = "SendMessage";
 
+    /// <summary>The app's own, for a chat that runs in CodeSwitchX (#531), which it takes by its id.</summary>
+    private const string TellTool = "tell_chat";
+
+    private static bool Tells(string tool) => tool is SendTool or TellTool;
+
     /// <summary>
     /// The send name a SendMessage call goes to; null for a call that names none. Where the name alone did not say who is meant, Claude Code sends nothing and
     /// gives a ref to send again with, "docs-1a [3fa9c1]" (#489): the chat is the same, and that message is the one that goes out. Only such a ref is no part of the name
@@ -2913,7 +2931,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex WithRef = new(@"^(.*\S)\s*\[([0-9a-f]{6,12})\]$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /// <summary>A text a SendMessage call is given: the name it goes to ("to"), what the chat is told ("message"); null for input without it.</summary>
+    /// <summary>A text a call that tells a chat something is given: whom ("to", "chat"), what the chat is told ("message"); null for input without it.</summary>
     private static string? SentText(string input, string field)
     {
         try
@@ -3569,13 +3587,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                             question.Tools[call.Id] = call.Tool; // the app moves the user while a tool acting on a window runs (#180, #289)
                         }
 
-                        if (call.Tool == SendTool && (question is not null || mission is not null))
+                        if (Tells(call.Tool) && (question is not null || mission is not null))
                         {
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489). The report of one from before a
                             // restart asks for no step, so one that is taken all the same is not of the user's request (#503).
                             var followed = BriefedFrom is not null && mission is not ({ IsLastStep: true } or { Restored: true });
                             var task = SentText(call.Input, "message");
-                            var handout = handouts[call.Id] = new Handout(call.Id, SentTo(call.Input), SentText(call.Input, "to"), followed ? task : null,
+                            var handout = handouts[call.Id] = new Handout(call.Id, call.Tool, Addressee.Of(call), followed ? task : null,
                                 brain, question, mission, chat, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task) };
                             handout.Look = FollowMessageAsync(handout);
                         }
@@ -6920,7 +6938,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             var card = AddEntry(RavenLogKind.Action, call.Tool, chat);
             card.Detail = ActionDetail(call.Input);
             card.Failed = failed;
-            if (call.Tool == SendTool && !failed)
+            if (Tells(call.Tool) && !failed)
             {
                 _ = ToldUnaskedAsync(call);
             }
@@ -6953,7 +6971,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             if (_issueChats is not null)
             {
-                TellIssueChats(await ChatsCalledAsync(SentText(call.Input, "to"), SentTo(call.Input)), IssueChats.IsJob(SentText(call.Input, "message")), asked: false);
+                TellIssueChats(await ChatsCalledAsync(Addressee.Of(call)), IssueChats.IsJob(SentText(call.Input, "message")), asked: false);
             }
         }
         catch (Exception ex)
@@ -7149,7 +7167,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private async Task<IReadOnlyList<(YardChat Chat, ChatLedgerEntry Entry)>?> AskedAtTurnsEndAsync() =>
         BriefedFrom is { } ledger && await ChatsNowAsync() is { } chats
-            ? [.. Briefing.AskedAtTurnsEnd(chats, EntriesNow(ledger)).Where(a => a.Chat.SendName is { Length: > 0 })]
+            ? [.. Briefing.AskedAtTurnsEnd(chats, EntriesNow(ledger)).Where(a => a.Chat.RunsHere || a.Chat.SendName is { Length: > 0 })]
             : null;
 
     /// <summary>

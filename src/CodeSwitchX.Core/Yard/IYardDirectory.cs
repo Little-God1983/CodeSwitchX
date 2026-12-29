@@ -36,7 +36,7 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// <param name="Voice">Raven started it while the app runs.</param>
 /// <param name="SendName">
 /// The name another Claude session messages it by while its VS Code tab is open; null when it is not open in one (closed,
-/// or run in a terminal or by <c>claude -p</c>).
+/// or run in a terminal or by <c>claude -p</c>), nor for one that runs in CodeSwitchX (<paramref name="RunsHere"/>).
 /// </param>
 /// <param name="WorkspaceNumber">The number of the workspace whose tile shows the chat.</param>
 /// <param name="HasTab">
@@ -54,7 +54,8 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// Raven keeps it for GitHub issues (#507): it started the chat, in this run of the app or an earlier one, and the chat was given jobs for issues and nothing else.
 /// </param>
 /// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
+/// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.TellChatAsync"/>), not SendMessage.</param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,
     string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false,
-    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false);
+    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false, bool RunsHere = false);

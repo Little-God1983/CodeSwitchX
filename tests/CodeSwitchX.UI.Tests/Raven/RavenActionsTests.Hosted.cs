@@ -210,4 +210,12 @@ public sealed partial class RavenActionsTests : IDisposable
         _time.Advance(step);
         return task.IsCompleted;
     });
+
+    [Fact]
+    public async Task What_Raven_tells_a_chat_that_runs_here_is_marked_as_Ravens()
+    {
+        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", Ct)).ShouldBe("The Docs chat has it.");
+
+        _hosted.Asked.ShouldBe([$"send here: {CrossSessionMessage.OfRaven("Fix the lamp")}"]);
+    }
 }

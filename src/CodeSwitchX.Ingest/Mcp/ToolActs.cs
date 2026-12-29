@@ -15,18 +15,18 @@ internal static class ToolActs
 
     /// <summary>What a tool that acts, other than <see cref="OpenInReport"/>, tells a Raven chat's brain in a turn the app started with a report (#489).</summary>
     public const string ReportOnly = "Only the user's own question can do that: a report from CodeSwitchX started this turn, and the user has said "
-        + "nothing since. In this turn you can give a chat a task (SendMessage) and start a chat (start_chat), for a step the user's own words "
+        + "nothing since. In this turn you can give a chat a task (tell_chat or SendMessage) and start a chat (start_chat), for a step the user's own words "
         + "named. For anything else, say what is to do, and let the user decide.";
 
     /// <summary>
-    /// The one tool that acts in a report's turn too (#489): a further step the user named is a task for a chat, which SendMessage gives it and this
+    /// The tools that act in a report's turn too (#489): a further step the user named is a task for a chat, which SendMessage or tell_chat gives it and start_chat
     /// starts. The report holds what a model made of another chat's turn, and through any other a chat's result could have its way.
     /// </summary>
-    private const string OpenInReport = "start_chat";
+    private static readonly string[] OpenInReport = ["start_chat", "tell_chat"];
 
     /// <summary>
     /// Refuses a tool that acts when the Raven chat calling it is not in its user's question (#193): a message from another
-    /// session started its brain's turn, or the app did with a report (#489), in which one tool stays open. So is a caller whose
+    /// session started its brain's turn, or the app did with a report (#489), in which two stay open. So is a caller whose
     /// chat header names no Raven chat. A caller that sends none is no Raven chat and is let be, and so is every call while the
     /// app keeps no record (<paramref name="asked"/> null). The server calls it for every tool that is not read-only, before the
     /// tool runs (<see cref="RefuseUnasked"/>).
@@ -53,7 +53,7 @@ internal static class ToolActs
             throw new McpException(asked.IsUnverified(chat) ? NoIds : NotAsked);
         }
 
-        if (tool != OpenInReport)
+        if (!OpenInReport.Contains(tool))
         {
             throw new McpException(ReportOnly);
         }

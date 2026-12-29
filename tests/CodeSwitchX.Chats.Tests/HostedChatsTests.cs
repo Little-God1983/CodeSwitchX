@@ -705,4 +705,27 @@ public sealed class HostedChatsTests : IDisposable
             return Task.CompletedTask;
         }
     }
+
+    [Fact]
+    public async Task What_Raven_sent_and_does_not_get_there_is_not_the_users_to_send()
+    {
+        await StartAsync(Record("a"));
+        _claude = null;
+
+        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct));
+
+        _chats.DraftOf("a").ShouldBeNull("Raven is told, and says so");
+        (await _store.LoadAsync(Ct)).Single().Draft.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task What_Raven_sent_and_a_chat_left_behind_comes_back_in_plain_words()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct);
+
+        _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
+
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Fix the lamp");
+    }
 }

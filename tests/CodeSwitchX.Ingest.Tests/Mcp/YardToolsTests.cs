@@ -148,6 +148,15 @@ public sealed class YardToolsTests
         (await Tools.GetChat("aaaaaaaa", CancellationToken.None)).SendTo.ShouldBe("codeswitchx-ea");
     }
 
+    [Fact]
+    public async Task A_chat_that_runs_in_CodeSwitchX_says_so()
+    {
+        _yard.Chats[0] = _yard.Chats[0] with { RunsHere = true };
+
+        (await Tools.ListChats("all", cancellationToken: CancellationToken.None)).Where(c => c.RunsHere).Select(c => c.Title).ShouldBe(["Speech gate"]);
+        (await Tools.GetChat("aaaaaaaa", CancellationToken.None)).RunsHere.ShouldBeTrue();
+    }
+
     /// <summary>
     /// #507: by the mark a brain finds the chat Raven started for an issue before, and gives it the next one. Its title says nothing of that once Claude Code has
     /// given it one of its own.

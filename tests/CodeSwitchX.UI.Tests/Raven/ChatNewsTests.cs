@@ -601,6 +601,9 @@ internal sealed class FakeYardDirectory : IYardDirectory
     /// <summary>The chat has a tab open now: SendMessage reaches it by this name.</summary>
     public void Named(string id, string sendName) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { SendName = sendName };
 
+    /// <summary>The chat runs in CodeSwitchX (#531).</summary>
+    public void RunsHere(string id) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { RunsHere = true, SendName = null };
+
     /// <summary>The chat is called something else now, as Claude Code names it or the user does.</summary>
     public void Titled(string id, string title) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Title = title };
 

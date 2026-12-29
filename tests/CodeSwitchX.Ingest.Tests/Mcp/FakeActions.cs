@@ -37,7 +37,19 @@ internal sealed class FakeActions : IYardActions
         Started = (workspace, folder, model, effort);
         StartedFrom = askedIn;
         return Task.FromResult(new VoiceChatView("dddddddd-0004", workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath,
-            "claude-fable-5-1", "high", "diffusionnexus-4f"));
+            "claude-fable-5-1", "high", StartsHere ? null : "diffusionnexus-4f"));
+    }
+
+    /// <summary>The chats it starts run in CodeSwitchX, and have no send name.</summary>
+    public bool StartsHere { get; set; }
+
+    public (YardChat Chat, string Message)? Told { get; private set; }
+
+    public Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct)
+    {
+        Act("tell_chat");
+        Told = (chat, message);
+        return Task.FromResult("told");
     }
 
     public YardChat? Closed { get; private set; }

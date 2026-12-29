@@ -1254,4 +1254,18 @@ public sealed class BriefingTests
         asking.Count.ShouldBeInRange(1, _chats.Count - 1);
         Briefing.AskedAtTurnsEnd(_chats, _entries).Select(a => a.Chat.Title).ShouldBe(asking);
     }
+
+    /// <summary>#531: it has no send name, and can be told something all the same.</summary>
+    [Fact]
+    public void A_chat_that_runs_in_CodeSwitchX_is_told_as_that()
+    {
+        Chat(Harbor, "9f8e7d6c", "Docs pass", SessionState.Working, since: 12);
+        Chat(Harbor, "1a2b3c4d", "Search box", since: 3000, forIssues: true);
+        _chats[0] = _chats[0] with { RunsHere = true };
+        _chats[1] = _chats[1] with { RunsHere = true };
+
+        ForYard(Harbor).ShouldSatisfyAllConditions(
+            b => b.ShouldContain("\"Docs pass\" (id 9f8e7d6c, runs in CodeSwitchX) "),
+            b => b.ShouldContain("Kept for GitHub issues, at rest: \"Search box\" (id 1a2b3c4d, runs in CodeSwitchX) in Harbor."));
+    }
 }

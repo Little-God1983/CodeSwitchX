@@ -12,8 +12,8 @@ public interface IYardActions
     ChatDefaults Defaults { get; }
 
     /// <summary>
-    /// Opens a new, empty chat in a tab of <paramref name="workspace"/>'s VS Code window, shown on its tile. Returns once the
-    /// chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>).
+    /// Opens a new, empty chat of <paramref name="workspace"/>, shown on its tile: in a tab of its VS Code window, or in CodeSwitchX where the project opens there.
+    /// Returns once the chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>), or with <see cref="TellChatAsync"/>.
     /// </summary>
     /// <param name="folder">The folder the user named for it; null for wherever VS Code starts a chat.</param>
     /// <param name="model">A name the alias table knows, or a full id; null for the default.</param>
@@ -24,6 +24,10 @@ public interface IYardActions
     /// the new chat's news comes (#180).
     /// </param>
     Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct);
+
+    /// <summary>Tells a chat that runs in CodeSwitchX something (#531), and starts it for it when it is at rest. Returns once the chat has it.</summary>
+    /// <param name="chat">One that <see cref="YardChat.RunsHere"/>.</param>
+    Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct);
 
     /// <summary>
     /// Closes the chat's tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.
