@@ -84,6 +84,21 @@ public interface IHostedChats
     /// <summary>Closes the chat if it is unused still. Never fails: it is logged, and the chat stays.</summary>
     Task CloseUnusedAsync(string sessionId);
 
+    /// <summary>Those a stop would cut off, or that wait for the user.</summary>
+    IReadOnlyList<HostedChat> AtWork { get; }
+
+    /// <summary>The program the chats run in is an older one, which is replaced once no chat is at work.</summary>
+    bool HostIsOutdated { get; }
+
+    /// <summary><see cref="HostIsOutdated"/> may say something else now.</summary>
+    event Action? HostChanged;
+
+    /// <summary>Ends the chat's Claude Code, whatever it does; the next message starts it again.</summary>
+    Task RestAsync(string sessionId, CancellationToken ct);
+
+    /// <summary>Ends every chat's Claude Code, whatever it does, and the program they run in. The chats stay on the list.</summary>
+    Task StopAllAsync(CancellationToken ct);
+
     /// <summary>What the user wrote in it and has not sent; null for nothing.</summary>
     string? DraftOf(string sessionId);
 
@@ -93,6 +108,11 @@ public interface IHostedChats
 /// <inheritdoc cref="IHostedChats"/>
 public sealed class HostedChats : IHostedChats, IHostedService
 {
+    /// <summary>A chat with nothing going on for so long has its Claude Code ended: each holds memory, and nobody closes chats.</summary>
+    public static readonly TimeSpan RestAfter = TimeSpan.FromMinutes(60);
+
+    private static readonly TimeSpan LookEvery = TimeSpan.FromMinutes(1);
+
     private readonly IChatHostClient _host;
     private readonly IHostedChatStore _store;
     private readonly Func<SessionEngine> _engine;
@@ -109,6 +129,14 @@ public sealed class HostedChats : IHostedChats, IHostedService
 
     /// <summary>How the Claude Code of each chat ended last, for one that ended by itself.</summary>
     private readonly ConcurrentDictionary<string, string> _troubles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>When the host last said something of a chat: the end of a job, say, which <see cref="ChatStatus.Since"/> does not tell.</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _heardOf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The messages that went back to the user: an end can be heard of twice.</summary>
+    private readonly ConcurrentDictionary<string, bool> _givenBack = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Task, bool> _tidying = new();
+    private ITimer? _looks;
     private ImmutableDictionary<string, HostedChatRecord> _list = ImmutableDictionary.Create<string, HostedChatRecord>(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="engine">Asked for when first needed: the engine asks this list in turn (<see cref="HostedChatTabs"/>).</param>
@@ -128,6 +156,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         _host.Changed += OnChanged;
         _host.Written += OnWritten;
         _host.Died += OnDied;
+        _host.ConnectionChanged += () => HostChanged?.Invoke();
     }
 
     public event Action<string>? Changed;
@@ -135,6 +164,8 @@ public sealed class HostedChats : IHostedChats, IHostedService
     public event Action<string, string>? Written;
 
     public event Action<ReturnedText>? Returned;
+
+    public event Action? HostChanged;
 
     /// <summary>
     /// Before the session engine takes up where the last run left it, which asks what these chats do now. A host is looked for only when there is a
@@ -162,10 +193,16 @@ public sealed class HostedChats : IHostedChats, IHostedService
         {
             _logger.LogError(ex, "The chats that run in CodeSwitchX could not be taken up; {Count} are on the list", _list.Count);
         }
+
+        _looks = _time.CreateTimer(_ => _ = LetIdleOnesRestAsync(), null, LookEvery, LookEvery);
     }
 
     /// <summary>The chats run on.</summary>
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _looks?.Dispose();
+        return Task.CompletedTask;
+    }
 
     public bool Has(string sessionId) => Volatile.Read(ref _list).ContainsKey(sessionId);
 
@@ -217,6 +254,38 @@ public sealed class HostedChats : IHostedChats, IHostedService
     public Task AnswerAsync(string sessionId, string requestId, string responseJson, CancellationToken ct) =>
         TellRunningAsync(ask => new AnswerPrompt(ask, sessionId, requestId, responseJson), ct);
 
+    public IReadOnlyList<HostedChat> AtWork => [.. Volatile.Read(ref _list).Values.OrderBy(c => c.AddedAt).Select(Shown).Where(c => c.Status is { AtWork: true })];
+
+    public bool HostIsOutdated => _host.IsOutdated;
+
+    public Task RestAsync(string sessionId, CancellationToken ct) => InTurnAsync(sessionId, () => RestInTurnAsync(sessionId, ct), ct);
+
+    public async Task StopAllAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _host.ConnectAsync(start: false, ct).ConfigureAwait(false);
+            if (!_host.IsConnected)
+            {
+                return;
+            }
+
+            // Kept before: as the app ends, nobody may hear the host's word on each chat's end any more.
+            var last = _host.Chats.Values.Where(c => Has(c.ChatId)).ToList();
+            await _host.AskAsync(ask => new EndHost(ask, EvenAtWork: true), ct).ConfigureAwait(false);
+            foreach (var chat in last)
+            {
+                Tidy(chat with { Ended = null });
+            }
+
+            await Task.WhenAll(_tidying.Keys).WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (ChatHostException ex)
+        {
+            throw new YardActionException(ex.Message);
+        }
+    }
+
     public Task CloseAsync(string sessionId, CancellationToken ct) => InTurnAsync(sessionId, () => CloseInTurnAsync(sessionId, ct), ct);
 
     public bool IsUnused(string sessionId) =>
@@ -238,6 +307,39 @@ public sealed class HostedChats : IHostedChats, IHostedService
         {
             _logger.LogWarning(ex, "The chat {SessionId}, in which nothing was said, was not closed", sessionId);
         }
+    }
+
+    private Task RestInTurnAsync(string sessionId, CancellationToken ct) => _host.Chats.GetValueOrDefault(sessionId) is { Pid: not null }
+        ? _host.AskAsync(ask => new EndChat(ask, sessionId), ct)
+        : Task.CompletedTask;
+
+    private async Task LetIdleOnesRestAsync()
+    {
+        foreach (var chat in _host.Chats.Values.Where(c => Has(c.ChatId) && IdleTooLong(c)))
+        {
+            try
+            {
+                // In its turn: a message sent to it just now is on its way first.
+                await InTurnAsync(chat.ChatId, () => _host.Chats.GetValueOrDefault(chat.ChatId) is { } now && IdleTooLong(now)
+                    ? RestInTurnAsync(chat.ChatId, CancellationToken.None)
+                    : Task.CompletedTask, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (YardActionException ex)
+            {
+                _logger.LogWarning("The idle chat {SessionId} was not put to rest: {Reason}", chat.ChatId, ex.Message);
+            }
+        }
+    }
+
+    private bool IdleTooLong(ChatStatus chat)
+    {
+        if (chat is not { Pid: not null, AtWork: false })
+        {
+            return false;
+        }
+
+        var since = _heardOf.TryGetValue(chat.ChatId, out var heard) && heard > chat.Since ? heard : chat.Since;
+        return _time.GetUtcNow() - since >= RestAfter;
     }
 
     private async Task CloseInTurnAsync(string sessionId, CancellationToken ct)
@@ -411,6 +513,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
             return; // closed, or of another CodeSwitchX of the user's
         }
 
+        _heardOf[status.ChatId] = _time.GetUtcNow();
         if (status.Pid is null)
         {
             if (status.Ended is { } why)
@@ -422,7 +525,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
                 _engine().Rest(status.ChatId);
             }
 
-            _ = GiveBackAsync(status);
+            Tidy(status);
         }
 
         Changed?.Invoke(status.ChatId);
@@ -447,9 +550,16 @@ public sealed class HostedChats : IHostedChats, IHostedService
                 _engine().Rest(chat.ChatId);
             }
 
-            _ = GiveBackAsync(chat with { Ended = null });
+            Tidy(chat with { Ended = null });
             Changed?.Invoke(chat.ChatId);
         }
+    }
+
+    private void Tidy(ChatStatus ended)
+    {
+        var tidying = GiveBackAsync(ended);
+        _tidying[tidying] = true;
+        _ = tidying.ContinueWith(t => _tidying.TryRemove(t, out _), TaskScheduler.Default);
     }
 
     /// <summary>What was sent and never taken goes back to the user, and only then the host may forget it.</summary>
@@ -458,9 +568,10 @@ public sealed class HostedChats : IHostedChats, IHostedService
         var id = ended.ChatId;
         try
         {
-            if (ended.Waiting.Count > 0)
+            List<WaitingMessage> waiting = [.. ended.Waiting.Where(m => _givenBack.TryAdd(m.Id, true))];
+            if (waiting.Count > 0)
             {
-                var returned = new ReturnedText(id, ended.Waiting);
+                var returned = new ReturnedText(id, waiting);
                 Returned?.Invoke(returned);
                 if (!returned.IsTaken)
                 {

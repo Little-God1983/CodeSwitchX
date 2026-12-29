@@ -34,6 +34,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     /// <summary>Why a chat did not come here.</summary>
     private (string Chat, string Why)? _notMoved;
 
+    /// <summary>From when to when the app was closed (#530); null when that is not known. What a chat wrote meanwhile is marked the first time it is opened.</summary>
+    public (DateTimeOffset From, DateTimeOffset To)? Closed { get; set; }
+
+    private readonly HashSet<string> _openedSince = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The chat each project showed last in this run: it comes back at it.</summary>
     private readonly Dictionary<Guid, string> _lastShown = [];
 
@@ -404,6 +409,11 @@ public sealed partial class ProjectViewModel : ObservableObject
         }
 
         Chat = chat is null ? null : _open(chat);
+        if (Chat is not null && Closed is { } closed && _openedSince.Add(Chat.SessionId))
+        {
+            Chat.MarkClosed(closed.From, closed.To);
+        }
+
         TellAtWork();
         _ = Chat?.LoadAsync(CancellationToken.None); // it says itself what went wrong
     }

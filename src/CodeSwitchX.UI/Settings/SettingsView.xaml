@@ -1255,9 +1255,19 @@
               <StackPanel>
                 <TextBlock Style="{StaticResource H3}" Text="Open projects in" />
                 <TextBlock Style="{StaticResource Help}"
-                           Text="CodeSwitchX shows the project's chats here, to read. To write in a chat, open it in VS Code from there. VS Code docks its window here, as before. A right-click on a project's tile sets it for that project alone." />
+                           Text="CodeSwitchX shows the project's chats here: start one, or continue one of VS Code's. VS Code docks its window here, as before. A right-click on a project's tile sets it for that project alone." />
               </StackPanel>
             </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" DataContext="{Binding ChatHost}" Visibility="{Binding WaitsFor, Converter={StaticResource NullToCollapsed}, FallbackValue=Collapsed}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource H3}" Text="Chats that run in CodeSwitchX" />
+              <TextBlock Text="{Binding WaitsFor}" FontSize="14" TextWrapping="Wrap" Margin="0,8,0,0" />
+              <TextBlock Style="{StaticResource Help}" Text="It comes by itself once none of them is at work. Stopped, a chat goes on with your next message; a server it started ends." />
+              <TextBlock Text="{Binding Problem}" Foreground="#F59E0B" FontSize="12.5" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
+                         Visibility="{Binding Problem, Converter={StaticResource NullToCollapsed}}" />
+              <Button Style="{StaticResource Secondary}" Content="Stop these chats" Command="{Binding StopCommand}" HorizontalAlignment="Left" Margin="0,14,0,0" />
+            </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}">
             <StackPanel>

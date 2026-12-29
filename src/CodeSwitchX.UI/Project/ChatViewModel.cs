@@ -39,6 +39,8 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     private ChatItemViewModel? _live;
     private ITimer? _liveEnds;
     private string? _lastAnswerId;
+    private (DateTimeOffset From, DateTimeOffset To)? _closedWhile;
+    private ChatItemViewModel? _firstWhileClosed;
     private Task _older = Task.CompletedTask;
     private bool _failed;
 
@@ -175,6 +177,13 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         {
             _ = LookNowAsync();
         }
+    }
+
+    /// <summary>The app was closed from then to then (#530): the first item of that time is marked, once it is read.</summary>
+    public void MarkClosed(DateTimeOffset from, DateTimeOffset to)
+    {
+        _closedWhile = (from, to);
+        FindFirstWhileClosed();
     }
 
     /// <summary>Whether the item is there.</summary>
@@ -371,8 +380,39 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
             }
         }
 
+        if (page.Reset || page.Items.Count > 0)
+        {
+            FindFirstWhileClosed();
+        }
+
         HasOlder = page.HasOlder;
         Problem = Items.Count == 0 && !HasOlder ? "This chat has no conversation yet." : null;
+    }
+
+    /// <summary>Another one when older pages are read: the mark goes up with them.</summary>
+    private void FindFirstWhileClosed()
+    {
+        if (_closedWhile is not { } closed)
+        {
+            return;
+        }
+
+        var first = Items.FirstOrDefault(i => i.Item.At is { } at && at > closed.From && at < closed.To);
+        if (first == _firstWhileClosed)
+        {
+            return;
+        }
+
+        if (_firstWhileClosed is not null)
+        {
+            _firstWhileClosed.IsFirstWhileClosed = false;
+        }
+
+        _firstWhileClosed = first;
+        if (first is not null)
+        {
+            first.IsFirstWhileClosed = true;
+        }
     }
 
     /// <summary>The file was written anew: what is still in it stays as the user left it.</summary>

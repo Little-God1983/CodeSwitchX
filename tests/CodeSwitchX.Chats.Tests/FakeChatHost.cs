@@ -30,7 +30,7 @@ internal sealed class FakeChatHost(TimeProvider time) : IChatHostClient
 
     public string? HostVersion => IsConnected ? "fake" : null;
 
-    public bool IsOutdated => false;
+    public bool IsOutdated { get; set; }
 
     public IReadOnlyDictionary<string, ChatStatus> Chats
     {
@@ -100,6 +100,15 @@ internal sealed class FakeChatHost(TimeProvider time) : IChatHostClient
                 throw new ChatHostException(Reply.NotRunning);
             case EndChat end when Chats.GetValueOrDefault(end.ChatId) is { Pid: not null } chat:
                 Show(chat with { Pid = null, State = HostedState.Idle, Prompts = [], Jobs = [] });
+                break;
+            case EndHost:
+                lock (_gate)
+                {
+                    _chats.Clear();
+                }
+
+                (IsConnected, Runs) = (false, false);
+                ConnectionChanged?.Invoke();
                 break;
             case EndChat end:
                 lock (_gate)

@@ -132,7 +132,8 @@ public sealed class ShellTestHarness
             speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
             ledger: ledger, followUps: followUps);
         IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
-        Shell = new ShellViewModel(yard, cab, new ProjectViewModel(OpenChat, Asks, dispatcher, Hosted), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode);
+        Shell = new ShellViewModel(yard, cab, new ProjectViewModel(OpenChat, Asks, dispatcher, Hosted), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode,
+            Hosted, new LastVisits(Settings, Time, NullLogger<LastVisits>.Instance));
     }
 
     /// <summary>Where the transcript of a chat of the project view is; none has one unless a test says so.</summary>

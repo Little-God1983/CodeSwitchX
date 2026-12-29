@@ -142,6 +142,35 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public Task CloseUnusedAsync(string sessionId) => IsUnused(sessionId) ? CloseAsync(sessionId, CancellationToken.None) : Task.CompletedTask;
 
+    public IReadOnlyList<HostedChat> AtWork
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _chats.Where(c => c.Status is { AtWork: true })];
+            }
+        }
+    }
+
+    public bool HostIsOutdated { get; private set; }
+
+    public event Action? HostChanged;
+
+    public void Outdate(bool value)
+    {
+        HostIsOutdated = value;
+        HostChanged?.Invoke();
+    }
+
+    public async Task RestAsync(string sessionId, CancellationToken ct)
+    {
+        await AskAsync($"rest {sessionId}");
+        Put(Get(sessionId)! with { Status = null });
+    }
+
+    public Task StopAllAsync(CancellationToken ct) => AskAsync("stop all");
+
     public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
 
     public Task SaveDraftAsync(string sessionId, string? text)

@@ -424,6 +424,8 @@ public partial class App : Application
         services.AddSingleton<IStableRootSetting, StableRootSetting>(); // the folder of the stable builds, for every app's scripts (#478)
         services.AddSingleton<StableBuildsFolderViewModel>();
         services.AddSingleton<GitHubPageViewModel>();
+        services.AddSingleton(sp => new ChatHostViewModel(sp.GetRequiredService<IHostedChats>(), id => sp.GetRequiredService<SessionEngine>().Get(id)?.Title,
+            sp.GetRequiredService<IUiDispatcher>()));
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<VoiceStatusViewModel>();
         // The plan's real limits on the bar (#370), through the shared package.
@@ -444,6 +446,7 @@ public partial class App : Application
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
         services.AddSingleton<RavenPanelViewModel>();
+        services.AddSingleton<LastVisits>();
         services.AddSingleton<ShellViewModel>();
         services.AddTransient<AddWorkspaceViewModel>();
         services.AddSingleton<Func<AddWorkspaceViewModel>>(sp => () => sp.GetRequiredService<AddWorkspaceViewModel>());
@@ -471,7 +474,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token));
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token), FlushVisitAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -490,6 +493,22 @@ public partial class App : Application
         // Last: until the host has stopped, this process still holds the pipe and the database.
         _instance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>Where the user is comes back when the app is started again soon, after a rebuild say (#530).</summary>
+    private async Task FlushVisitAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<ShellViewModel>() is { } shell)
+            {
+                await shell.LeaveAsync(ct).WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Where the app was closed was not saved before the exit");
+        }
     }
 
     /// <summary>What is written in a chat and not sent is there again at the next start (#530).</summary>

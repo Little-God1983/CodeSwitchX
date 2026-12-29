@@ -353,6 +353,103 @@ public sealed class HostedChatsTests : IDisposable
     }
 
     [Fact]
+    public async Task After_an_hour_idle_a_chat_rests()
+    {
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+
+        _time.Advance(HostedChats.RestAfter - TimeSpan.FromMinutes(1));
+        _host.Asked.OfType<EndChat>().ShouldBeEmpty();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await Patience.Shared.UntilAsync(() => _chats.Get("a")!.Status is null);
+        _host.Asked.OfType<EndChat>().ShouldHaveSingleItem().ChatId.ShouldBe("a");
+        _chats.Get("a")!.Trouble.ShouldBeNull();
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        _host.Asked.OfType<StartChat>().Count().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("job")]
+    [InlineData("prompt")]
+    [InlineData("turn")]
+    public async Task After_an_hour_a_chat_does_not_rest_with_anything_going_on(string what)
+    {
+        await StartAsync(Record("a"), Record("b"));
+        await _chats.WakeAsync("a", Ct);
+        await _chats.WakeAsync("b", Ct);
+        _host.Show(what switch
+        {
+            "job" => _host.Status("a") with { Jobs = [new HostedJob("j", "the server", HostedJob.Command)] },
+            "prompt" => _host.Status("a") with { Prompts = [new HostedPrompt("r", "Bash", "{}", _time.GetUtcNow())] },
+            _ => _host.Status("a") with { State = HostedState.Working },
+        });
+
+        _time.Advance(HostedChats.RestAfter);
+
+        await Patience.Shared.UntilAsync(() => _chats.Get("b")!.Status is null); // looked at in the same round
+        _chats.Get("a")!.Status.ShouldNotBeNull();
+
+        _host.Show(_host.Status("a") with { Since = _time.GetUtcNow() - TimeSpan.FromHours(3) });
+        _time.Advance(HostedChats.RestAfter - TimeSpan.FromMinutes(1));
+        _chats.Get("a")!.Status.ShouldNotBeNull("the hour begins as the last of it ends");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await Patience.Shared.UntilAsync(() => _chats.Get("a")!.Status is null);
+    }
+
+    [Fact]
+    public async Task All_are_stopped_at_once_and_what_waited_is_kept()
+    {
+        await StartAsync(Record("a"), Record("b"));
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        await _chats.WakeAsync("b", Ct);
+        _chats.AtWork.Select(c => c.Id).ShouldBe(["a"]);
+
+        await _chats.StopAllAsync(Ct);
+
+        _host.Asked[^1].ShouldBeOfType<EndHost>().EvenAtWork.ShouldBeTrue();
+        (await _store.LoadAsync(Ct)).Single(c => c.SessionId == "a").Draft.ShouldBe("Brighter");
+        (_chats.Has("a"), _chats.Has("b")).ShouldBe((true, true));
+        _chats.AtWork.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_waited_comes_back_once()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+        var last = _chats.Get("a")!.Status!;
+
+        await _chats.StopAllAsync(Ct);
+        _host.Show(last with { Pid = null, State = HostedState.Idle }); // the host's word on its end, heard later
+
+        _chats.DraftOf("a").ShouldBe("Brighter");
+    }
+
+    [Fact]
+    public async Task Without_a_host_there_is_nothing_to_stop()
+    {
+        await StartAsync(Record("a"));
+
+        await _chats.StopAllAsync(Ct);
+
+        _host.Asked.ShouldBeEmpty();
+        _host.IsConnected.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Stopped_by_the_user_a_chat_rests_whatever_it_does()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendAsync("a", "m-1", "Brighter", Ct);
+
+        await _chats.RestAsync("a", Ct);
+
+        (_chats.Get("a")!.Status, _chats.Get("a")!.Trouble).ShouldBe((null, null));
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Brighter");
+    }
+
+    [Fact]
     public async Task A_chat_of_another_apps_is_left_alone()
     {
         await StartAsync(Record("a"));
