@@ -19,6 +19,16 @@ public sealed class MarkdownDocumentTests
     public Task Paragraphs_keep_their_words_and_a_line_break_within_one_is_a_space() => On("One\ntwo.\n\nThree.", blocks =>
         blocks.Select(TextOf).ShouldBe(["One two.", "Three."]));
 
+    /// <summary>#530: a document has a font of its own by default, a serif one, and a plan's card showed it.</summary>
+    [Fact]
+    public Task It_is_written_in_the_font_around_it() => StaThread.RunAsync(() =>
+    {
+        var document = MarkdownDocument.Of("One.");
+        using var window = KeyboardFocusCollection.NewWindow(new FlowDocumentScrollViewer { FontFamily = new("Segoe UI"), Document = document });
+
+        document.FontFamily.Source.ShouldBe("Segoe UI");
+    });
+
     [Fact]
     public Task A_heading_is_larger_and_bold() => On("## Result\n\ntext", blocks =>
     {

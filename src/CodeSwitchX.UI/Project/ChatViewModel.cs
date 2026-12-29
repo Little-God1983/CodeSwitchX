@@ -82,6 +82,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>Nothing is read any more.</summary>
     public bool IsClosed => _closed.IsCancellationRequested;
 
+    /// <summary>The user is to see the end of the conversation.</summary>
+    public event Action? EndWanted;
+
+    public void ShowEnd() => EndWanted?.Invoke();
+
     public ObservableCollection<ChatItemViewModel> Items { get; } = [];
 
     /// <summary>Shows the newest page and follows the chat from then on. Never throws for a file that cannot be read: <see cref="Problem"/> says it.</summary>

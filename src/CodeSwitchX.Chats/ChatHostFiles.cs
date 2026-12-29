@@ -75,7 +75,7 @@ public sealed class ChatHostFiles(string shipped, string copies)
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // in use: the next start of the app looks again
+                // in use: the next start of a host looks again
             }
         }
     }

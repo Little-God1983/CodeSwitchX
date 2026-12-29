@@ -310,7 +310,9 @@
                Visibility="{Binding Problem, Converter={StaticResource Collapsed}, FallbackValue=Collapsed}" />
     <TextBlock Text="Reading the conversation…" Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsLoading, Converter={StaticResource Visible}, FallbackValue=Collapsed}" />
 
-    <Button x:Name="NewMessages" Content="New messages ↓" Click="OnNewMessages" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
-            Padding="12,5" Cursor="Hand" />
+    <!-- a button is see-through, and this one stands over the text -->
+    <Border Background="#1F2937" CornerRadius="4" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14">
+      <Button x:Name="NewMessages" Content="New messages ↓" Click="OnNewMessages" Visibility="Collapsed" Padding="12,5" Cursor="Hand" />
+    </Border>
   </Grid>
 </UserControl>

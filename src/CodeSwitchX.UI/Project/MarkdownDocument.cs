@@ -49,7 +49,8 @@ internal static class MarkdownDocument
 
     public static FlowDocument Of(string markdown)
     {
-        var document = new FlowDocument { PagePadding = new Thickness(0), TextAlignment = TextAlignment.Left };
+        // Its own style and the one the app's theme has for it would both give it a serif font.
+        var document = new FlowDocument { OverridesDefaultStyle = true, Style = null, PagePadding = new Thickness(0), TextAlignment = TextAlignment.Left };
         try
         {
             Add(Markdown.Parse(markdown, Pipeline), document.Blocks, markdown, 0);

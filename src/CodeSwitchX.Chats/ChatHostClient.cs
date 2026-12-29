@@ -196,6 +196,7 @@ public sealed class ChatHostClient : IChatHostClient
 
             if (await OpenAsync(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false))
             {
+                _files.RemoveOld(); // an update came while no host ran, or in place of one
                 return;
             }
 
@@ -456,7 +457,6 @@ public sealed class ChatHostClient : IChatHostClient
                 await AskAsync(connection, ask => new EndHost(ask, EvenAtWork: false), _over.Token).ConfigureAwait(false);
                 await connection.Listening.WaitAsync(AnswerWithin).ConfigureAwait(false);
                 await StartHostAsync(_over.Token).ConfigureAwait(false);
-                _files.RemoveOld();
             }
             finally
             {
