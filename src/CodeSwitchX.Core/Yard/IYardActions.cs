@@ -220,7 +220,7 @@ public sealed record ChatDefaults(string? Model, string? Effort);
 
 /// <summary>A chat Raven started, as the brain is told about it.</summary>
 /// <param name="Folder">The folder it runs in.</param>
-/// <param name="Model">The full model id, or null for VS Code's own.</param>
-/// <param name="Effort">The effort level, or null for VS Code's own.</param>
-/// <param name="SendTo">The name it is messaged by (<c>SendMessage</c>).</param>
-public sealed record VoiceChatView(string Id, Guid WorkspaceId, string Workspace, string Folder, string? Model, string? Effort, string SendTo);
+/// <param name="Model">The full model id, or null for Claude Code's own.</param>
+/// <param name="Effort">The effort level, or null for Claude Code's own.</param>
+/// <param name="SendTo">The name it is messaged by (<c>SendMessage</c>); null for one that runs in CodeSwitchX, which the app sends to (#531).</param>
+public sealed record VoiceChatView(string Id, Guid WorkspaceId, string Workspace, string Folder, string? Model, string? Effort, string? SendTo);

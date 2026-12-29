@@ -420,7 +420,7 @@ public sealed class AppSettingsTests
     private RavenActions SetDefaultsTool()
     {
         var bus = new EventBus(NullLogger<EventBus>.Instance);
-        return new RavenActions(Substitute.For<IVsCodeChats>(), _h.Chats, bus, (_, _) => { }, () => _h.Shell, new ImmediateDispatcher(),
+        return new RavenActions(Substitute.For<IVsCodeChats>(), new FakeHostedChats(), _h.Chats, bus, (_, _) => { }, () => _h.Shell, new ImmediateDispatcher(),
             (_, _) => Task.FromResult<Workspace?>(null), new TurnStops(bus, TimeProvider.System), TimeProvider.System, NullLogger<RavenActions>.Instance);
     }
 

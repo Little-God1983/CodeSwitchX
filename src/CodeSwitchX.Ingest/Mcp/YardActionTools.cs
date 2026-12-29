@@ -847,5 +847,5 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 public sealed record StartedChatView(VoiceChatInfo Chat, string Next);
 
 /// <param name="Folder">The name of the folder it runs in.</param>
-/// <param name="SendTo">The name SendMessage takes for it.</param>
-public sealed record VoiceChatInfo(string Id, string Workspace, string Folder, string Model, string Effort, string SendTo);
+/// <param name="SendTo">The name SendMessage takes for it; null for one that runs in CodeSwitchX.</param>
+public sealed record VoiceChatInfo(string Id, string Workspace, string Folder, string Model, string Effort, string? SendTo);

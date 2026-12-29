@@ -118,9 +118,9 @@ public interface IRavenShell
 
 /// <summary>
 /// What Raven's brain does on the Yard (<see cref="IYardActions"/>), done by the app: chats opened in the workspace's VS
-/// Code (<see cref="IVsCodeChats"/>) and placed on the tile they were started for, the defaults changed as in Settings, the
-/// Cab and the Yard shown by the shell. A chat Raven starts is an ordinary VS Code chat from its first second: it is told
-/// things by name, like any other, and outlives this app.
+/// Code (<see cref="IVsCodeChats"/>), or here when the project opens in CodeSwitchX (<see cref="HostedChatWork"/>, #531), and placed on the tile they
+/// were started for, the defaults changed as in Settings, the Cab and the Yard shown by the shell. A chat Raven starts is an ordinary chat from its
+/// first second, and outlives this app.
 /// </summary>
 public sealed class RavenActions : IYardActions
 {
@@ -149,6 +149,8 @@ public sealed class RavenActions : IYardActions
     internal static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
 
     private readonly IVsCodeChats _vsCode;
+    private readonly IHostedChats _hosted;
+    private readonly HostedChatWork _here;
     private readonly ChatSettings _chats;
     private readonly Action<string, Guid> _claim;
     private readonly Func<IRavenShell> _shell;
@@ -175,6 +177,7 @@ public sealed class RavenActions : IYardActions
     /// </summary>
     private readonly ConcurrentDictionary<string, Task> _named = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <param name="hosted">The chats that run in CodeSwitchX; every other is VS Code's.</param>
     /// <param name="bus">Where the chats' changes come: one that ends is Raven's no more; one whose first turn ends is named.</param>
     /// <param name="claim">Puts a chat on a tile before its first event (<c>SessionEngine.Claim</c>).</param>
     /// <param name="shell">The window; asked for when first needed, since it is made after the services that call this.</param>
@@ -184,7 +187,7 @@ public sealed class RavenActions : IYardActions
     /// <param name="recaps">Sums the last working session up (#237); null sums none up.</param>
     /// <param name="answers">Answers a question about a chat from its conversation (#517); null answers none.</param>
     /// <param name="conversationOf">The file of a chat's conversation, by its id (#517); null when it has none.</param>
-    public RavenActions(IVsCodeChats vsCode, ChatSettings chats, IEventBus bus, Action<string, Guid> claim, Func<IRavenShell> shell, IUiDispatcher ui,
+    public RavenActions(IVsCodeChats vsCode, IHostedChats hosted, ChatSettings chats, IEventBus bus, Action<string, Guid> claim, Func<IRavenShell> shell, IUiDispatcher ui,
         Func<Guid, CancellationToken, Task<Workspace?>> workspaceOf, TurnStops stops, TimeProvider time, ILogger<RavenActions> logger,
         IChatSummaries? summaries = null, ISessionRecaps? recaps = null, IChatAnswers? answers = null, Func<string, string?>? conversationOf = null)
     {
@@ -193,6 +196,8 @@ public sealed class RavenActions : IYardActions
         _summaries = summaries;
         _recaps = recaps;
         _vsCode = vsCode;
+        _hosted = hosted;
+        _here = new HostedChatWork(hosted, stops, _conversationOf, time);
         _chats = chats;
         _claim = claim;
         _shell = shell;
@@ -227,7 +232,7 @@ public sealed class RavenActions : IYardActions
         // conversation (spike, #228). A next turn may still begin in the seconds the headless Claude Code takes to start;
         // the tab then goes on from its own last step all the same, as the spike saw. A compaction names the chat itself.
         if (change.Previous?.State is SessionState.Working or SessionState.Waiting && change.Current is { State: SessionState.Idle, Title: { Length: > 0 } title, Cwd: { } folder }
-            && _started.ContainsKey(id) && !_compacting.ContainsKey(id) && !_named.ContainsKey(id))
+            && _started.ContainsKey(id) && !_hosted.Has(id) && !_compacting.ContainsKey(id) && !_named.ContainsKey(id))
         {
             var naming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (_named.TryAdd(id, naming.Task))
@@ -304,10 +309,21 @@ public sealed class RavenActions : IYardActions
         var registered = await _workspaceOf(workspace.Id, ct).ConfigureAwait(false)
             ?? throw new YardActionException($"{workspace.Name} is not on the Yard any more.");
 
-        var chat = await _vsCode.StartAsync(registered, folder?.Path, modelId, level, ct).ConfigureAwait(false);
-        _claim(chat.SessionId, workspace.Id);
-        _started[chat.SessionId] = true;
-        _ui.Post(() => _shell().MarkVoice(chat.SessionId, Label(modelId, level)));
+        VoiceChatView chat;
+        if (await OpensHereAsync(workspace.Id, ct).ConfigureAwait(false))
+        {
+            var (id, path) = await _here.StartAsync(workspace, folder, modelId, level, ct).ConfigureAwait(false);
+            chat = new VoiceChatView(id, workspace.Id, workspace.Name, path, modelId, level, SendTo: null);
+        }
+        else
+        {
+            var opened = await _vsCode.StartAsync(registered, folder?.Path, modelId, level, ct).ConfigureAwait(false);
+            _claim(opened.SessionId, workspace.Id);
+            chat = new VoiceChatView(opened.SessionId, workspace.Id, workspace.Name, opened.Folder, modelId, level, opened.SendTo);
+        }
+
+        _started[chat.Id] = true;
+        _ui.Post(() => _shell().MarkVoice(chat.Id, Label(modelId, level)));
         if (askedIn is not null)
         {
             // The user follows the work to the window's chat, where the chat's news comes (#180); the panel knows whether
@@ -315,21 +331,42 @@ public sealed class RavenActions : IYardActions
             _ui.Post(() => _shell().FollowWork(askedIn, workspace.Id, "start_chat"));
         }
 
-        _logger.LogInformation("Raven opened chat {Id} in {Workspace}", chat.SessionId, workspace.Name);
-        return new VoiceChatView(chat.SessionId, workspace.Id, workspace.Name, chat.Folder, modelId, level, chat.SendTo);
+        _logger.LogInformation("Raven opened chat {Id} in {Workspace}", chat.Id, workspace.Name);
+        return chat;
+    }
+
+    private async Task<bool> OpensHereAsync(Guid workspaceId, CancellationToken ct)
+    {
+        try
+        {
+            return await _ui.InvokeAsync(() => _shell().OpensHere(workspaceId), UiTimeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new YardActionException("CodeSwitchX's window did not respond, so no chat was started.");
+        }
     }
 
     public async Task<string> CloseChatAsync(YardChat chat, CancellationToken ct)
     {
-        var listedIn = chat.HasTab ? await _workspaceOf(chat.WorkspaceId, ct).ConfigureAwait(false) : null;
-        await _vsCode.CloseAsync(chat.Id, listedIn, ct).ConfigureAwait(false);
+        var here = _hosted.Has(chat.Id);
+        if (here)
+        {
+            await _hosted.CloseAsync(chat.Id, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var listedIn = chat.HasTab ? await _workspaceOf(chat.WorkspaceId, ct).ConfigureAwait(false) : null;
+            await _vsCode.CloseAsync(chat.Id, listedIn, ct).ConfigureAwait(false);
+        }
+
         _started.TryRemove(chat.Id, out _);
 
         // Closed on purpose: no ended row lingers on the tile, and none is news. Its tab is gone either way, so a window
         // too busy to take the row off now does not make the close a failure; it takes it off with the chat's end.
         _ui.Post(() => _shell().ForgetChat(chat.Id));
         _logger.LogInformation("Raven closed chat {Id} in {Workspace}", chat.Id, chat.Workspace);
-        var where = await WhereAsync(chat).ConfigureAwait(false);
+        var where = here ? "" : await WhereAsync(chat).ConfigureAwait(false);
         return where.Length > 0 ? $"The {chat.Title} chat is closed. {where}" : $"The {chat.Title} chat is closed.";
     }
 
@@ -380,7 +417,8 @@ public sealed class RavenActions : IYardActions
     /// <param name="already">What the caller is told when the chat is being compacted already.</param>
     private Task<string> BeginCompaction(YardChat chat, string? keep, string already)
     {
-        var folder = chat.Cwd ?? throw new YardActionException($"CodeSwitchX does not know the folder the {chat.Title} chat runs in, so it cannot compact it.");
+        var here = _hosted.Has(chat.Id);
+        var folder = here ? "" : chat.Cwd ?? throw new YardActionException($"CodeSwitchX does not know the folder the {chat.Title} chat runs in, so it cannot compact it.");
         if (!_compacting.TryAdd(chat.Id, true))
         {
             throw new YardActionException(already);
@@ -388,7 +426,19 @@ public sealed class RavenActions : IYardActions
 
         _logger.LogInformation("Chat {Id} in {Workspace} is compacted", chat.Id, chat.Workspace);
         var cutsOff = chat.State == SessionState.Working || chat.NeedsYou;
-        return Task.Run(() => CompactAsync(chat, folder, keep, cutsOff), CancellationToken.None);
+        return Task.Run(() => here ? CompactHereAsync(chat, keep) : CompactAsync(chat, folder, keep, cutsOff), CancellationToken.None);
+    }
+
+    private async Task<string> CompactHereAsync(YardChat chat, string? keep)
+    {
+        try
+        {
+            return await _here.CompactAsync(chat, keep, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _compacting.TryRemove(chat.Id, out _);
+        }
     }
 
     public async Task<string> CompactChatAsync(YardChat chat, string? keep, CancellationToken ct)
@@ -478,6 +528,13 @@ public sealed class RavenActions : IYardActions
 
     public async Task<string> StopChatAsync(YardChat chat, CancellationToken ct)
     {
+        if (_hosted.Has(chat.Id))
+        {
+            var said = await _here.StopAsync(chat, ct).ConfigureAwait(false);
+            _logger.LogInformation("Raven's stop of chat {Id} in {Workspace}, which runs here: {Said}", chat.Id, chat.Workspace, said);
+            return said;
+        }
+
         if (_stops.CanStop(chat.Id) == false)
         {
             throw OldRelay();

@@ -389,7 +389,7 @@ tabs, names and session list along. `RavenActions` asks `IHostedChats.Has` and h
 | `start_chat` | Runs here when the project opens in CodeSwitchX (its own place, else the setting), in any folder of the project, with the model and effort of `ChatSettings`. One that does not start is closed again, and the reason is said |
 | `close_chat` | `CloseAsync`; Raven says "The … chat is closed.", and nothing of VS Code's list |
 | `stop_chat` | `StopTurnAsync`, in the middle of a step; `TurnStops.CutOff` first, so that its end is no news |
-| `compact_chat`, Compact now | Sends `/compact`, with what to keep behind it; done once the chat is at rest again and its conversation has the new `compact_boundary`, failed when it has none. At work it is refused, as the turn would come first |
+| `compact_chat`, Compact now | Sends `/compact`, with what to keep behind it; done once the chat is at rest again and its conversation has the new `compact_boundary`, failed when it has none. At work it is stopped first, as with VS Code's: the user was asked, and the question is the same for every chat |
 | Naming | Nothing to do: no list of VS Code's needs it |
 
 - [ ] **Step 1: Failing tests:** one per row; `A_project_that_opens_in_VS_Code_starts_its_chat_there`; `Stopping_a_hosted_chat_is_no_news`.
