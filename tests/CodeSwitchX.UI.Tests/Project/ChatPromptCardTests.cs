@@ -26,14 +26,23 @@ public sealed class ChatPromptCardTests
     {
         private readonly HwndSource _window;
 
-        public Rig(string request)
+        public Rig(string request, bool themed = false)
         {
             Hosted.Put(new HostedChat("a", Guid.NewGuid(), @"C:\lamp", default, FakeHostedChats.Status("a")));
             Hosted.Ask("a", new HostedPrompt("ask-1", "", request, default));
             var prompts = new HostedPrompts(Hosted, new EventBus(NullLogger<EventBus>.Instance), new FakeTimeProvider());
             Prompt = new ChatPromptViewModel(prompts.Open("a").ShouldHaveSingleItem(), prompts, new ImmediateDispatcher());
             View = new ChatPromptCard { DataContext = Prompt, MostHeight = 300 };
-            _window = KeyboardFocusCollection.NewWindow(new Grid { Width = 800, Height = 600, Children = { View } });
+            var around = new Grid { Width = 800, Height = 600 };
+            if (themed)
+            {
+#pragma warning disable WPF0001 // the API App.xaml sets the same way; still marked for evaluation
+                around.Resources = new Window { ThemeMode = ThemeMode.Dark }.Resources;
+#pragma warning restore WPF0001
+            }
+
+            around.Children.Add(View);
+            _window = KeyboardFocusCollection.NewWindow(around);
             Settle();
         }
 
@@ -133,6 +142,16 @@ public sealed class ChatPromptCardTests
         rig.View.Frame.ActualHeight.ShouldBeLessThanOrEqualTo(300);
         var allow = rig.Shown<Button>().Single(b => b.Content as string == "Allow");
         (allow.TransformToAncestor(rig.View.Frame).Transform(default).Y + allow.ActualHeight).ShouldBeLessThanOrEqualTo(300);
+    });
+
+    /// <summary>The app's theme gives a rich text box a serif font.</summary>
+    [Fact]
+    public Task A_plan_is_written_in_the_font_of_the_rest() => StaThread.RunAsync(() =>
+    {
+        using var rig = new Rig("""{"tool_name":"ExitPlanMode","input":{"plan":"Buy it"}}""", themed: true);
+
+        var box = rig.Shown<RichTextBox>().ShouldHaveSingleItem();
+        $"{box.FontFamily.Source} {box.Document.FontFamily.Source}".ShouldBe($"{rig.View.FontFamily.Source} {rig.View.FontFamily.Source}");
     });
 
     [Fact]
