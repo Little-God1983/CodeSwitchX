@@ -96,6 +96,8 @@ Proposals:
 - The setting can be changed by voice too, like Raven's others ("stop asking before you send"). **[proposal]**
 - Any other answer than a yes or a no changes the message or the chat, and Raven says it again: "no, the other one", "and tell
   it to run the tests". **[proposal]**
+- Raven adds to the message what was worked out in the talk ("presets for the color picker, no free-form option"), so that the
+  chat gets the whole of it. The read-back says it. In the short form Raven says in a few words what it added. **[proposal]**
 - Orders for several chats in one breath are read back together and take one yes. **[proposal]**
 - What needs a yes today (closing a chat, anything on GitHub, a permission prompt) needs one in the short form as well.
   **[proposal]**
@@ -122,15 +124,15 @@ How that could sound **[proposal]**; the steps between are for trying out:
 
 ### To settle, one at a time
 
-1. May Raven add what was worked out in the talk to the message it sends? The read-back would show it.
-2. What becomes of chats that are done: does Raven offer to close them?
-3. May Raven carry a result from one chat to another by itself?
+1. What becomes of chats that are done: does Raven offer to close them?
+2. May Raven carry a result from one chat to another by itself?
 
 ## What Raven remembers
 
 - **The whole day.** "What about that thing from this morning?" is understood in the evening. **[user]**
 - **The week too, if that is not too much.** **[user]**
-- **Daily and weekly reports**, as a way to do it. **[user, as a thought: "maybe we need to write daily and weekly reports"]**
+- **Raven writes a report every day by itself, silently.** The user hears one only when they ask for it. **[user]** So no
+  wrap-up is offered in the evening.
 
 What there is today: the talk is forgotten after 20 quiet minutes, on purpose, as a conversation kept all day sends more with
 every turn. Of each chat only the last turn is kept (the chat ledger has one entry a chat), so what a chat did this morning is
@@ -150,8 +152,10 @@ that, some 470 turns, is worth shortening. So reports fit the numbers:
 - All of it stays on this PC, beside Raven's notes, and can be deleted. The model that reads it is Claude, as for everything
   Raven is asked today. **[proposal]**
 
-**[open]** Whether the reports are for the user as well, to hear or to read, or only Raven's memory. When a day ends, for one
-who works past midnight.
+- The weekly report is written as silently, from the daily ones. **[proposal]**
+- Asked ("how was my week?"), Raven tells it in a few sentences and offers to open the whole report to read. **[proposal]**
+- A day ends at four in the morning, so work past midnight counts to the evening before. Was CodeSwitchX closed then, the
+  report is written at the next start. A day on which nothing happened has none. **[proposal]**
 
 ## Bounds that stay
 
