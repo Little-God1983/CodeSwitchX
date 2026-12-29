@@ -121,6 +121,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
     private readonly Func<string, bool> _hasConversation;
     private readonly TimeProvider _time;
     private readonly ILogger<HostedChats> _logger;
+    private readonly TimeSpan _restAfter;
 
     /// <summary>One thing at a time is done with a chat, so that two messages start one Claude Code.</summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.OrdinalIgnoreCase);
@@ -142,9 +143,11 @@ public sealed class HostedChats : IHostedChats, IHostedService
     /// <param name="engine">Asked for when first needed: the engine asks this list in turn (<see cref="HostedChatTabs"/>).</param>
     /// <param name="findClaude">The <c>claude.exe</c> to start, null when there is none.</param>
     /// <param name="hasConversation">Whether there is a transcript to go on with.</param>
+    /// <param name="restAfter"><see cref="RestAfter"/> by default.</param>
     public HostedChats(IChatHostClient host, IHostedChatStore store, Func<SessionEngine> engine, ChatsElsewhere elsewhere, Func<string?> findClaude,
-        Func<string, bool> hasConversation, TimeProvider time, ILogger<HostedChats> logger)
+        Func<string, bool> hasConversation, TimeProvider time, ILogger<HostedChats> logger, TimeSpan? restAfter = null)
     {
+        _restAfter = restAfter ?? RestAfter;
         _host = host;
         _store = store;
         _engine = engine;
@@ -339,7 +342,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         }
 
         var since = _heardOf.TryGetValue(chat.ChatId, out var heard) && heard > chat.Since ? heard : chat.Since;
-        return _time.GetUtcNow() - since >= RestAfter;
+        return _time.GetUtcNow() - since >= _restAfter;
     }
 
     private async Task CloseInTurnAsync(string sessionId, CancellationToken ct)

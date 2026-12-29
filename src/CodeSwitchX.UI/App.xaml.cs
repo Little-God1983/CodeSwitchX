@@ -191,11 +191,20 @@ public partial class App : Application
         });
         services.AddSingleton(sp =>
         {
+            TimeSpan? restAfter = null;
+#if DEBUG
+            // The on-screen check of a chat that rests: nobody waits an hour for it.
+            if (double.TryParse(Environment.GetEnvironmentVariable("CODESWITCHX_REST_AFTER_MINUTES"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes > 0)
+            {
+                restAfter = TimeSpan.FromMinutes(minutes);
+            }
+#endif
             var live = sp.GetRequiredService<ClaudeLiveSessions>();
             var elsewhere = new ChatsElsewhere(id => live.RunningNow().Any(c => c.SessionId.Equals(id, StringComparison.OrdinalIgnoreCase)), live.RunsOutsideVsCode);
             return new HostedChats(sp.GetRequiredService<IChatHostClient>(), sp.GetRequiredService<IHostedChatStore>(), () => sp.GetRequiredService<SessionEngine>(), elsewhere,
                 () => ClaudeCliLocator.Default().Find(), id => VsCodeChats.HasConversation(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
-                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>());
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter);
         });
         services.AddSingleton<IHostedChats>(sp => sp.GetRequiredService<HostedChats>());
         services.AddHostedService(sp => sp.GetRequiredService<HostedChats>());
