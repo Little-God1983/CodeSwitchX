@@ -508,6 +508,53 @@ public sealed class ProjectViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_chat_closed_unused_gives_way_to_the_next()
+    {
+        Act(() => _project.Show(_tile, null));
+        var id = NewChat();
+        var row = Row(id);
+        File.Delete(PathOf(id)); // nothing was said in it
+        Row("one");
+        await Patience.Shared.UntilAsync(() => _project.Chat is { IsLoading: false });
+
+        Act(() => _hosted.Take(id));
+
+        _project.ChatId.ShouldBe("one", "its own row may still be there");
+        Act(() => _tile.Chats.Remove(row));
+        _project.ChatId.ShouldBe("one");
+    }
+
+    [Fact]
+    public async Task A_new_chat_closed_unused_leaves_none_when_it_was_the_only_one()
+    {
+        Act(() => _project.Show(_tile, null));
+        var id = NewChat();
+        await Patience.Shared.UntilAsync(() => _project.Chat is { IsLoading: false });
+
+        Act(() => _hosted.Take(id));
+
+        _project.HasNoChat.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_chat_closed_here_says_so_and_can_be_taken_up_again()
+    {
+        Row("one");
+        Row("two");
+        Host("one");
+        Act(() => _project.Show(_tile, "one"));
+        await ReadsAsync(_project.Chat);
+
+        Act(() => _hosted.Take("one"));
+
+        _project.ChatId.ShouldBe("one", "the user may still be reading it");
+        _project.Footer.ShouldBe("This chat is closed. Continue it here to write again.");
+        _project.CanContinueHere.ShouldBeTrue();
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
+        _project.Footer.ShouldStartWith("To write here");
+    }
+
+    [Fact]
     public void Without_a_project_there_is_nowhere_to_start_a_chat() => _project.NewChatCommand.CanExecute(null).ShouldBeFalse();
 
     private HostedPrompt Asks(string question) =>

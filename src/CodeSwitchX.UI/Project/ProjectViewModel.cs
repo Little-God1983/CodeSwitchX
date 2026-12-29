@@ -34,6 +34,9 @@ public sealed partial class ProjectViewModel : ObservableObject
     /// <summary>Why a chat did not come here.</summary>
     private (string Chat, string Why)? _notMoved;
 
+    /// <summary>The chat shown ran here and was closed while the user looked at it: it has no tab in VS Code to close.</summary>
+    private bool _closedHere;
+
     /// <summary>From when to when the app was closed (#530); null when that is not known. What a chat wrote meanwhile is marked the first time it is opened.</summary>
     public (DateTimeOffset From, DateTimeOffset To)? Closed { get; set; }
 
@@ -96,6 +99,12 @@ public sealed partial class ProjectViewModel : ObservableObject
             {
                 if (IsShown(id))
                 {
+                    if (Writer?.SessionId == id && !RunsHere(id) && Chat is { IsLoading: false, Items.Count: 0 })
+                    {
+                        ShowChat(FirstChat(but: id)); // closed, and nothing was said in it: there is nothing to read or to continue
+                        return;
+                    }
+
                     TakeWriter();
                 }
             });
@@ -155,7 +164,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     /// <summary>What the line below the conversation says: the chat is only read here, and this is where to write or answer.</summary>
     public string Footer => IsMovingHere ? "Moving the chat here…"
         : _notMoved is { } failed && IsShown(failed.Chat) ? failed.Why
-        : WhyNotHere ?? "To write here, continue this chat in CodeSwitchX. Its tab in VS Code closes.";
+        : WhyNotHere ?? (_closedHere ? "This chat is closed. Continue it here to write again." : "To write here, continue this chat in CodeSwitchX. Its tab in VS Code closes.");
 
     /// <summary>Whether the chat runs in CodeSwitchX, at rest or not: VS Code is not to open it.</summary>
     public bool RunsHere(string chat) => _hosted?.Has(chat) == true;
@@ -315,14 +324,19 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     private bool CanStartChat => HasProject && _hosted is not null;
 
-    private string? FirstChat() => (Tile?.Chats.FirstOrDefault(c => c.NeedsUser) ?? Tile?.Chats.FirstOrDefault())?.SessionId;
+    /// <param name="but">A chat that is gone, though its row may still be there.</param>
+    private string? FirstChat(string? but = null)
+    {
+        var chats = Tile?.Chats.Where(c => but is null || !string.Equals(c.SessionId, but, StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
+        return (chats.Find(c => c.NeedsUser) ?? chats.FirstOrDefault())?.SessionId;
+    }
 
     private void ShowChat(string? chat)
     {
         var left = ChatId;
         if (left != chat)
         {
-            (_inTerminal, _notMoved) = (false, null);
+            (_inTerminal, _notMoved, _closedHere) = (false, null, false);
         }
 
         ChatId = chat;
@@ -362,6 +376,7 @@ public sealed partial class ProjectViewModel : ObservableObject
             return;
         }
 
+        _closedHere = Writer is { } before && IsShown(before.SessionId) && !RunsHere(before.SessionId);
         Writer?.Dispose();
         Writer = chat is null ? null : new ChatWriterViewModel(chat, _hosted!, _ui, _time);
         TellWhereToAnswer();
