@@ -69,13 +69,13 @@ public static class ChatAskParser
             };
             if (tool == QuestionTool && QuestionsIn(input) is { } questions)
             {
-                return new ChatAsk(requestId, step, questions);
+                return new ChatAsk(requestId, step, questions) { RunsHere = true };
             }
 
             var permission = tool == PlanTool && String(input, "plan") is { Length: > 0 } plan
                 ? new ChatPermission(tool, "go on with this plan", plan, AgentOf(request, step))
                 : PermissionOf(tool, input, step, AgentOf(request, step));
-            return new ChatAsk(requestId, step, [], permission, Suggestions(request));
+            return new ChatAsk(requestId, step, [], permission, Suggestions(request)) { RunsHere = true };
         }
         catch (JsonException)
         {

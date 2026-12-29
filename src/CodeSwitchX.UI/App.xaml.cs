@@ -124,12 +124,18 @@ public partial class App : Application
             var engine = _host.Services.GetRequiredService<SessionEngine>();
             // One it holds goes to VS Code once the Cab shows the chat's own VS Code.
             var asks = _host.Services.GetRequiredService<ChatAsks>();
-            asks.Takes = ask => shell.TakesAsks(engine.Get(ask.SessionId)?.WorkspaceId);
-            asks.Keeps = ask => shell.KeepsAsks(engine.Get(ask.SessionId)?.WorkspaceId);
-            asks.OpenInVsCode = ask => shell.CabShows(engine.Get(ask.SessionId)?.WorkspaceId);
+            asks.Takes = ask => shell.TakesAsks(engine.Get(ask.SessionId)?.WorkspaceId, ask.RunsHere ? ask.SessionId : null);
+            asks.Keeps = ask => shell.KeepsAsks(engine.Get(ask.SessionId)?.WorkspaceId, ask.RunsHere ? ask.SessionId : null);
+            asks.OpenInVsCode = ask => ask.RunsHere ? shell.ShowsChat(ask.SessionId) : shell.CabShows(engine.Get(ask.SessionId)?.WorkspaceId);
             // A permission prompt held here closes once the chat's tab shows none: answered there (#102).
             asks.ShowsPrompt = _host.Services.GetRequiredService<ClaudeLiveSessions>().ShowsPrompt;
-            shell.AskRulesChanged += (_, _) => asks.Recheck();
+            var prompts = _host.Services.GetRequiredService<HostedPrompts>();
+            shell.AskRulesChanged += (_, _) =>
+            {
+                asks.Recheck();
+                prompts.OfferAgain();
+            };
+            prompts.OfferAgain(); // what a chat asked before the app was started anew
             // The dots: the engines and the speech-to-text model say whether they are on disk (after Settings picked the engine).
             _host.Services.GetRequiredService<VoiceStatusViewModel>().Start();
 

@@ -656,7 +656,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             [] when held.Count > 0 => throw new McpException($"The {one.Title} chat asks for permission, not a question: "
                 + $"{held[0].Describe()}. answer_question cannot answer that: answer_permission denies it on the user's word, or proposes an allow "
                 + "that only the user's next yes, checked by the app, makes real."),
-            [] => throw new McpException($"The {one.Title} chat asks nothing in Raven's panel now: it was answered, left to VS Code, or never asked here."),
+            [] => throw new McpException($"The {one.Title} chat asks nothing in Raven's panel now: it was answered, left to {Itself(one)}, or never asked here."),
             // Its agents ask side by side: an answer meant for one must not land on the other.
             _ => throw new McpException($"The {one.Title} chat waits on {open.Count} questions at once, from agents working side by side. Nothing was "
                 + "answered. Tell the user to answer them on their cards in Raven's panel, where each has its own buttons."),
@@ -670,7 +670,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
 
         return asks!.Answer(ask.Id, given)
             ? $"The {one.Title} chat has its answer ({string.Join("; ", given)}) and carries on."
-            : $"The {one.Title} chat no longer waits for that answer: it was answered or left to VS Code meanwhile.";
+            : $"The {one.Title} chat no longer waits for that answer: it was answered or left to {Itself(one)} meanwhile.";
     }
 
     /// <summary>The option's own label for an answer that names it, whatever its case; anything else as it was said.</summary>
@@ -732,7 +732,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             [] when prompts.Count == 0 && held.Count > 0 => throw new McpException($"The {one.Title} chat asks a question, not for permission: "
                 + $"{held[0].Describe()}. answer_question answers it."),
             [] when prompts.Count == 0 => throw new McpException($"The {one.Title} chat asks for no permission in Raven's panel now: it was "
-                + "answered, left to VS Code, or never asked here."),
+                + $"answered, left to {Itself(one)}, or never asked here."),
             [] => throw new McpException($"The {one.Title} chat has no prompt with ask id '{ask}'. It asks: {Listed()}. Nothing was answered."),
             // Its agents ask side by side: an answer meant for one must not land on the other.
             _ => throw new McpException($"The {one.Title} chat waits on {prompts.Count} permission prompts at once, from agents working side by "
@@ -770,7 +770,10 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "words are a yes, the app allows it and tells them; you are not asked and must never say it was allowed. Any other words cancel "
         + "the proposal, and the card stays open.";
 
-    private static string NoLonger(YardChat chat) => $"The {chat.Title} chat no longer waits for that: it was answered, left to VS Code, or its turn ended meanwhile.";
+    private static string NoLonger(YardChat chat) => $"The {chat.Title} chat no longer waits for that: it was answered, left to {Itself(chat)}, or its turn ended meanwhile.";
+
+    /// <summary>Where a chat asks what Raven does not: a chat that runs in CodeSwitchX asks it on its own page, while the user has that open.</summary>
+    private static string Itself(YardChat chat) => chat.RunsHere ? "the chat itself" : "VS Code";
 
     /// <summary>The one chat on the Yard whose id starts so; none or more than one is an error.</summary>
     /// <param name="otherwise">Said after "no chat": what the brain can do instead.</param>

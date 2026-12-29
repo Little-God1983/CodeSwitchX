@@ -228,10 +228,10 @@ public sealed class ChatNews : IDisposable
         var chats = (await _yard.ChatsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Id, StringComparer.Ordinal);
         var now = _time.GetUtcNow();
         // A permission prompt's own PermissionRequest can land before its hook holds it here: held by now, it is told on its
-        // card, not twice.
+        // card, not twice. What a chat that runs here asks stands in front of the user while that chat is on screen (#531).
         var still = taken.OrderBy(t => t.Value.At)
             .Where(t => chats.TryGetValue(t.Key, out var chat) && StillHolds(t.Value.Kind, chat)
-                && !(t.Value.Kind == ChatNewsKind.NeedsYou && _askedHere(t.Key, t.Value.At)))
+                && !(t.Value.Kind == ChatNewsKind.NeedsYou && (_askedHere(t.Key, t.Value.At) || chat is { RunsHere: true, OnScreen: true })))
             .Select(t => (Id: t.Key, Slot: t.Value, Chat: chats[t.Key]))
             .ToList();
         var lastTurns = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou

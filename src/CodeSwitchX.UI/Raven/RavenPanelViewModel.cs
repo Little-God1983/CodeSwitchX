@@ -761,6 +761,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     public event EventHandler<Guid>? CabRequested;
 
+    /// <summary>"Answer in the chat" on a card: the shell opens the chat, by its workspace and id, which runs in CodeSwitchX (#531).</summary>
+    public event Action<Guid, string>? AskingChatRequested;
+
     /// <summary>A click on chat 0: the shell goes back to the Yard, as a click on a window's chat opens that window (#311).</summary>
     public event EventHandler? YardRequested;
 
@@ -4279,6 +4282,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return; // it ended before it got here (the Cab changed, say): its Closed found no card, and a card now would stay open
         }
 
+        if (_inVsCodeCards.Remove(ask.Id, out var before) && Log.LastOrDefault(e => e.Ask == before) is { } old)
+        {
+            Drop(old); // the user looked into the chat, and left it without an answer (#531)
+        }
+
         var card = new ChatAskCard(ask);
         var kind = ask.Kind == ChatAskKind.Permission ? RavenLogKind.Permission : RavenLogKind.Question;
         var entry = new RavenLogEntry(kind, "asks", _time.GetUtcNow()) { Ask = card };
@@ -4337,7 +4345,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 {
                     _asks.ToVsCode(card.Ask.Id);
                     AddEntry(RavenLogKind.Note, $"{(card.Ask.Kind == ChatAskKind.Permission ? "A permission prompt" : "A question")} from "
-                        + $"{(card.Workspace is null ? FolderOf(card.Ask) : card.Chat)} went to its VS Code tab: Raven found no window's chat for it.");
+                        + $"{(card.Workspace is null ? FolderOf(card.Ask) : card.Chat)} {(card.Ask.RunsHere ? "waits in it" : "went to its VS Code tab")}: Raven found no window's chat for it.");
                 }
 
                 return;
@@ -4384,7 +4392,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (_inVsCodeCards.Remove(ask.Id, out var card))
         {
             card.AskedInVsCode = false;
-            card.Outcome = answered ? "Answered in VS Code." : "Done in VS Code.";
+            card.Outcome = ask.RunsHere ? OutcomeHere(answered ? ChatAskOutcome.AnsweredInVsCode : ChatAskOutcome.Gone)! : answered ? "Answered in VS Code." : "Done in VS Code.";
             Summarize(card.ShownIn);
         }
     }
@@ -4619,7 +4627,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         $"{(_askCards.TryGetValue(ask.Id, out var card) ? card.Said : "A chat")} (chat id {ask.SessionId})";
 
     /// <summary>How a card says its ask ended: "Answered: Banana", "Allowed", "Left to VS Code: …".</summary>
-    internal static string OutcomeOf(ChatAskClosed closed) => (closed.Ask.Kind, closed.Outcome) switch
+    internal static string OutcomeOf(ChatAskClosed closed) => (closed.Ask.RunsHere ? OutcomeHere(closed.Outcome) : null) ?? (closed.Ask.Kind, closed.Outcome) switch
     {
         (ChatAskKind.Permission, ChatAskOutcome.Answered) => closed.Permit switch
         {
@@ -4639,6 +4647,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         (_, ChatAskOutcome.OpenedInVsCode) => "You opened this chat in VS Code, so you answer it there.",
         (_, ChatAskOutcome.Stopped) => "The chat was stopped.",
         _ => "The chat stopped waiting for it.",
+    };
+
+    /// <summary>The same for a chat that runs in CodeSwitchX (#531); null where it is no other than of one in VS Code.</summary>
+    private static string? OutcomeHere(ChatAskOutcome outcome) => outcome switch
+    {
+        ChatAskOutcome.ToVsCode => "Answer it in the chat.",
+        ChatAskOutcome.OpenedInVsCode => "You opened this chat, so you answer it there.",
+        ChatAskOutcome.AnsweredInVsCode => "Answered in the chat.",
+        ChatAskOutcome.Gone => "The chat stopped waiting for it.",
+        _ => null,
     };
 
     /// <summary>An option was clicked: chosen, and for a card of one question that takes one option, sent at once.</summary>
@@ -4673,11 +4691,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The question goes to the chat's VS Code tab, which asks it there; a permission prompt is answered there.</summary>
+    /// <summary>The question goes to the chat's VS Code tab, which asks it there; a permission prompt is answered there. A chat that runs here is opened.</summary>
     [RelayCommand]
     private void AnswerInVsCode(ChatAskCard? card)
     {
-        if (card is { IsOpen: true })
+        if (card is { IsOpen: true, Ask: { RunsHere: true, SessionId: var chat }, WorkspaceId: { } workspace })
+        {
+            AskingChatRequested?.Invoke(workspace, chat); // on screen, it takes the card along
+        }
+        else if (card is { IsOpen: true })
         {
             _asks?.ToVsCode(card.Ask.Id);
         }

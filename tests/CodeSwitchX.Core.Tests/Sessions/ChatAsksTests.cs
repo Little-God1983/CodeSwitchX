@@ -910,4 +910,79 @@ public sealed class ChatAsksTests : IDisposable
 
         _asks.Explains("s1", waitingSince).ShouldBeTrue();
     }
+
+    // A chat that runs in CodeSwitchX (#531): its prompt has no time limit, and its hooks tell the Yard nothing of it.
+
+    [Fact]
+    public async Task What_a_chat_that_runs_here_asks_waits_for_good()
+    {
+        var held = _asks.HoldAsync(Ask() with { RunsHere = true }, CancellationToken.None);
+        _time.Advance(TimeSpan.FromHours(3));
+
+        _asks.IsHeld("toolu_1").ShouldBeTrue();
+        _published.ShouldBeEmpty("who runs the chat tells the Yard that it waits");
+        _asks.Answer("toolu_1", ["Apple"]).ShouldBeTrue();
+        (await held).ShouldNotBeNull().Answers.ShouldBe(["Apple"]);
+    }
+
+    [Theory]
+    [InlineData(true, ChatAskOutcome.AnsweredInVsCode)]
+    [InlineData(false, ChatAskOutcome.Gone)]
+    public async Task It_ends_in_the_chat(bool answered, ChatAskOutcome outcome)
+    {
+        var held = _asks.HoldAsync(Ask() with { RunsHere = true }, CancellationToken.None);
+
+        _asks.EndInChat("toolu_1", answered);
+        _asks.EndInChat("toolu_1", answered);
+
+        (await held).ShouldNotBeNull().Outcome.ShouldBe(outcome);
+        _closed.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Let_go_to_its_chat_and_answered_there_it_is_told_once()
+    {
+        var done = new List<(string, bool)>();
+        _asks.EndedInVsCode += (ask, answered) => done.Add((ask.Id, answered));
+        var held = _asks.HoldAsync(Ask() with { RunsHere = true }, CancellationToken.None);
+        _asks.Keeps = _ => false;
+        _asks.Recheck();
+        (await held).ShouldNotBeNull().Outcome.ShouldBe(ChatAskOutcome.ToVsCode);
+
+        _asks.EndInChat("toolu_1", answered: true);
+        _asks.EndInChat("toolu_1", answered: true);
+
+        done.ShouldBe([("toolu_1", true)]);
+    }
+
+    [Fact]
+    public async Task Offered_again_it_is_held_again_and_never_twice()
+    {
+        var done = new List<string>();
+        _asks.EndedInVsCode += (ask, _) => done.Add(ask.Id);
+        var ask = Ask() with { RunsHere = true };
+        var first = _asks.HoldAsync(ask, CancellationToken.None);
+        _asks.ToVsCode(ask.Id);
+        await first;
+
+        var second = _asks.HoldAsync(ask, CancellationToken.None);
+        (await _asks.HoldAsync(ask, CancellationToken.None)).ShouldBeNull("it is held");
+        _asks.Answer(ask.Id, ["Apple"]);
+
+        (await second).ShouldNotBeNull().Outcome.ShouldBe(ChatAskOutcome.Answered);
+        _asks.EndInChat(ask.Id, answered: true);
+        done.ShouldBeEmpty("it was answered here");
+    }
+
+    [Fact]
+    public async Task No_tab_says_whether_a_chat_that_runs_here_still_asks()
+    {
+        _asks.ShowsPrompt = _ => false;
+        var held = _asks.HoldAsync(new ChatAsk("ask-1", new HookEvent { SessionId = "s1", EventName = "PermissionRequest", At = _time.GetUtcNow(), ToolName = "Bash" }, [],
+            new ChatPermission("Bash", "run a command", "ls", null)) { RunsHere = true }, CancellationToken.None);
+
+        _time.Advance(ChatAsks.SettleTime + ChatAsks.SweepEvery + ChatAsks.SweepEvery);
+
+        held.IsCompleted.ShouldBeFalse();
+    }
 }

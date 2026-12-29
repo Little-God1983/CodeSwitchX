@@ -963,4 +963,37 @@ public sealed partial class RavenPanelViewModelTests
 
         RavenPanelViewModel.OutcomeOf(new ChatAskClosed(Permitting(), outcome, null, permit)).ShouldBe(said);
     }
+
+    [WpfFact]
+    public async Task A_card_of_a_chat_that_runs_here_leaves_it_to_the_chat_and_stands_once()
+    {
+        // #531: the user looks into the chat and leaves it again without an answer.
+        var (vm, asks) = await QuestionsVmAsync();
+        var ask = Permitting() with { RunsHere = true };
+        _ = asks.HoldAsync(ask, CancellationToken.None);
+        var card = PermissionCards(vm).ShouldHaveSingleItem();
+        card.LeaveText.ShouldBe("Answer in the chat");
+
+        asks.OpenInVsCode = _ => true;
+        asks.Keeps = _ => false;
+        asks.Recheck();
+        (card.Outcome, card.AskedInVsCode).ShouldBe(("You opened this chat, so you answer it there.", true));
+
+        asks.Keeps = _ => true;
+        _ = asks.HoldAsync(ask, CancellationToken.None);
+        await SettleAsync();
+        var again = PermissionCards(vm).ShouldHaveSingleItem();
+        again.IsOpen.ShouldBeTrue();
+        vm.Shown.Count(e => e.Ask is not null).ShouldBe(1);
+
+        asks.EndInChat(ask.Id, answered: true);
+        again.Outcome.ShouldBe("Answered in the chat.");
+    }
+
+    [WpfTheory]
+    [InlineData(ChatAskOutcome.ToVsCode, "Answer it in the chat.")]
+    [InlineData(ChatAskOutcome.Gone, "The chat stopped waiting for it.")]
+    [InlineData(ChatAskOutcome.Stopped, "The chat was stopped.")]
+    public void A_closed_card_of_a_chat_that_runs_here_names_no_VS_Code(ChatAskOutcome outcome, string said) =>
+        RavenPanelViewModel.OutcomeOf(new ChatAskClosed(Permitting() with { RunsHere = true }, outcome, null)).ShouldBe(said);
 }

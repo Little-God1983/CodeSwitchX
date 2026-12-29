@@ -555,6 +555,23 @@ public sealed class ChatNewsTests : IDisposable
         (await TakeAsync()).ShouldHaveSingleItem().SessionId.ShouldBe("c");
     }
 
+    /// <summary>#531: its prompt stands there, with its buttons. One of VS Code's is not in this view.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task What_the_chat_in_front_of_the_user_asks_is_no_news_when_it_runs_here(bool runsHere, int told)
+    {
+        Change("a", SessionState.Working, SessionState.Waiting);
+        _yard.Now("a", SessionState.Waiting, needsYou: true);
+        _yard.OnScreen("a");
+        if (runsHere)
+        {
+            _yard.RunsHere("a");
+        }
+
+        (await TakeAsync()).Count.ShouldBe(told);
+    }
+
     [Fact]
     public async Task News_older_than_two_minutes_is_marked_stale_and_a_chat_gone_from_the_board_is_left_out()
     {

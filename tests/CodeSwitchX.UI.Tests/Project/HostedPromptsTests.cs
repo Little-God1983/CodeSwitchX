@@ -4,6 +4,7 @@ using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -28,18 +29,20 @@ public sealed class HostedPromptsTests
     private readonly FakeHostedChats _hosted = new();
     private readonly List<HookEvent> _told = [];
     private readonly List<string> _changed = [];
+    private readonly ChatAsks _asks;
     private readonly HostedPrompts _prompts;
 
     public HostedPromptsTests()
     {
         _hosted.Put(new HostedChat("a", Guid.NewGuid(), @"C:\lamp", _time.GetUtcNow(), FakeHostedChats.Status("a", HostedState.Working)));
         _bus.Subscribe<HookEventReceived>(m => _told.Add(m.Event));
+        _asks = new ChatAsks(_bus, _time);
         _prompts = NewPrompts();
     }
 
     private HostedPrompts NewPrompts()
     {
-        var prompts = new HostedPrompts(_hosted, _bus, _time);
+        var prompts = new HostedPrompts(_hosted, _asks, _bus, _time, NullLogger<HostedPrompts>.Instance);
         prompts.Changed += _changed.Add;
         return prompts;
     }
@@ -221,5 +224,115 @@ public sealed class HostedPromptsTests
 
         _changed.ShouldBe(["a", "a"], "once from each of the two this test has");
         _told.ShouldContain(e => e.EventName == "PostToolUse", "the Yard is told that the chat works on");
+    }
+
+    // Raven's card (#531): the same prompt, held in ChatAsks as one of VS Code's is.
+
+    private void RavenTakes(bool takes = true)
+    {
+        _asks.Takes = _asks.Keeps = _ => takes;
+        _asks.Recheck();
+        _prompts.OfferAgain();
+    }
+
+    private Task AnsweredAsync(int times = 1) => Patience.Shared.UntilAsync(() => _hosted.Asked.Count == times);
+
+    [Fact]
+    public async Task Answered_on_Ravens_card_the_chat_goes_on()
+    {
+        RavenTakes();
+        var ask = Asked(Colour);
+        ask.RunsHere.ShouldBeTrue();
+
+        _asks.Answer(ask.Id, ["Blue"]).ShouldBeTrue();
+
+        await AnsweredAsync();
+        _hosted.Asked[0].ShouldContain("\"answers\":{\"Which colour?\":\"Blue\"}");
+    }
+
+    [Fact]
+    public async Task What_Ravens_card_allows_or_denies_goes_back_too()
+    {
+        RavenTakes();
+        var ask = Asked(Lamp);
+        _asks.Permit(ask.Id, allow: true, always: ask.Suggestions.ShouldNotBeNull()[0]);
+        await AnsweredAsync();
+        _hosted.Asked[0].ShouldContain("\"updatedPermissions\":[{");
+
+        _hosted.Ask("a", Prompt(Lamp, "ask-2"));
+        _asks.Permit("ask-2", allow: false);
+        await AnsweredAsync(times: 2);
+        _hosted.Asked[1].ShouldBe("""answer a ask-2: {"behavior":"deny","message":"The user denied this."}""");
+    }
+
+    [Fact]
+    public async Task Answered_in_the_chat_Ravens_card_goes()
+    {
+        RavenTakes();
+        var ask = Asked(Lamp);
+        var closed = new List<ChatAskOutcome>();
+        _asks.Closed += c => closed.Add(c.Outcome);
+
+        await _prompts.PermitAsync(ask, allow: true, message: null, always: null);
+        _hosted.Ask("a");
+
+        closed.ShouldBe([ChatAskOutcome.AnsweredInVsCode]);
+        _hosted.Asked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_first_answer_counts()
+    {
+        RavenTakes();
+        var ask = Asked(Lamp);
+        _asks.Permit(ask.Id, allow: false);
+        await AnsweredAsync();
+
+        await _prompts.PermitAsync(ask, allow: true, message: null, always: null);
+
+        _hosted.Asked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Taken_back_Ravens_card_goes_too()
+    {
+        RavenTakes();
+        Asked(Lamp);
+
+        _hosted.Ask("a");
+
+        _asks.Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_Raven_does_not_take_is_offered_again_once_she_does()
+    {
+        RavenTakes(false);
+        var ask = Asked(Colour);
+        _asks.Open().ShouldBeEmpty("the user has the chat in front of them");
+
+        RavenTakes();
+        _asks.Open().ShouldHaveSingleItem().ShouldBeSameAs(ask);
+        RavenTakes(false);
+        _asks.Open().ShouldBeEmpty();
+        RavenTakes();
+
+        _asks.Answer(ask.Id, ["Red"]);
+        await AnsweredAsync();
+    }
+
+    [Fact]
+    public async Task An_answer_of_Ravens_that_does_not_get_there_is_asked_for_again()
+    {
+        RavenTakes();
+        var ask = Asked(Lamp);
+        _hosted.On = _ => throw new YardActionException("The chat host did not answer.");
+        _asks.Permit(ask.Id, allow: true);
+
+        await Patience.Shared.UntilAsync(() => _asks.Open().Count == 1);
+        _hosted.On = null;
+        _asks.Permit(ask.Id, allow: true);
+
+        await AnsweredAsync(times: 2);
     }
 }

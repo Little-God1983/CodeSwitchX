@@ -20,7 +20,7 @@ public sealed class ChatPromptViewModelTests
     public ChatPromptViewModelTests()
     {
         _hosted.Put(new HostedChat("a", Guid.NewGuid(), @"C:\lamp", default, FakeHostedChats.Status("a")));
-        _prompts = new HostedPrompts(_hosted, new EventBus(NullLogger<EventBus>.Instance), new FakeTimeProvider());
+        _prompts = TestPrompts.Of(_hosted);
     }
 
     private ChatPromptViewModel Ask(string request)
