@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Xml.Linq;
 using CodeSwitchX.Core.ComfyRegistry;
@@ -21,7 +20,8 @@ public class ComfyRegistryXamlTests
     /// <summary>One element of YardView.xaml, as a resource beside the application's own.</summary>
     internal static object FromYardView(Func<XElement, bool> which) => FromView("YardView.xaml", which);
 
-    internal static object FromView(string file, Func<XElement, bool> which)
+    /// <param name="change">What of the element is left out for the test.</param>
+    internal static object FromView(string file, Func<XElement, bool> which, Action<XElement>? change = null)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "CodeSwitchX.UI", "Yard", file)))
@@ -31,6 +31,7 @@ public class ComfyRegistryXamlTests
 
         var view = XDocument.Load(Path.Combine(dir.ShouldNotBeNull().FullName, "src", "CodeSwitchX.UI", "Yard", file)).Root!;
         var element = new XElement(view.Descendants().Single(which));
+        change?.Invoke(element);
         element.SetAttributeValue(X + "Key", "Tested");
         var resources = GitPillsXamlTests.AppResourcesXaml();
         foreach (var declaration in view.Attributes().Where(a => a.IsNamespaceDeclaration && resources.Attribute(a.Name) is null))
@@ -39,7 +40,7 @@ public class ComfyRegistryXamlTests
         }
 
         resources.Add(element);
-        return ((ResourceDictionary)XamlReader.Parse(GitPillsXamlTests.AssemblyQualified(resources.ToString())))["Tested"];
+        return ((ResourceDictionary)Markup.Parse(GitPillsXamlTests.AssemblyQualified(resources.ToString())))["Tested"];
     }
 
     private static ContentPresenter Render(ComfyRegistryRow row)

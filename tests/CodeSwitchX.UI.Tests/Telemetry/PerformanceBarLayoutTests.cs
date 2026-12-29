@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Xml.Linq;
 using CodeSwitchX.UI.Infrastructure;
@@ -37,7 +36,7 @@ public sealed class PerformanceBarLayoutTests
             .Replace("\"clr-namespace:CodeSwitchX.UI.Voice\"", "\"clr-namespace:CodeSwitchX.UI.Voice;assembly=CodeSwitchX\"", StringComparison.Ordinal)
             .Replace("\"clr-namespace:CodeSwitchX.UI.Settings\"", "\"clr-namespace:CodeSwitchX.UI.Settings;assembly=CodeSwitchX\"", StringComparison.Ordinal)
             .Replace("\"clr-namespace:CodeSwitchX.UI.Telemetry\"", "\"clr-namespace:CodeSwitchX.UI.Telemetry;assembly=CodeSwitchX\"", StringComparison.Ordinal);
-        var bar = (Grid)XamlReader.Parse(xaml);
+        var bar = (Grid)Markup.Parse(xaml);
         bar.DataContext = new BarData(limits);
         bar.Height = 40;
         Lay(bar, 2400);
