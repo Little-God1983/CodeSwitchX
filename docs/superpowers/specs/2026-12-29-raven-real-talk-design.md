@@ -51,6 +51,9 @@ What this asks of Raven:
 - Raven tells the user by itself when something needs them. **[user]**
 - Ignored, it does not mention it once and drop it. It comes back, more insistent the longer it waits: a friendly nag that
   escalates ("the lamp in Atlas is still waiting, it's been an hour"). **[user]**
+- **The rhythm:** ten minutes after it was first told, again after thirty, then once an hour, a bit more insistent each time.
+  **[user]**
+- **While the PC is locked Raven is quiet**, and tells what waits when the user is back. **[user]**
 - "Snooze that for an hour" or "I'm on it" quiets it. **[user]**
 - What is truly urgent breaks through a snooze. **[user, to be confirmed: the spoken answer was short]**
 
@@ -67,9 +70,6 @@ Proposals:
 
 - Raven is the only one that nags at first: by voice, with the sounds there are. **[proposal, from the user's "last feature" for
   notifications]**
-
-**[open]** How long between reminders, and where the escalation ends. What happens at night or when
-the user is away.
 
 This changes an earlier principle. Since 2026-10-05 everything Raven says unasked was kept rare, so as not to overwhelm.
 The pause between messages, the mute per window and the mute of all stay; "mention a waiting chat once" does not.
@@ -141,7 +141,9 @@ How that could sound **[proposal]**; the steps between are for trying out:
 ### To settle, one at a time
 
 1. What becomes of chats that are done: does Raven offer to close them?
-2. May Raven carry a result from one chat to another by itself?
+
+Proposal for a result that one chat has and another needs: Raven offers to carry it over ("Harbor waits for the address the
+upload now has. Shall I pass it on?") and does so on a yes, as with any message. **[proposal]**
 
 ## What Raven remembers
 
