@@ -86,7 +86,7 @@ also away from home.
 
 ## How the chats are handled
 
-Partly settled. What there is today:
+What there is today:
 
 - **A Raven per window, and one for all.** Each window's Raven knows its own window. Of the others it is told only *that*
   something waits. Chat 0 is told of every window, but not what a card (a question or a permission prompt) asks, and it may
@@ -138,9 +138,15 @@ How that could sound **[proposal]**; the steps between are for trying out:
 - When two pieces of work could be mixed up, Raven names them, however fresh they are. **[proposal]**
 - The user may go on calling it "the lamp chat", and Raven understands. **[proposal]**
 
-### To settle, one at a time
+### When work is done
 
-1. What becomes of chats that are done: does Raven offer to close them?
+- **Raven offers to close what is clearly done**, merged and with no open question: "The lamp in Atlas is merged and done. Shall
+  I close it?" It closes on a yes. After a no it does not ask about that one again. **[user]**
+- The offer comes when the user is talking with Raven anyway, and is never nagged about. **[proposal]**
+- The conversation is kept. Opening it again in CodeSwitchX needs the list "Earlier chats", which is step 3 of the move
+  (milestone 7), so the offer is made there only once that is in. **[proposal]**
+
+### From one chat to another
 
 Proposal for a result that one chat has and another needs: Raven offers to carry it over ("Harbor waits for the address the
 upload now has. Shall I pass it on?") and does so on a yes, as with any message. **[proposal]**
@@ -211,6 +217,7 @@ Against that, what this draft wants:
 | Name the project and the work, more of it the longer ago | Titles and window numbers. When the user last wrote is in the stored events, for 14 days | The memory of the day, for what to remind them of |
 | Remember the day and the week, write reports | One entry a chat, and 20 minutes of talk | A record of its own; after #530, which changes the database too |
 | Nag, snooze | Nothing: a waiting chat is mentioned once | #531 for prompts, see below |
+| Offer to close what is done | Closes on request, with a yes | #531 to close; "Earlier chats" (step 3 of the move) to open one again |
 
 **Nagging needs the chats that run here.** A question or permission prompt of a VS Code chat stays on Raven's card for ten
 minutes and is then VS Code's alone, so after an hour Raven could remind the user of it but not take the answer. In
