@@ -166,15 +166,63 @@ public sealed class HostedChatsTests : IDisposable
         await StartAsync(Record("a"));
         await _chats.SaveDraftAsync("a", "And then");
         _claude = null;
-        ReturnedText? returned = null;
-        _chats.Returned += r => returned = r;
+        string? told = null;
+        _chats.Returned += id => told = id;
 
         await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct));
 
-        (returned!.SessionId, returned.Messages.Single().Id, returned.Reason).ShouldBe(("a", "m-1", "Claude Code was not found on this PC."));
+        told.ShouldBe("a");
         _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then");
+        var taken = _chats.TakeDraft("a");
+        (taken.Text, taken.Returned.Single().Id, taken.Reason).ShouldBe(("Brighter\n\nAnd then", "m-1", "Claude Code was not found on this PC."));
+        _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then");
+        _chats.TakeDraft("a").Returned.ShouldBeEmpty("one box has it");
         _chats.Get("a")!.Sending.ShouldBeEmpty();
         (await _store.LoadAsync(Ct)).Single().Draft.ShouldBe("Brighter\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task A_box_that_knows_nothing_of_it_does_not_write_over_it()
+    {
+        // The user goes on to another chat while the message is on its way back: the box saves what it has, and that is not all.
+        await StartAsync(Record("a"));
+        _claude = null;
+        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct));
+
+        await _chats.SaveDraftAsync("a", "And then");
+        await _chats.SaveDraftAsync("a", null);
+        _chats.DraftOf("a").ShouldBe("Brighter");
+        (await _store.LoadAsync(Ct)).Single().Draft.ShouldBe("Brighter");
+
+        await _chats.SaveDraftAsync("a", "And then");
+        _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task Those_that_come_back_are_in_the_order_they_were_sent()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SaveDraftAsync("a", "And then");
+        _claude = null;
+
+        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-2", "Warmer", Ct));
+
+        _chats.DraftOf("a").ShouldBe("Brighter\n\nWarmer\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task One_the_end_of_the_app_cuts_off_on_its_way_is_kept()
+    {
+        // The app lets go of the host as it ends; nobody called the message off.
+        await StartAsync(Record("a"));
+        _host.Starts = Task.FromCanceled(new CancellationToken(canceled: true));
+
+        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct))).Message.ShouldBe("That did not get there: CodeSwitchX is closing.");
+
+        _chats.DraftOf("a").ShouldBe("Brighter");
+        (await _store.LoadAsync(Ct)).Single().Draft.ShouldBe("Brighter");
     }
 
     [Fact]
@@ -411,14 +459,15 @@ public sealed class HostedChatsTests : IDisposable
         await StartAsync(Record("a"));
         await _chats.SaveDraftAsync("a", "And then");
         await _chats.SendAsync("a", "m-1", "Brighter", Ct);
-        ReturnedText? returned = null;
-        _chats.Returned += r => returned = r;
+        TakenDraft? taken = null;
+        _chats.Returned += id => taken = _chats.TakeDraft(id);
 
         _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
 
         await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any());
-        (returned!.SessionId, returned.Text, returned.Reason).ShouldBe(("a", "Brighter", null));
-        _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then", "the box saves its own over it");
+        (taken!.Returned.Single().Text, taken.Reason).ShouldBe(("Brighter", null));
+        await _chats.SaveDraftAsync("a", "And then");
+        _chats.DraftOf("a").ShouldBe("And then", "taken, it is the box's to keep");
     }
 
     [Fact]
@@ -712,7 +761,8 @@ public sealed class HostedChatsTests : IDisposable
         await StartAsync(Record("a"));
         _claude = null;
 
-        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct));
+        await Should.ThrowAsync<YardActionException>(_chats.SendForAppAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct));
+        await Should.ThrowAsync<YardActionException>(_chats.SendForAppAsync("a", "m-2", "/compact", Ct));
 
         _chats.DraftOf("a").ShouldBeNull("Raven is told, and says so");
         (await _store.LoadAsync(Ct)).Single().Draft.ShouldBeNull();
@@ -722,10 +772,34 @@ public sealed class HostedChatsTests : IDisposable
     public async Task What_Raven_sent_and_a_chat_left_behind_comes_back_in_plain_words()
     {
         await StartAsync(Record("a"));
-        await _chats.SendAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct);
+        await _chats.SendForAppAsync("a", "m-1", CrossSessionMessage.OfRaven("Fix the lamp"), Ct);
 
         _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
 
         await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") == "Fix the lamp");
+    }
+
+    [Fact]
+    public async Task A_compaction_a_chat_left_behind_does_not_come_back_as_the_users_words()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SendForAppAsync("a", "m-1", "/compact keep the plan", Ct);
+        await _chats.SendAsync("a", "m-2", "Go on", Ct);
+
+        _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
+
+        await Patience.Shared.UntilAsync(() => _chats.DraftOf("a") is not null);
+        _chats.DraftOf("a").ShouldBe("Go on");
+    }
+
+    [Fact]
+    public async Task A_chat_is_busy_with_a_message_on_its_way_and_with_what_the_host_says_it_does()
+    {
+        await StartAsync(Record("a"));
+        var chat = _chats.Get("a").ShouldNotBeNull();
+
+        chat.IsBusy.ShouldBeFalse();
+        (chat with { Sending = [new WaitingMessage("m-1", "Go on", default)] }).IsBusy.ShouldBeTrue();
+        (chat with { Status = new ChatStatus("a", 7, HostedState.Idle, default, [], [], [new HostedJob("j", "a render", HostedJob.Command)], "", null, null) }).IsBusy.ShouldBeTrue();
     }
 }

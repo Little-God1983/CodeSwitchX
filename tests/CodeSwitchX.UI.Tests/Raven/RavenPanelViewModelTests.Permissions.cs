@@ -917,6 +917,14 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
+    public void A_plan_is_said_to_be_on_the_card()
+    {
+        var card = new ChatAskCard(Permitting(tool: "ExitPlanMode", wants: ChatPermission.GoesOnWithPlan, subject: "# Lamp")) { Said = "CodeSwitchX, chat \"Fix\"", Workspace = "CodeSwitchX" };
+
+        PermissionLine.Said(card).ShouldBe("Chat CodeSwitchX wants to go on with this plan. It's on the card.");
+    }
+
+    [WpfFact]
     public void A_sub_agent_s_permission_prompt_is_said_as_its_own()
     {
         var card = new ChatAskCard(Permitting(agent: "a1", subject: "git fetch; git push --force | tee log", risks: [PermissionRisk.Pushes, PermissionRisk.RewritesHistory]))

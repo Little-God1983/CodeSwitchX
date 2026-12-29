@@ -335,9 +335,9 @@ public sealed class RavenActions : IYardActions
         return chat;
     }
 
-    public async Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct)
+    public async Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
     {
-        await _hosted.SendAsync(chat.Id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message), ct).ConfigureAwait(false);
+        await _hosted.SendForAppAsync(chat.Id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message, asked), ct).ConfigureAwait(false);
         _logger.LogInformation("Raven told chat {Id} in {Workspace} something", chat.Id, chat.Workspace);
         return $"The {chat.Title} chat has it.";
     }
@@ -356,10 +356,11 @@ public sealed class RavenActions : IYardActions
 
     public async Task<string> CloseChatAsync(YardChat chat, CancellationToken ct)
     {
+        var where = "";
         var here = _hosted.Has(chat.Id);
         if (here)
         {
-            await _hosted.CloseAsync(chat.Id, ct).ConfigureAwait(false);
+            where = await _here.CloseAsync(chat.Id, ct).ConfigureAwait(false);
         }
         else
         {
@@ -373,7 +374,7 @@ public sealed class RavenActions : IYardActions
         // too busy to take the row off now does not make the close a failure; it takes it off with the chat's end.
         _ui.Post(() => _shell().ForgetChat(chat.Id));
         _logger.LogInformation("Raven closed chat {Id} in {Workspace}", chat.Id, chat.Workspace);
-        var where = here ? "" : await WhereAsync(chat).ConfigureAwait(false);
+        where = here ? where : await WhereAsync(chat).ConfigureAwait(false);
         return where.Length > 0 ? $"The {chat.Title} chat is closed. {where}" : $"The {chat.Title} chat is closed.";
     }
 

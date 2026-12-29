@@ -94,6 +94,7 @@ public partial class ChatView : UserControl
         {
             _chat.Items.CollectionChanged -= OnItemsChanged;
             _chat.PropertyChanged -= OnChatChanged;
+            _chat.EndWanted -= GoToEnd;
         }
 
         _chat = chat;
@@ -101,6 +102,7 @@ public partial class ChatView : UserControl
         {
             _chat.Items.CollectionChanged += OnItemsChanged;
             _chat.PropertyChanged += OnChatChanged;
+            _chat.EndWanted += GoToEnd;
         }
 
         NewMessages.Visibility = Visibility.Collapsed;
@@ -167,7 +169,8 @@ public partial class ChatView : UserControl
         }
 
         var atEnd = FollowsAtEnd();
-        if (!atEnd && e.VerticalChange < 0)
+        // A view that grew, as a prompt's card went, is moved up by WPF and by nobody else.
+        if (!atEnd && e is { VerticalChange: < 0, ViewportHeightChange: 0 })
         {
             _follows = false;
         }

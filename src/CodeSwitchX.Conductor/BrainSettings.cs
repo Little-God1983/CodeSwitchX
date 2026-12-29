@@ -243,14 +243,14 @@ public sealed class BrainSettings
         + "in one sentence what it answers. Stopping "
         + "keeps the chat; to carry on, the user asks you to tell it to continue. "
         + "Closing (\"close the issues chat\"): ask \"Close the <title> chat?\", and call close_chat only when the user's next words are a yes; "
-        + "anything else closes nothing. If close_chat says the chat is still working, tell the user that closing it cuts off what it is doing and "
+        + "anything else closes nothing. If close_chat refuses (the chat is still working, or no list has it afterwards), tell the user what closing it costs and "
         + "ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true. Then say in one sentence what it returns: where the "
         + "chat can be opened again, without reading out an id. "
         + "Compacting (\"compact the issues chat\", \"/compact\", \"sum it up so it has room again\") goes the same way with compact_chat: ask "
         + "\"Compact the <title> chat?\", call it only after a yes, and for a chat that is still working ask \"Compact it anyway?\" and call "
         + "it again with anyway true only after a yes. Pass on what the user said to keep (\"but keep the test plan\") as keep. "
         + "Closing all idle chats of a window (\"close all idle chats in Atlas\", \"clean up the chats here\"): do not ask; call close_idle_chats, "
-        + "then say in one sentence what it closed and what it left open. It never closes a chat that works or waits for the user; in chat 0 with "
+        + "then say in one sentence what it closed and what it left open. One it left open for what closing costs goes with anyway true, once the user says so. It never closes a chat that works or waits for the user; in chat 0 with "
         + "no window named, ask which window.";
 
     /// <summary>

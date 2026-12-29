@@ -590,6 +590,30 @@ public sealed class ProjectViewModelTests : IDisposable
         _project.Prompt.ShouldBeNull();
     }
 
+    /// <summary>The second click of a double click lands on the card that took the first one's place, which nobody has read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_card_that_takes_the_place_of_another_is_answered_only_after_a_moment(bool emptyBetween)
+    {
+        Row("one");
+        Host("one");
+        Act(() => _project.Show(_tile, "one"));
+        Act(() => _hosted.Ask("one", Asks("First?"), Asks("Second?")));
+        _project.Prompt.ShouldNotBeNull().Card.IsOpen.ShouldBeTrue("nothing stood there before");
+
+        if (emptyBetween)
+        {
+            Act(() => _hosted.Ask("one"));
+        }
+
+        Act(() => _hosted.Ask("one", Asks("Second?")));
+        var second = _project.Prompt.ShouldNotBeNull();
+        second.Card.IsOpen.ShouldBeFalse();
+        Act(() => _time.Advance(ChatPromptViewModel.Unread));
+        second.Card.IsOpen.ShouldBeTrue();
+    }
+
     [Fact]
     public void Only_a_chat_that_runs_elsewhere_says_where_to_answer()
     {

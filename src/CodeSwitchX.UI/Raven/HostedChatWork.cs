@@ -25,6 +25,28 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
         StillAtIt,
     }
 
+    /// <summary>What closing the chat loses, as it finishes "once it is closed, …"; null for nothing.</summary>
+    public static string? ClosingCosts(IHostedChats hosted, string id) => (OnlyInTerminal(hosted, id), string.IsNullOrWhiteSpace(hosted.DraftOf(id))) switch
+    {
+        (true, true) => "only a terminal can open it again",
+        (true, false) => "only a terminal can open it again, and the message written in it that was not sent is gone",
+        (false, false) => "the message written in it that was not sent is gone",
+        _ => null,
+    };
+
+    /// <summary>One of VS Code's stays in VS Code's list; in one never used there is nothing to open.</summary>
+    private static bool OnlyInTerminal(IHostedChats hosted, string id) => hosted.Get(id) is { BeganHere: true } && !hosted.IsUnused(id);
+
+    /// <returns>Where it can be opened again, as Raven says it; empty when nothing was said in it.</returns>
+    public async Task<string> CloseAsync(string id, CancellationToken ct)
+    {
+        var where = OnlyInTerminal(hosted, id) ? "Only a terminal can open it again."
+            : hosted.Get(id) is { BeganHere: false } ? "Its conversation stays in VS Code's session list, where the user can open it again."
+            : "";
+        await hosted.CloseAsync(id, ct).ConfigureAwait(false);
+        return where;
+    }
+
     /// <param name="folder">Null for the workspace's first. The others go along.</param>
     /// <returns>The chat's id, and the folder it runs in.</returns>
     public async Task<(string Id, string Folder)> StartAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, CancellationToken ct)
@@ -63,7 +85,7 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
 
         var before = LastCompaction(chat.Id);
         var message = Guid.NewGuid().ToString();
-        await hosted.SendAsync(chat.Id, message, keep is null ? "/compact" : $"/compact {keep}", ct).ConfigureAwait(false);
+        await hosted.SendForAppAsync(chat.Id, message, keep is null ? "/compact" : $"/compact {keep}", ct).ConfigureAwait(false);
         await UntilAsync(chat.Id, c => IsIdle(c) && c?.Status?.Waiting.Any(m => m.Id == message) != true, Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
 
         var over = time.GetUtcNow();

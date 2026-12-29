@@ -206,7 +206,7 @@ public sealed class ChatWriterViewModelTests : IDisposable
         writer.Text = "Brigh";
         _hosted.DraftOf("a").ShouldBeNull();
         _time.Advance(TimeSpan.FromSeconds(1));
-        _hosted.DraftOf("a").ShouldBe("Brigh");
+        await Patience.Shared.UntilAsync(() => _hosted.DraftOf("a") == "Brigh", "a look at the conversation may post on another thread: the saving then waits its turn");
         writer.Text = "Brighter";
         writer.Dispose();
 
@@ -224,14 +224,12 @@ public sealed class ChatWriterViewModelTests : IDisposable
         writer.Text = "Brighter";
         await writer.SendCommand.ExecuteAsync(null);
         writer.Text = "And then";
-        var returned = new ReturnedText("a", [new WaitingMessage(_hosted.LastMessageId!, "Brighter", _time.GetUtcNow())]);
-        var other = new ReturnedText("b", [new WaitingMessage("m", "Not mine", _time.GetUtcNow())]);
 
-        _hosted.Return(returned);
-        _hosted.Return(other);
+        _hosted.Return("a", new WaitingMessage(_hosted.LastMessageId!, "Brighter", _time.GetUtcNow()));
+        _hosted.Return("b", new WaitingMessage("m", "Not mine", _time.GetUtcNow()));
         _hosted.Put(_hosted.Get("a")! with { Status = null, Trouble = "Its Claude Code ended: exit code 1. Your next message starts it again." });
 
-        // the look that began with the sending may post on another thread: what is posted here then waits its turn
+        // The look that began with the sending may post on another thread: what is posted here then waits its turn.
         await Patience.Shared.UntilAsync(() => writer.Problem is not null);
         writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
         writer.Text.ShouldBe("Brighter\r\n\r\nAnd then");
@@ -270,11 +268,109 @@ public sealed class ChatWriterViewModelTests : IDisposable
         var writer = new ChatWriterViewModel(_chat, _hosted, ui, _time) { Text = "And then" };
         ui.Hold();
 
-        _hosted.Return(new ReturnedText("a", [new WaitingMessage("m-1", "Brighter", _time.GetUtcNow())]));
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()));
         writer.Dispose();
         ui.LetGo();
 
         _hosted.DraftOf("a").ShouldBe("Brighter\r\n\r\nAnd then");
+    }
+
+    [Fact]
+    public async Task What_came_back_unheard_is_kept_as_the_chat_is_left_and_is_there_again()
+    {
+        var left = await WriterAsync();
+        left.Text = "And then";
+        left.Dispose();
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()), "Claude Code was not found on this PC.", heard: false);
+        left.Dispose();
+
+        using var writer = await WriterAsync();
+
+        (writer.Text, writer.Problem).ShouldBe(("Brighter\n\nAnd then", "Claude Code was not found on this PC."));
+    }
+
+    [Fact]
+    public async Task What_came_back_once_and_was_sent_is_no_front_any_more()
+    {
+        using var writer = await WriterAsync();
+        _hosted.Return("a", new WaitingMessage("m-1", "Go", _time.GetUtcNow()));
+        await Patience.Shared.UntilAsync(() => writer.Text == "Go");
+        await writer.SendCommand.ExecuteAsync(null);
+        writer.Text = "Good, then commit";
+
+        _hosted.Return("a", new WaitingMessage("m-2", "Run all tests", _time.GetUtcNow()));
+
+        await Patience.Shared.UntilAsync(() => writer.Text == "Run all tests\r\n\r\nGood, then commit");
+    }
+
+    [Fact]
+    public async Task What_was_typed_right_behind_it_is_not_cut_off()
+    {
+        using var writer = await WriterAsync();
+        _hosted.Return("a", new WaitingMessage("m-1", "Go", _time.GetUtcNow()));
+        await Patience.Shared.UntilAsync(() => writer.Text == "Go");
+        writer.Text = "Go on";
+
+        _hosted.Return("a", new WaitingMessage("m-2", "Run all tests", _time.GetUtcNow()));
+
+        await Patience.Shared.UntilAsync(() => writer.Text == "Run all tests\r\n\r\nGo on");
+    }
+
+    [Fact]
+    public async Task What_the_box_opened_with_stays_in_front_of_what_comes_back_later()
+    {
+        await _hosted.SaveDraftAsync("a", "And then");
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()));
+        using var writer = await WriterAsync();
+
+        _hosted.Return("a", new WaitingMessage("m-2", "Warmer", _time.GetUtcNow()));
+
+        await Patience.Shared.UntilAsync(() => writer.Text.ReplaceLineEndings("\n") == "Brighter\n\nWarmer\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task It_is_on_its_way_before_the_box_is_saved_empty()
+    {
+        using var writer = await WriterAsync();
+        await _hosted.SaveDraftAsync("a", "Brighter");
+        writer.Text = "Brighter";
+        string? draft = null;
+        _hosted.On = _ =>
+        {
+            draft = _hosted.DraftOf("a");
+            return Task.CompletedTask;
+        };
+
+        await writer.SendCommand.ExecuteAsync(null);
+
+        draft.ShouldBe("Brighter", "the app may end in between");
+        _hosted.DraftOf("a").ShouldBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Sending_shows_the_end_of_the_conversation()
+    {
+        using var writer = await WriterAsync();
+        var asked = 0;
+        _chat.EndWanted += () => asked++;
+        writer.Text = "Brighter";
+
+        await writer.SendCommand.ExecuteAsync(null);
+
+        asked.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task What_comes_back_later_goes_behind_what_came_back_before()
+    {
+        using var writer = await WriterAsync();
+        writer.Text = "And then";
+        _hosted.Return("a", new WaitingMessage("m-1", "Brighter", _time.GetUtcNow()));
+        await Patience.Shared.UntilAsync(() => writer.Text.Length > 10);
+
+        _hosted.Return("a", new WaitingMessage("m-2", "Warmer", _time.GetUtcNow()));
+
+        await Patience.Shared.UntilAsync(() => writer.Text == "Brighter\r\n\r\nWarmer\r\n\r\nAnd then");
     }
 
     [Fact]

@@ -55,7 +55,15 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// </param>
 /// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
 /// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.TellChatAsync"/>), not SendMessage.</param>
+/// <param name="ClosingCosts">
+/// What is lost when it is closed, which the user is to say yes to first: "only a terminal can open it again". Null for one that can be opened again from a list.
+/// </param>
+/// <param name="IsBusyHere">
+/// It runs in CodeSwitchX, and has something at work or a message on its way, whatever its state on the Yard: that is told by its hooks, which come later, and
+/// knows a command left running as idle.
+/// </param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,
     string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false,
-    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false, bool RunsHere = false);
+    DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false, bool RunsHere = false,
+    string? ClosingCosts = null, bool IsBusyHere = false);

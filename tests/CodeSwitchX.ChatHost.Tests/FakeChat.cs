@@ -47,8 +47,19 @@ internal sealed class FakeChat : IDisposable
     public async Task<int> PidAsync()
     {
         var file = Path.Combine(Folder, "pid.txt");
-        await Patience.Shared.UntilAsync(() => File.Exists(file), "the fake Claude Code never started");
-        return int.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+        var pid = 0;
+        await Patience.Shared.UntilAsync(() =>
+        {
+            try
+            {
+                return File.Exists(file) && int.TryParse(File.ReadAllText(file), CultureInfo.InvariantCulture, out pid);
+            }
+            catch (IOException)
+            {
+                return false; // held for a moment as it gets its name
+            }
+        }, "the fake Claude Code never started");
+        return pid;
     }
 
     /// <summary>What it was written to, up to now.</summary>

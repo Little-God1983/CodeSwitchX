@@ -20,6 +20,15 @@ public sealed class PermissionReadBackTests
     }
 
     [Fact]
+    public void Of_a_plan_it_says_where_to_read_it_and_none_of_it()
+    {
+        PermissionReadBack.Of(Prompt("ExitPlanMode", ChatPermission.GoesOnWithPlan, "# Move the lamp\n\n1. Read the settings\n2. Delete the old table"), "Harbor")
+            .ShouldBe("Go on with the plan on the card in Harbor? Say yes.");
+        PermissionReadBack.Of(Prompt("ExitPlanMode", ChatPermission.GoesOnWithPlan, "# Lamp", "a1"), null)
+            .ShouldBe("Let its Explore sub-agent go on with the plan on the card? Say yes.");
+    }
+
+    [Fact]
     public void What_is_risky_in_it_is_said_before_the_yes()
     {
         PermissionReadBack.Of(Prompt("Bash", "run a command", "rm -rf dist && git push", null, PermissionRisk.DeletesFiles, PermissionRisk.Pushes), "CodeSwitchX")

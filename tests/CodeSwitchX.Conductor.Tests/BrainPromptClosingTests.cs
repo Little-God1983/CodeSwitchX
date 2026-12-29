@@ -13,8 +13,8 @@ public class BrainPromptClosingTests
     {
         var prompt = overview ? BrainSettings.OverviewPrompt : BrainSettings.SystemPrompt;
 
-        prompt.ShouldContain("ask \"Close the <title> chat?\", and call close_chat only when the user's next words are a yes; anything else closes nothing. If close_chat says the chat is "
-            + "still working, tell the user that closing it cuts off what it is doing and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true. ");
+        prompt.ShouldContain("ask \"Close the <title> chat?\", and call close_chat only when the user's next words are a yes; anything else closes nothing. If close_chat refuses (the chat is "
+            + "still working, or no list has it afterwards), tell the user what closing it costs and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true. ");
         prompt.ShouldContain("goes the same way with compact_chat: ask \"Compact the <title> chat?\", call it only after a yes, and for a chat that is still working ask \"Compact it "
             + "anyway?\" and call it again with anyway true only after a yes. ");
     }

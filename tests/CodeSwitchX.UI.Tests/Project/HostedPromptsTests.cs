@@ -298,10 +298,36 @@ public sealed class HostedPromptsTests
     {
         RavenTakes();
         Asked(Lamp);
+        var ends = new List<ChatAskOutcome>();
+        _asks.Closed += closed => ends.Add(closed.Outcome);
 
         _hosted.Ask("a");
 
         _asks.Open().ShouldBeEmpty();
+        ends.ShouldBe([ChatAskOutcome.Gone], "nobody answered it");
+    }
+
+    [Fact]
+    public async Task One_answered_in_the_chat_is_not_offered_again_while_the_answer_is_on_its_way()
+    {
+        RavenTakes();
+        await _prompts.PermitAsync(Asked(Lamp), allow: true, null, null);
+
+        _prompts.OfferAgain(); // the user went to another chat before the host told that the prompt is gone
+
+        _asks.Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task One_whose_answer_did_not_get_there_is_Ravens_again()
+    {
+        RavenTakes();
+        var ask = Asked(Lamp);
+        _hosted.On = _ => throw new YardActionException("The program that runs the chats does not answer.");
+
+        await Should.ThrowAsync<YardActionException>(_prompts.PermitAsync(ask, allow: true, null, null));
+
+        _asks.Open().ShouldHaveSingleItem().ShouldBeSameAs(ask);
     }
 
     [Fact]

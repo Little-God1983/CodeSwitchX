@@ -174,6 +174,54 @@ public sealed class ChatViewTests : IDisposable
         rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
     });
 
+    /// <summary>
+    /// #530: a prompt's card stands below the conversation, and takes of its height while it is open. As it goes WPF moves the view up, and learns meanwhile that
+    /// what is above is taller than it guessed: seen on screen in a chat of few items, tall answers first, then short steps, and a question.
+    /// </summary>
+    [Fact]
+    public Task At_the_end_it_stays_there_as_a_card_comes_and_goes() => StaThread.RunAsync(() =>
+    {
+        const string Sentence = "The light sits where the lens gathers it, and goes out to sea in one beam. ";
+        for (var steps = 1; steps <= 8; steps++)
+        {
+            File.Delete(_path);
+            Write(Lines.Prompt("How does an oil lamp work?", "u1"), Lines.Answer($"**Short:** it burns.\n\n## Oil\n\n{string.Concat(Enumerable.Repeat(Sentence, 11))}\n\n## Child\n\n{Sentence}", "a1"),
+                Lines.Prompt("And a lighthouse?", "u2"), Lines.Answer(string.Join("\n\n", Enumerable.Repeat(string.Concat(Enumerable.Repeat(Sentence, 5)), 5)), "a2"));
+            Write(Enumerable.Range(0, steps).SelectMany(i => (string[])[Lines.Prompt("Run it", $"r{i}"), Lines.Bash($"t{i}", "dotnet test")]));
+            Write(Lines.Prompt("Ask me", "u3"), Lines.Tool("q1", "AskUserQuestion", new { questions = new[] { new { question = "Which colour?", options = new[] { new { label = "Red" }, new { label = "Blue" }, new { label = "Green" } } } } }));
+            using var rig = new Rig(_path);
+            rig.View.Width = 1570;
+            rig.View.Height = 915;
+            StaThread.PumpUntil(() => rig.Chat.Items.Count > 0);
+            Rig.Settle();
+
+            foreach (var height in (double[])[620, 915, 640, 878, 680, 915])
+            {
+                rig.View.Height = height;
+                rig.View.UpdateLayout();
+                Rig.Settle();
+                (rig.View.Scroller.ScrollableHeight - rig.View.Scroller.VerticalOffset).ShouldBeLessThanOrEqualTo(2, $"{steps} steps, {height} high");
+            }
+
+            rig.View.NewMessages.Visibility.ShouldBe(Visibility.Collapsed);
+        }
+    });
+
+    [Fact]
+    public Task Scrolled_up_it_goes_to_the_end_when_the_user_writes() => StaThread.RunAsync(() =>
+    {
+        Write(Talk(0, 120));
+        using var rig = new Rig(_path);
+        rig.TickUntil(() => rig.IsAtEnd);
+        rig.Wheel(6);
+        rig.IsAtEnd.ShouldBeFalse();
+
+        rig.Chat.ShowEnd();
+        Rig.Settle();
+
+        rig.IsAtEnd.ShouldBeTrue();
+    });
+
     [Fact]
     public Task Scrolled_up_the_text_stays_as_the_chat_writes_on() => StaThread.RunAsync(() =>
     {

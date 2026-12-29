@@ -63,7 +63,7 @@ public sealed class HostedPrompts
         IReadOnlyList<ChatAsk> open;
         lock (_lock)
         {
-            open = [.. _open.Values.SelectMany(asks => asks)];
+            open = [.. _open.Values.SelectMany(asks => asks).Where(a => !_answered.Contains(a.Id))]; // one answered goes with the host's next word
         }
 
         foreach (var ask in open)
@@ -111,10 +111,25 @@ public sealed class HostedPrompts
 
     /// <summary>One answer per question, in their order. Does nothing when the prompt is gone or answered.</summary>
     /// <exception cref="YardActionException">The answer did not get there.</exception>
-    public Task AnswerAsync(ChatAsk ask, IReadOnlyList<string> answers)
+    public Task AnswerAsync(ChatAsk ask, IReadOnlyList<string> answers) => InChatAsync(ask, () => RespondAsync(ask, answers));
+
+    /// <summary>Raven lets it go first, so that no yes of hers comes between; one that did not get there is hers again.</summary>
+    private async Task InChatAsync(ChatAsk ask, Func<Task> respond)
     {
         _asks.EndInChat(ask.Id, answered: true);
-        return RespondAsync(ask, answers);
+        try
+        {
+            await respond().ConfigureAwait(false);
+        }
+        catch
+        {
+            if (IsOpen(ask))
+            {
+                _ = OfferAsync(ask);
+            }
+
+            throw;
+        }
     }
 
     private Task RespondAsync(ChatAsk ask, IReadOnlyList<string> answers) => RespondAsync(ask, (writer, request) =>
@@ -141,11 +156,8 @@ public sealed class HostedPrompts
     /// <param name="message">Why not, for the chat; null for no reason.</param>
     /// <param name="always">The rule the user allows for good with it, which Claude Code writes itself.</param>
     /// <exception cref="YardActionException">The answer did not get there.</exception>
-    public Task PermitAsync(ChatAsk ask, bool allow, string? message, ChatPermissionSuggestion? always)
-    {
-        _asks.EndInChat(ask.Id, answered: true);
-        return RespondAsync(ask, allow, message, always);
-    }
+    public Task PermitAsync(ChatAsk ask, bool allow, string? message, ChatPermissionSuggestion? always) =>
+        InChatAsync(ask, () => RespondAsync(ask, allow, message, always));
 
     private Task RespondAsync(ChatAsk ask, bool allow, string? message, ChatPermissionSuggestion? always) => RespondAsync(ask, (writer, request) =>
     {

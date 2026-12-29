@@ -43,12 +43,12 @@ internal sealed class FakeActions : IYardActions
     /// <summary>The chats it starts run in CodeSwitchX, and have no send name.</summary>
     public bool StartsHere { get; set; }
 
-    public (YardChat Chat, string Message)? Told { get; private set; }
+    public (YardChat Chat, string Message, bool Asked)? Told { get; private set; }
 
-    public Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct)
+    public Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
     {
         Act("tell_chat");
-        Told = (chat, message);
+        Told = (chat, message, asked);
         return Task.FromResult("told");
     }
 

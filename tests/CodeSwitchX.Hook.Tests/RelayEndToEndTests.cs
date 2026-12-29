@@ -111,7 +111,9 @@ public class RelayEndToEndTests : IAsyncLifetime
 
     private async Task AsHostedAsync(Func<Task> run)
     {
+        var entrypoint = Environment.GetEnvironmentVariable(Relay.EntrypointVariable); // the tests may run in a chat of VS Code's
         Environment.SetEnvironmentVariable(Relay.HostedVariable, "1");
+        Environment.SetEnvironmentVariable(Relay.EntrypointVariable, "sdk-cli");
         try
         {
             await run();
@@ -119,8 +121,19 @@ public class RelayEndToEndTests : IAsyncLifetime
         finally
         {
             Environment.SetEnvironmentVariable(Relay.HostedVariable, null);
+            Environment.SetEnvironmentVariable(Relay.EntrypointVariable, entrypoint);
         }
     }
+
+    [Fact]
+    public Task A_chat_in_a_VS_Code_that_a_hosted_chat_opened_is_none_of_the_host_s() => AsHostedAsync(async () =>
+    {
+        // Such a VS Code has the variable from the chat that opened it.
+        Relay.IsHosted().ShouldBeTrue();
+        Environment.SetEnvironmentVariable(Relay.EntrypointVariable, "claude-vscode");
+        Relay.IsHosted().ShouldBeFalse();
+        await Task.CompletedTask;
+    });
 
     [Fact]
     public Task The_relay_holds_no_question_of_a_hosted_chat() => AsHostedAsync(async () =>

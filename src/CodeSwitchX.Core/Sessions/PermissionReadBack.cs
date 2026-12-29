@@ -18,10 +18,13 @@ public static class PermissionReadBack
     public static string Of(ChatAsk ask, string? where)
     {
         var permission = ask.Permission ?? throw new ArgumentException("A question has nothing to allow.", nameof(ask));
-        var subject = TextCut.Cut(permission.Subject.ReplaceLineEndings(" ").Trim(), MaxSaid, "… (the rest is on the card)");
+        var isPlan = permission.Wants == ChatPermission.GoesOnWithPlan;
+        // A plan is read, not listened to: its first words would sound as if they were all of it.
+        var subject = isPlan ? "the plan on the card" : TextCut.Cut(permission.Subject.ReplaceLineEndings(" ").Trim(), MaxSaid, "… (the rest is on the card)");
 
         var verb = permission.Wants switch
         {
+            _ when isPlan => "go on with",
             "search the web" => "search the web for",
             var wants when wants.StartsWith("use ", StringComparison.Ordinal) => wants + " with",
             var wants => wants.Split(' ')[0],
