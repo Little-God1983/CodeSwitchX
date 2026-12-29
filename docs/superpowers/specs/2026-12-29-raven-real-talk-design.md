@@ -65,11 +65,24 @@ Proposals:
 - Urgent, so that it breaks through a snooze: work that failed, or that stands still halfway for want of an answer. Something
   finished that asks "shall I merge?" waits the snooze out. **[proposal, put to the user]**
 
+- Raven is the only one that nags at first: by voice, with the sounds there are. **[proposal, from the user's "last feature" for
+  notifications]**
+
 **[open]** How long between reminders, and where the escalation ends. What happens at night or when
 the user is away.
 
 This changes an earlier principle. Since 2026-10-05 everything Raven says unasked was kept rare, so as not to overwhelm.
 The pause between messages, the mute per window and the mute of all stay; "mention a waiting chat once" does not.
+
+### Later: notifications
+
+A last feature, phase 2 or 3, when everything else works. **[user]** The idea to keep: the ways to reach the user build up the
+longer something waits, from Raven's voice to a sign on the screen to the phone. **[user, to be confirmed when it is due]**
+
+Looked up 2026-12-29, for then: ntfy, a free push service that can also run on one's own PC, takes a web request and shows it
+on the phone. With a server of one's own, an iPhone gets a message at once only when ntfy's public server passes on that there
+is one (without its text, by ntfy's documentation); Android needs no such help. The phone has to be able to reach that server,
+also away from home.
 
 ## How the chats are handled
 
@@ -208,12 +221,13 @@ either.
    (Raven's prompts, the briefing, the cards), so it does not run beside it.
 2. **One Raven for all projects**, with the read-back and its setting, and the new way of naming things.
 3. **The memory**: the day, the reports, and the longer reminders that need it.
-4. **Speaking up**: nagging, snooze, what is urgent.
+4. **Speaking up**: nagging, snooze, what is urgent; by voice only.
+5. **Later, once all of that works: other ways to reach the user** (see "Later: notifications"). **[user]**
 
 Each is to be an issue and a pull request of its own that can be heard and judged. **[proposal]**
 
-What a chat in VS Code cannot do is not made up for: it keeps what it has today, and gets of the new what comes by itself.
-**[proposal, put to the user]**
+**The new Raven is made for the chats that run in CodeSwitchX only.** Those in VS Code keep what Raven does with them today, and
+nothing is built to bring them level: that would be much more work, for something that is being left. **[user]**
 
 ## Approaches
 
