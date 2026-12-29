@@ -9,4 +9,23 @@
     <!-- What Claude Code writes of a running chat (2.1.358), with made-up words. -->
     <None Include="Lines\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!--
+    The chat host and the fake Claude Code are started as the programs they are, from programs\ beside the tests. Referenced for build order and output
+    path only: the host compiles the protocol in, and its types would stand beside the library's.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeSwitchX.ChatHost\CodeSwitchX.ChatHost.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="ProgramPath" />
+    <ProjectReference Include="..\CodeSwitchX.FakeClaude\CodeSwitchX.FakeClaude.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="ProgramPath" />
+  </ItemGroup>
+  <Target Name="CopyPrograms" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <ProgramFiles>@(ProgramPath->'%(RootDir)%(Directory)%(Filename).*')</ProgramFiles>
+    </PropertyGroup>
+    <ItemGroup>
+      <ProgramFile Include="$(ProgramFiles)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ProgramFile)" DestinationFolder="$(OutDir)programs" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

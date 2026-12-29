@@ -3,8 +3,8 @@
     Builds CodeSwitchX in Release and installs it as the next stable version.
 
 .DESCRIPTION
-    Bumps the version, publishes the app (with relay\csx-hook.exe beside it) into a folder named after
-    it under E:\StableVersion (CodeSwitchX-0.1.0.3), points E:\StableVersion\CodeSwitchX at it - the
+    Bumps the version, publishes the app (with relay\csx-hook.exe and
+    chathost\CodeSwitchX.ChatHost.exe beside it) into a folder named after it under E:\StableVersion (CodeSwitchX-0.1.0.3), points E:\StableVersion\CodeSwitchX at it - the
     fixed path the Start Menu entry and any taskbar pin open - and then commits the bump and pushes
     main. Older versions stay beside the new one; delete them by hand when you like.
 
@@ -327,7 +327,7 @@ if ($LASTEXITCODE -ne 0) {
     Fail "The build failed (exit code $LASTEXITCODE)." $buildFailedHints
 }
 
-foreach ($required in @($AppExeName, $RelayRelativePath)) {
+foreach ($required in @($AppExeName, $RelayRelativePath, $ChatHostRelativePath)) {
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $required))) {
         Fail "The build reported success but $required is missing from $InstallDir." $buildFailedHints
     }
