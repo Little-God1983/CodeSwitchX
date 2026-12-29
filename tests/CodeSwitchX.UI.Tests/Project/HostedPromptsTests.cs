@@ -206,4 +206,20 @@ public sealed class HostedPromptsTests
 
         NewPrompts().Open("a").ShouldHaveSingleItem().Questions.ShouldHaveSingleItem().Text.ShouldBe("Which colour?");
     }
+
+    [Fact]
+    public async Task A_prompt_from_before_a_restart_goes_once_it_is_answered()
+    {
+        _hosted.Ask("a", Prompt(Lamp));
+        _told.Clear();
+        var prompts = NewPrompts();
+        _changed.Clear();
+
+        await prompts.PermitAsync(prompts.Open("a").ShouldHaveSingleItem(), allow: true, message: null, always: null);
+        _told.Clear();
+        _hosted.Show(FakeHostedChats.Status("a", HostedState.Working));
+
+        _changed.ShouldBe(["a", "a"], "once from each of the two this test has");
+        _told.ShouldContain(e => e.EventName == "PostToolUse", "the Yard is told that the chat works on");
+    }
 }

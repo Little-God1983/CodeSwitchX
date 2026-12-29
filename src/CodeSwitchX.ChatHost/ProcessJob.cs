@@ -7,7 +7,10 @@ using Windows.Win32.System.JobObjects;
 
 namespace CodeSwitchX.ChatHost;
 
-/// <summary>Ties processes, and those they start, to this one: Windows ends them when the job's last handle goes, however this process ended.</summary>
+/// <summary>
+/// Ties the chats' processes to this one: Windows ends them when the job's last handle goes, however this process ended. Not what they start in turn: a chat
+/// may open a VS Code or an app for the user, who goes on with it. The commands of a chat that is ended in the usual way are ended by its Claude Code.
+/// </summary>
 internal sealed class ProcessJob : IDisposable
 {
     private readonly SafeFileHandle _job;
@@ -21,7 +24,7 @@ internal sealed class ProcessJob : IDisposable
         }
 
         var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
         if (!PInvoke.SetInformationJobObject(_job, JOBOBJECTINFOCLASS.JobObjectExtendedLimitInformation, MemoryMarshal.AsBytes(new ReadOnlySpan<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(in limits))))
         {
             throw new Win32Exception();

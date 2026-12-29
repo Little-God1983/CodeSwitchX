@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 //   {"big":4000000}                writes a line that long
 //   {"stderr":"words"}             writes to its error output
 //   {"deaf":true}                  goes on after its input has ended, until it is killed
+//   {"starts":true}                starts a program that runs for two minutes, and leaves its process id in started.txt
 //   {"exit":1}                     ends
 //   anything else                  is written as it is, with $id as the uuid of the last message read
 // After the script it reads until its input ends. It leaves its input in input.jsonl, its arguments in args.txt, its environment in env.txt and
@@ -65,6 +66,12 @@ foreach (var line in File.ReadAllLines("script.jsonl"))
     else if (step["deaf"] is not null)
     {
         Thread.Sleep(Timeout.Infinite);
+    }
+    else if (step["starts"] is not null)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("ping", "-n 120 127.0.0.1") { CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        File.WriteAllText("started.new", System.Diagnostics.Process.Start(info)!.Id.ToString(CultureInfo.InvariantCulture));
+        File.Move("started.new", "started.txt", overwrite: true);
     }
     else if (step["exit"] is { } code)
     {

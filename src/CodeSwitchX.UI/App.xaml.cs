@@ -59,6 +59,8 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Set when a chat that runs in CodeSwitchX started this one. Handed on, every chat of the VS Codes opened from here would pass for such a chat.
+        Environment.SetEnvironmentVariable(HostPipe.HostedVariable, null);
         // Before the log, the database or the pipe is opened: a second instance brings the running one forward and ends.
         var claim = SingleInstance.Claim(SingleInstance.DefaultName, SingleInstance.AnswerTimeout);
         if (claim.Result is not (ClaimResult.Claimed or ClaimResult.Unavailable))

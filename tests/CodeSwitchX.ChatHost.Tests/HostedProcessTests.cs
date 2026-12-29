@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Tests;
 
@@ -43,6 +44,33 @@ public sealed class HostedProcessTests : IDisposable
         host.Kill();
 
         await Patience.Shared.UntilAsync(() => !FakeChat.IsAlive(pid), "the chat outlived its host");
+    }
+
+    [Fact]
+    public async Task What_a_chat_started_goes_on_when_the_host_dies()
+    {
+        // The VS Code or the app it opened for the user, as with a chat in VS Code.
+        var host = Host();
+        var chat = Chat("""{"starts":true}""", """{"deaf":true}""");
+        await using var app = await HostConnection.OpenAsync(_pipe);
+        (await app.AskAsync(a => chat.Start(a))).ShouldBeNull();
+        var pid = await chat.PidAsync();
+        var file = Path.Combine(chat.Folder, "started.txt");
+        await Patience.Shared.UntilAsync(() => File.Exists(file));
+        using var started = Process.GetProcessById(int.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken), CultureInfo.InvariantCulture));
+        try
+        {
+            host.Kill();
+            await Patience.Shared.UntilAsync(() => !FakeChat.IsAlive(pid), "the chat outlived its host");
+
+            // Windows ends all of a job at once.
+            started.HasExited.ShouldBeFalse();
+        }
+        finally
+        {
+            started.Kill();
+            await started.WaitForExitAsync(CancellationToken.None);
+        }
     }
 
     [Fact]

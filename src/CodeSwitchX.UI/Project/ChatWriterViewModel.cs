@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using CodeSwitchX.Chats;
@@ -36,6 +37,9 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
 
     /// <summary>The ids of those that are back in the box: a chat that dies says it of them again.</summary>
     private readonly HashSet<string> _backInBox = [];
+
+    /// <summary>Told, and not in the box yet: that is the UI thread's.</summary>
+    private readonly ConcurrentQueue<ReturnedText> _returned = new();
 
     private volatile bool _disposed;
     private string? _notSent;
@@ -86,6 +90,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
             return;
         }
 
+        TakeReturned();
         _disposed = true;
         _chat.Items.CollectionChanged -= OnItemsChanged;
         _hosted.Changed -= OnChanged;
@@ -123,26 +128,18 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         _notSent = null;
         Show();
         _ = SaveDraftAsync();
-        string? why = null;
         try
         {
             await _hosted.SendAsync(SessionId, sent.Message.Id, text, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (YardActionException ex)
+        catch (YardActionException)
         {
-            why = ex.Message;
+            // it came back (OnReturned)
         }
 
         _ui.Post(() =>
         {
             sent.IsAccepted = true;
-            if (why is not null && _sent.Remove(sent))
-            {
-                _notSent = why;
-                _backInBox.Add(sent.Message.Id);
-                PutBack(text);
-            }
-
             Show();
         });
     }
@@ -165,14 +162,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>In front of what was typed meanwhile.</summary>
-    private void PutBack(string text)
-    {
-        Text = Text.Length == 0 ? text : $"{text}\r\n\r\n{Text}";
-        if (_disposed)
-        {
-            _ = SaveDraftAsync(); // nobody else will
-        }
-    }
+    private void PutBack(string text) => Text = Text.Length == 0 ? text : $"{text}\r\n\r\n{Text}";
 
     partial void OnTextChanged(string value)
     {
@@ -207,17 +197,23 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
             return;
         }
 
-        returned.IsTaken = true;
-        _ui.Post(() =>
+        _returned.Enqueue(returned);
+        _ui.Post(TakeReturned);
+    }
+
+    private void TakeReturned()
+    {
+        while (_returned.TryDequeue(out var returned))
         {
             _sent.RemoveAll(s => returned.Messages.Any(m => m.Id == s.Message.Id));
             if (returned.Messages.Where(m => _backInBox.Add(m.Id)).Select(m => m.Text).ToList() is { Count: > 0 } texts)
             {
                 PutBack(string.Join("\r\n\r\n", texts));
+                _notSent = returned.Reason;
             }
 
-            ShowWaiting();
-        });
+            Show();
+        }
     }
 
     private void Show()
@@ -255,10 +251,11 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         }
 
         var now = _time.GetUtcNow();
-        var waits = _hosted.Get(SessionId)?.Status?.Waiting ?? [];
+        var chat = _hosted.Get(SessionId);
+        List<WaitingMessage> waits = [.. chat?.Status?.Waiting ?? [], .. chat?.Sending ?? []];
         foreach (var message in waits.Where(m => !_sent.Exists(s => s.Message.Id == m.Id) && !_backInBox.Contains(m.Id)))
         {
-            _sent.Add(new Sent(message) { IsAccepted = true }); // sent before the app was started anew
+            _sent.Add(new Sent(message) { IsAccepted = true }); // sent before the chat was left, or the app was started anew
         }
 
         foreach (var sent in _sent.Where(s => s.IsAccepted && s.TakenAt is null && waits.All(m => m.Id != s.Message.Id)))

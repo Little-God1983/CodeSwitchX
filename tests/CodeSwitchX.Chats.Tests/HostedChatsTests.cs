@@ -110,6 +110,94 @@ public sealed class HostedChatsTests : IDisposable
     }
 
     [Fact]
+    public async Task One_that_VS_Code_opened_too_takes_none()
+    {
+        // Two Claude Codes would write one conversation.
+        await StartAsync(Record("a"));
+        await _chats.WakeAsync("a", Ct);
+        _inVsCode = true;
+
+        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct))).Message.ShouldBe("This chat is open in VS Code. Close it there first.");
+
+        _host.Asked.OfType<SendText>().ShouldBeEmpty();
+        _chats.DraftOf("a").ShouldBe("Brighter");
+    }
+
+    [Theory]
+    [InlineData("/clear")]
+    [InlineData(" /Clear \n")]
+    [InlineData("/new")]
+    [InlineData("/reset all of it")]
+    public async Task A_command_that_begins_another_chat_is_refused(string command)
+    {
+        // Claude Code goes on under another id with it (measured on 2.1.358): the app would show the old chat for good.
+        await StartAsync(Record("a"));
+
+        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", command, Ct))).Message
+            .ShouldBe("That does not work in a chat that runs in CodeSwitchX. Start a new chat instead.");
+
+        _host.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_message_on_its_way_is_kept_until_the_host_has_it()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SaveDraftAsync("a", "And then");
+        var gate = new TaskCompletionSource();
+        _host.Starts = gate.Task;
+
+        var sending = _chats.SendAsync("a", "m-1", "Brighter", Ct);
+
+        await Patience.Shared.UntilAsync(async () => (await _store.LoadAsync(Ct)).Single().Draft == "Brighter\n\nAnd then", "the app may end now");
+        _chats.Get("a")!.Sending.ShouldHaveSingleItem().Text.ShouldBe("Brighter");
+        _chats.DraftOf("a").ShouldBe("And then");
+
+        gate.SetResult();
+        await sending;
+
+        _chats.Get("a")!.Sending.ShouldBeEmpty();
+        await Patience.Shared.UntilAsync(async () => (await _store.LoadAsync(Ct)).Single().Draft == "And then");
+    }
+
+    [Fact]
+    public async Task One_that_does_not_get_there_goes_back_to_the_user_with_the_reason()
+    {
+        await StartAsync(Record("a"));
+        await _chats.SaveDraftAsync("a", "And then");
+        _claude = null;
+        ReturnedText? returned = null;
+        _chats.Returned += r => returned = r;
+
+        await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct));
+
+        (returned!.SessionId, returned.Messages.Single().Id, returned.Reason).ShouldBe(("a", "m-1", "Claude Code was not found on this PC."));
+        _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then");
+        _chats.Get("a")!.Sending.ShouldBeEmpty();
+        (await _store.LoadAsync(Ct)).Single().Draft.ShouldBe("Brighter\n\nAnd then");
+    }
+
+    [Fact]
+    public async Task A_new_chat_whose_first_message_does_not_get_there_stays()
+    {
+        await StartAsync();
+        var id = await _chats.NewAsync(Lamp, _folder, [], null, null, Ct);
+        var gate = new TaskCompletionSource();
+        _host.Starts = gate.Task;
+        _host.Refuses = m => m is StartChat ? "No room" : null;
+        var sending = _chats.SendAsync(id, "m-1", "Brighter", Ct);
+
+        _chats.IsUnused(id).ShouldBeFalse();
+        var left = _chats.CloseUnusedAsync(id); // the user goes on to another chat meanwhile
+        gate.SetResult();
+        await Should.ThrowAsync<YardActionException>(sending);
+        await left;
+
+        _chats.Has(id).ShouldBeTrue();
+        _chats.DraftOf(id).ShouldBe("Brighter");
+    }
+
+    [Fact]
     public async Task Without_Claude_Code_or_its_folder_a_chat_says_so()
     {
         await StartAsync(Record("a"), Record("b", folder: Path.Combine(_folder, "gone")));
@@ -318,19 +406,19 @@ public sealed class HostedChatsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_box_that_is_on_screen_takes_it_itself()
+    public async Task A_box_that_is_on_screen_is_told()
     {
         await StartAsync(Record("a"));
         await _chats.SaveDraftAsync("a", "And then");
         await _chats.SendAsync("a", "m-1", "Brighter", Ct);
         ReturnedText? returned = null;
-        _chats.Returned += r => (returned = r).IsTaken = true;
+        _chats.Returned += r => returned = r;
 
         _host.Show(_host.Chats["a"] with { Pid = null, Ended = "exit code 1" });
 
         await Patience.Shared.UntilAsync(() => _host.Asked.OfType<EndChat>().Any());
-        (returned!.SessionId, returned.Text).ShouldBe(("a", "Brighter"));
-        _chats.DraftOf("a").ShouldBe("And then");
+        (returned!.SessionId, returned.Text, returned.Reason).ShouldBe(("a", "Brighter", null));
+        _chats.DraftOf("a").ShouldBe("Brighter\n\nAnd then", "the box saves its own over it");
     }
 
     [Fact]
