@@ -9,6 +9,7 @@ public sealed record GitHubLabel(string Name, string Color);
 /// <param name="BaseBranch">Pull requests only: the branch it merges into (#408); null when it was not read.</param>
 /// <param name="HeadSha">Pull requests only: the head commit when the row was read (#414); a merge of it is refused once the branch has moved. Null when not read.</param>
 /// <param name="IsCrossRepository">Pull requests only: the head branch lives in a fork, so no checkout of this repository is on it (#408).</param>
+/// <param name="IsDraft">Pull requests only: it is a draft, which GitHub does not merge until it is marked ready (#528).</param>
 public sealed record GitHubItem(
     int Number,
     string Title,
@@ -19,7 +20,8 @@ public sealed record GitHubItem(
     string? Author = null,
     string? BaseBranch = null,
     bool IsCrossRepository = false,
-    string? HeadSha = null);
+    string? HeadSha = null,
+    bool IsDraft = false);
 
 /// <summary>
 /// Every open item of one kind that <c>gh</c> listed, newest first. <paramref name="Skipped"/> counts the rows it could not
@@ -106,5 +108,6 @@ public sealed record RepoActivity(
         && a.BaseBranch == b.BaseBranch
         && a.IsCrossRepository == b.IsCrossRepository
         && a.HeadSha == b.HeadSha
+        && a.IsDraft == b.IsDraft
         && a.Labels.SequenceEqual(b.Labels);
 }
