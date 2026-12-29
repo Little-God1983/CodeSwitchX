@@ -36,7 +36,7 @@ The user called this a real improvement **[user]**:
 >
 > **User:** Go with that, and tell the Yard chat to retry.
 >
-> **Raven:** *(says which chat got what)*
+> **Raven:** *(says which chat gets what, and sends it on a yes)*
 
 What this asks of Raven:
 
@@ -44,7 +44,7 @@ What this asks of Raven:
 2. It ends on an offer, so the talk has a next step.
 3. It can explain a decision: what is asked, what hangs on it, and its own view with a reason.
 4. "That", "the lamp one" and "the other one" are understood across projects, from the talk so far.
-5. One sentence may hold orders for several chats. It says back who got what.
+5. One sentence may hold orders for several chats. It says back who gets what, before it is sent (see "Sending something to a chat").
 
 ## Speaking up, and nagging
 
@@ -70,7 +70,7 @@ The pause between messages, the mute per window and the mute of all stay; "menti
 
 ## How the chats are handled
 
-**[open]**, being talked about now. What there is today:
+Partly settled. What there is today:
 
 - **A Raven per window, and one for all.** Each window's Raven knows its own window. Of the others it is told only *that*
   something waits. Chat 0 is told of every window, but not what a card (a question or a permission prompt) asks, and it may
@@ -83,13 +83,28 @@ The pause between messages, the mute per window and the mute of all stay; "menti
 - **Reach.** Only a chat open in a VS Code tab can be told something. Milestone 7 (#530, #531) lets Raven tell chats that
   run in CodeSwitchX itself too, and wake one at rest.
 
-To settle, one at a time:
+### Sending something to a chat
 
-1. Does Raven choose the chat itself, or propose and wait for a yes?
-2. How are chats called in speech: by number, by title, or by what they work on?
-3. May Raven add what was worked out in the talk to the message it sends?
-4. What becomes of chats that are done: does Raven offer to close them?
-5. May Raven carry a result from one chat to another by itself?
+- **Raven says what it will send and to which chat, and waits for a yes.** **[user]** "Okay, I'll tell the lamp chat: go with
+  presets for the color picker and drop the free-form option. Send it?" It catches a wrong chat and a wrong meaning alike.
+- **A setting switches to the short form**: Raven sends at once and says so, "Done, sent to the lamp chat." **[user]**
+
+Proposals:
+
+- The setting can be changed by voice too, like Raven's others ("stop asking before you send"). **[proposal]**
+- Any other answer than a yes or a no changes the message or the chat, and Raven says it again: "no, the other one", "and tell
+  it to run the tests". **[proposal]**
+- Orders for several chats in one breath are read back together and take one yes. **[proposal]**
+- In the short form too, Raven asks when two chats fit. **[proposal]**
+- What needs a yes today (closing a chat, anything on GitHub, a permission prompt) needs one in the short form as well.
+  **[proposal]**
+
+### To settle, one at a time
+
+1. How are chats called in speech: by number, by title, or by what they work on?
+2. May Raven add what was worked out in the talk to the message it sends? The read-back would show it.
+3. What becomes of chats that are done: does Raven offer to close them?
+4. May Raven carry a result from one chat to another by itself?
 
 ## Bounds that stay
 
