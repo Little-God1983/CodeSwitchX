@@ -12,8 +12,12 @@ namespace CodeSwitchX.UI.Project;
 /// <summary>A question or a permission prompt of a chat that runs in CodeSwitchX, answered in the chat (#530). It goes once the chat has the answer. UI thread.</summary>
 public sealed partial class ChatPromptViewModel : ObservableObject
 {
+    /// <summary>How long a card that took another's place is not answered: the second click of a double click would answer what nobody has read.</summary>
+    internal static readonly TimeSpan Unread = TimeSpan.FromMilliseconds(700);
+
     private readonly HostedPrompts _prompts;
     private readonly IUiDispatcher _ui;
+    private ITimer? _opens;
 
     /// <summary>Told to the chat with a deny.</summary>
     [ObservableProperty]
@@ -49,6 +53,17 @@ public sealed partial class ChatPromptViewModel : ObservableObject
 
     // A plan without its text is shown as any other tool.
     private bool IsPlan => Card.Permission is { ToolName: ChatAskParser.PlanTool } permission && permission.Wants != $"use {ChatAskParser.PlanTool}";
+
+    /// <summary>It takes the place of another card, which the user may just be answering.</summary>
+    internal void OpenAfterAMoment(TimeProvider time)
+    {
+        Card.IsOpen = false;
+        _opens = time.CreateTimer(_ => _ui.Post(() =>
+        {
+            Card.IsOpen = true;
+            _opens?.Dispose();
+        }), null, Unread, Timeout.InfiniteTimeSpan);
+    }
 
     internal void WaitBehind(int count) => Behind = count switch
     {

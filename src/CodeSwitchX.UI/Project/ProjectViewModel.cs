@@ -20,6 +20,9 @@ public sealed partial class ProjectViewModel : ObservableObject
     private readonly IHostedChats? _hosted;
     private readonly HostedPrompts? _prompts;
     private readonly TimeProvider _time;
+
+    /// <summary>When the last prompt's card went.</summary>
+    private DateTimeOffset _promptGone = DateTimeOffset.MinValue;
     private readonly ChatMove? _move;
     private readonly ITimer _looksElsewhere;
 
@@ -389,13 +392,20 @@ public sealed partial class ProjectViewModel : ObservableObject
         var open = Writer is { } writer ? _prompts?.Open(writer.SessionId) ?? [] : [];
         if (open is not [var first, ..])
         {
+            _promptGone = Prompt is null ? _promptGone : _time.GetUtcNow();
             Prompt = null;
             return;
         }
 
         if (Prompt?.Card.Ask.Id != first.Id || Prompt.Card.Ask.SessionId != first.SessionId)
         {
-            Prompt = new ChatPromptViewModel(first, _prompts!, _ui);
+            var next = new ChatPromptViewModel(first, _prompts!, _ui);
+            if (Prompt is not null || _time.GetUtcNow() - _promptGone < ChatPromptViewModel.Unread)
+            {
+                next.OpenAfterAMoment(_time);
+            }
+
+            Prompt = next;
         }
 
         Prompt.WaitBehind(open.Count - 1);

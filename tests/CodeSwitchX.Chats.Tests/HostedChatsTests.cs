@@ -219,7 +219,7 @@ public sealed class HostedChatsTests : IDisposable
         await StartAsync(Record("a"));
         _host.Starts = Task.FromCanceled(new CancellationToken(canceled: true));
 
-        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct))).Message.ShouldBe("The message did not get there: CodeSwitchX is closing.");
+        (await Should.ThrowAsync<YardActionException>(_chats.SendAsync("a", "m-1", "Brighter", Ct))).Message.ShouldBe("That did not get there: CodeSwitchX is closing.");
 
         _chats.DraftOf("a").ShouldBe("Brighter");
         (await _store.LoadAsync(Ct)).Single().Draft.ShouldBe("Brighter");

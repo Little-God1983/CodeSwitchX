@@ -40,6 +40,9 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
     /// <summary>What came back, as it was put in front of the text: one that comes back after it goes behind it.</summary>
     private string _inFront = "";
 
+    /// <summary>What the list puts between what came back and the draft (<see cref="TakenDraft.Text"/>).</summary>
+    private const string BetweenDrafts = "\n\n";
+
     private volatile bool _disposed;
     private string? _notSent;
     private int _liveAsked;
@@ -72,6 +75,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         _hosted.Returned += OnReturned;
         var draft = TakeOver();
         _text = draft.Text;
+        _inFront = string.Join(BetweenDrafts, draft.Returned.Select(m => m.Text));
         Show();
     }
 
@@ -126,12 +130,15 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         var sent = new Sent(new WaitingMessage(Guid.NewGuid().ToString(), text, _time.GetUtcNow()));
         _sent.Add(sent);
         Text = "";
+        _inFront = "";
         _notSent = null;
         Show();
-        _ = SaveDraftAsync();
+        _chat.ShowEnd();
+        var sending = _hosted.SendAsync(SessionId, sent.Message.Id, text, CancellationToken.None);
+        _ = SaveDraftAsync(); // after: the message is kept with what is on its way by then
         try
         {
-            await _hosted.SendAsync(SessionId, sent.Message.Id, text, CancellationToken.None).ConfigureAwait(false);
+            await sending.ConfigureAwait(false);
         }
         catch (YardActionException)
         {
@@ -165,10 +172,14 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
     /// <summary>In front of what was typed meanwhile, and behind what came back before.</summary>
     private void PutBack(string text)
     {
-        var (front, typed) = _inFront.Length > 0 && Text.StartsWith(_inFront, StringComparison.Ordinal) ? (_inFront, Text[_inFront.Length..]) : ("", Text);
+        var (front, typed) = StillInFront() ? (_inFront, Text[_inFront.Length..]) : ("", Text);
         _inFront = front.Length == 0 ? text : $"{front}\r\n\r\n{text}";
         Text = typed.Length == 0 ? _inFront : front.Length == 0 ? $"{text}\r\n\r\n{typed}" : $"{_inFront}{typed}";
     }
+
+    /// <summary>The user may have written on right behind it, or changed it: then it is what they typed.</summary>
+    private bool StillInFront() => _inFront.Length > 0 && Text.StartsWith(_inFront, StringComparison.Ordinal)
+        && (Text.Length == _inFront.Length || Text[_inFront.Length..].ReplaceLineEndings("\n").StartsWith(BetweenDrafts, StringComparison.Ordinal));
 
     partial void OnTextChanged(string value)
     {

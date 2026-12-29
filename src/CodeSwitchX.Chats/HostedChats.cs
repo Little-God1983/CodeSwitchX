@@ -567,7 +567,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
             var why = ex.Message;
             if (ex is OperationCanceledException)
             {
-                why = "The message did not get there: CodeSwitchX is closing."; // nobody called it off: the app lets go of the host as it ends
+                why = "That did not get there: CodeSwitchX is closing."; // nobody called it off: the app lets go of the host as it ends
             }
             else if (ex is not (ChatHostException or YardActionException))
             {
