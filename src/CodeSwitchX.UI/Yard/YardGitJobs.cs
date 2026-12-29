@@ -169,7 +169,10 @@ public sealed class YardGitJobs
                 // One that may have merged is read again in the open panel too: "if the pull request is still listed" is said of that list, and
                 // the Yard's own read reaches only the pills (#469). So is one that was a draft: once it was sent to be marked ready, the row's
                 // mark may be wrong, whatever came of it (#528).
-                var ready = merge.MadeReady ? " It is marked ready now." : string.Empty;
+                // gh's own words end without a full stop, where the reasons worded here have one.
+                var ready = !merge.MadeReady ? string.Empty
+                    : merge.Text.Length > 0 && merge.Text[^1] is '.' or '!' or '?' ? " It is marked ready now."
+                    : ". It is marked ready now.";
                 var unknown = merge.Unknown ? notPulled : string.Empty;
                 var readAgain = merge.Unknown || merge.Moved || markReady;
                 return new GitJobOutcome(checkout, name, false, $"Can't merge #{number}: {merge.Text}{ready}{unknown}", ChangedGitHub: readAgain, Reread: readAgain);

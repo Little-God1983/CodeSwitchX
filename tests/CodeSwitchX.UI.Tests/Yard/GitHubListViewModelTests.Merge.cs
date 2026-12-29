@@ -707,6 +707,20 @@ public partial class GitHubListViewModelTests
         _git.Ran.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_refusal_in_ghs_own_words_ends_before_the_line_says_that_the_draft_is_ready_now()
+    {
+        // gh's raw errors end without a full stop, where the reasons the app words itself have one (#528).
+        _merge.Answer = new GhAnswer(null, ErrorOutput: "GraphQL: Resource not accessible by integration (mergePullRequest)\n");
+        var jobs = MergingJobs();
+        var ended = new List<GitJobOutcome>();
+        jobs.Ended += (outcome, _) => ended.Add(outcome);
+
+        await WithinAsync(jobs.MergeAsync(@"C:\app", "app", new GitHubRepo("acme", "app"), "me", 9, "main", null, () => false, markReady: true));
+
+        ended.ShouldHaveSingleItem().Message.ShouldBe("Can't merge #9: GraphQL: Resource not accessible by integration (mergePullRequest). It is marked ready now.");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
