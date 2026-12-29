@@ -2,4 +2,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeSwitchX.Chats\CodeSwitchX.Chats.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- What Claude Code writes of a running chat (2.1.358), with made-up words. -->
+    <None Include="Lines\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Transcripts;
@@ -37,7 +38,7 @@ public sealed partial class ConversationReader
 
         try
         {
-            using var document = JsonDocument.Parse(WithoutHalves(line));
+            using var document = JsonDocument.Parse(WholeText.Of(line));
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || Is(root, "isSidechain"))
             {
@@ -61,15 +62,6 @@ public sealed partial class ConversationReader
             return []; // not JSON, or not as Claude Code writes it
         }
     }
-
-    /// <summary>A text cut in the middle of an emoji ends with half of one, which is no text to .NET: a mark takes its place, and the rest can be read.</summary>
-    private static string WithoutHalves(string line) => line.Contains("\\ud", StringComparison.OrdinalIgnoreCase)
-        ? Escapes.Replace(line, m => m.Length == 6 ? "\\ufffd" : m.Value)
-        : line;
-
-    /// <summary>A backslash that is written, a whole emoji, or half of one: only the last has six characters.</summary>
-    [GeneratedRegex(@"\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[dD][89a-fA-F][0-9a-fA-F]{2}", RegexOptions.CultureInvariant)]
-    private static partial Regex Escapes { get; }
 
     private IReadOnlyList<ChatItem> UserLine(JsonElement root, JsonElement content, string id, DateTimeOffset? at)
     {
