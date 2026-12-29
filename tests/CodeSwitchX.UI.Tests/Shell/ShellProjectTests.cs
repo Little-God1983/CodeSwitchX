@@ -1,3 +1,4 @@
+using CodeSwitchX.Chats;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
@@ -75,6 +76,31 @@ public sealed class ShellProjectTests
         _h.Shell.Yard.RequestOpen(_shop.Id);
 
         ShouldShowHere(_shop);
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_opens_here_also_in_a_project_set_to_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.Hosted.Put(new HostedChat("mine", _h.App.Id, _h.App.RootPath, _h.Time.GetUtcNow(), null));
+
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "mine");
+
+        ShouldShowHere(_h.App);
+        Project.ChatId.ShouldBe("mine");
+    }
+
+    [Fact]
+    public async Task A_chat_that_runs_here_is_not_asked_for_in_VS_Code()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.VsCodeWindowAppears();
+        _h.Hosted.Put(new HostedChat("mine", _h.App.Id, _h.App.RootPath, _h.Time.GetUtcNow(), null));
+
+        await _h.Shell.EnterCabAsync(_h.App.Id, "mine");
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+        _h.VsCode.Shown.ShouldBeEmpty();
     }
 
     [Fact]

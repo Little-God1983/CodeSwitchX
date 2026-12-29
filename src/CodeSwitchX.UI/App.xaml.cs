@@ -335,7 +335,8 @@ public partial class App : Application
             new ChatCompactor(new ClaudeCliChatClient(ChatCompactor.Options()), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<ChatCompactor>>()),
             id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<VsCodeChats>>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<VsCodeChats>>(),
+            id => sp.GetRequiredService<IHostedChats>().Has(id)));
         services.AddSingleton<IYardActions>(sp => new RavenActions(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<ChatSettings>(),
             sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<SessionEngine>().Claim, () => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             async (id, ct) => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id),
@@ -414,6 +415,9 @@ public partial class App : Application
             sp.GetRequiredService<RavenMessages>().FromRaven, sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ChatViewModel>>()));
         services.AddSingleton<HostedPrompts>();
+        services.AddSingleton(sp => new ChatMove(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<IHostedChats>(),
+            id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<ClaudeLiveSessions>().RunsOutsideVsCode,
+            sp.GetRequiredService<ClaudeLiveSessions>().TabOf, sp.GetRequiredService<ILogger<ChatMove>>()));
         services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();

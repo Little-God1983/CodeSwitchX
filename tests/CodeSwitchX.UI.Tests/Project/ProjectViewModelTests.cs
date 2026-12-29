@@ -7,9 +7,12 @@ using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Project;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace CodeSwitchX.UI.Tests.Project;
 
@@ -21,6 +24,8 @@ public sealed class ProjectViewModelTests : IDisposable
     private readonly ChatAsks _asks;
     private readonly OneAtATimeDispatcher _ui = new();
     private readonly FakeHostedChats _hosted = new();
+    private readonly IVsCodeChats _vsCode = Substitute.For<IVsCodeChats>();
+    private volatile bool _inTerminal;
     private readonly List<ChatViewModel> _opened = [];
     private readonly WorkspaceTileViewModel _tile = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
     private readonly ProjectViewModel _project;
@@ -30,7 +35,8 @@ public sealed class ProjectViewModelTests : IDisposable
         Directory.CreateDirectory(_folder);
         var bus = new EventBus(NullLogger<EventBus>.Instance);
         _asks = new ChatAsks(bus, _time) { Takes = _ => true };
-        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, new HostedPrompts(_hosted, bus, _time), _time) { IsOnScreen = true };
+        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, new HostedPrompts(_hosted, bus, _time), _time,
+            new ChatMove(_vsCode, _hosted, _ => null, _ => _inTerminal, _ => null, NullLogger<ChatMove>.Instance)) { IsOnScreen = true };
     }
 
     public void Dispose()
@@ -216,13 +222,120 @@ public sealed class ProjectViewModelTests : IDisposable
     }
 
     [Fact]
-    public void A_chat_at_rest_is_written_in_in_VS_Code()
+    public void A_chat_at_rest_can_be_continued_here()
     {
         Row("one");
         Act(() => _project.Show(_tile, "one"));
 
-        _project.Footer.ShouldBe("To write in this chat, open it in VS Code.");
-        _project.CanAnswerHere.ShouldBeFalse();
+        _project.Footer.ShouldBe("To write here, continue this chat in CodeSwitchX. Its tab in VS Code closes.");
+        (_project.CanContinueHere, _project.CanOpenThere, _project.CanAnswerHere).ShouldBe((true, true, false));
+        _project.WhyNotHere.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(SessionState.Working, false)]
+    [InlineData(SessionState.Idle, true)]
+    public void A_chat_at_work_can_be_continued_once_it_is_done(SessionState state, bool job)
+    {
+        var one = Row("one", state);
+        one.HasOpenJobs = job;
+        Act(() => _project.Show(_tile, "one"));
+
+        _project.Footer.ShouldBe("This chat is at work in VS Code. You can continue it here once it is done.");
+        (_project.CanContinueHere, _project.CanOpenThere).ShouldBe((false, true));
+
+        Act(() => (one.State, one.HasOpenJobs) = (SessionState.Idle, false));
+        _project.CanContinueHere.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_chat_in_a_terminal_is_closed_there_first()
+    {
+        _inTerminal = true;
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+
+        await Patience.Shared.UntilAsync(() => _project.Footer == "This chat runs in a terminal. Close it there to continue it here.");
+        (_project.CanContinueHere, _project.CanOpenThere).ShouldBe((false, false));
+
+        _inTerminal = false;
+        await Patience.Shared.UntilAsync(() =>
+        {
+            _time.Advance(ProjectViewModel.LookElsewhereEvery);
+            return _project.CanContinueHere;
+        });
+    }
+
+    [Fact]
+    public async Task Continued_here_the_chat_gets_its_box()
+    {
+        var closes = new TaskCompletionSource();
+        _vsCode.CloseAsync(default!, default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(closes.Task);
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+
+        Act(() => _project.ContinueHereCommand.Execute(null));
+        _project.IsMovingHere.ShouldBeTrue();
+        _project.Footer.ShouldBe("Moving the chat here…");
+        (_project.CanContinueHere, _project.CanOpenThere).ShouldBe((false, false));
+
+        closes.SetResult();
+        await Patience.Shared.UntilAsync(() => _project is { Writer: not null, IsMovingHere: false });
+        _project.Writer!.SessionId.ShouldBe("one");
+    }
+
+    [Fact]
+    public async Task What_fails_is_said_in_the_line_of_that_chat()
+    {
+        _vsCode.CloseAsync(default!, default, TestContext.Current.CancellationToken).ThrowsAsyncForAnyArgs(new YardActionException("VS Code did not close the chat: no."));
+        Row("one");
+        Row("two");
+        Act(() => _project.Show(_tile, "one"));
+
+        Act(() => _project.ContinueHereCommand.Execute(null));
+
+        await Patience.Shared.UntilAsync(() => _project.Footer == "VS Code did not close the chat: no.");
+        (_project.CanContinueHere, _project.CanOpenThere).ShouldBe((true, true));
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
+        _project.Footer.ShouldStartWith("To write here");
+    }
+
+    [Fact]
+    public async Task When_only_the_start_fails_the_next_message_tries_again()
+    {
+        _hosted.On = what =>
+        {
+            if (what.StartsWith("continue", StringComparison.Ordinal))
+            {
+                Host("one"); // on the list, as the real one has it
+                throw new YardActionException("Claude Code was not found on this PC.");
+            }
+
+            return Task.CompletedTask;
+        };
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+
+        Act(() => _project.ContinueHereCommand.Execute(null));
+
+        await Patience.Shared.UntilAsync(() => _project.Writer?.Problem == "Claude Code was not found on this PC. The next message tries again.");
+    }
+
+    [Fact]
+    public void The_VS_Code_button_does_not_open_a_hosted_chat_there()
+    {
+        List<string?> opened = [];
+        _project.VsCodeRequested += (_, chat) => opened.Add(chat);
+        Row("one");
+        Row("two");
+        Host("two");
+
+        Act(() => _project.Show(_tile, "one"));
+        Act(() => _project.OpenInVsCodeCommand.Execute(null));
+        Act(() => _project.Show(_tile, "two"));
+        Act(() => _project.OpenInVsCodeCommand.Execute(null));
+
+        opened.ShouldBe(["one", null]);
     }
 
     [Fact]

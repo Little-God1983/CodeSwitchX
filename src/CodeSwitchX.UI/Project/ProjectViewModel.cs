@@ -20,6 +20,19 @@ public sealed partial class ProjectViewModel : ObservableObject
     private readonly IHostedChats? _hosted;
     private readonly HostedPrompts? _prompts;
     private readonly TimeProvider _time;
+    private readonly ChatMove? _move;
+    private readonly ITimer _looksElsewhere;
+
+    /// <summary>How often it is looked whether the chat shown runs in a terminal: nothing tells of that.</summary>
+    public static readonly TimeSpan LookElsewhereEvery = TimeSpan.FromSeconds(2);
+
+    private bool _inTerminal;
+
+    /// <summary>The chat on its way out of VS Code, which need not be the one shown any more; null for none.</summary>
+    private string? _moving;
+
+    /// <summary>Why a chat did not come here.</summary>
+    private (string Chat, string Why)? _notMoved;
 
     /// <summary>The chat each project showed last in this run: it comes back at it.</summary>
     private readonly Dictionary<Guid, string> _lastShown = [];
@@ -31,7 +44,7 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     /// <summary>The chat shown, by its session id; null for none. It stays when its row leaves the list, until another is chosen.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere), nameof(HasNoChat), nameof(IsReadOnly))]
+    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere), nameof(CanContinueHere), nameof(CanOpenThere), nameof(HasNoChat), nameof(IsReadOnly))]
     private string? _chatId;
 
     /// <summary>Where a new chat of the project can start, its first folder first.</summary>
@@ -41,7 +54,7 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     /// <summary>The row of the chat shown; null when it has none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere))]
+    [NotifyPropertyChangedFor(nameof(Footer), nameof(CanAnswerHere), nameof(CanContinueHere), nameof(CanOpenThere))]
     private ChatRowViewModel? _selectedChat;
 
     /// <summary>The conversation of the chat shown; null for none. Closed while the project is not on screen.</summary>
@@ -62,7 +75,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     private bool _isOnScreen;
 
     public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui, IHostedChats? hosted = null,
-        HostedPrompts? prompts = null, TimeProvider? time = null)
+        HostedPrompts? prompts = null, TimeProvider? time = null, ChatMove? move = null)
     {
         _open = open;
         _asks = asks;
@@ -70,11 +83,13 @@ public sealed partial class ProjectViewModel : ObservableObject
         _hosted = hosted;
         _prompts = prompts;
         _time = time ?? TimeProvider.System;
+        _move = move;
+        _looksElsewhere = _time.CreateTimer(_ => ui.Post(LookElsewhere), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         if (hosted is not null)
         {
             hosted.Changed += id => ui.Post(() =>
             {
-                if (string.Equals(id, ChatId, StringComparison.OrdinalIgnoreCase))
+                if (IsShown(id))
                 {
                     TakeWriter();
                 }
@@ -85,7 +100,7 @@ public sealed partial class ProjectViewModel : ObservableObject
         {
             prompts.Changed += id => ui.Post(() =>
             {
-                if (string.Equals(id, ChatId, StringComparison.OrdinalIgnoreCase))
+                if (IsShown(id))
                 {
                     TakePrompt();
                 }
@@ -116,11 +131,29 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     public bool HasSeveralFolders => Folders.Count > 1;
 
-    /// <summary>What the line below the conversation says: the view is there to read, and this is where to write or answer.</summary>
-    public string Footer => ChatId is null ? "No chat is open in this project."
+    /// <summary>Why the chat shown cannot be continued here now, for the user; null when it can.</summary>
+    public string? WhyNotHere => ChatId is null ? "No chat is open in this project."
         : CanAnswerHere ? "This chat waits for your answer."
-        : SelectedChat is { NeedsUser: true } ? "This chat waits for your answer in VS Code."
-        : "To write in this chat, open it in VS Code.";
+        : _inTerminal ? ChatMove.InTerminal
+        : SelectedChat is { NeedsUser: true } ? ChatMove.Waits
+        : SelectedChat is { State: SessionState.Working } or { HasOpenJobs: true } ? ChatMove.AtWork
+        : null;
+
+    /// <summary>The chat shown is on its way out of VS Code.</summary>
+    public bool IsMovingHere => _moving is not null && IsShown(_moving);
+
+    public bool CanContinueHere => _move is not null && _moving is null && ChatId is not null && Writer is null && WhyNotHere is null;
+
+    /// <summary>VS Code can show the chat: one in a terminal would run there a second time.</summary>
+    public bool CanOpenThere => ChatId is not null && !CanAnswerHere && !_inTerminal && !IsMovingHere;
+
+    /// <summary>What the line below the conversation says: the chat is only read here, and this is where to write or answer.</summary>
+    public string Footer => IsMovingHere ? "Moving the chat here…"
+        : _notMoved is { } failed && IsShown(failed.Chat) ? failed.Why
+        : WhyNotHere ?? "To write here, continue this chat in CodeSwitchX. Its tab in VS Code closes.";
+
+    /// <summary>Whether the chat runs in CodeSwitchX, at rest or not: VS Code is not to open it.</summary>
+    public bool RunsHere(string chat) => _hosted?.Has(chat) == true;
 
     /// <summary>Shows the project, at <paramref name="chat"/> when it names one: else at the one shown last, one that waits for the user, or the first.</summary>
     public void Show(WorkspaceTileViewModel tile, string? chat)
@@ -159,7 +192,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     {
         if (Tile is { } tile)
         {
-            VsCodeRequested?.Invoke(tile.Id, ChatId);
+            VsCodeRequested?.Invoke(tile.Id, ChatId is { } chat && !RunsHere(chat) ? chat : null);
         }
     }
 
@@ -173,6 +206,72 @@ public sealed partial class ProjectViewModel : ObservableObject
     }
 
     private bool HasProject => Tile is not null;
+
+    /// <summary>Takes the chat shown out of VS Code. The user may go on to another meanwhile.</summary>
+    [RelayCommand]
+    private async Task ContinueHereAsync()
+    {
+        if (!CanContinueHere || _move is not { } move || Tile is not { } tile || ChatId is not { } chat)
+        {
+            return;
+        }
+
+        var (hasTab, folders) = (SelectedChat?.HasTab == true, Folders.Select(f => f.Path).ToList());
+        (_moving, _notMoved) = (chat, null);
+        TellWhereToAnswer();
+        string? why = null;
+        try
+        {
+            // Off this thread: Claude Code's records and the companions' are read.
+            await Task.Run(() => move.ContinueAsync(chat, tile.Workspace, hasTab, folders, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (YardActionException ex)
+        {
+            why = ex.Message;
+        }
+
+        _ui.Post(() =>
+        {
+            _moving = null;
+            if (why is not null && RunsHere(chat))
+            {
+                if (Writer is { } writer && writer.SessionId == chat)
+                {
+                    writer.Tell(why + " The next message tries again.");
+                }
+            }
+            else if (why is not null)
+            {
+                _notMoved = (chat, why);
+            }
+
+            TellWhereToAnswer();
+        });
+    }
+
+    /// <summary>Whether the chat shown, when it is one that is only read here, runs in a terminal.</summary>
+    private void LookElsewhere()
+    {
+        if (_move is not { } move || !IsOnScreen || Writer is not null || ChatId is not { } chat)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            var runs = move.RunsInTerminal(chat);
+            _ui.Post(() =>
+            {
+                if (IsShown(chat) && _inTerminal != runs)
+                {
+                    _inTerminal = runs;
+                    TellWhereToAnswer();
+                }
+            });
+        });
+    }
+
+    private bool IsShown(string chat) => string.Equals(chat, ChatId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Starts a chat that runs in CodeSwitchX and shows it at once; its Claude Code starts meanwhile.</summary>
     /// <param name="folder">Null for the project's first. The others go along.</param>
@@ -216,6 +315,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     private void ShowChat(string? chat)
     {
         var left = ChatId;
+        if (left != chat)
+        {
+            (_inTerminal, _notMoved) = (false, null);
+        }
+
         ChatId = chat;
         SelectedChat = chat is null ? null : RowOf(chat);
         if (chat is not null && Tile is { } tile)
@@ -235,6 +339,9 @@ public sealed partial class ProjectViewModel : ObservableObject
     {
         ReadChat();
         TakeWriter();
+        LookElsewhere();
+        var every = IsOnScreen && ChatId is not null ? LookElsewhereEvery : Timeout.InfiniteTimeSpan;
+        _looksElsewhere.Change(every, every);
     }
 
     private void TakeWriter()
@@ -252,6 +359,7 @@ public sealed partial class ProjectViewModel : ObservableObject
 
         Writer?.Dispose();
         Writer = chat is null ? null : new ChatWriterViewModel(chat, _hosted!, _ui, _time);
+        TellWhereToAnswer();
         TakePrompt();
     }
 
@@ -349,8 +457,9 @@ public sealed partial class ProjectViewModel : ObservableObject
 
     private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ChatRowViewModel.State))
+        if (e.PropertyName is nameof(ChatRowViewModel.State) or nameof(ChatRowViewModel.HasOpenJobs))
         {
+            _notMoved = null; // it is another matter now
             TellAtWork();
             TellWhereToAnswer();
         }
@@ -368,6 +477,10 @@ public sealed partial class ProjectViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(Footer));
         OnPropertyChanged(nameof(CanAnswerHere));
+        OnPropertyChanged(nameof(WhyNotHere));
+        OnPropertyChanged(nameof(IsMovingHere));
+        OnPropertyChanged(nameof(CanContinueHere));
+        OnPropertyChanged(nameof(CanOpenThere));
     }
 
     private ChatRowViewModel? RowOf(string chat) => Tile?.Chats.FirstOrDefault(c => string.Equals(c.SessionId, chat, StringComparison.OrdinalIgnoreCase));

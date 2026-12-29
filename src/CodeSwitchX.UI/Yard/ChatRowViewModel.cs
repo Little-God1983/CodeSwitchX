@@ -47,6 +47,9 @@ public sealed partial class ChatRowViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _notRunning;
 
+    /// <summary>A command or an agent of the chat runs in the background, also while its turn is over.</summary>
+    [ObservableProperty] private bool _hasOpenJobs;
+
     /// <summary>It runs in CodeSwitchX (#530).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CompactTip))]
@@ -210,6 +213,7 @@ public sealed partial class ChatRowViewModel : ObservableObject
         LastTurnAt = snapshot.State == SessionState.Working && !pingSetWorking ? snapshot.StateSince : snapshot.LastUseAt ?? snapshot.StartedAt;
         Inferred = snapshot.Inferred;
         LastToolName = snapshot.LastToolName;
+        HasOpenJobs = snapshot.OpenJobs.Count > 0;
         Model = snapshot.Model;
         ContextFill = ContextFillCalculator.Fill(snapshot.LatestContext, pricing.ContextWindowOf(snapshot.Model));
         Pressure = ContextFillCalculator.Level(ContextFill);

@@ -349,6 +349,17 @@ public class ChatRowViewModelTests
     }
 
     [Fact]
+    public void A_job_in_the_background_is_told_apart_from_the_turn()
+    {
+        var row = new ChatRowViewModel("s1");
+        row.Update(Idle() with { OpenJobs = ["server"] }, Pricing);
+        row.HasOpenJobs.ShouldBeTrue();
+
+        row.Update(Idle(), Pricing);
+        row.HasOpenJobs.ShouldBeFalse();
+    }
+
+    [Fact]
     public void A_hosted_chat_is_compacted_by_a_command_written_in_it()
     {
         var row = new ChatRowViewModel("s1", menu: new FakeRowMenu()) { IsHosted = true };

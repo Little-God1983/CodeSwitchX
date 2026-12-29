@@ -103,7 +103,7 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public async Task ContinueAsync(string sessionId, Guid workspaceId, string folder, IReadOnlyList<string> otherFolders, CancellationToken ct)
     {
-        await AskAsync($"continue {sessionId} in {folder}");
+        await AskAsync($"continue {sessionId} in {folder} [{string.Join(", ", otherFolders)}]");
         Put(new HostedChat(sessionId, workspaceId, folder, DateTimeOffset.MinValue, Status(sessionId)));
     }
 

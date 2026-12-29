@@ -348,12 +348,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     /// <summary>
     /// Opens the project where it opens, in its own place (#520) or as set for all (#516): the one way in from a tile, a chat row, a hotkey,
-    /// Raven's numbers, the Cab's strip, a news line and by voice.
+    /// Raven's numbers, the Cab's strip, a news line and by voice. A chat that runs in CodeSwitchX has no other place than the app's own view (#530).
     /// </summary>
     /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
     public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
     {
-        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode)
+        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode && !(chat is not null && Project.RunsHere(chat)))
         {
             return EnterCabAsync(workspaceId, chat);
         }
@@ -404,6 +404,11 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             // The strip names the new workspace from here on; the VS Code shown so far must not stay in the Cab while
             // the new one starts, or for good when it does not.
             _host.HideAll();
+        }
+
+        if (chat is not null && Project.RunsHere(chat))
+        {
+            chat = null; // it has no tab there, and must not get one
         }
 
         LeaveChatShow();
