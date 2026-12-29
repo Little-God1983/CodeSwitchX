@@ -260,6 +260,17 @@ public class GitHubMergerTests
         outcome.ShouldBe(new MergeOutcome(true, AlreadyMerged: true));
     }
 
+    [Fact]
+    public async Task A_closed_draft_that_the_merge_refuses_as_a_draft_is_not_promised_the_ready_step()
+    {
+        // Closed, it cannot be marked ready: "merge again, and it is marked ready first" would be untrue. The list is read again, and the row leaves.
+        var gh = new FakeGh(Stands("CLOSED", head: "abc123"), new GhAnswer(null, ErrorOutput: "GraphQL: Pull Request is still a draft (mergePullRequest)\n"));
+
+        var outcome = await new GitHubMerger(gh).MergeAsync(Repo, "reader", 9, "main", "abc123", true, CancellationToken.None);
+
+        outcome.ShouldBe(new MergeOutcome(false, "it was closed on GitHub.", Draft: true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

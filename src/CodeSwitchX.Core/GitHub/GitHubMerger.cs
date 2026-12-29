@@ -52,7 +52,9 @@ public sealed class GitHubMerger
         var (state, head) = await StandsAsync(repo, account, number, ct).ConfigureAwait(false);
         if ("MERGED".Equals(state, StringComparison.OrdinalIgnoreCase) || "CLOSED".Equals(state, StringComparison.OrdinalIgnoreCase))
         {
-            return await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+            var gone = await MergeNowAsync(repo, account, number, baseBranch, headSha, ct).ConfigureAwait(false);
+            // Refused as a draft: closed, it cannot be marked ready, so "merge again, and it is marked ready first" would be untrue.
+            return gone.Draft ? gone with { Text = "it was closed on GitHub." } : gone;
         }
 
         // A draft is what a chat is most likely still pushing to: marked ready at a commit nobody looked at, it may call reviewers and start
