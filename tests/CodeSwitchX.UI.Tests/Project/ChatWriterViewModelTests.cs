@@ -231,12 +231,14 @@ public sealed class ChatWriterViewModelTests : IDisposable
         _hosted.Return(other);
         _hosted.Put(_hosted.Get("a")! with { Status = null, Trouble = "Its Claude Code ended: exit code 1. Your next message starts it again." });
 
+        // the look that began with the sending may post on another thread: what is posted here then waits its turn
+        await Patience.Shared.UntilAsync(() => writer.Problem is not null);
+        writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
         writer.Text.ShouldBe("Brighter\r\n\r\nAnd then");
         writer.Waiting.ShouldBeEmpty();
-        writer.Problem.ShouldBe("Its Claude Code ended: exit code 1. Your next message starts it again.");
 
         _hosted.Put(_hosted.Get("a")! with { Status = FakeHostedChats.Status("a"), Trouble = null });
-        writer.Problem.ShouldBeNull();
+        await Patience.Shared.UntilAsync(() => writer.Problem is null);
     }
 
     [Fact]
