@@ -42,7 +42,7 @@ internal static class PermissionLine
             return $"{card.Asker} wants to run a long command{risky}. {OnTheCard}";
         }
 
-        return $"{card.Asker} wants to {Action(permission)}.{Afterwards(permission, onTheCard: false)}";
+        return $"{card.Asker} wants to {Action(permission)}.{Afterwards(permission, onTheCard: permission.Wants == ChatPermission.GoesOnWithPlan)}";
     }
 
     /// <summary>

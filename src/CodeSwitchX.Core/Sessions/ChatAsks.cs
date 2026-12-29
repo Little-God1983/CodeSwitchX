@@ -23,7 +23,11 @@ public enum ChatAskKind
 /// <param name="Details">All of the tool's input where <paramref name="Subject"/> does not say it all (an edit's change, a file's content); null otherwise.</param>
 /// <param name="Risks">What is risky in it (<see cref="PermissionRisks"/>); null or empty when nothing is.</param>
 public sealed record ChatPermission(string ToolName, string Wants, string Subject, string? Agent, string? Details = null,
-    IReadOnlyList<PermissionRisk>? Risks = null);
+    IReadOnlyList<PermissionRisk>? Risks = null)
+{
+    /// <summary>What a chat wants that has written a plan (<see cref="Wants"/>); the plan is the <see cref="Subject"/>.</summary>
+    public const string GoesOnWithPlan = "go on with this plan";
+}
 
 /// <summary>
 /// A standing rule Claude Code suggests with a permission prompt ("always allow npm test in this folder"), offered on the
@@ -878,6 +882,7 @@ public sealed class ChatAsks : IDisposable
     /// A prompt denied there with words, whose agent carries on, ends neither: its tab showing no prompt does
     /// (<see cref="Sweep"/>).
     /// </summary>
+    /// <remarks>What ended the prompt of a chat that runs in CodeSwitchX its host tells (<see cref="EndInChat"/>), which knows whether it was answered.</remarks>
     private void Moves(HookEvent step)
     {
         switch (step.EventName)
@@ -910,7 +915,7 @@ public sealed class ChatAsks : IDisposable
                 lock (_lock)
                 {
                     _begun.Remove(id, out var begun);
-                    asked = _held.Values.FirstOrDefault(h => h.Ask.Kind == ChatAskKind.Permission && h.Ask.Step.ToolUseId == id);
+                    asked = _held.Values.FirstOrDefault(h => h.Ask is { Kind: ChatAskKind.Permission, RunsHere: false } && h.Ask.Step.ToolUseId == id);
                     if (asked is null && begun is not null)
                     {
                         _ended.Enqueue((begun, step.At));
@@ -927,7 +932,7 @@ public sealed class ChatAsks : IDisposable
                 }
 
                 // A prompt's tool that ran and failed was allowed all the same: only a question's failure is no answer.
-                DoneInVsCode(a => a.Step.ToolUseId == id, a => a.Kind == ChatAskKind.Permission || step.EventName == "PostToolUse");
+                DoneInVsCode(a => !a.RunsHere && a.Step.ToolUseId == id, a => a.Kind == ChatAskKind.Permission || step.EventName == "PostToolUse");
                 break;
             case "SubagentStop":
                 CloseWhere(h => h.Ask.Kind == ChatAskKind.Permission && SameAgent(h.Ask, step) && step.At >= h.Ask.At, ChatAskOutcome.Gone);

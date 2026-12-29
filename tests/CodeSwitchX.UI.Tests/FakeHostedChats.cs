@@ -9,12 +9,13 @@ internal sealed class FakeHostedChats : IHostedChats
     private readonly Lock _gate = new();
     private readonly List<HostedChat> _chats = [];
     private readonly Dictionary<string, string?> _drafts = [];
+    private readonly Dictionary<string, (List<WaitingMessage> Messages, string? Reason)> _returned = [];
 
     public event Action<string>? Changed;
 
     public event Action<string, string>? Written;
 
-    public event Action<ReturnedText>? Returned;
+    public event Action<string>? Returned;
 
     /// <summary>"send a: Brighter" and so on, in their order.</summary>
     public List<string> Asked { get; } = [];
@@ -72,7 +73,19 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public string? LastMessageId { get; private set; }
 
-    public void Return(ReturnedText text) => Returned?.Invoke(text);
+    /// <param name="heard">Whether the event comes with it; false for one that comes too late.</param>
+    public void Return(string sessionId, WaitingMessage message, string? reason = null, bool heard = true)
+    {
+        lock (_gate)
+        {
+            _returned[sessionId] = ([.. _returned.GetValueOrDefault(sessionId).Messages ?? [], message], reason);
+        }
+
+        if (heard)
+        {
+            Returned?.Invoke(sessionId);
+        }
+    }
 
     public bool Has(string sessionId) => Get(sessionId) is not null;
 
@@ -119,12 +132,17 @@ internal sealed class FakeHostedChats : IHostedChats
         catch (Exception ex)
         {
             Sending(sessionId, s => [.. s.Where(m => m != message)]);
-            _drafts[sessionId] = DraftOf(sessionId) is { Length: > 0 } draft ? $"{text}\n\n{draft}" : text;
-            Returned?.Invoke(new ReturnedText(sessionId, [message], ex.Message));
+            Return(sessionId, message, ex.Message);
             throw;
         }
 
         Sending(sessionId, s => [.. s.Where(m => m != message)]);
+    }
+
+    public Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    {
+        LastMessageId = messageId;
+        return AskAsync($"send {sessionId}: {text}");
     }
 
     private void Sending(string sessionId, Func<IReadOnlyList<WaitingMessage>, IReadOnlyList<WaitingMessage>> change)
@@ -197,7 +215,24 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public Task StopAllAsync(CancellationToken ct) => AskAsync("stop all");
 
-    public string? DraftOf(string sessionId) => _drafts.GetValueOrDefault(sessionId);
+    public string? DraftOf(string sessionId)
+    {
+        lock (_gate)
+        {
+            var parts = (_returned.GetValueOrDefault(sessionId).Messages ?? []).Select(m => m.Text).Append(_drafts.GetValueOrDefault(sessionId));
+            return string.Join("\n\n", parts.Where(p => !string.IsNullOrEmpty(p))) is { Length: > 0 } text ? text : null;
+        }
+    }
+
+    public TakenDraft TakeDraft(string sessionId)
+    {
+        lock (_gate)
+        {
+            var text = DraftOf(sessionId);
+            _drafts[sessionId] = text;
+            return _returned.Remove(sessionId, out var back) ? new TakenDraft(text ?? "", back.Messages, back.Reason) : new TakenDraft(text ?? "", [], null);
+        }
+    }
 
     public Task SaveDraftAsync(string sessionId, string? text)
     {

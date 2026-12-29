@@ -51,7 +51,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Task.FromResult(new VoiceChatView(chat.Id, workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath, modelId, level, chat.SendName));
     }
 
-    public Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct)
+    public Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
     {
         yard.Work(chat.Id);
         return Done("tell_chat", [chat.Title, message], $"The {chat.Title} chat has it.");

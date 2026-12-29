@@ -27,7 +27,8 @@ public interface IYardActions
 
     /// <summary>Tells a chat that runs in CodeSwitchX something (#531), and starts it for it when it is at rest. Returns once the chat has it.</summary>
     /// <param name="chat">One that <see cref="YardChat.RunsHere"/>.</param>
-    Task<string> TellChatAsync(YardChat chat, string message, CancellationToken ct);
+    /// <param name="asked">Whether the user's own question has it told; false in the turn of a report (#489).</param>
+    Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct);
 
     /// <summary>
     /// Closes the chat's tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.

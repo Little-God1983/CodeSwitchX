@@ -66,10 +66,23 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         var said = await _actions.CloseChatAsync(Hosted(), Ct);
 
-        said.ShouldBe("The Docs chat is closed.");
+        said.ShouldBe("The Docs chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
         _hosted.Asked.ShouldBe(["close here"]);
         _sequence.ShouldBeEmpty("VS Code has nothing to do with it");
         _shell.Forgotten.ShouldBe(["here"]);
+    }
+
+    [Fact]
+    public async Task Of_one_that_began_here_it_is_said_that_only_a_terminal_opens_it_again()
+    {
+        var chat = Hosted();
+        _hosted.Put(_hosted.Get("here")! with { BeganHere = true });
+        _hosted.Used.Add("here");
+        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("The Docs chat is closed. Only a terminal can open it again.");
+
+        _hosted.Put(new HostedChat("here", Diffusion.Id, @"E:\Repos\App", _time.GetUtcNow(), null, BeganHere: true));
+        _hosted.Used.Clear();
+        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("The Docs chat is closed.", "nothing was said in it");
     }
 
     [Fact]
@@ -214,8 +227,9 @@ public sealed partial class RavenActionsTests : IDisposable
     [Fact]
     public async Task What_Raven_tells_a_chat_that_runs_here_is_marked_as_Ravens()
     {
-        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", Ct)).ShouldBe("The Docs chat has it.");
+        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", asked: true, Ct)).ShouldBe("The Docs chat has it.");
+        await _actions.TellChatAsync(Hosted(), "Publish it", asked: false, Ct);
 
-        _hosted.Asked.ShouldBe([$"send here: {CrossSessionMessage.OfRaven("Fix the lamp")}"]);
+        _hosted.Asked.ShouldBe([$"send here: {CrossSessionMessage.OfRaven("Fix the lamp")}", $"send here: {CrossSessionMessage.OfRaven("Publish it", asked: false)}"]);
     }
 }

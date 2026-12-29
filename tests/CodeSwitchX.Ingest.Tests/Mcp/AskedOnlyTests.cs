@@ -161,7 +161,11 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         _actions.Started.ShouldNotBeNull().Workspace.Name.ShouldBe("CodeSwitchX");
         _yard.Chats[0] = _yard.Chats[0] with { RunsHere = true };
         (await client.CallToolAsync("tell_chat", new Dictionary<string, object?> { ["chat"] = "aaaaaaaa", ["message"] = "Go on" }, cancellationToken: Ct)).IsError.ShouldNotBe(true);
-        _actions.Told.ShouldNotBeNull().Message.ShouldBe("Go on");
+        _actions.Told.ShouldNotBeNull().ShouldSatisfyAllConditions(t => t.Message.ShouldBe("Go on"), t => t.Asked.ShouldBeFalse("a report's turn: the user said nothing of it now"));
+        _asked.Begin(InCodeSwitchX);
+        await client.CallToolAsync("tell_chat", new Dictionary<string, object?> { ["chat"] = "aaaaaaaa", ["message"] = "Go on" }, cancellationToken: Ct);
+        _actions.Told.ShouldNotBeNull().Asked.ShouldBeTrue();
+        _asked.End(InCodeSwitchX);
         foreach (var tool in await ToolsAsync(client, acting: false))
         {
             var result = await client.CallToolAsync(tool, cancellationToken: Ct); // some want arguments: refused for that, not for the turn

@@ -321,6 +321,20 @@ public sealed class YardActionToolsTests
         _actions.Calls.ShouldBe(["close_chat"]);
     }
 
+    [Fact]
+    public async Task One_that_cannot_be_opened_from_a_list_again_is_closed_only_anyway()
+    {
+        _yard.Chats[2] = _yard.Chats[2] with { RunsHere = true, ClosingCosts = "only a terminal can open it again" };
+
+        (await Should.ThrowAsync<McpException>(() => Tools.CloseChat("cccccccc", cancellationToken: Ct))).Message
+            .ShouldBe("Once the Installer icons chat is closed, only a terminal can open it again. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; "
+                + "only after a yes call close_chat again with anyway true.");
+        _actions.Calls.ShouldBeEmpty();
+
+        await Tools.CloseChat("cccccccc", anyway: true, cancellationToken: Ct);
+        _actions.Calls.ShouldBe(["close_chat"]);
+    }
+
     [Theory]
     [InlineData("zzzz", "no chat 'zzzz'")]
     [InlineData("", "no chat ''")]

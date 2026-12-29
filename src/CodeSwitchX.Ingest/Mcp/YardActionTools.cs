@@ -19,7 +19,7 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// in the turn of a report of the app's, every one but start_chat and tell_chat (#489).
 /// </summary>
 [McpServerToolType]
-public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null)
+public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null, AskedChats? asked = null)
 {
     [McpServerTool(Name = "start_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Opens a new, empty Claude Code chat of a workspace, where the user has its chats open: in CodeSwitchX, or in a tab of its VS Code "
@@ -93,7 +93,8 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             throw new McpException("Say what to tell the chat. Nothing was sent.");
         }
 
-        return await Act(() => actions.TellChatAsync(On(one, "tell_chat"), message.Trim(), cancellationToken)).ConfigureAwait(false);
+        var inReport = asked is not null && scope?.Key is { } key && !asked.IsAsked(key) && asked.IsInReport(key);
+        return await Act(() => actions.TellChatAsync(On(one, "tell_chat"), message.Trim(), !inReport, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "set_defaults", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -433,10 +434,11 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: one from VS Code stays in its "
         + "session list and can be opened again. Never call "
         + "it before you have asked the user \"Close the <title> chat?\" and they said yes in their next words. A chat that is working or "
-        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost.")]
+        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost. So is one that no list "
+        + "has once it is closed, or that holds a message not sent.")]
     public async Task<string> CloseChat(
         [Description("The chat's id from list_chats or start_chat; its start is enough.")] string chat,
-        [Description("True only once the user, told the chat is still working and asked \"Close it anyway?\", said yes.")] bool anyway = false,
+        [Description("True only once the user, told why it was refused and asked \"Close it anyway?\", said yes.")] bool anyway = false,
         CancellationToken cancellationToken = default)
     {
         var one = On(await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false), "close_chat");
@@ -447,17 +449,24 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
                 + "\"Close it anyway?\"; only after a yes call close_chat again with anyway true.");
         }
 
+        if (!anyway && one.ClosingCosts is { } costs)
+        {
+            throw new McpException($"Once the {one.Title} chat is closed, {costs}. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; "
+                + "only after a yes call close_chat again with anyway true.");
+        }
+
         return await Act(() => actions.CloseChatAsync(one, cancellationToken)).ConfigureAwait(false);
     }
 
     [McpServerTool(Name = "close_idle_chats", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Closes every idle chat of one workspace, in CodeSwitchX and its VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
-        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open. Their "
+        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that no list has once they are closed, or that hold a message not sent. Their "
         + "conversations are not deleted: those from VS Code stay in its session list. Do not ask first: say \"I close all idle chats in "
         + "<workspace>\" and call it, then say in one sentence what it returns. In a window's chat, give no workspace for that window; "
         + "it never closes chats of every window at once.")]
     public async Task<string> CloseIdleChats(
         [Description("The workspace as the user named it; left out in a window's chat for that window.")] string? workspace = null,
+        [Description("True only once the user, told which idle chats were left open and why, said to close them too.")] bool anyway = false,
         CancellationToken cancellationToken = default)
     {
         var window = string.IsNullOrWhiteSpace(workspace) || ThisChat(workspace)
@@ -488,6 +497,12 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
             if (Busy(now))
             {
                 left.Add($"{now.Title} ({Doing(now)})");
+                continue;
+            }
+
+            if (!anyway && now.ClosingCosts is { } costs)
+            {
+                left.Add($"{now.Title} (closed, {costs})");
                 continue;
             }
 

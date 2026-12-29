@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using CodeSwitchX.Chats;
@@ -39,8 +38,8 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
     /// <summary>The ids of those that are back in the box: a chat that dies says it of them again.</summary>
     private readonly HashSet<string> _backInBox = [];
 
-    /// <summary>Told, and not in the box yet: that is the UI thread's.</summary>
-    private readonly ConcurrentQueue<ReturnedText> _returned = new();
+    /// <summary>What came back, as it was put in front of the text: one that comes back after it goes behind it.</summary>
+    private string _inFront = "";
 
     private volatile bool _disposed;
     private string? _notSent;
@@ -64,7 +63,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         _hosted = hosted;
         _ui = ui;
         _time = time;
-        _text = hosted.DraftOf(chat.SessionId) ?? "";
+        _text = "";
         _draft = NewTimer(() => _ = SaveDraftAsync());
         _live = NewTimer(ShowLive);
         _taken = NewTimer(ShowWaiting);
@@ -72,6 +71,8 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         _hosted.Changed += OnChanged;
         _hosted.Written += OnWritten;
         _hosted.Returned += OnReturned;
+        var draft = TakeOver();
+        _text = draft.Text;
         Show();
     }
 
@@ -92,7 +93,7 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         }
 
         TakeReturned();
-        _disposed = true;
+        _disposed = true; // what comes back from here on is in front of what is saved now
         _chat.Items.CollectionChanged -= OnItemsChanged;
         _hosted.Changed -= OnChanged;
         _hosted.Written -= OnWritten;
@@ -162,8 +163,13 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>In front of what was typed meanwhile.</summary>
-    private void PutBack(string text) => Text = Text.Length == 0 ? text : $"{text}\r\n\r\n{Text}";
+    /// <summary>In front of what was typed meanwhile, and behind what came back before.</summary>
+    private void PutBack(string text)
+    {
+        var (front, typed) = _inFront.Length > 0 && Text.StartsWith(_inFront, StringComparison.Ordinal) ? (_inFront, Text[_inFront.Length..]) : ("", Text);
+        _inFront = front.Length == 0 ? text : $"{front}\r\n\r\n{text}";
+        Text = typed.Length == 0 ? _inFront : front.Length == 0 ? $"{text}\r\n\r\n{typed}" : $"{_inFront}{typed}";
+    }
 
     partial void OnTextChanged(string value)
     {
@@ -191,30 +197,34 @@ public sealed partial class ChatWriterViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnReturned(ReturnedText returned)
+    private void OnReturned(string sessionId)
     {
-        if (!IsThis(returned.SessionId) || _disposed)
+        if (IsThis(sessionId))
         {
-            return;
+            _ui.Post(TakeReturned);
         }
-
-        _returned.Enqueue(returned);
-        _ui.Post(TakeReturned);
     }
 
     private void TakeReturned()
     {
-        while (_returned.TryDequeue(out var returned))
+        if (!_disposed && TakeOver().Returned is { Count: > 0 } returned)
         {
-            _sent.RemoveAll(s => returned.Messages.Any(m => m.Id == s.Message.Id));
-            if (returned.Messages.Where(m => _backInBox.Add(m.Id)).Select(m => m.Text).ToList() is { Count: > 0 } texts)
-            {
-                PutBack(string.Join("\r\n\r\n", texts));
-                _notSent = returned.Reason;
-            }
-
+            PutBack(string.Join("\r\n\r\n", returned.Select(m => m.Text)));
             Show();
         }
+    }
+
+    private TakenDraft TakeOver()
+    {
+        var draft = _hosted.TakeDraft(SessionId);
+        if (draft.Returned.Count > 0)
+        {
+            _backInBox.UnionWith(draft.Returned.Select(m => m.Id));
+            _sent.RemoveAll(s => _backInBox.Contains(s.Message.Id));
+            _notSent = draft.Reason;
+        }
+
+        return draft;
     }
 
     private void Show()
