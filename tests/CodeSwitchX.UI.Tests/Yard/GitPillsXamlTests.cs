@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Xml.Linq;
 using CodeSwitchX.Core.GitHub;
@@ -362,7 +361,7 @@ public sealed class GitPillsXamlTests
     }
 
     /// <summary>App.xaml's resources are not reachable without the application, so they are parsed from the file, as a dictionary (the namespaces name the assembly, as the XAML compiler would).</summary>
-    private static ResourceDictionary AppResources() => (ResourceDictionary)XamlReader.Parse(AssemblyQualified(AppResourcesXaml().ToString()));
+    private static ResourceDictionary AppResources() => (ResourceDictionary)Markup.Parse(AssemblyQualified(AppResourcesXaml().ToString()));
 
     /// <summary>The application's resources as markup, for a control whose own markup needs them while it is read.</summary>
     internal static XElement AppResourcesXaml()

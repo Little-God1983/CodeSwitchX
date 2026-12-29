@@ -704,7 +704,7 @@
           </Ellipse.Style>
         </Ellipse>
         <!-- Lines that came while the user was elsewhere: their count at the upper right. -->
-        <Border MinWidth="15" Height="15" CornerRadius="7.5" Background="#3B82F6" Padding="3,0" IsHitTestVisible="False"
+        <Border x:Name="News" MinWidth="15" Height="15" CornerRadius="7.5" Background="#3B82F6" Padding="3,0" IsHitTestVisible="False"
                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-7,0" RenderTransformOrigin="0.5,0.5">
           <Border.RenderTransform>
             <ScaleTransform />
@@ -715,26 +715,6 @@
                 <DataTrigger Binding="{Binding Unread}" Value="0">
                   <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <!-- A line just came (#173): three beats, then steady. Steady with Windows' "Show animations" off. -->
-                <MultiDataTrigger>
-                  <MultiDataTrigger.Conditions>
-                    <Condition Binding="{Binding IsNewsPulsing}" Value="True" />
-                    <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True" />
-                  </MultiDataTrigger.Conditions>
-                  <MultiDataTrigger.EnterActions>
-                    <BeginStoryboard x:Name="Pulse">
-                      <Storyboard RepeatBehavior="3x">
-                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                         From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
-                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                         From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
-                      </Storyboard>
-                    </BeginStoryboard>
-                  </MultiDataTrigger.EnterActions>
-                  <MultiDataTrigger.ExitActions>
-                    <StopStoryboard BeginStoryboardName="Pulse" />
-                  </MultiDataTrigger.ExitActions>
-                </MultiDataTrigger>
               </Style.Triggers>
             </Style>
           </Border.Style>
@@ -771,6 +751,27 @@
         <DataTrigger Binding="{Binding Tile, Converter={StaticResource IsNull}}" Value="False">
           <Setter TargetName="Dot" Property="BorderBrush" Value="{Binding Tile.AccentColor, Converter={StaticResource HexBrush}}" />
         </DataTrigger>
+        <!-- A line just came (#173): three beats, then steady. Steady with Windows' "Show animations" off. The template's, not
+             the count's own style's: that begins it while the number is still being made, which throws (#532). -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsNewsPulsing}" Value="True" />
+            <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <MultiDataTrigger.EnterActions>
+            <BeginStoryboard x:Name="Pulse">
+              <Storyboard RepeatBehavior="3x">
+                <DoubleAnimation Storyboard.TargetName="News" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                 From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
+                <DoubleAnimation Storyboard.TargetName="News" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                 From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
+              </Storyboard>
+            </BeginStoryboard>
+          </MultiDataTrigger.EnterActions>
+          <MultiDataTrigger.ExitActions>
+            <StopStoryboard BeginStoryboardName="Pulse" />
+          </MultiDataTrigger.ExitActions>
+        </MultiDataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
 

@@ -4,7 +4,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml.Linq;
@@ -901,7 +900,7 @@ public partial class GitHubListViewModelTests
         {
             var yard = NewYard(activity);
             var bindings = YardViewXaml().Element(Wpf + "UserControl.InputBindings").ShouldNotBeNull();
-            var view = (UserControl)XamlReader.Parse(new XElement(Wpf + "UserControl", bindings).ToString());
+            var view = (UserControl)Markup.Parse(new XElement(Wpf + "UserControl", bindings).ToString());
             view.DataContext = yard;
             // The binding attaches to its context in a task of the dispatcher's, as it would when the window shows.
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
@@ -1119,7 +1118,7 @@ public partial class GitHubListViewModelTests
         var markup = new XElement(root.Elements(Wpf + "Grid").Single().Elements(Wpf + "DockPanel").Single().Elements(Wpf + "Border").First());
         var grid = new XElement(Wpf + "Grid", root.Attributes().Where(a => a.IsNamespaceDeclaration),
             new XElement(Wpf + "Grid.Resources", GitPillsXamlTests.AppResourcesXaml()), markup);
-        var bar = (Grid)XamlReader.Parse(GitPillsXamlTests.AssemblyQualified(grid.ToString()));
+        var bar = (Grid)Markup.Parse(GitPillsXamlTests.AssemblyQualified(grid.ToString()));
         bar.DataContext = yard;
         bar.Width = width;
         bar.Height = 120;
@@ -1141,7 +1140,7 @@ public partial class GitHubListViewModelTests
         // in a Grid of its own: the panel's attributes look their resources up outside it
         var grid = new XElement(Wpf + "Grid", root.Attributes().Where(a => a.IsNamespaceDeclaration),
             new XElement(Wpf + "Grid.Resources", GitPillsXamlTests.AppResourcesXaml()), markup);
-        var panel = (Grid)XamlReader.Parse(GitPillsXamlTests.AssemblyQualified(grid.ToString()));
+        var panel = (Grid)Markup.Parse(GitPillsXamlTests.AssemblyQualified(grid.ToString()));
         panel.Children.OfType<Border>().Single().DataContext = new { GitHubPanel = model };
         // a size of its own: in a window that sizes to its content, a list of a thousand rows would be as tall as all of them
         panel.Width = 560;

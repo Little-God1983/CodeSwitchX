@@ -343,7 +343,7 @@
             question's amber blink, and with it: each chat of the window adds its own sign. The brush is the rectangle's own, not a style's: a style's value is frozen and cannot be
             animated. With animations turned off in Windows the sheen stands still across the middle.
           -->
-          <Rectangle Margin="-14" RadiusX="10" RadiusY="10" IsHitTestVisible="False">
+          <Rectangle x:Name="Sheen" Margin="-14" RadiusX="10" RadiusY="10" IsHitTestVisible="False">
             <Rectangle.Fill>
               <LinearGradientBrush StartPoint="0,0.2" EndPoint="1,0.8">
                 <LinearGradientBrush.RelativeTransform>
@@ -361,32 +361,36 @@
                   <DataTrigger Binding="{Binding IsFinished}" Value="True">
                     <Setter Property="Visibility" Value="Visible" />
                   </DataTrigger>
-                  <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                      <Condition Binding="{Binding IsFinished}" Value="True" />
-                      <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True" />
-                    </MultiDataTrigger.Conditions>
-                    <MultiDataTrigger.EnterActions>
-                      <BeginStoryboard x:Name="Shimmer">
-                        <Storyboard RepeatBehavior="Forever" Duration="0:0:4">
-                          <DoubleAnimation Storyboard.TargetProperty="Fill.RelativeTransform.X" From="-1" To="1" Duration="0:0:1.2">
-                            <DoubleAnimation.EasingFunction>
-                              <SineEase EasingMode="EaseInOut" />
-                            </DoubleAnimation.EasingFunction>
-                          </DoubleAnimation>
-                        </Storyboard>
-                      </BeginStoryboard>
-                    </MultiDataTrigger.EnterActions>
-                    <MultiDataTrigger.ExitActions>
-                      <StopStoryboard BeginStoryboardName="Shimmer" />
-                    </MultiDataTrigger.ExitActions>
-                  </MultiDataTrigger>
                 </Style.Triggers>
               </Style>
             </Rectangle.Style>
           </Rectangle>
         </Grid>
       </Border>
+      <DataTemplate.Triggers>
+        <!-- The tile's, not the rectangle's style's: a style begins it while the tile is still being made, where the brush is not found yet. A chat that
+             had finished before the board was drawn ended the app's start that way (#532). -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsFinished}" Value="True" />
+            <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <MultiDataTrigger.EnterActions>
+            <BeginStoryboard x:Name="Shimmer">
+              <Storyboard RepeatBehavior="Forever" Duration="0:0:4">
+                <DoubleAnimation Storyboard.TargetName="Sheen" Storyboard.TargetProperty="Fill.RelativeTransform.X" From="-1" To="1" Duration="0:0:1.2">
+                  <DoubleAnimation.EasingFunction>
+                    <SineEase EasingMode="EaseInOut" />
+                  </DoubleAnimation.EasingFunction>
+                </DoubleAnimation>
+              </Storyboard>
+            </BeginStoryboard>
+          </MultiDataTrigger.EnterActions>
+          <MultiDataTrigger.ExitActions>
+            <StopStoryboard BeginStoryboardName="Shimmer" />
+          </MultiDataTrigger.ExitActions>
+        </MultiDataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
   </UserControl.Resources>
 
