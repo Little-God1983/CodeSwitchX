@@ -54,6 +54,10 @@ internal sealed class FakeHostedChats : IHostedChats
 
     public void Show(ChatStatus status) => Put(Get(status.ChatId)! with { Status = status });
 
+    /// <summary>The chat asks this and nothing else.</summary>
+    public void Ask(string id, params HostedPrompt[] prompts) =>
+        Show(Status(id, prompts.Length > 0 ? HostedState.Waiting : HostedState.Working) with { Prompts = [.. prompts] });
+
     /// <param name="all">What the answer says with it.</param>
     public void Write(string id, string text, string all)
     {

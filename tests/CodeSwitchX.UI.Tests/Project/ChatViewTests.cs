@@ -640,4 +640,20 @@ public sealed class ChatViewTests : IDisposable
 
         rig.TopOf(item.Id).ShouldBeInRange(150, 500);
     });
+
+    [Fact]
+    public Task A_question_says_where_to_answer_it_unless_its_card_stands_below() => StaThread.RunAsync(() =>
+    {
+        File.WriteAllLines(_path, [Lines.Prompt("Make it", "u1"), Lines.Tool("t1", "AskUserQuestion", new { questions = new[] { new { question = "Which colour?" } } })]);
+        using var rig = new Rig(_path);
+        rig.Chat.IsAtWork = true;
+        StaThread.PumpUntil(() => rig.Chat.Items.Count == 2);
+        bool Says() => Of<TextBlock>(rig.View).Any(t => t.IsVisible && t.Text.StartsWith("Waits for your answer", StringComparison.Ordinal));
+        Rig.Settle();
+        Says().ShouldBeTrue();
+
+        rig.Chat.IsHosted = true;
+        Rig.Settle();
+        Says().ShouldBeFalse();
+    });
 }

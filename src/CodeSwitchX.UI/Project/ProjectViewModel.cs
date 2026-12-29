@@ -16,6 +16,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     private readonly ChatAsks _asks;
     private readonly IUiDispatcher _ui;
     private readonly IHostedChats? _hosted;
+    private readonly HostedPrompts? _prompts;
     private readonly TimeProvider _time;
 
     /// <summary>The chat each project showed last in this run: it comes back at it.</summary>
@@ -45,16 +46,22 @@ public sealed partial class ProjectViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsReadOnly))]
     private ChatWriterViewModel? _writer;
 
+    /// <summary>What the chat shown asks, the oldest of it; null for nothing, and for a chat that runs in VS Code (#530).</summary>
+    [ObservableProperty]
+    private ChatPromptViewModel? _prompt;
+
     /// <summary>The shell shows the project: off the screen, nobody reads and no transcript is followed.</summary>
     [ObservableProperty]
     private bool _isOnScreen;
 
-    public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui, IHostedChats? hosted = null, TimeProvider? time = null)
+    public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui, IHostedChats? hosted = null,
+        HostedPrompts? prompts = null, TimeProvider? time = null)
     {
         _open = open;
         _asks = asks;
         _ui = ui;
         _hosted = hosted;
+        _prompts = prompts;
         _time = time ?? TimeProvider.System;
         if (hosted is not null)
         {
@@ -63,6 +70,17 @@ public sealed partial class ProjectViewModel : ObservableObject
                 if (string.Equals(id, ChatId, StringComparison.OrdinalIgnoreCase))
                 {
                     TakeWriter();
+                }
+            });
+        }
+
+        if (prompts is not null)
+        {
+            prompts.Changed += id => ui.Post(() =>
+            {
+                if (string.Equals(id, ChatId, StringComparison.OrdinalIgnoreCase))
+                {
+                    TakePrompt();
                 }
             });
         }
@@ -168,6 +186,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     private void TakeWriter()
     {
         var chat = Chat is { IsClosed: false } shown && _hosted?.Has(shown.SessionId) == true ? shown : null;
+        if (Chat is { } read)
+        {
+            read.IsHosted = _hosted?.Has(read.SessionId) == true;
+        }
+
         if (Writer?.SessionId == chat?.SessionId && Writer?.IsOf(chat) != false)
         {
             return;
@@ -175,6 +198,25 @@ public sealed partial class ProjectViewModel : ObservableObject
 
         Writer?.Dispose();
         Writer = chat is null ? null : new ChatWriterViewModel(chat, _hosted!, _ui, _time);
+        TakePrompt();
+    }
+
+    /// <summary>The oldest prompt has the card. The card stays the same while that one is open: the user may be typing on it.</summary>
+    private void TakePrompt()
+    {
+        var open = Writer is { } writer ? _prompts?.Open(writer.SessionId) ?? [] : [];
+        if (open is not [var first, ..])
+        {
+            Prompt = null;
+            return;
+        }
+
+        if (Prompt?.Card.Ask.Id != first.Id || Prompt.Card.Ask.SessionId != first.SessionId)
+        {
+            Prompt = new ChatPromptViewModel(first, _prompts!, _ui);
+        }
+
+        Prompt.WaitBehind(open.Count - 1);
     }
 
     /// <summary>Reads the chat shown, while the project is on screen; the one before is closed. One that is read already goes on.</summary>

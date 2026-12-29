@@ -76,6 +76,10 @@
           <TextBlock Text="{Binding Footer}" Foreground="#9CA3AF" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
         </DockPanel>
       </Border>
+      <!-- What the chat asks, in sight wherever the conversation is scrolled to (#530). -->
+      <Border DockPanel.Dock="Bottom" Padding="0,8,0,10" Visibility="{Binding Prompt, Converter={StaticResource NullToCollapsed}}">
+        <project:ChatPromptCard x:Name="Asking" DataContext="{Binding Prompt}" />
+      </Border>
       <project:ChatView x:Name="Conversation" DataContext="{Binding Chat}" />
     </DockPanel>
   </Grid>

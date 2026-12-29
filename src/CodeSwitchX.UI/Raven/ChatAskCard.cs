@@ -148,7 +148,7 @@ public sealed class ChatSuggestionView
 }
 
 /// <summary>One question of a card, with its options.</summary>
-public sealed class ChatQuestionView
+public sealed partial class ChatQuestionView : ObservableObject
 {
     internal ChatQuestionView(ChatAskCard card, ChatQuestion question)
     {
@@ -169,13 +169,18 @@ public sealed class ChatQuestionView
 
     public IReadOnlyList<ChatOptionView> Options { get; }
 
-    public bool HasAnswer => Options.Any(o => o.IsChosen);
+    /// <summary>The user's own answer, where the card takes one (#530): instead of the options. What the user did last counts.</summary>
+    [ObservableProperty]
+    private string _ownWords = "";
 
-    public string Answer => string.Join(", ", Options.Where(o => o.IsChosen).Select(o => o.Label));
+    public bool HasAnswer => !string.IsNullOrWhiteSpace(OwnWords) || Options.Any(o => o.IsChosen);
+
+    public string Answer => !string.IsNullOrWhiteSpace(OwnWords) ? OwnWords.Trim() : string.Join(", ", Options.Where(o => o.IsChosen).Select(o => o.Label));
 
     /// <summary>Picks the option: alone where one is taken, toggled where several are.</summary>
     internal void Choose(ChatOptionView option)
     {
+        OwnWords = "";
         if (MultiSelect)
         {
             option.IsChosen = !option.IsChosen;
@@ -185,6 +190,19 @@ public sealed class ChatQuestionView
             foreach (var other in Options)
             {
                 other.IsChosen = ReferenceEquals(other, option);
+            }
+        }
+
+        Card.ChoiceChanged();
+    }
+
+    partial void OnOwnWordsChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            foreach (var option in Options)
+            {
+                option.IsChosen = false;
             }
         }
 

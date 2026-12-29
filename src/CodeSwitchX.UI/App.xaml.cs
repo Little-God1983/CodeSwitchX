@@ -412,6 +412,7 @@ public partial class App : Application
             new ConversationFile(() => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)),
             sp.GetRequiredService<RavenMessages>().FromRaven, sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<ChatViewModel>>()));
+        services.AddSingleton<HostedPrompts>();
         services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();

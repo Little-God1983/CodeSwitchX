@@ -33,5 +33,5 @@ public partial class ProjectView : UserControl
         }
     }
 
-    private void OnReadingSized(object sender, SizeChangedEventArgs e) => Writing.MostHeight = e.NewSize.Height * 0.4;
+    private void OnReadingSized(object sender, SizeChangedEventArgs e) => Writing.MostHeight = Asking.MostHeight = e.NewSize.Height * 0.4;
 }

@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using CodeSwitchX.Chats;
+using CodeSwitchX.Chats.Protocol;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
@@ -26,8 +27,9 @@ public sealed class ProjectViewModelTests : IDisposable
     public ProjectViewModelTests()
     {
         Directory.CreateDirectory(_folder);
-        _asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time) { Takes = _ => true };
-        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, _time) { IsOnScreen = true };
+        var bus = new EventBus(NullLogger<EventBus>.Instance);
+        _asks = new ChatAsks(bus, _time) { Takes = _ => true };
+        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, new HostedPrompts(_hosted, bus, _time), _time) { IsOnScreen = true };
     }
 
     public void Dispose()
@@ -301,6 +303,53 @@ public sealed class ProjectViewModelTests : IDisposable
         await _project.FlushAsync();
 
         _hosted.DraftOf("one").ShouldBe("Brigh");
+    }
+
+    private HostedPrompt Asks(string question) =>
+        new(question, "", $$$"""{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"{{{question}}}"}]}}""", _time.GetUtcNow());
+
+    [Fact]
+    public void A_prompt_of_the_chat_on_screen_stands_above_the_box_until_it_is_gone()
+    {
+        Row("one");
+        Row("two");
+        Host("one");
+        Host("two");
+        Act(() => _hosted.Ask("two", Asks("Other?")));
+        Act(() => _project.Show(_tile, "one"));
+        _project.Prompt.ShouldBeNull("another chat asks");
+
+        Act(() => _hosted.Ask("one", Asks("First?"), Asks("Second?")));
+        var first = _project.Prompt.ShouldNotBeNull();
+        (first.Card.Questions[0].Text, first.Behind).ShouldBe(("First?", "1 more waits after this one."));
+        first.Card.Questions[0].OwnWords = "Bec";
+
+        Act(() => _hosted.Ask("one", Asks("First?"), Asks("Second?"), Asks("Third?")));
+        _project.Prompt.ShouldBeSameAs(first, "what is being typed stays");
+        first.Behind.ShouldBe("2 more wait after this one.");
+
+        Act(() => _hosted.Ask("one", Asks("Second?")));
+        (_project.Prompt!.Card.Questions[0].Text, _project.Prompt.Behind).ShouldBe(("Second?", (string?)null));
+
+        Act(() => _project.SelectedChat = _tile.Chats[1]);
+        _project.Prompt.Card.Questions[0].Text.ShouldBe("Other?");
+
+        Act(() => _hosted.Ask("two"));
+        _project.Prompt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Only_a_chat_that_runs_elsewhere_says_where_to_answer()
+    {
+        Row("one");
+        Act(() => _project.Show(_tile, "one"));
+        _project.Chat!.IsHosted.ShouldBeFalse();
+
+        Act(() => Host("one"));
+        _project.Chat.IsHosted.ShouldBeTrue();
+
+        Act(() => _hosted.Take("one"));
+        _project.Chat.IsHosted.ShouldBeFalse();
     }
 
     private void Host(string id) => _hosted.Put(new HostedChat(id, _tile.Id, _folder, _time.GetUtcNow(), FakeHostedChats.Status(id)));

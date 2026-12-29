@@ -56,6 +56,10 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isAtWork;
 
+    /// <summary>It runs in CodeSwitchX, and is answered below the conversation (#530).</summary>
+    [ObservableProperty]
+    private bool _isHosted;
+
     /// <summary>The item Raven points at (#517), for a moment; null for none.</summary>
     [ObservableProperty]
     private ChatItemViewModel? _pointed;

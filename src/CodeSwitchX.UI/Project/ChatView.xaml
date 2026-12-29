@@ -237,7 +237,23 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="Waits for your answer, in VS Code or by voice." Foreground="#F59E0B" FontSize="12" Visibility="{Binding WaitsForAnswer, Converter={StaticResource Visible}}" />
+              <!-- a chat that runs here has the card for it right below the conversation (#530) -->
+              <TextBlock Text="Waits for your answer, in VS Code or by voice." Foreground="#F59E0B" FontSize="12">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                      <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                          <Condition Binding="{Binding WaitsForAnswer}" Value="True" />
+                          <Condition Binding="{Binding DataContext.IsHosted, RelativeSource={RelativeSource AncestorType=project:ChatView}}" Value="False" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Visible" />
+                      </MultiDataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
             </StackPanel>
           </Border>
         </DataTemplate>
