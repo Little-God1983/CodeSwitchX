@@ -8,9 +8,8 @@
              mc:Ignorable="d" d:DataContext="{d:DesignInstance raven:ReportsViewModel}" d:DesignWidth="320" d:DesignHeight="600">
   <!-- The buttons' styles are the panel's, which this stands in (RavenPanelView). -->
   <Grid>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <StackPanel Margin="14,12,14,4">
-        <TextBlock FontSize="12" Foreground="#FBBF24" TextWrapping="Wrap" Margin="0,0,0,10" Text="{Binding Notice}">
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" FontSize="12" Foreground="#FBBF24" TextWrapping="Wrap" Margin="14,12,14,0" Text="{Binding Notice}">
           <TextBlock.Style>
             <Style TargetType="TextBlock">
               <Style.Triggers>
@@ -21,13 +20,26 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
-        <ItemsControl ItemsSource="{Binding Items}" Focusable="False" AutomationProperties.Name="Reports">
+        <!-- Only the rows in view are made: a year of them took seconds. -->
+        <ItemsControl ItemsSource="{Binding Items}" Focusable="False" AutomationProperties.Name="Reports" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+          <ItemsControl.Template>
+            <ControlTemplate TargetType="ItemsControl">
+              <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="14,12,14,4">
+                <ItemsPresenter />
+              </ScrollViewer>
+            </ControlTemplate>
+          </ItemsControl.Template>
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="{x:Type raven:ReportItem}">
               <Border x:Name="Card" Background="#0F172A" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="6" Padding="12,8,8,10" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel>
-                    <Button x:Name="Delete" DockPanel.Dock="Right" Style="{DynamicResource IconButton}" BorderThickness="0" Content="&#xE74D;"
+                    <Button x:Name="Delete" IsVisibleChanged="OnButtonShown" DockPanel.Dock="Right" Style="{DynamicResource IconButton}" BorderThickness="0" Content="&#xE74D;"
                             Command="{Binding AskCommand}" ToolTip="Delete" AutomationProperties.Name="{Binding Title, StringFormat='Delete {0}', Mode=OneTime}" VerticalAlignment="Top" />
                     <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="#E5E7EB" TextWrapping="Wrap">
                       <Run Text="{Binding Title, Mode=OneTime}" /><Run Text=" " /><Run Text="{Binding Year, Mode=OneTime}" Foreground="#6B7280" FontWeight="Normal" FontSize="12" />
@@ -38,7 +50,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                       <Button Style="{DynamicResource CardButton}" Content="Delete" Command="{Binding DeleteCommand}"
                               AutomationProperties.Name="{Binding Title, StringFormat='Delete {0} for good', Mode=OneTime}" />
-                      <Button Style="{DynamicResource CardButton}" Content="Keep" Command="{Binding KeepCommand}" />
+                      <Button Style="{DynamicResource CardButton}" Content="Keep" IsVisibleChanged="OnButtonShown" Command="{Binding KeepCommand}" />
                     </StackPanel>
                   </StackPanel>
                   <ItemsControl ItemsSource="{Binding Parts, Mode=OneTime}" Focusable="False">
@@ -83,9 +95,8 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel>
-    </ScrollViewer>
-    <TextBlock Text="No report yet. Raven writes one of every day you worked, after four in the morning, and one of every week." FontSize="13" Foreground="#6B7280"
+    </DockPanel>
+    <TextBlock Text="{Binding Empty}" FontSize="13" Foreground="#6B7280"
                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="24,0" IsHitTestVisible="False">
       <TextBlock.Style>
         <Style TargetType="TextBlock">

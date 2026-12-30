@@ -612,6 +612,11 @@ public partial class App : Application
                 await talk.SaveAsync().WaitAsync(ct); // not for a note of it: what is not noted yet is after the next start
             }
 
+            if (_host?.Services.GetService<IDayReports>() is DayReports reports)
+            {
+                await reports.SavedAsync().WaitAsync(ct);
+            }
+
             if (_host?.Services.GetService<IDayRecord>() is DayRecord day)
             {
                 if (_host.Services.GetService<IChatLedger>() is ChatLedger ledger)

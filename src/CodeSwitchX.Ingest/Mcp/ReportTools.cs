@@ -23,6 +23,11 @@ public sealed class ReportTools(IDayReports reports, IYardDirectory yard, TimePr
         CancellationToken cancellationToken = default) => Act(async () =>
     {
         var all = reports.All;
+        if (reports.IsUnread)
+        {
+            return "The reports could not be read from the database: whether there are any is not known until CodeSwitchX is started again. recall may have what was done.";
+        }
+
         if (all.Count == 0)
         {
             return "No report is written yet: the first is of the first day that is over. recall has what was done.";
@@ -45,20 +50,49 @@ public sealed class ReportTools(IDayReports reports, IYardDirectory yard, TimePr
             return null;
         }
 
+        // The record has a chat's work under its tile's name, and what was decided in the talk by the name the user said, "Lantern" for Z-Lantern (MemoryTools has it so too).
+        HashSet<string> written = new(all.SelectMany(r => r.Parts).Select(p => p.Project), StringComparer.OrdinalIgnoreCase), names = new(StringComparer.OrdinalIgnoreCase);
+        Guid? id = null;
         if (YardActionTools.ThisOne(said))
         {
             var shown = await YardLookup.OnScreenAsync(yard, ct).ConfigureAwait(false) ?? throw new McpException("Say which project: the user has the Yard on screen.");
-            return p => IsNamed(p, shown.Name);
+            id = shown.Id;
+            names.Add(shown.Name);
         }
-
-        if (all.Any(r => r.Parts.Any(p => IsNamed(p, said))))
+        else
         {
-            return p => IsNamed(p, said);
+            if (written.Contains(said))
+            {
+                names.Add(said);
+            }
+
+            try
+            {
+                var found = (await YardLookup.OnePlaceAsync(yard, said, folderApart: true, ct).ConfigureAwait(false)).Workspace;
+                id = found.Id;
+                names.Add(found.Name);
+            }
+            catch (McpException) when (names.Count > 0)
+            {
+                // it left the Yard: known by the name it had
+            }
         }
 
-        var found = (await YardLookup.OnePlaceAsync(yard, said, folderApart: true, ct).ConfigureAwait(false)).Workspace;
-        return p => IsNamed(p, found.Name);
+        foreach (var other in id is null ? [] : written.Except(names, StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            try
+            {
+                if ((await YardLookup.OnePlaceAsync(yard, other, folderApart: true, ct).ConfigureAwait(false)).Workspace.Id == id)
+                {
+                    names.Add(other);
+                }
+            }
+            catch (McpException)
+            {
+                // none of the Yard's, or it fits several
+            }
+        }
 
-        static bool IsNamed(ReportPart part, string name) => part.Project.Equals(name, StringComparison.OrdinalIgnoreCase);
+        return p => names.Contains(p.Project);
     }
 }

@@ -59,6 +59,41 @@ public sealed class ReportToolsTests
     }
 
     [Fact]
+    public async Task Reports_that_could_not_be_read_are_not_called_none()
+    {
+        _reports.All.Returns([]);
+        _reports.IsUnread.Returns(true);
+
+        (await ReadAsync()).ShouldStartWith("The reports could not be read");
+    }
+
+    [Fact]
     public async Task A_time_it_does_not_know_names_the_ways_to_say_one() =>
         (await Should.ThrowAsync<McpException>(() => ReadAsync("the other day"))).Message.ShouldContain("\"last week\"");
+
+    /// <summary>The record has the chats' work under the tile's name, and what was decided in the talk under the name the user said (as recall knows, #536).</summary>
+    [Theory]
+    [InlineData("lantern")]
+    [InlineData("Z-Lantern")]
+    public async Task A_project_is_all_that_is_of_it_by_either_name(string said)
+    {
+        _yard.Workspaces.Add(new(Guid.NewGuid(), "Z-Lantern", "Apps", @"C:\repo\Z-Lantern", [], [], Number: 3));
+        _reports.All.Returns([new DayReport(ReportSpan.Day, new(2026, 12, 29), [new("Z-Lantern", "The lamp was mended.", "", ""), new("Lantern", "", "The lamp stays green.", "")], 2, default)]);
+
+        var answer = await ReadAsync("yesterday", said);
+
+        answer.ShouldContain("The lamp was mended.");
+        answer.ShouldContain("The lamp stays green.");
+    }
+
+    /// <summary>On Saturday nothing was done, or the user deleted it: what is told is the whole week's, and that has to be said.</summary>
+    [Fact]
+    public async Task A_day_without_a_report_that_is_told_by_its_week_says_so()
+    {
+        _reports.All.Returns([
+            new DayReport(ReportSpan.Week, new(2026, 12, 21), [new("Harbor", "The pages went online.", "", "")], 0, default),
+            new DayReport(ReportSpan.Day, new(2026, 12, 22), [new("Harbor", "The pages went online.", "", "")], 4, default)]);
+
+        (await ReadAsync("saturday")).ShouldContain("Saturday 26 December");
+    }
 }
