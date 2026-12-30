@@ -4283,11 +4283,18 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             _voice.Expect(evenMuted: askedAloud);
             var reading = card;
+            var sounded = false;
             spoken = _voice.Begin(options: new ReplyOptions
             {
                 EvenMuted = askedAloud,
                 OnFirstAudio = _ => _dispatcher.Post(() =>
                 {
+                    sounded = true;
+                    if (floor.IsCancellationRequested)
+                    {
+                        return; // the user has gone on: what Raven asked them since still stands
+                    }
+
                     NoLongerAsked();
                     if (reading.IsOpen)
                     {
@@ -4320,6 +4327,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 spoken.Add(line);
                 _inMind = card.Ask.SessionId;
                 card = null; // read
+                _followUpWaits.Add(ReadUnheardAgainAsync(spoken, reading, wasRequested, askedAloud, () => sounded, floor));
             }
         }
         catch (Exception ex)
@@ -4547,7 +4555,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             {
                 // The user talked before these were begun with: a failure in one project is not lost for the news of another (#534). The next free floor judges them anew.
                 _passedOver.AddRange(waiting.Where(l => !ChatOf(l.WorkspaceId).IsMuted && !_passedOver.Exists(p => p.Line == l))
-                    .Select(l => new PassedOver(l, known.GetValueOrDefault(l), cardsOf(l))));
+                    .Select(l => Kept(l, known, cardsOf)));
             }
 
             // Warmed up for news that came to nothing, or by a long command's card that came while the news was told.
@@ -4559,6 +4567,26 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _telling = false;
             UpdateState();
         }
+    }
+
+    /// <summary>
+    /// A line that is said later (#534). With its turn only where a report is to tell of that: any other is held against what the Yard shows by then, as the user may have answered the chat since.
+    /// </summary>
+    private PassedOver Kept(ChatNewsLine line, IReadOnlyDictionary<ChatNewsLine, ChatLedgerEntry> known, Func<ChatNewsLine, IReadOnlyList<(RavenLogEntry Entry, IReadOnlyList<ChatNewsLine>? Lines)>> cardsOf) =>
+        new(line, known.GetValueOrDefault(line) is { } turn && IsReported(turn) ? turn : null, cardsOf(line));
+
+    /// <summary>A card the user talked over before a sound of it came is read later, as one that was not begun with.</summary>
+    private async Task ReadUnheardAgainAsync(ISpokenReply spoken, ChatAskCard card, bool requested, bool aloud, Func<bool> hasSounded, CancellationToken floor)
+    {
+        await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (floor.IsCancellationRequested && !hasSounded())
+            {
+                PutBack(card, requested, aloud);
+                ScheduleNews();
+            }
+        }).ConfigureAwait(false);
     }
 
     /// <summary>Lines the user talked over before a sound of them came are said later, as if they had not been begun with (#534).</summary>
@@ -4671,7 +4699,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 {
                     _logger.LogInformation("Raven's news: first word {Total:0} ms after it began", (heard - began).TotalMilliseconds);
                     Volatile.Write(ref sounded, true);
-                    _dispatcher.Post(NoLongerAsked);
+                    _dispatcher.Post(() =>
+                    {
+                        if (!floor.IsCancellationRequested)
+                        {
+                            NoLongerAsked();
+                        }
+                    });
                 },
             });
             try
@@ -4684,7 +4718,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 PassOver(told.Reported, cardsOf);
                 if (told.Said || !told.Whole)
                 {
-                    List<PassedOver> cut = [.. own.Where(l => !told.Reported.ContainsKey(l)).Select(l => new PassedOver(l, known.GetValueOrDefault(l), cardsOf(l)))];
+                    List<PassedOver> cut = [.. own.Where(l => !told.Reported.ContainsKey(l)).Select(l => Kept(l, known, cardsOf))];
                     _followUpWaits.Add(KeepUnheardAsync(spoken, cut, () => Volatile.Read(ref sounded), floor));
                 }
 
@@ -5981,11 +6015,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private ITimer? _questionTimer;
 
     /// <summary>The user was asked something, with the last words of the reply.</summary>
-    private void StandsAsked(ISpokenReply spoken, IReadOnlyList<ExchangeLine> lines, string asks)
+    /// <param name="isQuiet">It was only written, as its project is muted.</param>
+    private void StandsAsked(ISpokenReply spoken, IReadOnlyList<ExchangeLine> lines, string asks, bool isQuiet = false)
     {
         _brainAsked = true;
         _exchange = (lines, asks);
-        if (!IsMuted) // muted, nothing is said that could come in between
+        if (!IsMuted && !isQuiet) // muted, nothing is said that could come in between; and what was only written holds up nothing
         {
             _questionStands = spoken;
             _followUpWaits.Add(LapseOnceHeardAsync(spoken));
@@ -6347,7 +6382,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             spoken.Complete(); // so it is known whether anything is left out
             if (_orders.Standing is null && !floor.IsCancellationRequested && (IsOpen || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
             {
-                StandsAsked(spoken, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))], asks);
+                StandsAsked(spoken, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))], asks, isQuiet);
             }
         }
         catch (Exception ex)

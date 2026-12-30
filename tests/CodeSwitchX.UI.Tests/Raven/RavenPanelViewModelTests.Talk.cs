@@ -298,4 +298,72 @@ public sealed partial class RavenPanelViewModelTests
 
         raven.Asked[^1].ShouldNotContain("read out to them");
     }
+
+    /// <summary>"It asks whether to merge", and before it sounds the user has the chat do it: said after that, a "yes" to it would send the order again.</summary>
+    [WpfTheory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task What_a_chat_asked_is_not_said_later_once_it_has_gone_on(bool goesOn, int times)
+    {
+        Outcomes(("c", "it is done | it asks whether to merge PR 12"));
+        var (vm, _) = await LedgerVmAsync();
+        _speech.Gate = new TaskCompletionSource();
+        Changes("c", SessionState.Working, SessionState.Idle);
+        await PassGraceAsync(vm);
+        await Until(() => _speech.Spoken.Count > 0);
+
+        Type(vm, "tell it to merge"); // before its first sound
+        _speech.Gate.TrySetResult();
+        await WithinAsync(vm.PendingAnswers);
+        if (goesOn)
+        {
+            Changes("c", SessionState.Idle, SessionState.Working);
+        }
+
+        await SettleVoiceAsync();
+        await TellsAllAsync(vm);
+
+        _speech.Spoken.Count(s => s.Contains("merge PR 12")).ShouldBe(times);
+    }
+
+    /// <summary>A card the user talked over before a sound of it came was heard by nobody.</summary>
+    [WpfFact]
+    public async Task A_card_cut_off_before_its_first_sound_is_read_later()
+    {
+        var (vm, asks) = await TrafficVmAsync();
+        _brain.Answer = _ => [new BrainText("Noon.")];
+        _speech.Gate = new TaskCompletionSource();
+        _ = asks.HoldAsync(PermittingIn("d", "p1"), CancellationToken.None);
+        await PassGraceAsync(vm);
+        await Until(() => _speech.Spoken.Count > 0);
+        var card = _speech.Spoken[0];
+
+        Type(vm, "what time is it");
+        _speech.Gate.TrySetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+        await TellsAllAsync(vm);
+
+        _speech.Spoken.Count(s => s == card).ShouldBe(2, "once more, and then not again");
+    }
+
+    /// <summary>What a report of a muted project asks is only written: nothing was said that a "yes" could be for, so nothing waits for it.</summary>
+    [WpfFact]
+    public async Task What_a_report_of_a_muted_project_asks_holds_up_no_other_news()
+    {
+        var (vm, raven, ledger) = await MissionsVmAsync();
+        raven.Answer = Answers(Gives("docs", "publish the pages"), Says("They are online. Shall I tell the others?"));
+        await AsksInAsync(vm, 2, "have the docs published");
+        vm.MuteChat(2, true);
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
+        await GraceAsync(vm);
+        LastSaid(vm).Text.ShouldBe("They are online. Shall I tell the others?");
+        _speech.Spoken.Clear();
+
+        Changes("lamp", SessionState.Working, SessionState.Errored);
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+
+        Said().ShouldContain("failed");
+    }
 }
