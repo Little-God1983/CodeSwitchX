@@ -78,6 +78,8 @@ internal sealed class Reminders
     public void See(IReadOnlyList<WaitingThing> waiting)
     {
         var now = _time.GetUtcNow();
+        // Its window closed and opened again it may be the same question still: that the user is on it, or wants to hear no more of it for now, holds.
+        _before.AddRange(_things.Where(t => IsQuiet(t.At, now) && !waiting.Any(w => IsSame(w, t.At))).Select(t => t.At));
         var changed = _things.RemoveAll(t => !waiting.Any(w => IsSame(w, t.At))) > 0;
         foreach (var thing in waiting)
         {

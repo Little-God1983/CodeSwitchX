@@ -2903,7 +2903,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var asked = new StrongBox<DateTimeOffset>();
         // In the user's next Open mic turn the answer is only written: Raven's voice would talk over the turn and, heard
         // through speakers, end up in it, and the question being spoken replaces the answer anyway. TakeFloor hushed already.
-        var spoken = _voice.Begin(options: new ReplyOptions
+        var spoken = BeginReply(new ReplyOptions
         {
             OnFirstAudio = heard => _logger.LogInformation(
                 "Raven's first word {Total:0} ms after the end of the turn, {Answer:0} ms after the question went to the brain",
@@ -4030,7 +4030,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var line = PermissionReadBack.Of(proposal.Ask, card?.Workspace);
         // Proposed by a caller that is not Raven, no turn of the user's answers it (#254, #265).
         var aloud = AloudInFlightIn(proposal.ByRaven ? YardMcp.RavenChat : null);
-        if (!MaySpeak(aloud) || !TtsReady)
+        if (!_isLocked && (!MaySpeak(aloud) || !TtsReady)) // locked, the line is not read either (#538)
         {
             AddSaid(line, ChatOfAsk(proposal.Ask), said: false);
             _mutable = null;
@@ -4041,8 +4041,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         // Spoken whole, risks and all: only a yes said after it answers it. While the user talks in Open mic it is only
         // written, and is not heard.
-        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
-        _mutable = _openSpeech ? null : (proposal, spoken.Played);
+        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
+        _mutable = _openSpeech || _isLocked ? null : (proposal, spoken.Played);
         AddSaid(line, ChatOfAsk(proposal.Ask), spoken);
         spoken.Add(line);
         spoken.Complete();
@@ -4062,7 +4062,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private async Task HeardAsync(ChatAllowProposal proposal, Task<bool> played)
     {
         var chat = ChatOfAsk(proposal.Ask);
-        if (await played.ConfigureAwait(false))
+        if (await played.ConfigureAwait(false) && !_isLocked)
         {
             // Heard now, which a yes after it needs. A bare yes may answer it (#217), but not once it is over (replaced,
             // lapsed, answered by a click): that is judged on the UI thread, where a click ends it (#246).
@@ -4158,7 +4158,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _toldNews.RemoveAll(t => t.Fact.StartsWith(who + ": the allow you proposed got no yes", StringComparison.Ordinal));
         Tell($"{who}: the user said yes to the allow you proposed, and {(allowed ? "it was allowed" : "it was gone already")}");
         TakeFloorForApp(ended);
-        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, EvenMuted = aloud }); // the yes said aloud, muted too (#242)
+        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech, EvenMuted = aloud }); // the yes said aloud, muted too (#242)
         AddSaid(said, chat, spoken);
         spoken.Add(said);
         spoken.Complete();
@@ -4365,7 +4365,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _voice.Expect(evenMuted: askedAloud);
             var reading = card;
             var sounded = false;
-            spoken = _voice.Begin(options: new ReplyOptions
+            spoken = BeginReply(new ReplyOptions
             {
                 EvenMuted = askedAloud,
                 OnFirstAudio = _ => _dispatcher.Post(() =>
@@ -4693,7 +4693,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         var line = $"{count} more ended with a question.";
         _voice.Expect();
-        var spoken = _voice.Begin();
+        var spoken = BeginReply(new ReplyOptions());
         AddSaid(line, YardChat, spoken);
         spoken.Add(line);
         spoken.Complete();
@@ -4776,7 +4776,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             (_newsProject, _newsTelling) = (project.Key, telling); // muted, it stops (#153)
             var began = _time.GetUtcNow();
             var sounded = false;
-            var spoken = before = _newsReply = _voice.Begin(options: new ReplyOptions
+            var spoken = before = _newsReply = BeginReply(new ReplyOptions
             {
                 OnFirstAudio = heard =>
                 {
@@ -4786,6 +4786,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                     {
                         if (!floor.IsCancellationRequested)
                         {
+                            foreach (var line in project)
+                            {
+                                HeardOf(line.SessionId);
+                            }
+
                             NoLongerAsked();
                         }
                     });
@@ -6085,7 +6090,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         if (MaySpeak(aloud) && !_openSpeech)
         {
-            var spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = aloud });
+            var spoken = BeginReply(new ReplyOptions { EvenMuted = aloud });
             spoken.Add(line);
             spoken.Complete();
         }
@@ -6446,8 +6451,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 _voice.Expect(evenMuted: mission.Aloud);
             }
 
-            var sounded = false;
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || isQuiet, OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+            var (sounded, locks) = (false, _locks);
+            spoken = BeginReply(new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || isQuiet, OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
             if (!isQuiet)
             {
                 (_newsProject, _newsReply) = (project, spoken); // its project muted, it stops
@@ -6455,7 +6460,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             List<RavenLogEntry> answer = [];
+            _isReporting = true;
             told = await StreamAnswerAsync(report, spoken, floor, mission: mission, replied: answer.Add, toSend: toSend);
+            IReadOnlyList<ExchangeLine> userLines = [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))];
             if (told)
             {
                 TellNotSent(toSend);
@@ -6463,7 +6470,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 HeardOf(mission.SessionId);
                 if (!isQuiet && string.Join(" ", answer.Select(a => a.Text)) is { Length: > 0 } text)
                 {
-                    _followUpWaits.Add(KeepReportAsync(spoken, new CutReport(mission.SessionId, project, text), () => Volatile.Read(ref sounded), floor));
+                    _followUpWaits.Add(KeepReportAsync(spoken, new CutReport(mission.SessionId, project, text, mission.Aloud, userLines, AskedWith(answer)), locks, () => Volatile.Read(ref sounded)));
                 }
 
                 ReadReported();
@@ -6473,9 +6480,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // What it asked the user, if it did: "shall I close it then?", and their yes is for what they asked at first. Not what the voice left out, past the sentences it speaks of
             // a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
             spoken.Complete(); // so it is known whether anything is left out
-            if (_orders.Standing is null && !floor.IsCancellationRequested && (IsTalkShown || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
+            // Locked meanwhile, it was not heard: it is asked as the report is said.
+            if (_orders.Standing is null && !floor.IsCancellationRequested && locks == _locks && (IsTalkShown || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
             {
-                StandsAsked(spoken, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))], asks, isQuiet);
+                StandsAsked(spoken, userLines, asks, isQuiet);
             }
         }
         catch (Exception ex)
@@ -6484,7 +6492,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            mission.IsBeingTold = false;
+            (mission.IsBeingTold, _isReporting) = (false, false);
             if (asked && !told && !_missions.IsDue(mission))
             {
                 _missions.GiveUp(mission); // its brain had the report, and not a word of it came
@@ -6548,6 +6556,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="aloud">It was asked for aloud: read out while muted too (#242).</param>
     private void Request(ChatAskCard card, bool aloud)
     {
+        if (_isLocked)
+        {
+            PutBack(card, requested: false, aloud: false); // read as any other once the user is back
+            return;
+        }
+
         _requested = card;
         _requestedAloud = aloud;
         _untold.Insert(0, card);
@@ -6602,7 +6616,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         Request(card, aloud);
-        return $"It is of {card.Said}. Its question is read out next.";
+        return _isLocked ? $"It is of {card.Said}. The PC is locked, so nothing is read out: its card is shown in Raven's panel." : $"It is of {card.Said}. Its question is read out next.";
     }
 
     /// <summary>What the brain is told when a chat's answer is read out after its own (#517), and when it is only written.</summary>
@@ -6610,6 +6624,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <inheritdoc cref="ReadOutNext"/>
     internal const string ReadOutWritten = "Raven is muted, so it is not read out: it is written in Raven's panel. Say only that.";
+
+    /// <inheritdoc cref="ReadOutNext"/>
+    internal const string ReadOutLocked = "The PC is locked, so it is not read out: it is written in Raven's panel. Say only that.";
 
     /// <inheritdoc cref="IRavenShell.ReadOut"/>
     /// <remarks>
@@ -6635,7 +6652,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _requestGrace = false; // read after the brain's answer: the user is not talking
         _readOuts = [.. _readOuts, new ReadingOut(chat, text, aloud, question?.OpenMic ?? false)];
         ScheduleNews();
-        return MaySpeak(aloud) ? ReadOutNext : ReadOutWritten;
+        return _isLocked ? ReadOutLocked : MaySpeak(aloud) ? ReadOutNext : ReadOutWritten;
     }
 
     /// <summary>What the brain is told whose question the user has gone on from: they wait for something else now.</summary>
@@ -6759,7 +6776,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var said = MaySpeak(reading.Aloud);
+            var said = MaySpeak(reading.Aloud) && !_isLocked;
             var entry = Append(new RavenLogEntry(RavenLogKind.Raven, $"The chat \"{reading.Chat.Title}\" wrote: {reading.Text}", _time.GetUtcNow())
             {
                 Said = said,
@@ -6773,7 +6790,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             _voice.Expect(evenMuted: reading.Aloud);
             var onSpeakers = new OnSpeakers(reading.Text);
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = reading.Aloud, Whole = true, OnFirstAudio = _ => onSpeakers.Sounded = _time.GetUtcNow() });
+            spoken = BeginReply(new ReplyOptions { EvenMuted = reading.Aloud, Whole = true, OnFirstAudio = _ => onSpeakers.Sounded = _time.GetUtcNow() });
             var old = _time.GetUtcNow() - OnSpeakersKept;
             _onSpeakers.RemoveAll(r => r.Ended < old);
             _onSpeakers.Add(onSpeakers); // before the first sound of it
@@ -6987,7 +7004,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var spoken = _voice.Begin();
+            var spoken = BeginReply(new ReplyOptions());
             AddSaid(line, YardChat, spoken);
             spoken.Add(line);
             spoken.Complete();

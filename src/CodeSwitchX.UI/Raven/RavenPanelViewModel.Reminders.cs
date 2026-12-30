@@ -29,6 +29,10 @@ public sealed partial class RavenPanelViewModel
     private bool _isAway;
 
     private bool _isLocked;
+
+    /// <summary>How often the PC was locked: what began before one was cut off by it.</summary>
+    private int _locks;
+
     private DateTimeOffset _lockedAt;
     private bool _isLooking;
 
@@ -75,14 +79,20 @@ public sealed partial class RavenPanelViewModel
         _backTimer = null;
         if (locked)
         {
-            if (!_isAway)
+            if (!_isAway && !_backDue && !_backMissed) // locked again before what waits was told, it is still the first lock's
             {
-                (_isAway, _lockedAt) = (true, _time.GetUtcNow()); // locked again before what waits was told, it is still the first lock's
+                _lockedAt = _time.GetUtcNow();
             }
 
+            _isAway = true;
+            _locks++;
             _heardSince.Clear();
-            (_requested, _nextPutOff, _readOuts) = (null, null, []); // asked for by one who has gone
-            _digest?.Cancel(); // what Raven tells by itself stops; what of it was not begun with is told later
+            DropWhatWasAsked();
+            if (!_isReporting) // a report is written to its end, and said later as a whole
+            {
+                _digest?.Cancel(); // what Raven tells by itself stops; what of it was not begun with is told later
+            }
+
             HushVoice(); // an answer still in the making too: it is written
 
             return;
@@ -90,6 +100,33 @@ public sealed partial class RavenPanelViewModel
 
         _backTimer = _time.CreateTimer(_ => _dispatcher.Post(() => _ = IsBackAsync()), null, BackAfter, Timeout.InfiniteTimeSpan);
     }
+
+    /// <summary>
+    /// Who asked for something, or was asked for a yes, has gone, and whoever is there now need not be the user. An answer of a chat's that was to be read out is only written. What was not
+    /// read back to its end yet lets go of its yes by itself, as the voice is hushed.
+    /// </summary>
+    private void DropWhatWasAsked()
+    {
+        if (_requested is { ShownIn.IsMuted: true } muted)
+        {
+            _untold.Remove(muted); // it was to be read only as they asked for it
+        }
+
+        _requested = null;
+        DropNext();
+        if (_asks?.Proposed is { } proposal && _asks.IsHeard(proposal))
+        {
+            _asks.Cancel(proposal);
+        }
+
+        if (_orders is { Standing: { } card, IsHeard: true })
+        {
+            LetGo(card);
+        }
+    }
+
+    /// <summary>Every word of Raven's begins here: while the PC is locked it is only written.</summary>
+    private ISpokenReply BeginReply(ReplyOptions options) => _voice.Begin(options: _isLocked ? options with { Silent = true } : options);
 
     private async Task IsBackAsync()
     {
@@ -228,7 +265,7 @@ public sealed partial class RavenPanelViewModel
                 return;
             }
 
-            var asBack = _backDue;
+            var (asBack, lockedAt) = (_backDue, _lockedAt);
             if (asBack)
             {
                 _backDue = false;
@@ -251,13 +288,13 @@ public sealed partial class RavenPanelViewModel
             NoLongerAsked();
             _voice.Expect();
             var sounded = false;
-            spoken = _voice.Begin(options: new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+            spoken = BeginReply(new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
             _reminded = AddSaid(text, due is [var one] ? ChatOf(one.Project) : YardChat, spoken);
             spoken.Add(text);
             (_newsProject, _newsReply) = (due.DistinctBy(d => d.Project).Count() == 1 ? ChatOf(due[0].Project) : null, spoken); // its project muted, it stops
             _inMind = due is [var alone] ? alone.SessionId : null;
             reminders.Told(due);
-            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, floor));
+            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, lockedAt, floor));
             Tell(ReminderWords.Fact(due));
         }
         catch (Exception ex)
@@ -273,18 +310,29 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>A report whose first sound the lock came before, to be said as the user is back.</summary>
-    private sealed record CutReport(string SessionId, RavenChat Project, string Text);
+    /// <param name="Aloud">What it is of was asked for aloud: it is said while muted too (#242).</param>
+    /// <param name="Lines">What the user said for it, and what it asks them; null for nothing.</param>
+    private sealed record CutReport(string SessionId, RavenChat Project, string Text, bool Aloud, IReadOnlyList<ExchangeLine> Lines, string? Asks);
 
     private readonly List<CutReport> _cutReports = [];
 
+    /// <summary>The brain is writing a report.</summary>
+    private bool _isReporting;
+
     /// <summary>The PC was locked before a sound of the report came: nobody has heard it, though its brain has told it.</summary>
-    private async Task KeepReportAsync(ISpokenReply spoken, CutReport report, Func<bool> hasSounded, CancellationToken floor)
+    /// <param name="locks"><see cref="_locks"/> as it began.</param>
+    private async Task KeepReportAsync(ISpokenReply spoken, CutReport report, int locks, Func<bool> hasSounded)
     {
         await spoken.Played.ConfigureAwait(false);
         await OnUiAsync(() =>
         {
-            if (_isAway && floor.IsCancellationRequested && !hasSounded())
+            if (_locks != locks && !hasSounded())
             {
+                if (ReferenceEquals(_questionStands, spoken))
+                {
+                    NoLongerAsked(); // nobody heard that either
+                }
+
                 _cutReports.Add(report);
                 ScheduleNews();
             }
@@ -304,19 +352,24 @@ public sealed partial class RavenPanelViewModel
             }
 
             _cutReports.Remove(report);
-            if (IsMuted || report.Project.IsMuted)
+            if (!MaySpeak(report.Aloud) || report.Project.IsMuted)
             {
                 return;
             }
 
             NoLongerAsked();
-            _voice.Expect();
+            _voice.Expect(evenMuted: report.Aloud);
             var sounded = false;
-            spoken = _voice.Begin(options: new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+            spoken = BeginReply(new ReplyOptions { EvenMuted = report.Aloud, OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
             (_newsProject, _newsReply) = (report.Project, spoken); // its project muted, it stops
             spoken.Add(report.Text);
             HeardOf(report.SessionId);
-            _followUpWaits.Add(KeepReportAsync(spoken, report, () => Volatile.Read(ref sounded), floor));
+            _followUpWaits.Add(KeepReportAsync(spoken, report, _locks, () => Volatile.Read(ref sounded)));
+            spoken.Complete(); // so it is known whether anything is left out
+            if (report.Asks is { } asks && _orders.Standing is null && (IsTalkShown || !spoken.IsCut))
+            {
+                StandsAsked(spoken, report.Lines, asks);
+            }
         }
         catch (Exception ex)
         {
@@ -331,7 +384,7 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>A reminder the user talked over before a sound of it came was none: it is due again.</summary>
-    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, bool asBack, CancellationToken floor)
+    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, bool asBack, DateTimeOffset lockedAt, CancellationToken floor)
     {
         await spoken.Played.ConfigureAwait(false);
         await OnUiAsync(() =>
@@ -341,7 +394,7 @@ public sealed partial class RavenPanelViewModel
                 _reminders?.TakeBack();
                 if (asBack)
                 {
-                    (_backDue, _toldAsBack) = (true, (default, []));
+                    (_backDue, _toldAsBack, _lockedAt) = (true, (default, []), lockedAt);
                 }
             }
         }).ConfigureAwait(false);

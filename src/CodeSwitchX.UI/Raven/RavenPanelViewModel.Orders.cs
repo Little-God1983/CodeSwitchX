@@ -315,7 +315,7 @@ public sealed partial class RavenPanelViewModel
         foreach (var order in card.Orders)
         {
             var message = order switch { MessageOrder m => m.Message, NewChatOrder n => n.Message, _ => "" };
-            summedUp.Add(MaySpeak(aloud) && TtsReady && OrderWords.IsLong(message) ? await SummedUpAsync(message, floor) : null);
+            summedUp.Add(!_isLocked && MaySpeak(aloud) && TtsReady && OrderWords.IsLong(message) ? await SummedUpAsync(message, floor) : null);
         }
 
         if (floor.IsCancellationRequested || !card.IsOpen)
@@ -328,15 +328,15 @@ public sealed partial class RavenPanelViewModel
         // Their next words go on from it: "no, the other one" says nothing by itself.
         (_brainAsked, _questionStands) = (true, null); // the card holds the floor itself
         _exchange = ([.. card.Source.Lines.Select(l => new ExchangeLine(l.Text, Answers: l.Answers))], line);
-        if (!MaySpeak(aloud) || !TtsReady)
+        if (!_isLocked && (!MaySpeak(aloud) || !TtsReady)) // locked, the card is not read either (#538)
         {
             _cardReading = null;
             HeardCard(card); // Raven only writes: the card is what the user reads
             return;
         }
 
-        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
-        _cardReading = _openSpeech ? null : (card, spoken.Played);
+        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
+        _cardReading = _openSpeech || _isLocked ? null : (card, spoken.Played);
         spoken.Add(line);
         spoken.Complete();
         _followUpWaits.Add(CardHeardAsync(card, spoken.Played));
@@ -358,7 +358,7 @@ public sealed partial class RavenPanelViewModel
         var heard = await played.ConfigureAwait(false);
         await OnUiAsync(() =>
         {
-            if (heard)
+            if (heard && !_isLocked)
             {
                 HeardCard(card);
             }
@@ -566,7 +566,7 @@ public sealed partial class RavenPanelViewModel
 
     private void SayOfCard(string line, OrderCard card, bool aloud)
     {
-        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech || _capturing, EvenMuted = aloud }); // the user may be at their next words
+        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech || _capturing, EvenMuted = aloud }); // the user may be at their next words
         AddSaid(line, ProjectOf(card), spoken);
         spoken.Add(line);
         spoken.Complete();
