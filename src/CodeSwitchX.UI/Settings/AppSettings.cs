@@ -519,6 +519,21 @@ public sealed class AppSettings : IAppSettings
                     return null;
                 }),
 
+            new(new("ask before sending", Title(SettingsPage.Brain), "On, Raven reads out what it is about to send to a chat and waits for the user's yes; off, what they ordered goes out at once "
+                    + "and Raven says so. Turning it off takes a yes of its own, which the app asks for.", onOff), SettingsPage.Brain,
+                ["ask before you send", "ask first", "read back", "read back before sending", "confirm before sending", "ask me before sending"],
+                () => OnOff(S.RavenAskBeforeSending),
+                v =>
+                {
+                    if (Switch("ask before sending", v))
+                    {
+                        S.RavenAskBeforeSending = true;
+                        return null;
+                    }
+
+                    return S.RavenAskBeforeSending ? R.AskToStopAsking() : null;
+                }),
+
             // Yard
             new(new("open projects in", Title(SettingsPage.Yard), "Where every project without a place of its own opens: VS Code, docked in the window, or CodeSwitchX, "
                     + "which shows the project's chats itself, to read. For one project alone: set_workspace_place.", [.. Project.ProjectPlaceChoice.All.Select(c => c.Label)]), SettingsPage.Yard,

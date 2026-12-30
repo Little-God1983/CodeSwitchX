@@ -122,8 +122,28 @@ public sealed partial class RavenPanelViewModel
     private BrainTurn TurnOf(string? askedIn, string nothing) => askedIn != YardMcp.RavenChat ? throw new YardActionException("Only Raven has something sent." + nothing)
         : _turn is { Floor.IsCancellationRequested: false } turn ? turn : throw new YardActionException("The user has gone on meanwhile." + nothing);
 
-    /// <summary>Nothing is asked first of what changes nothing.</summary>
-    private static bool GoesAtOnce(RavenOrder order, BrainTurn turn) => order is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true };
+    /// <summary>
+    /// Nothing is asked first of what changes nothing. With <see cref="AskBeforeSending"/> off, nor of what the user ordered themselves: not what changes something on GitHub, nor what a report
+    /// led to.
+    /// </summary>
+    private bool GoesAtOnce(RavenOrder order, BrainTurn turn) => order is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true }
+        || (!AskBeforeSending && turn.Question is not null && !order.NeedsYes && !ThenOf(order).Prepend(MessageOf(order)).Any(IssueChats.IsJob));
+
+    /// <summary>Raven reads out what it is about to send and waits for the yes; off, what the user ordered goes out at once. The setting's (UI thread).</summary>
+    public bool AskBeforeSending { get; set; } = true;
+
+    /// <summary>The user said yes to not being asked any more (<see cref="AskToStopAsking"/>).</summary>
+    public event Action? StopsAsking;
+
+    /// <summary>
+    /// Raven's brain wants <see cref="AskBeforeSending"/> off, as the user said: that takes a lock away, so the app asks for a yes itself. Returns what the brain is told. UI thread.
+    /// </summary>
+    /// <exception cref="YardActionException">No turn of the brain's runs.</exception>
+    public string AskToStopAsking()
+    {
+        TurnOf(YardMcp.RavenChat, " Nothing was changed.").Placed.Add(new StopAskingOrder());
+        return "Not changed yet. " + OnACardReply;
+    }
 
     /// <summary>
     /// The brain's turn is over, and what it placed is put on a card and read to the user. A card its question had answered with other words than a yes goes: this one is instead of it.
@@ -137,6 +157,11 @@ public sealed partial class RavenPanelViewModel
             {
                 if (turn.Again is { IsOpen: true } again)
                 {
+                    if (!Log.Any(e => ReferenceEquals(e.Order, again)))
+                    {
+                        AppendCard(again); // the log had let it go: the user clicks on what they see
+                    }
+
                     await ReadCardAsync(again, turn.Source.Aloud, floor);
                 }
 
@@ -149,7 +174,7 @@ public sealed partial class RavenPanelViewModel
             }
 
             var card = _orders.Add(turn.Placed, turn.Source);
-            Append(new RavenLogEntry(RavenLogKind.Send, OrderWords.ReadBack(card.Orders, [.. card.Orders.Select(_ => (string?)null)]), _time.GetUtcNow()) { Order = card }, ProjectOf(card));
+            AppendCard(card);
             if (_asks?.Proposed is not null)
             {
                 _readAfterAllow = card;
@@ -163,6 +188,9 @@ public sealed partial class RavenPanelViewModel
             _logger.LogWarning(ex, "Raven could not read back what it is to send; its card waits for a click");
         }
     }
+
+    private void AppendCard(OrderCard card) =>
+        Append(new RavenLogEntry(RavenLogKind.Send, OrderWords.ReadBack(card.Orders, [.. card.Orders.Select(_ => (string?)null)]), _time.GetUtcNow()) { Order = card }, ProjectOf(card));
 
     /// <summary>The project all of its orders are for; the Yard for several, or none.</summary>
     private RavenChat ProjectOf(OrderCard card) => card.Orders.Select(o => o switch
@@ -510,6 +538,7 @@ public sealed partial class RavenPanelViewModel
                 case AnswerOrder answer:
                     return new Delivery(order, answer.Chat, _asks?.Answer(answer.AskId, answer.Answers) == true ? null : "It no longer waits for that.");
                 case StopAskingOrder:
+                    StopsAsking?.Invoke();
                     return new Delivery(order, null);
             }
 

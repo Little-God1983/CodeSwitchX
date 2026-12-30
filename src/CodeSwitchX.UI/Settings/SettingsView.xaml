@@ -1052,6 +1052,17 @@
           </Border>
 
           <Border Style="{StaticResource Card}">
+            <DockPanel>
+              <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenAskBeforeSending}" AutomationProperties.Name="Ask before sending" Margin="16,0,0,0" />
+              <StackPanel>
+                <TextBlock Text="Ask before sending" FontSize="14.5" FontWeight="SemiBold" />
+                <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
+                           Text="Raven reads out what it is about to send and to which chat, and sends it once you say yes. Off, what you ordered goes out at once and Raven tells you so. Anything on GitHub, and steps Raven thought of itself, it asks about either way." />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
             <StackPanel>
               <TextBlock Style="{StaticResource H3}" Text="New chats Raven starts" />
               <TextBlock Style="{StaticResource Help}" Text="They run in auto mode with these unless you name others for one chat. Saying &quot;from now on Opus&quot; changes them here too. Default leaves it to Claude Code." />

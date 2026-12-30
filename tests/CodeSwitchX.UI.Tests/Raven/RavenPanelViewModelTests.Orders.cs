@@ -470,4 +470,106 @@ public sealed partial class RavenPanelViewModelTests
         await TypesAsync(vm, "yes");
         LastSaid(vm).Text.ShouldBe("In Harbor, Docs pass did not get it. It no longer waits for that.");
     }
+
+    /// <summary>The short form: what the user ordered goes out as the tool is called, and Raven says so.</summary>
+    [WpfFact]
+    public async Task With_asking_off_what_the_user_ordered_goes_at_once()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        vm.AskBeforeSending = false;
+        _brain.Answer = _ => Places(vm, [ToDocs(), ToLamp()]).SkipLast(1).Append(new BrainText("Both have it."));
+
+        await TypesAsync(vm, "have the pages published, and the lamp tried again");
+
+        SendCards(vm).ShouldBeEmpty();
+        _delivery.Given.Count.ShouldBe(2);
+        (await _placed.Single()).ShouldStartWith("Done. ");
+        LastSaid(vm).Text.ShouldBe("Both have it.");
+        Following(vm).Count.ShouldBe(2);
+    }
+
+    /// <summary>What changes something on GitHub is asked for all the same, by the order's own mark or by how it begins; and so is a step of that kind.</summary>
+    [WpfTheory]
+    [InlineData("Merge PR 12.", true, null)]
+    [InlineData("Run gh issue close 12.", false, null)]
+    [InlineData("Fix it.", false, "Run gh issue close 12.")]
+    public async Task With_asking_off_what_needs_a_yes_is_still_asked_for(string message, bool needsYes, string? then)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        vm.AskBeforeSending = false;
+
+        var card = await AskedToSendAsync(vm, [ToDocs(message, then is null ? [] : [then]) with { NeedsYes = needsYes }, ToLamp()]);
+
+        card.Orders.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>().Message.ShouldBe(message);
+        card.AwaitsYes.ShouldBeTrue();
+        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>().Chat.Id.ShouldBe("lamp");
+        (await _placed.Single()).ShouldContain(" The rest is on a card, and not sent: ");
+    }
+
+    /// <summary>A report started the turn, and no word of the user's.</summary>
+    [WpfFact]
+    public async Task With_asking_off_a_step_Raven_takes_from_a_report_is_still_asked_for()
+    {
+        var (vm, ledger) = await OrdersVmAsync();
+        vm.AskBeforeSending = false;
+        _brain.Answer = text => Places(vm, [text.Contains("[Report from CodeSwitchX") ? ToLamp() : ToDocs()]).SkipLast(1);
+        await TypesAsync(vm, "have the pages published, and then try the lamp again");
+        _delivery.Given.Count.ShouldBe(1);
+
+        await EndsAskedAsync(ledger, "docs", "Publish the pages.", "the pages are online");
+        await TellsAllAsync(vm);
+
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+        _delivery.Given.Count.ShouldBe(1);
+    }
+
+    /// <summary>A lock is taken away: the app asks for the yes itself, and nothing changes before.</summary>
+    [WpfFact]
+    public async Task Asking_is_turned_off_by_voice_only_after_a_yes()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        var off = 0;
+        vm.StopsAsking += () => off++;
+        string? told = null;
+        IEnumerable<BrainEvent> Asks()
+        {
+            told = vm.AskToStopAsking();
+            yield return new BrainText("Done.");
+        }
+
+        _brain.Answer = _ => Asks();
+        await TypesAsync(vm, "stop asking me before you send something");
+
+        told.ShouldStartWith("Not changed yet. On a card");
+        off.ShouldBe(0);
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+        Said().ShouldBe("From now on I send at once and tell you so, without asking first. Shall I?");
+
+        await TypesAsync(vm, "yes");
+        off.ShouldBe(1);
+        LastSaid(vm).Text.ShouldBe("Done. I send at once from now on.");
+    }
+
+    [WpfFact]
+    public async Task A_card_the_log_has_let_go_is_there_again_as_it_is_read_again()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        var card = await AskedToSendAsync(vm, [ToDocs()]);
+        vm.Log.Remove(vm.Log.Single(e => e.Order == card));
+        IEnumerable<BrainEvent> ReadsAgain()
+        {
+            _placed.Add(vm.SendCardAsync(YardMcp.RavenChat, null, drop: false));
+            yield break;
+        }
+
+        _brain.Answer = _ => ReadsAgain();
+        await TypesAsync(vm, "what did you want to send?");
+
+        SendCards(vm).ShouldBe([card]);
+    }
+
+    [Fact]
+    public void What_a_tool_was_given_reads_as_words() =>
+        RavenPanelViewModel.ActionDetail("""{"orders":[{"chat":"a1","message":"Publish it","then":["Run the tests"]},{"project":"Harbor","message":"Fix it"}]}""")
+            .ShouldBe("a1, Publish it, Run the tests, Harbor, Fix it");
 }

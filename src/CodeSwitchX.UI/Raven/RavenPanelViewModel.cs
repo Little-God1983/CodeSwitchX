@@ -5211,16 +5211,21 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 return null;
             }
 
-            var values = document.RootElement.EnumerateObject()
-                .Select(p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())
-                .Where(v => !string.IsNullOrWhiteSpace(v))
-                .ToList();
+            List<string> values = [.. Values(document.RootElement).Where(v => !string.IsNullOrWhiteSpace(v))];
             return values.Count > 0 ? string.Join(", ", values) : null;
         }
         catch (JsonException)
         {
             return null;
         }
+
+        static IEnumerable<string> Values(JsonElement of) => of.ValueKind switch
+        {
+            JsonValueKind.Object => of.EnumerateObject().SelectMany(p => Values(p.Value)),
+            JsonValueKind.Array => of.EnumerateArray().SelectMany(Values),
+            JsonValueKind.String => [of.GetString()!],
+            _ => [of.GetRawText()],
+        };
     }
 
     /// <summary>Never faults: without the workspace names Whisper still transcribes, it only spells them worse.</summary>

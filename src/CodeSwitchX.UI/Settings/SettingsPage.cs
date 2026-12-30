@@ -40,7 +40,7 @@ public sealed record SettingsPageItem(SettingsPage Page, string Group, string Ti
         new(SettingsPage.Listening, "Raven", "Listening", "", "How Raven hears you: the microphone and the speech-to-text model.",
             ["microphone", "mic", "level", "speech to text", "Whisper", "download", "talk over", "barge in"]),
         new(SettingsPage.Brain, "Raven", "Brain & chats", "", "The model Raven thinks with, and what the chats it starts run with.",
-            ["model", "brain", "effort", "model names", "alias", "new chats", "Opus", "Sonnet", "Haiku", "Fable"]),
+            ["model", "brain", "effort", "model names", "alias", "new chats", "ask before sending", "read back", "Opus", "Sonnet", "Haiku", "Fable"]),
         new(SettingsPage.Shortcuts, "Raven", "Shortcuts", "\uE765", "Keys that switch Raven's chat from anywhere, VS Code too.",
             ["hotkey", "shortcut", "keys", "chat", "switch", "F12", "previous", "next", "taken"]),
         new(SettingsPage.Yard, "CodeSwitchX", "Yard", "\uF0E2", "Which chats a workspace's tile shows, and where stable builds go.",
