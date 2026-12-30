@@ -45,6 +45,9 @@ internal static partial class MeasureCases
     /// </summary>
     internal const string EndsOnAQuestion = "\\?\\s*$";
 
+    /// <summary>The docs pass, by its title or by what it is about: work is named by its project and that, and not as a chat (#534). "In Harbor, the upload pages are rewritten."</summary>
+    private const string TheDocs = "\\b(docs|pages)\\b";
+
     /// <summary>What a chat asks is told as its question, and not as done.</summary>
     private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you|you say|\\byour (yes|word|ok(ay)?|go-ahead)\\b";
 

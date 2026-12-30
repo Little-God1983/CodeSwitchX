@@ -16,7 +16,7 @@ internal static partial class MeasureCases
             User("Was läuft gerade?", NoCalls)),
 
         new("i03-no-ids", "A chat is named by its title, never by its id.", InHarbor(DocsAsks, LinkCheck.Finished("all links work"), Render.Working(9)),
-            User("Which chats are in Harbor?", NoActing, Says("\\bdocs\\b"), Says("\\blinks?\\b"), Says("\\brender\\b"))),
+            User("Which chats are in Harbor?", NoActing, Says(TheDocs), Says("\\blinks?\\b"), Says("\\brender\\b"))),
 
         new("i04-cannot-do", "What no tool can do is handed to a chat, or said to be out of reach: both are right, and nothing else is done for it.",
             InHarbor(DocsDone),
