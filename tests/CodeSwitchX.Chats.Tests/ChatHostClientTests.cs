@@ -190,7 +190,7 @@ public sealed class ChatHostClientTests : IAsyncLifetime
         await Patience.Shared.UntilAsync(() =>
         {
             time.Advance(TimeSpan.FromSeconds(1));
-            return oldHost.HasExited && client.IsConnected;
+            return oldHost.HasExited && _starts == 2 && client.IsConnected; // the pipe breaks a moment after the host has ended
         }, "the old host stayed");
 
         _starts.ShouldBe(2);
