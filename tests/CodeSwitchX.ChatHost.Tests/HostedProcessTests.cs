@@ -56,8 +56,20 @@ public sealed class HostedProcessTests : IDisposable
         (await app.AskAsync(a => chat.Start(a))).ShouldBeNull();
         var pid = await chat.PidAsync();
         var file = Path.Combine(chat.Folder, "started.txt");
-        await Patience.Shared.UntilAsync(() => File.Exists(file));
-        using var started = Process.GetProcessById(int.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken), CultureInfo.InvariantCulture));
+        var id = 0;
+        await Patience.Shared.UntilAsync(async () =>
+        {
+            try
+            {
+                id = int.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false; // not there yet, or still held for a moment by who wrote it
+            }
+        });
+        using var started = Process.GetProcessById(id);
         try
         {
             host.Kill();

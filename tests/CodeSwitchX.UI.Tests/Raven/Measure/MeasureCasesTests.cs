@@ -33,7 +33,7 @@ public sealed class MeasureCasesTests : IDisposable
         }
 
         MeasureCases.All.Select(c => c.Name).ShouldBeUnique();
-        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKLMN");
+        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKLMNO");
     }
 
     [Fact]
