@@ -98,7 +98,7 @@ internal sealed class CaseStage : IAsyncDisposable
     {
         _notes.Refresh();
         _yard.Saying = turn is UserTurn { Words: var words } ? words : "";
-        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow());
+        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow()) { Days = _day.Lines };
         return turn switch
         {
             UserTurn said => QuestionText.Of(known, _onScreen, said.Words, said.Card),

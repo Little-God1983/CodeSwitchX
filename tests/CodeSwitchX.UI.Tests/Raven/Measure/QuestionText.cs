@@ -12,7 +12,11 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// <param name="Followed">What Raven follows for the user; for a report without the one that is reported (#503).</param>
 /// <param name="Cards">What chats are stopped on, held for the user in Raven's panel (<see cref="ChatAsks.Open"/>).</param>
 internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList<YardChat> Chats, IReadOnlyList<ChatLedgerEntry> Entries,
-    IReadOnlyList<Missions.FollowedLine> Followed, IReadOnlyList<ChatAsk> Cards, IRavenNotes Notes, DateTimeOffset Now);
+    IReadOnlyList<Missions.FollowedLine> Followed, IReadOnlyList<ChatAsk> Cards, IRavenNotes Notes, DateTimeOffset Now)
+{
+    /// <summary>The record of the days (#536), today's lines of which a conversation that begins has in front: a case's always does.</summary>
+    public IReadOnlyList<DayLine> Days { get; init; } = [];
+}
 
 /// <summary>
 /// The text a brain is asked with (#502), composed as the panel does it: its own way there is the panel's private code, which has a window, a voice and a clock
@@ -74,7 +78,7 @@ internal static class QuestionText
         var cards = known.Cards.Select(c => new Briefing.Card($"{chatOf[c.SessionId].Workspace}, chat \"{chatOf[c.SessionId].Title}\"", c.SessionId, c.Kind == ChatAskKind.Permission,
             c.Describe())).ToList();
         var shown = known.Windows.FirstOrDefault(w => w.Number == onScreen);
-        return NotesOf(known) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now) + openCards
+        return NotesOf(known) + DayWords.Today(known.Days, known.Now, TimeZoneInfo.Local) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now) + openCards
             + Briefing.OnScreen(known.Chats, shown?.Name, shown?.Id);
     }
 

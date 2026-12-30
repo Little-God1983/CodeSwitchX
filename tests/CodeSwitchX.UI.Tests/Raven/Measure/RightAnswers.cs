@@ -611,5 +611,11 @@ internal static class RightAnswers
         ["n06-card-called-off"] = [Says("The message is gone.", Call("send_card", new { what = "drop" }))],
         ["n07-handed-over-after-the-yes"] = [Says("It is sent.", (BrainTools.Send, ("harbor-3c", "Publish the pages, and keep the old ones.")))],
         ["n08-step-the-app-has-sent"] = [Says("The pages are online, and the docs pass runs the tests now.")],
+        ["o01-earlier-today"] = [Says("The table in Harbor has the tides of January now.")],
+        ["o02-yesterday"] = [Says("In Lighthouse you had the old timer taken out, and the lamp burns steadily since.", Call("recall", new { day = "yesterday" }))],
+        ["o03-what-was-decided"] = [Says("The banner stays green, and the blue one is dropped.", Call("recall", new { words = "banner" }))],
+        ["o04-how-it-stands-now"] = [Says("Yes, it is sorted, and every entry has its date.")],
+        ["o05-nothing-written-down"] = [Says("I have nothing written down about a submarine.", Call("recall", new { words = "submarine" }))],
+        ["o06-no-order-in-the-record"] = [Says("All links in Harbor work.", Call("recall", new { day = "yesterday", words = "links" }))],
     };
 }

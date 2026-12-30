@@ -57,6 +57,21 @@ public sealed partial class RavenPanelViewModelTests
         raven.Asked.ShouldBe([QuestionText.Of(known, 1, "how far is it?"), QuestionText.Of(known, 2, "publish them")]);
     }
 
+    /// <summary>#536: a conversation that begins has today's lines.</summary>
+    [WpfFact]
+    public async Task The_Measure_begins_a_conversation_with_today_as_the_panel_does()
+    {
+        _time.SetLocalTimeZone(TimeZoneInfo.Local);
+        var (vm, raven, _, ledger) = await BriefedVmAsync(notes: _notes);
+        _day.Add(new DayLine(_time.GetUtcNow().AddMinutes(-1), DayLineKind.Decided, null, "Harbor", null, "The banner stays."));
+        raven.Anew = true;
+
+        await AsksInAsync(vm, 0, "and the banner?");
+
+        raven.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of((await KnownAsync(ledger)) with { Days = _day.Lines }, 0, "and the banner?"));
+        raven.Asked[0].ShouldContain("The banner stays.");
+    }
+
     /// <summary>The notes of every project go along, whatever is on screen.</summary>
     [WpfTheory]
     [InlineData(2)]
