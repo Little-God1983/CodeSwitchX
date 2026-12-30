@@ -32,7 +32,7 @@ public sealed record SettingsPageItem(SettingsPage Page, string Group, string Ti
     [
         new(SettingsPage.Voice, "Raven", "Voice", "", "How Raven speaks. Pick an engine, hear its voices and install it right here, and the speaker it talks on.",
             ["engine", "Kokoro", "Qwen3-TTS", "voice", "install", "sample", "speaker", "speakers", "headphones", "audio output", "output", "speak chat news", "text only",
-                "pause between messages", "gap", "catch-up", "catch up", "switch chats"]),
+                "pause between messages", "gap"]),
         new(SettingsPage.Sounds, "Raven", "Sounds", "\uE8D6", "The short sounds chats make, and how loud they and Raven's voice are.",
             ["sound", "sounds", "chime", "volume", "loud", "how loud", "louder", "quiet", "quieter", "softer", "beep", "sound volume", "voice volume",
                 "start sound", "finish sound", "question sound", "permission sound", "fail sound", "name sound", "marimba", "kalimba", "bell",

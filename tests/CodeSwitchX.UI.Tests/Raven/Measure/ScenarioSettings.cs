@@ -28,9 +28,10 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
         new(new AppSetting("voice engine", "Voice", "What Raven speaks with: None (text only), Kokoro (small, on the CPU) or Qwen3-TTS (more natural, needs an "
                 + "NVIDIA graphics card).", ["None", "Kokoro", "Qwen3-TTS"]),
             "Kokoro", "engine", "speech engine", "text to speech", "tts"),
-        new(new AppSetting("speak chat news", "Voice", "Raven says when the chat the user is in finishes, fails or needs them; off, it is only written.", OnOff),
+        new(new AppSetting("speak chat news", "Voice", "Raven also says what merely finished in the project last talked about; off, that is only "
+                + "written. What failed or needs the user is said either way.", OnOff),
             "on", "chat news", "news"),
-        new(new AppSetting("pause between messages", "Voice", "Seconds what Raven says on its own (news, a catch-up, a question read out) waits after Raven last "
+        new(new AppSetting("pause between messages", "Voice", "Seconds what Raven says on its own (news, a question read out) waits after Raven last "
                 + "spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 [.. TrafficWatcher.PauseChoices.Select(s => $"{s} seconds")]),
             "5 seconds", "pause", "gap"),

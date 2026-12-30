@@ -99,7 +99,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
     {
         yard.Watch(chat.Id);
-        return Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+        return Done("watch_chat", [chat.Title], $"You are told when the turn of \"{chat.Title}\" ends.");
     }
 
     /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>

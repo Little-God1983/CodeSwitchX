@@ -560,26 +560,6 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _teller.Rests == 1);
     }
 
-    [WpfFact]
-    public async Task Every_card_of_the_chat_reaches_the_brain_before_each_is_read()
-    {
-        _brain.Answer = _ => [new BrainText("Denied.")];
-        var (vm, asks) = await TrafficVmAsync();
-        vm.IsMuted = true;
-        _ = asks.HoldAsync(PermittingIn("b", "p1"), CancellationToken.None);
-        _ = asks.HoldAsync(PermittingIn("b", "p2"), CancellationToken.None);
-        await Until(() => vm.Log.Count(e => e.Kind == RavenLogKind.Permission) == 2);
-        await GraceAsync(vm);
-
-        Type(vm, "deny both");
-        await WithinAsync(vm.PendingAnswers);
-
-        await SettleAsync();
-        var asked = _brain.Asked.ShouldHaveSingleItem();
-        asked.ShouldContain("(ask id p1)");
-        asked.ShouldContain("(ask id p2)");
-    }
-
     [WpfTheory]
     [InlineData(TextToSpeechState.NoEngine)]
     [InlineData(TextToSpeechState.Loading)]

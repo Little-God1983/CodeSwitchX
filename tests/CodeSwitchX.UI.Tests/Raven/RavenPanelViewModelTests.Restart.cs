@@ -153,7 +153,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var report = Reports(harbor).ShouldHaveSingleItem();
         UserSaid(report).ShouldBe($"Earlier the user said to you, in this order: \"{ThenTheReaders}\"; \"and when that is done, run the tests too\".");
         report.ShouldEndWith(MissionsTests.Tell + MissionsTests.NoStep + MissionsTests.Ended);
-        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing. A step still to be taken then "
+        (await ChangesAsync()).ShouldBe(["Noted for \"Docs pass\": its report will repeat what the user said now. This call tells the chat itself nothing. A step still to be taken then "
             + "waits for the user's yes, as CodeSwitchX was restarted in between."]);
     }
 
@@ -515,7 +515,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await LooksAsync(vm, ledger);
 
         var title = known ? "Pages online" : "Docs pass";
-        Notes(vm).ShouldBe([(ChatNumbered(vm, 2), $"Nothing was seen of the \"{title}\" chat's task since CodeSwitchX was restarted: it is no longer followed.")]);
+        Notes(vm).ShouldBe([(ChatNumbered(vm, 2), $"Nothing was seen of \"{title}\" since CodeSwitchX was restarted: it is no longer followed.")]);
         vm.PendingAfterRestart.IsCompleted.ShouldBeTrue();
         (await SavedAsync()).ShouldBeEmpty();
         FollowUpsIn(await AskedOfHarborAsync(vm, raven)).ShouldBeEmpty();
@@ -830,7 +830,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await AsksInAsync(vm, 2, "never mind the docs");
         await TellsAllAsync(vm);
 
-        (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
+        (await ChangesAsync()).ShouldBe(["No longer followed: \"Docs pass\". What its turn comes to is told as any news."]);
         Reports(raven).ShouldBeEmpty();
         vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([$"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)"]);
         Said().ShouldBe("Noted.");

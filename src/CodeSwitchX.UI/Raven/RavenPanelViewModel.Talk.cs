@@ -111,10 +111,25 @@ public sealed partial class RavenPanelViewModel
     private void NoteTalkedAboutIn(string text)
     {
         var named = Chats.Where(c => c.WorkspaceId is not null)
-            .Select(c => (Chat: c, At: text.LastIndexOf(c.Name, StringComparison.OrdinalIgnoreCase))).Where(c => c.At >= 0).ToList();
+            .Select(c => (Chat: c, At: LastNamed(text, c.Name))).Where(c => c.At >= 0).ToList();
         if (named.Count > 0)
         {
             TalkedAbout(named.MaxBy(c => c.At).Chat.WorkspaceId);
         }
+    }
+
+    /// <summary>Where the words have the name last, as words of their own: "copier" names no "Pier". -1 for nowhere.</summary>
+    private static int LastNamed(string text, string name)
+    {
+        for (var at = name.Length == 0 ? -1 : text.LastIndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0;
+            at = at == 0 ? -1 : text.LastIndexOf(name, at + name.Length - 2, StringComparison.OrdinalIgnoreCase))
+        {
+            if ((at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (at + name.Length == text.Length || !char.IsLetterOrDigit(text[at + name.Length])))
+            {
+                return at;
+            }
+        }
+
+        return -1;
     }
 }

@@ -245,7 +245,7 @@ public sealed class ScenarioYardTests : IDisposable
         var tools = ToolsOver(yard, actions);
 
         (await tools.CompactChat(Docs.Id, "keep the test plan", cancellationToken: Ct)).ShouldBe("The Docs pass chat is compacted, and its tab is open again.");
-        (await tools.WatchChat(Lamp.Id, Ct)).ShouldBe("You are told when the Lamp timer chat's turn ends.");
+        (await tools.WatchChat(Lamp.Id, Ct)).ShouldBe("You are told when the turn of \"Lamp timer\" ends.");
         (await tools.OpenWorkspace(chat: Docs.Id, cancellationToken: Ct)).ShouldBe("Harbor is open, with the chat \"Docs pass\" in front.");
         (await tools.SetWorkspacePlace("CodeSwitchX", "Harbor", Ct)).ShouldBe("Harbor opens in CodeSwitchX from now on.");
         await tools.BackToYard(Ct);
@@ -328,14 +328,14 @@ public sealed class ScenarioYardTests : IDisposable
         (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe($"Several chats are followed: Docs pass (id {Docs.Id[..8]}); Lamp timer (id {Lamp.Id[..8]}). Call this again "
             + "with the id of the one the user means, or ask them.");
         const string watch = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
-        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed." + watch);
+        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("\"Crane log\" is not followed." + watch);
         (await Should.ThrowAsync<McpException>(() => tools.ChangeFollowUp("nobody", cancellationToken: Ct))).Message
             .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
-        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.");
+        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for \"Docs pass\": its report will repeat what the user said now. This call tells the chat itself nothing.");
         yard.Followed().Select(f => string.Join(" / ", f.UserLines.Select(l => l.Text))).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
         yard.Close(Docs.Id);
-        (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.", "off the board too");
-        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");
+        (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: \"Docs pass\". What its turn comes to is told as any news.", "off the board too");
+        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: \"Lamp timer\". What its turn comes to is told as any news.");
         (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now." + watch);
 
         yard.Followed().ShouldBeEmpty();

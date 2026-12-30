@@ -94,6 +94,8 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, raven, asks) = await NotesVmAsync();
         _ = asks.HoldAsync(PermittingIn("a", "p1"), CancellationToken.None);
         await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         await TalkInAsync(vm, 3, "allow it");
 
