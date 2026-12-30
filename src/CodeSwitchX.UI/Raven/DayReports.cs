@@ -208,9 +208,11 @@ public sealed partial class DayReports : IDayReports, IDisposable
                         lock (_lock)
                         {
                             _empty[(span, first, lines)] = _empty.GetValueOrDefault((span, first, lines)) + 1;
+                            _failures[(span, first)] = _failures.GetValueOrDefault((span, first)) + 1; // the others come first
                         }
 
                         _logger.LogWarning("No report was in the answer to the {Span} of {First}: {Answer}", span, first, TextCut.CutAtWord(TextCut.OneLine(answer), 200));
+                        continue; // the model is there: no hour's rest, and at most MostEmpty times. A PC that is off at night would never get through them otherwise, and the week waits for its days
                     }
 
                     lock (_lock)
