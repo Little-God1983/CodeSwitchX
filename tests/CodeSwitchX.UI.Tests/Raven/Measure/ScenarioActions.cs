@@ -132,7 +132,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         {
             yard.Follow(id, drop);
             return Done("change_follow_up", [title, drop ? "dropped" : null],
-                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false));
+                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false, then: []));
         }
 
         var other = chat is null ? null : yard.Chats.FirstOrDefault(c => IsMeant(c.Id));

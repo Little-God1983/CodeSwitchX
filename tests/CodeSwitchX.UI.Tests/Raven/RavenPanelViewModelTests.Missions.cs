@@ -2457,39 +2457,4 @@ public sealed partial class RavenPanelViewModelTests
 
         Reports(harbor).ShouldBeEmpty();
     }
-
-    /// <summary>#531: a chat that runs in CodeSwitchX has no name to send to, and is told by its id.</summary>
-    [WpfFact]
-    public async Task A_chat_that_runs_in_CodeSwitchX_is_followed_like_any()
-    {
-        var (vm, raven, ledger) = await MissionsVmAsync();
-        _yard.RunsHere("docs");
-        var harbor = raven;
-        harbor.Answer = Answers(
-            [new BrainToolCall("t1", "tell_chat", """{"chat":"docs","message":"publish the pages"}"""), new BrainToolResult("t1", false), new BrainText("On it.")],
-            Says("The docs are published."));
-
-        await AsksInAsync(vm, 2, "have the docs published");
-        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
-        await TellsAllAsync(vm);
-
-        Following(vm).ShouldHaveSingleItem();
-        harbor.Asked.Count.ShouldBe(2);
-        harbor.Asked[1].ShouldContain("You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\".");
-        LastSaid(vm).Text.ShouldBe("The docs are published.");
-    }
-
-    [WpfFact]
-    public async Task What_tell_chat_could_not_tell_is_not_followed()
-    {
-        var (vm, raven, _) = await MissionsVmAsync();
-        _yard.RunsHere("docs");
-        raven.Answer = Answers(
-            [new BrainToolCall("t1", "tell_chat", """{"chat":"docs","message":"publish the pages"}"""), new BrainToolResult("t1", true), new BrainText("That did not work.")]);
-
-        await AsksInAsync(vm, 2, "have the docs published");
-        await SettleAsync();
-
-        Following(vm).ShouldBeEmpty();
-    }
 }

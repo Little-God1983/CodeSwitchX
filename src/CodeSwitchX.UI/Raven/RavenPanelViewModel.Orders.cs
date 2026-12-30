@@ -426,10 +426,51 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>"to "docs-1a" with SendMessage, letter for letter …": what the brain is asked to send.</summary>
-    private static string ToBeSentByBrain(IReadOnlyList<Delivery> of) => string.Join(" And ", of.Select((d, i) =>
-        $"{(i == 0 ? "to" : "to")} \"{d.SendTo}\" with SendMessage, letter for letter and with nothing added: <<{MessageOf(d.Order)}>>.")) ;
+    private static string ToBeSentByBrain(IReadOnlyList<Delivery> of) => string.Join(" And ", of.Select(d =>
+        $"to \"{d.SendTo}\" with SendMessage, letter for letter and with nothing added: <<{MessageOf(d.Order)}>>."));
 
     private static string MessageOf(RavenOrder order) => order switch { MessageOrder m => m.Message, NewChatOrder n => n.Message, _ => "" };
+
+    /// <summary>What a turn of the brain's is to send for the app, to a chat in a VS Code tab.</summary>
+    /// <param name="Whom">"In Harbor, Docs pass".</param>
+    /// <param name="Then">What that chat is to do after it (<see cref="Missions.Mission.Then"/>).</param>
+    private sealed record Owed(string SendTo, string Whom, string Message, IReadOnlyList<string> Then)
+    {
+        public bool WentOut { get; set; }
+    }
+
+    /// <summary>The user said yes to it, and the brain's turn is over without its having gone out: they would wait for nothing.</summary>
+    private void TellNotSent(IEnumerable<Owed> toSend)
+    {
+        foreach (var owed in toSend.Where(o => !o.WentOut))
+        {
+            var line = $"{owed.Whom} did not get \"{TextCut.CutAtWord(TextCut.OneLine(owed.Message), LongestInANote)}\"";
+            AddEntry(RavenLogKind.Warning, $"{line}: Raven was to send it, and did not. Ask for it again.");
+            Tell(char.ToLowerInvariant(line[0]) + line[1..] + ": you were to send it, and did not");
+        }
+    }
+
+    private const int LongestInANote = 80;
+
+    /// <summary>
+    /// The chat's turn has ended, and what the user had ordered for after it goes out now, unless that turn did not end as they had in mind (<see cref="Missions.WhyNotSent"/>). What became of
+    /// that is in the report. Never faults.
+    /// </summary>
+    private async Task TakeStepAsync(Missions.Mission mission, ChatLedgerEntry ended, YardChat? chat, bool begunSince)
+    {
+        var why = Missions.WhyNotSent(mission, ended, begunSince) ?? (chat is null ? "it is not on the Yard now" : null);
+        var steps = _missions.TakeSteps(mission);
+        IReadOnlyList<string> then = [.. steps.Skip(1)];
+        if (why is not null)
+        {
+            mission.Taken = new Missions.StepTaken(steps[0], then, NotSentAs: why);
+            return;
+        }
+
+        var sent = await DeliverAsync(new MessageOrder(chat!, steps[0], then), new OrderSource(mission.UserLines, mission.Aloud, Mutes: null), after: mission);
+        mission.Taken = new Missions.StepTaken(steps[0], then, Failure: sent.Failure, SendTo: sent.SendTo);
+        _logger.LogInformation("The step the user had ordered for after it: {What}", sent.Failure ?? (sent.SendTo is null ? "sent" : "Raven's to send"));
+    }
 
     private static IReadOnlyList<string> ThenOf(RavenOrder order) => order switch { MessageOrder m => m.Then, NewChatOrder n => n.Then, _ => [] };
 
@@ -438,7 +479,7 @@ public sealed partial class RavenPanelViewModel
     {
         foreach (var delivery in of)
         {
-            question.Then[delivery.SendTo!] = ThenOf(delivery.Order);
+            question.ToSend.Add(new Owed(delivery.SendTo!, WorkNames.Of(delivery.Chat!), MessageOf(delivery.Order), ThenOf(delivery.Order)));
         }
     }
 
@@ -459,7 +500,8 @@ public sealed partial class RavenPanelViewModel
         return sent;
     }
 
-    private async Task<Delivery> DeliverAsync(RavenOrder order, OrderSource source)
+    /// <param name="after">The mission it was ordered for after; null for what the user has just said yes to.</param>
+    private async Task<Delivery> DeliverAsync(RavenOrder order, OrderSource source, Missions.Mission? after = null)
     {
         try
         {
@@ -473,11 +515,18 @@ public sealed partial class RavenPanelViewModel
 
             // From before it goes out: a chat may be through with it before the sending is back.
             var at = _time.GetUtcNow();
-            var working = order is MessageOrder { Chat: var to } && (await ChatNowAsync(to) is { } chat) && (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting);
+            var working = false;
+            if (order is MessageOrder message)
+            {
+                var chat = await ChatNowAsync(message.Chat); // it may have another send name by now, or none
+                working = chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting;
+                order = message with { Chat = chat };
+            }
+
             var delivery = _delivery is null ? new Delivery(order, null, "Nothing can be sent from here.") : await _delivery.DeliverAsync(order, CancellationToken.None);
             if (delivery is { Failure: null, SendTo: null, Chat: { } reached })
             {
-                FollowSent(order, reached, source, at, working);
+                FollowSent(order, reached, source, at, working, after);
             }
 
             return delivery;
@@ -496,7 +545,7 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The chat as the Yard shows it now; as it was given when it does not.</summary>
     private async Task<YardChat> ChatNowAsync(YardChat chat) => (_yard is null ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == chat.Id)) ?? chat;
 
-    private void FollowSent(RavenOrder order, YardChat chat, OrderSource source, DateTimeOffset at, bool working)
+    private void FollowSent(RavenOrder order, YardChat chat, OrderSource source, DateTimeOffset at, bool working, Missions.Mission? after)
     {
         var message = MessageOf(order);
         TellIssueChats([chat], IssueChats.IsJob(message), asked: true);
@@ -505,8 +554,10 @@ public sealed partial class RavenPanelViewModel
             return;
         }
 
-        SayFollowed(Note(new Missions.Mission(CallId: null, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, source.Lines, message, at, Step: 1, source.Aloud, working),
-            question: null, source.Mutes ?? _mutes), question: null);
+        var mission = after?.Next(chat, callId: null, message, at, working)
+            ?? new Missions.Mission(CallId: null, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, source.Lines, message, at, Step: 1, source.Aloud, working);
+        mission.Then = ThenOf(order);
+        SayFollowed(Note(mission, question: null, source.Mutes ?? _mutes), question: null);
         if (ledger.Of(chat.Id) is { } ended && _missions.Offer(ended) is not null)
         {
             ScheduleNews();

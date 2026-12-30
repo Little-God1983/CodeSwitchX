@@ -422,7 +422,8 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _, asks, _) = await BriefedVmAsync(news: true);
         _yard.RunsHere("docs");
-        var held = asks.HoldAsync(Permitting() with { }, CancellationToken.None);
+        var prompt = Permitting();
+        var held = asks.HoldAsync(prompt with { Step = prompt.Step with { SessionId = "lamp" } }, CancellationToken.None);
         await SettleAsync();
         IEnumerable<BrainEvent> Both()
         {

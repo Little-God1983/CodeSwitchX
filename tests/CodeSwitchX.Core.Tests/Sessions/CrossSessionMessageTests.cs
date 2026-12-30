@@ -62,10 +62,6 @@ public class CrossSessionMessageTests
         var sent = CrossSessionMessage.OfRaven(text);
 
         CrossSessionMessage.SenderOf(sent).ShouldBe(CrossSessionMessage.RavenSender);
-        CrossSessionMessage.IsRavensStep(sent).ShouldBeFalse();
-        var step = CrossSessionMessage.OfRaven(text, asked: false);
-        (CrossSessionMessage.SenderOf(step), CrossSessionMessage.BodyOf(step), CrossSessionMessage.WordsOf(step), CrossSessionMessage.IsRavensStep(step))
-            .ShouldBe((CrossSessionMessage.RavenSender, CrossSessionMessage.BodyOf(sent), CrossSessionMessage.WordsOf(sent), true));
         CrossSessionMessage.BodyOf(sent).ShouldBe(text);
         ChatTitle.FromPrompt(sent).ShouldBe(ChatTitle.FromPrompt(text));
     }

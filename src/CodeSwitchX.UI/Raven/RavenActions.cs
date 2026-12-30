@@ -341,9 +341,9 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
         switch (order)
         {
             case MessageOrder { Chat: var chat } message:
-                if (!chat.RunsHere)
+                if (!_hosted.Has(chat.Id)) // not what it was as the card was made: it may have been closed, or carried on in VS Code
                 {
-                    return new Delivery(order, chat, SendTo: chat.SendName ?? throw new YardActionException("It is not open in VS Code any more."));
+                    return new Delivery(order, chat, SendTo: chat.SendName ?? throw new YardActionException("It is not open any more."));
                 }
 
                 await SendHereAsync(chat.Id, message.Message, ct).ConfigureAwait(false);

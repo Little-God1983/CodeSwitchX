@@ -2434,6 +2434,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         string? takenAnswers = null;
         List<ExchangeLine> takenBefore = [];
         List<RavenLogEntry> takenEntries = [];
+        List<Owed> takenToSend = [];
         foreach (var waiting in Unsent())
         {
             waiting.Merged = true;
@@ -2443,6 +2444,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             takenAnswers ??= waiting.Answers; // the words of the two are one line, which begins with what was said right after it
             takenEntries.AddRange(waiting.Entries);
             answersCard ??= waiting.AnswersCard;
+            takenToSend.AddRange(waiting.ToSend);
             openMic |= waiting.OpenMic; // said in Open mic, its answer opens the follow-up as this one's (#219)
             aloud &= waiting.Aloud; // a half typed: answered in writing while muted, quiet wins
         }
@@ -2454,6 +2456,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             AnswersCard = answersCard,
         };
         question.Entries.AddRange(takenEntries);
+        question.ToSend.AddRange(takenToSend);
         if (asked is not null)
         {
             question.Entries.Add(asked);
@@ -2470,17 +2473,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private string NameOf(RavenChat chat) => chat == YardChat ? "the Yard" : chat.Name;
 
     /// <summary>Whom a call tells something.</summary>
-    /// <param name="Name">The chat's send name (<see cref="YardChat.SendName"/>), or the start of its id for one that runs in CodeSwitchX (#531).</param>
+    /// <param name="Name">The chat's send name (<see cref="YardChat.SendName"/>).</param>
     /// <param name="Whole">The name as the call has it, with a ref where it has one (<see cref="SentTo"/>).</param>
-    private sealed record Addressee(string Name, string Whole, bool IsId)
+    private sealed record Addressee(string Name, string Whole)
     {
         /// <summary>Null for a call that names nobody.</summary>
-        public static Addressee? Of(BrainToolCall call) => call.Tool == TellTool
-            ? SentText(call.Input, "chat")?.Trim() is { Length: > 0 } id ? new Addressee(id, id, IsId: true) : null
-            : SentTo(call.Input) is { } name ? new Addressee(name, SentText(call.Input, "to") ?? name, IsId: false) : null;
+        public static Addressee? Of(BrainToolCall call) => SentTo(call.Input) is { } name ? new Addressee(name, SentText(call.Input, "to") ?? name) : null;
     }
 
-    /// <summary>What a turn of Raven's tells a chat (<see cref="Tells"/>), from the call until it has come back.</summary>
+    /// <summary>What a turn of Raven's tells a chat (<see cref="SendTool"/>), from the call until it has come back.</summary>
     /// <param name="To">Null for a call that names none.</param>
     /// <param name="Told">What the chat is told, when that is to be followed up on (#489); null when it is not.</param>
     /// <param name="Question">The question the turn answers; null in the turn a mission's report started.</param>
@@ -2494,6 +2495,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>What is followed up on, once the chat is known.</summary>
         public Missions.Mission? Mission { get; set; }
 
+        /// <summary>It is what the user had said yes to (#535); null for any other message.</summary>
+        public Owed? Of { get; init; }
+
         /// <summary>The call failed: nothing was handed out.</summary>
         public bool Failed { get; set; }
 
@@ -2505,7 +2509,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The turn tells a chat something (<see cref="Tells"/>): that chat is what the talk is about now, and what it was told is noted, to be
+    /// The turn tells a chat something (<see cref="SendTool"/>): that chat is what the talk is about now, and what it was told is noted, to be
     /// followed up on (#489); both from one look at the Yard. A name no chat on the Yard has notes nothing. Never faults. UI thread.
     /// </summary>
     private async Task FollowMessageAsync(Handout handout)
@@ -2628,11 +2632,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         var chats = await _yard.ChatsAsync(CancellationToken.None);
-        if (to.IsId)
-        {
-            return [.. chats.Where(c => c.RunsHere && c.Id.StartsWith(to.Name, StringComparison.OrdinalIgnoreCase))];
-        }
-
         List<YardChat> called = [.. chats.Where(c => c.SendName == to.Whole)];
         return called.Count > 0 ? called : [.. chats.Where(c => c.SendName == to.Name)];
     }
@@ -2657,8 +2656,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (handout is { Told: { } told, Failed: false })
         {
             var since = at ?? _time.GetUtcNow();
-            handout.Mission = Note(handout.Reported is { } before ? before.Next(chat, handout.CallId, told, since, working)
-                : MissionOf(handout.Question!, chat, handout.CallId, told, since, working), handout.Question, handout.Mutes);
+            var given = handout.Reported is { } before ? before.Next(chat, handout.CallId, told, since, working)
+                : MissionOf(handout.Question!, chat, handout.CallId, told, since, working);
+            given.Then = handout.Of?.Then ?? [];
+            handout.Mission = Note(given, handout.Question, handout.Mutes);
         }
     }
 
@@ -2687,11 +2688,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>The tool Raven's brain tells a chat something with, by its send name (<see cref="YardChat.SendName"/>).</summary>
     private const string SendTool = "SendMessage";
-
-    /// <summary>The app's own, for a chat that runs in CodeSwitchX (#531), which it takes by its id.</summary>
-    private const string TellTool = "tell_chat";
-
-    private static bool Tells(string tool) => tool is SendTool or TellTool;
 
     /// <summary>
     /// The send name a SendMessage call goes to; null for a call that names none. Where the name alone did not say who is meant, Claude Code sends nothing and
@@ -2809,7 +2805,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         NoteFollowUp($"{title} is followed with what you said now.", ChatOf(first.WorkspaceId), question);
-        return FollowUpNotedLine(Briefing.TitleOf(title), its.Any(m => m.Restored), gone: its.All(m => IsGone(m, chats)));
+        return FollowUpNotedLine(Briefing.TitleOf(title), its.Any(m => m.Restored), gone: its.All(m => IsGone(m, chats)), [.. its.SelectMany(m => m.Then)]);
     }
 
     // What change_follow_up answers: the measuring of the prompts (#502) gives its brains the same.
@@ -2832,10 +2828,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <param name="restored">It is followed since before a restart of the app: its report leaves any step to the user (<see cref="Missions.Mission.Restored"/>).</param>
     /// <param name="gone">Its chat has left the Yard in this run: no report comes of it as long as that is so (<see cref="IsGone"/>).</param>
-    internal static string FollowUpNotedLine(string title, bool restored, bool gone) =>
+    internal static string FollowUpNotedLine(string title, bool restored, bool gone, IReadOnlyList<string> then) =>
         (gone ? $"Noted for \"{title}\", but that is not on the Yard now: no report of it comes, and no step is taken, unless it is there again. Say so."
             : $"Noted for \"{title}\": its report will repeat what the user said now.")
             + " This call tells the chat itself nothing."
+            + (then.Count > 0 ? " The app does not send by itself any more what it was to be told after that: " + string.Join(" ", then.Select(t => $"\"{Missions.Plain(t)}\""))
+                + " What of it still holds goes on a card once it is due." : "")
             + (restored ? " A step still to be taken then waits for the user's yes, as CodeSwitchX was restarted in between." : "");
 
     /// <summary>Writes that Raven follows up on the chat (#489).</summary>
@@ -2977,8 +2975,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>The card it answers with neither a yes nor a no (#535): what its turn places instead takes that one's place. Null for none.</summary>
         public OrderCard? AnswersCard { get; init; }
 
-        /// <summary>What a chat its turn writes to is to do after that, by its send name (<see cref="Missions.Mission.Then"/>).</summary>
-        public Dictionary<string, IReadOnlyList<string>> Then { get; } = new(StringComparer.Ordinal);
+        /// <summary>What its turn is to send for the app, as the user has said yes to it (#535).</summary>
+        public List<Owed> ToSend { get; } = [];
     }
 
     /// <summary>The user takes the floor: whatever holds it stops, its speech too. Returns the new floor's token (UI thread).</summary>
@@ -3041,6 +3039,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             question.Ended = true;
             _questions.Remove(question);
+            if (!question.Merged)
+            {
+                TellNotSent(question.ToSend);
+            }
+
             spoken.Complete();
             if (question.ToRead.Count > 0 && whole.Value)
             {
@@ -3090,8 +3093,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// step. Null for a question.
     /// </param>
     /// <param name="replied">Told each entry of the reply as its first words are written, the brain's own words alone.</param>
-    private async Task<bool> StreamAnswerAsync(string text, ISpokenReply spoken, CancellationToken floor, Question? question = null, StrongBox<bool>? whole = null, Missions.Mission? mission = null, Action<RavenLogEntry>? replied = null)
+    /// <param name="toSend">What the brain is to send in a report's turn; a question has its own (<see cref="Question.ToSend"/>).</param>
+    private async Task<bool> StreamAnswerAsync(string text, ISpokenReply spoken, CancellationToken floor, Question? question = null, StrongBox<bool>? whole = null, Missions.Mission? mission = null, Action<RavenLogEntry>? replied = null,
+        IReadOnlyList<Owed>? toSend = null)
     {
+        toSend ??= question?.ToSend ?? [];
         var failedMidway = false;
         RavenLogEntry? reply = null;
         var said = false;
@@ -3158,14 +3164,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                             question.Tools[call.Id] = call.Tool; // what of a slow tool is told while it runs is this question's
                         }
 
-                        if (Tells(call.Tool) && (question is not null || mission is not null))
+                        if (call.Tool == SendTool && (question is not null || mission is not null))
                         {
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489). The report of one from before a
                             // restart asks for no step, so one that is taken all the same is not of the user's request (#503).
-                            var followed = _ledger is not null && mission is not ({ IsLastStep: true } or { Restored: true });
+                            var to = Addressee.Of(call);
+                            var of = to is null ? null : toSend.FirstOrDefault(o => o.SendTo == to.Whole) ?? toSend.FirstOrDefault(o => o.SendTo == to.Name);
+                            var followed = _ledger is not null && (of is not null || mission is not ({ IsLastStep: true } or { Restored: true }));
                             var task = SentText(call.Input, "message");
-                            var handout = handouts[call.Id] = new Handout(call.Id, call.Tool, Addressee.Of(call), followed ? task : null,
-                                question, mission, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task) };
+                            var handout = handouts[call.Id] = new Handout(call.Id, call.Tool, to, followed ? task : null,
+                                question, mission, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task), Of = of };
                             handout.Look = FollowMessageAsync(handout);
                         }
 
@@ -3190,6 +3198,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                         question?.Tools.Remove(id);
                         if (handouts.Remove(id, out var handedOut))
                         {
+                            if (handedOut.Of is { } owed && !failed)
+                            {
+                                owed.WentOut = true;
+                            }
+
                             _ = HandedOutAsync(handedOut, failed);
                         }
 
@@ -5093,7 +5106,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         bool HasEnded(Missions.Mission m) => !IsGone(m, chats) && !IsLetGo(m)
             && (m.Due is not null || making.Any(e => e.SessionId == m.SessionId && e.Kind != LedgerKind.Stopped && e.At > m.WaitsSince));
         return Missions.Followed([.. _missions.Open.Where(m => !ReferenceEquals(m, reported)).Select(m => new Missions.FollowedLine(
-            TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Missions.StandingOf(HasEnded(m), m.SessionId, chats)))], now);
+            TitleNow(m, chats), m.Workspace, m.SessionId, m.UserLines, m.Sent, m.NotedAt, Missions.StandingOf(HasEnded(m), m.SessionId, chats),
+            m.IsChanged ? null : m.Then))], now);
     }
 
     /// <summary>The windows with their Raven chats, as a briefing names them.</summary>
@@ -5793,7 +5807,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             var card = AddEntry(RavenLogKind.Action, call.Tool);
             card.Detail = ActionDetail(call.Input);
             card.Failed = failed;
-            if (Tells(call.Tool) && !failed)
+            if (call.Tool == SendTool && !failed)
             {
                 _ = ToldUnaskedAsync(call);
             }
@@ -6271,7 +6285,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             var begunSince = making.Any(e => e.SessionId == ended.SessionId && e.At > ended.At)
                 || (chats?.FirstOrDefault(c => c.Id == mission.SessionId) is { } there && IsInTurnSince(there, ended));
-            if (mission.IsInDoubt && begunSince)
+            if (mission.IsInDoubt && begunSince && mission.Taken is null) // else that turn is the step's own
             {
                 _missions.Release(mission);
                 _logger.LogInformation("Chat {Id} in {Workspace} has begun a turn since the one that was to be reported: that may be the task's own, and is waited for",
@@ -6280,7 +6294,18 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             _missions.TakeIn(mission, begunSince);
-            mission.IsBeingTold = asked = true;
+            mission.IsBeingTold = true;
+            if (mission.Then.Count > 0)
+            {
+                await TakeStepAsync(mission, ended, chats?.FirstOrDefault(c => c.Id == mission.SessionId), begunSince || _ledger?.Of(mission.SessionId)?.At > ended.At);
+                if (floor.IsCancellationRequested || !_missions.IsDue(mission))
+                {
+                    return; // the step is on its way; what came of the turn is told once the user is done
+                }
+            }
+
+            asked = true;
+            Owed[] toSend = mission.Taken is { SendTo: { } to } step ? [new Owed(to, WorkNames.In(mission.Workspace, TitleNow(mission, chats)), step.Message, step.Then)] : [];
             var now = _time.GetUtcNow();
             var report = InFront(chats, _brain.BeginsAnew(), reported: mission) + Missions.Report(mission, ended, now, TitleNow(mission, chats));
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
@@ -6299,7 +6324,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             List<RavenLogEntry> answer = [];
-            told = await StreamAnswerAsync(report, spoken, floor, mission: mission, replied: answer.Add);
+            told = await StreamAnswerAsync(report, spoken, floor, mission: mission, replied: answer.Add, toSend: toSend);
+            if (told || !_missions.IsDue(mission))
+            {
+                TellNotSent(toSend);
+            }
+
             if (told)
             {
                 _missions.Told(mission);
