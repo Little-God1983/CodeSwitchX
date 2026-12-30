@@ -25,6 +25,9 @@ public interface IDayReports
     /// <summary>By their first days, the oldest first, a week before its Monday.</summary>
     IReadOnlyList<DayReport> All { get; }
 
+    /// <summary>They could not be read at the start: none is there, though there may be some.</summary>
+    bool IsUnread { get; }
+
     /// <summary>One was written, or a day was deleted. On any thread.</summary>
     event Action? Changed;
 

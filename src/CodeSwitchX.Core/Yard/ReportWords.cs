@@ -58,7 +58,8 @@ public static class ReportWords
         var found = weeks.Concat(reports.Where(r => r.Span == ReportSpan.Day && r.First >= from && r.First <= to && !weeks.Exists(w => w.First <= r.First && r.First <= w.Last)))
             .Select(r => project is null ? r : r with { Parts = [.. r.Parts.Where(project)] }).Where(r => r.Parts.Count > 0).OrderBy(r => r.First);
         var text = Newest([.. found], most - DayWords.WhatItIs.Length - 100, out var left);
-        return text.Length == 0 ? "" : $"{DayWords.WhatItIs}\n{(left > 0 ? $"{left} earlier {(left == 1 ? "report has" : "reports have")} no room here: ask for less at once.\n" : "")}{text}";
+        var instead = isInItsWeek ? $"There is no report of {DayWords.DayOf(from)} by itself: this is of its whole week.\n" : "";
+        return text.Length == 0 ? "" : $"{DayWords.WhatItIs}\n{instead}{(left > 0 ? $"{left} earlier {(left == 1 ? "report has" : "reports have")} no room here: ask for less at once.\n" : "")}{text}";
     }
 
     /// <summary>

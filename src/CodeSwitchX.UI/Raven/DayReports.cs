@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
 using CodeSwitchX.Core.Persistence;
@@ -11,7 +12,7 @@ namespace CodeSwitchX.UI.Raven;
 /// (<see cref="BrainRole.Reporter"/>). What could not be written then, as the app was closed or the plan's limit reached, is written as soon as it can be, the last day first.
 /// </summary>
 /// <remarks>Thread-safe. Nothing here throws: only a report is missing with it.</remarks>
-public sealed class DayReports : IDayReports, IDisposable
+public sealed partial class DayReports : IDayReports, IDisposable
 {
     /// <summary>The key of the writer among the brains.</summary>
     public const string BrainKey = "report-writer";
@@ -50,6 +51,10 @@ public sealed class DayReports : IDayReports, IDisposable
     /// <summary>Counts the deletions: a report that was begun before one may have what was deleted. Under the lock.</summary>
     private int _deletions;
 
+    /// <summary>Those the model said nothing of in the form, by how many lines there were: not asked again in this run. And how often it failed at one. Under the lock.</summary>
+    private readonly HashSet<(ReportSpan Span, DateOnly First, int Lines)> _empty = [];
+    private readonly Dictionary<(ReportSpan Span, DateOnly First), int> _failures = [];
+
     /// <summary>The model failed: nothing before then. Under the lock.</summary>
     private DateTimeOffset _notBefore;
 
@@ -62,6 +67,8 @@ public sealed class DayReports : IDayReports, IDisposable
     }
 
     public event Action? Changed;
+
+    public bool IsUnread { get; private set; }
 
     public IReadOnlyList<DayReport> All
     {
@@ -80,10 +87,11 @@ public sealed class DayReports : IDayReports, IDisposable
         var monday = WorkDay.WeekOf(first);
         // A week keeps a mark in its place, as its days' reports are there still and it would be written of them again. A day has none: its record goes with it, and is not filled again.
         var mark = new DayReport(ReportSpan.Week, monday, [], 0, _time.GetUtcNow());
-        Task<bool> deleting;
+        Task<bool> deleting, ofRecord;
         lock (_lock)
         {
             _deletions++;
+            ofRecord = isDay ? _record.DeleteDayAsync(first) : Task.FromResult(true); // with the count: a round that begins now finds nothing of it any more
             if (isDay)
             {
                 _reports.RemoveAll(r => r.Parts.Count > 0 && (r.Span == ReportSpan.Day ? r.First == first : r.First == monday));
@@ -106,7 +114,6 @@ public sealed class DayReports : IDayReports, IDisposable
             _saving = deleting;
         }
 
-        var ofRecord = isDay ? _record.DeleteDayAsync(first) : Task.FromResult(true);
         Changed?.Invoke();
         var isGone = await deleting.ConfigureAwait(false) & await ofRecord.ConfigureAwait(false);
         lock (_lock)
@@ -125,6 +132,15 @@ public sealed class DayReports : IDayReports, IDisposable
             {
                 return _reports.Exists(r => r.Span == ReportSpan.Week && r.First == week && r.Parts.Count == 0);
             }
+        }
+    }
+
+    /// <summary>Completes once what was written or deleted before is in the database, or has failed to be: the app waits for it as it closes, and not for a report. Never faults.</summary>
+    public Task SavedAsync()
+    {
+        lock (_lock)
+        {
+            return _saving;
         }
     }
 
@@ -184,13 +200,19 @@ public sealed class DayReports : IDayReports, IDisposable
                 var answer = await OneAnswer.OfAsync(_writer, given, "A report could not be written", _time, _logger, _stop.Token).ConfigureAwait(false);
                 if (answer is null || PartsOf(answer) is not { Count: > 0 } parts)
                 {
-                    if (answer is not null)
+                    if (answer is not null && !_stop.IsCancellationRequested)
                     {
+                        lock (_lock)
+                        {
+                            _empty.Add((span, first, lines));
+                        }
+
                         _logger.LogWarning("No report was in the answer to the {Span} of {First}: {Answer}", span, first, TextCut.CutAtWord(TextCut.OneLine(answer), 200));
                     }
 
                     lock (_lock)
                     {
+                        _failures[(span, first)] = _failures.GetValueOrDefault((span, first)) + 1; // the others come first the next time
                         _notBefore = _time.GetUtcNow() + AfterFailure;
                     }
 
@@ -221,24 +243,34 @@ public sealed class DayReports : IDayReports, IDisposable
     /// <summary>What is to be written next and what the writer is told for it: the last day first, and a week once its days are done. Null for nothing.</summary>
     private (ReportSpan Span, DateOnly First, int Lines, string Given)? Missing()
     {
+        if (_record.IsUnread)
+        {
+            return null; // which days were deleted is not known then, and of the others only what the ledger tells
+        }
+
         var zone = _time.LocalTimeZone;
         var today = WorkDay.Of(_time.GetUtcNow(), zone);
         var record = _record.Lines;
         List<DayReport> written;
+        HashSet<(ReportSpan, DateOnly, int)> empty;
+        Dictionary<(ReportSpan, DateOnly), int> failures;
         lock (_lock)
         {
-            written = [.. _reports];
+            (written, empty, failures) = ([.. _reports], [.. _empty], new(_failures));
         }
 
         // More lines than it was written of: one came late, as what was decided in the talk just before the day's end.
-        var day = record.GroupBy(l => WorkDay.Of(l.At, zone)).Where(d => d.Key < today && !(written.Find(r => r.Span == ReportSpan.Day && r.First == d.Key)?.Lines >= d.Count()))
-            .MaxBy(d => d.Key);
-        if (day is not null)
+        var days = record.GroupBy(l => WorkDay.Of(l.At, zone)).Where(d => d.Key < today && !(written.Find(r => r.Span == ReportSpan.Day && r.First == d.Key)?.Lines >= d.Count())
+            && !empty.Contains((ReportSpan.Day, d.Key, d.Count()))).ToList();
+        var weeks = written.Where(r => r.Span == ReportSpan.Day).GroupBy(r => WorkDay.WeekOf(r.First))
+            .Where(w => w.Key.AddDays(6) < today && IsMissing(w) && !empty.Contains((ReportSpan.Week, w.Key, 0)) && !days.Exists(d => WorkDay.WeekOf(d.Key) == w.Key));
+        var day = days.OrderBy(d => failures.GetValueOrDefault((ReportSpan.Day, d.Key))).ThenByDescending(d => d.Key).FirstOrDefault();
+        var week = weeks.OrderBy(w => failures.GetValueOrDefault((ReportSpan.Week, w.Key))).ThenByDescending(w => w.Key).FirstOrDefault();
+        if (day is not null && (week is null || failures.GetValueOrDefault((ReportSpan.Day, day.Key)) <= failures.GetValueOrDefault((ReportSpan.Week, week.Key))))
         {
-            return (ReportSpan.Day, day.Key, day.Count(), $"The record of {DayWords.DayOf(day.Key)}, oldest first:\n{Last([.. day.Select(l => DayWords.Line(l, zone, MostOfALine) + "\n")])}");
+            return (ReportSpan.Day, day.Key, day.Count(), $"The record of {DayWords.DayOf(day.Key)}, oldest first:\n{Last([.. day.Select(l => DayWords.Line(l, zone, MostOfALine).Replace('|', '/') + "\n")])}");
         }
 
-        var week = written.Where(r => r.Span == ReportSpan.Day).GroupBy(r => WorkDay.WeekOf(r.First)).Where(w => w.Key.AddDays(6) < today && IsMissing(w)).MaxBy(w => w.Key);
         return week is null ? null : (ReportSpan.Week, week.Key, 0,
             $"The reports of the days of the week from {DayWords.DayOf(week.Key)} to {DayWords.DayOf(week.Key.AddDays(6))}:\n"
             + string.Concat(week.OrderBy(d => d.First).Select(d => $"{DayWords.DayOf(d.First)}:\n{string.Concat(d.Parts.Select(LineOf))}")));
@@ -256,7 +288,7 @@ public sealed class DayReports : IDayReports, IDisposable
                 first--;
             }
 
-            return string.Concat(lines.Skip(first));
+            return (first == 0 ? "" : $"({first} earlier {(first == 1 ? "line has" : "lines have")} no room here.)\n") + string.Concat(lines.Skip(first));
         }
     }
 
@@ -265,9 +297,13 @@ public sealed class DayReports : IDayReports, IDisposable
     [
         .. answer.Split('\n').Select(l => l.Trim().TrimStart('-', '*').Trim().Trim('|').Split('|', 4, StringSplitOptions.TrimEntries))
             .Where(p => p.Length >= 2 && p[0].Length > 0 && !p[0].Equals("project", StringComparison.OrdinalIgnoreCase) && p[0].Trim('-', ':', ' ').Length > 0)
-            .Select(p => new ReportPart(TextCut.CutAtWord(TextCut.OneLine(p[0]), 80), Said(p[1], MostDone), Said(p.ElementAtOrDefault(2), MostElse), Said(p.ElementAtOrDefault(3), MostElse)))
+            .Select(p => new ReportPart(TextCut.CutAtWord(TextCut.OneLine(Numbered().Replace(p[0], "").Trim('*', '`', ' ')), 80), Said(p[1], MostDone), Said(p.ElementAtOrDefault(2), MostElse), Said(p.ElementAtOrDefault(3), MostElse)))
             .Where(p => (p.Done + p.Decided + p.Open).Length > 0).Take(MostParts),
     ];
+
+    /// <summary>"1. " in front of a line.</summary>
+    [GeneratedRegex(@"^\d+[.)]\s+")]
+    private static partial Regex Numbered();
 
     private static string Said(string? place, int most) =>
         place?.Trim('.', ' ', '-', '–', '—').ToLowerInvariant() is null or "" or "none" or "nothing" or "n/a" ? "" : TextCut.CutAtWord(TextCut.OneLine(place).Replace('|', '/'), most);
@@ -285,6 +321,17 @@ public sealed class DayReports : IDayReports, IDisposable
         try
         {
             await _store.PruneDaysAsync(WorkDay.Of(_time.GetUtcNow(), _time.LocalTimeZone).AddYears(-1), _stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (!_stop.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "The reports of more than a year ago could not be deleted: they are at the next start");
+            }
+        }
+
+        try
+        {
             var saved = await _store.LoadAsync(_stop.Token).ConfigureAwait(false);
             lock (_lock)
             {
@@ -301,6 +348,8 @@ public sealed class DayReports : IDayReports, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Reading the reports failed: none is shown or written until the next start");
+            IsUnread = true;
+            Changed?.Invoke();
         }
     }
 

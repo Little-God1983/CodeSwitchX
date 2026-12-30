@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -114,7 +115,8 @@ public sealed class DayRecord : IDayRecord, IDisposable
                 }
 
                 await _store.DeleteAsync(from, to, _stop.Token).ConfigureAwait(false);
-                await _store.AddAsync(new DayLine(from, DayLineKind.Deleted, null, "", null, ""), _stop.Token).ConfigureAwait(false);
+                // At its very end: kept for as long as the ledger may tell any turn of it. The day itself in words: the PC may be in another time zone when it is read.
+                await _store.AddAsync(new DayLine(to.AddTicks(-1), DayLineKind.Deleted, null, "", null, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), _stop.Token).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex)
@@ -193,7 +195,8 @@ public sealed class DayRecord : IDayRecord, IDisposable
             var worded = saved.Where(l => l.Kind == DayLineKind.Turn && l.Text.Length > 0).Select(l => (l.SessionId, l.At)).ToHashSet();
             lock (_lock)
             {
-                _deleted.UnionWith(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l => WorkDay.Of(l.At, _time.LocalTimeZone)));
+                _deleted.UnionWith(saved.Where(l => l.Kind == DayLineKind.Deleted)
+                    .Select(l => DateOnly.TryParseExact(l.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : WorkDay.Of(l.At, _time.LocalTimeZone)));
                 // A turn the ledger told in a run that could not read the record stands there twice, and one told as the app closed may stand there
                 // without what came of it and with it; one of a deleted day may have been told in such a run too.
                 _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted && !_deleted.Contains(WorkDay.Of(l.At, _time.LocalTimeZone)))

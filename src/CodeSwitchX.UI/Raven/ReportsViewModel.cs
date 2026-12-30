@@ -30,9 +30,19 @@ public sealed partial class ReportsViewModel : ObservableObject
     [RelayCommand]
     private void Toggle() => IsOpen = !IsOpen;
 
+    private const string NoneYet = "No report yet. Raven writes one of every day you worked, after four in the morning, and one of every week.";
+
+    /// <summary>What stands in the page while there is no report.</summary>
+    [ObservableProperty]
+    private string _empty = NoneYet;
+
     partial void OnIsOpenChanged(bool value)
     {
-        Notice = null;
+        if (!value)
+        {
+            Notice = null; // one that came once the page was closed is still to be read
+        }
+
         foreach (var item in Items)
         {
             item.IsAsking = false;
@@ -41,11 +51,23 @@ public sealed partial class ReportsViewModel : ObservableObject
 
     private void Show()
     {
-        List<ReportItem> kept = [.. Items]; // one the user is about to delete goes on asking
-        Items.Clear();
-        foreach (var report in _reports.All.Reverse())
+        Empty = _reports.IsUnread ? "The reports could not be read from the database. They are tried again when CodeSwitchX is started again." : NoneYet;
+        // Only what changed: a row the user is on keeps the keyboard, and goes on asking.
+        List<DayReport> all = [.. _reports.All.Reverse()];
+        for (var i = Items.Count - 1; i >= 0; i--)
         {
-            Items.Add(kept.Find(i => ReferenceEquals(i.Report, report)) ?? new ReportItem(report, DeleteAsync));
+            if (!all.Exists(r => ReferenceEquals(r, Items[i].Report)))
+            {
+                Items.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            if (i == Items.Count || !ReferenceEquals(Items[i].Report, all[i]))
+            {
+                Items.Insert(i, new ReportItem(all[i], DeleteAsync));
+            }
         }
     }
 
