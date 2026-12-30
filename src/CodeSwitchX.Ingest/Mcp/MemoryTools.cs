@@ -54,16 +54,51 @@ public sealed class MemoryTools(IDayRecord record, IYardDirectory yard, TimeProv
         }
 
         bool IsNamed(DayLine line, string name) => line.Project.Equals(name, StringComparison.OrdinalIgnoreCase);
-        if (all.Any(l => IsNamed(l, said)))
+        Guid? id;
+        string name;
+        if (YardActionTools.ThisOne(said))
         {
-            return l => IsNamed(l, said);
+            var shown = await YardLookup.OnScreenAsync(yard, ct).ConfigureAwait(false) ?? throw new McpException("Say which project: the user has the Yard on screen.");
+            (id, name) = (shown.Id, shown.Name);
+        }
+        else if (all.LastOrDefault(l => !IsOfTheTalk(l) && IsNamed(l, said)) is { } known)
+        {
+            (id, name) = (known.WorkspaceId, known.Project);
+        }
+        else
+        {
+            try
+            {
+                var found = (await YardLookup.OnePlaceAsync(yard, said, folderApart: true, ct).ConfigureAwait(false)).Workspace;
+                (id, name) = (found.Id, found.Name);
+            }
+            catch (McpException) when (all.Any(l => IsNamed(l, said)))
+            {
+                (id, name) = (null, said);
+            }
         }
 
-        var found = YardActionTools.ThisOne(said)
-            ? await YardLookup.OnScreenAsync(yard, ct).ConfigureAwait(false) ?? throw new McpException("Say which project: the user has the Yard on screen.")
-            : (await YardLookup.OnePlaceAsync(yard, said, folderApart: true, ct).ConfigureAwait(false)).Workspace;
-        return l => l.WorkspaceId == found.Id || IsNamed(l, found.Name);
+        // The talk has a project by the name the user said, "Lantern" for Z-Lantern: it is found as that name said to a tool would be.
+        HashSet<string> spoken = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var other in id is null ? [] : all.Where(l => IsOfTheTalk(l) && l.Project.Length > 0).Select(l => l.Project).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if ((await YardLookup.OnePlaceAsync(yard, other, folderApart: true, ct).ConfigureAwait(false)).Workspace.Id == id)
+                {
+                    spoken.Add(other);
+                }
+            }
+            catch (McpException)
+            {
+                // none of the Yard's, or it fits several: found by its words
+            }
+        }
+
+        return l => (id is not null && l.WorkspaceId == id) || IsNamed(l, name) || (IsOfTheTalk(l) && spoken.Contains(l.Project));
     }
+
+    private static bool IsOfTheTalk(DayLine line) => line.Kind is DayLineKind.Decided or DayLineKind.Open;
 
     private static bool Has(DayLine line, string word) =>
         new[] { line.Project, line.About, line.Asked, line.Text }.Any(t => t?.Contains(word, StringComparison.OrdinalIgnoreCase) == true);

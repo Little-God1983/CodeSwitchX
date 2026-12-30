@@ -80,6 +80,34 @@ public sealed class MemoryToolsTests
         (await RecallAsync(project: "old pier")).ShouldContain("The lamps are out.");
     }
 
+    /// <summary>Seen on screen: "for Lantern: the lamps come in brass" was noted under Lantern, where the project is Z-Lantern.</summary>
+    [Theory]
+    [InlineData("Harbor")]
+    [InlineData("C-Harbor")]
+    [InlineData("harbour")]
+    public async Task What_was_decided_in_the_talk_is_found_by_whatever_name_the_project_had_there(string asked)
+    {
+        _yard.Workspaces[0] = _yard.Workspaces[0] with { Name = "C-Harbor" };
+        _record.Clear();
+        Was(0, 9, Harbor, "C-Harbor", "the pages about the upload", "The pages are online.");
+        _record.Add(new DayLine(_time.GetUtcNow().AddHours(-2), DayLineKind.Decided, null, "Harbor", null, "The banner stays green."));
+        _record.Add(new DayLine(_time.GetUtcNow().AddHours(-1), DayLineKind.Decided, null, "Marina", null, "The jetty is taken down."));
+
+        var said = await RecallAsync(project: asked);
+
+        said.ShouldContain("The pages are online.");
+        said.ShouldContain("The banner stays green.");
+        said.ShouldNotContain("jetty");
+    }
+
+    [Fact]
+    public async Task A_project_only_the_talk_knows_is_found_by_its_name_there()
+    {
+        _record.Add(new DayLine(_time.GetUtcNow().AddHours(-1), DayLineKind.Open, null, "Boathouse", null, "Whether the boathouse gets a roof is open."));
+
+        (await RecallAsync(project: "boathouse")).ShouldContain("gets a roof");
+    }
+
     [Fact]
     public async Task Nothing_found_says_so_and_how_far_back_the_record_goes()
     {
@@ -133,5 +161,7 @@ public sealed class MemoryToolsTests
         public IReadOnlyList<DayLine> Lines => [.. _lines.OrderBy(l => l.At)];
 
         public void Add(DayLine line) => _lines.Add(line);
+
+        public void Clear() => _lines.Clear();
     }
 }
