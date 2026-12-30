@@ -78,7 +78,8 @@ public sealed class ReportTools(IDayReports reports, IYardDirectory yard, TimePr
             }
         }
 
-        foreach (var other in id is null ? [] : written.Except(names, StringComparer.OrdinalIgnoreCase).ToList())
+        // "Lantern" is Z-Lantern said shorter; "Harbor" is not HarborPilot, but a project of its own that may have left the Yard.
+        foreach (var other in id is null ? [] : written.Except(names, StringComparer.OrdinalIgnoreCase).Where(o => names.Any(n => IsSaidFor(o, n))).ToList())
         {
             try
             {
@@ -94,5 +95,14 @@ public sealed class ReportTools(IDayReports reports, IYardDirectory yard, TimePr
         }
 
         return p => names.Contains(p.Project);
+    }
+
+    /// <summary>Whether what was said is the whole name, however it is written, or whole words of it.</summary>
+    private static bool IsSaidFor(string said, string name)
+    {
+        string[] words = Words(said), its = Words(name);
+        return words.Length > 0 && (string.Concat(words) == string.Concat(its) || $" {string.Join(' ', its)} ".Contains($" {string.Join(' ', words)} ", StringComparison.Ordinal));
+
+        static string[] Words(string text) => string.Concat(text.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 }

@@ -335,7 +335,7 @@ internal sealed class FakeDayStore : IDayRecordStore
 
     public Task DeleteAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
     {
-        Stored.RemoveAll(l => l.At >= from && l.At < to);
+        Stored.RemoveAll(l => l.At >= from && l.At < to && l.Kind != DayLineKind.Deleted);
         return Failure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     }
 

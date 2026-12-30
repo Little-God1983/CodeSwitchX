@@ -26,6 +26,9 @@ public sealed partial class DayReports : IDayReports, IDisposable
     /// <summary>The most of one line there, the most parts of a report, and the most characters of one place in it.</summary>
     private const int MostOfALine = 400, MostParts = 12, MostDone = 600, MostElse = 400;
 
+    /// <summary>A small model answers out of the form now and then: only what has no report in it as often as this has nothing to tell.</summary>
+    private const int MostEmpty = 3;
+
     private readonly IDayReportStore _store;
     private readonly IDayRecord _record;
     private readonly IConductorBrain _writer;
@@ -51,8 +54,8 @@ public sealed partial class DayReports : IDayReports, IDisposable
     /// <summary>Counts the deletions: a report that was begun before one may have what was deleted. Under the lock.</summary>
     private int _deletions;
 
-    /// <summary>Those the model said nothing of in the form, by how many lines there were: not asked again in this run. And how often it failed at one. Under the lock.</summary>
-    private readonly HashSet<(ReportSpan Span, DateOnly First, int Lines)> _empty = [];
+    /// <summary>How often the model said nothing of one in the form, by how many lines there were: after <see cref="MostEmpty"/> times it is not asked again in this run. And how often it failed at one. Under the lock.</summary>
+    private readonly Dictionary<(ReportSpan Span, DateOnly First, int Lines), int> _empty = [];
     private readonly Dictionary<(ReportSpan Span, DateOnly First), int> _failures = [];
 
     /// <summary>The model failed: nothing before then. Under the lock.</summary>
@@ -204,7 +207,7 @@ public sealed partial class DayReports : IDayReports, IDisposable
                     {
                         lock (_lock)
                         {
-                            _empty.Add((span, first, lines));
+                            _empty[(span, first, lines)] = _empty.GetValueOrDefault((span, first, lines)) + 1;
                         }
 
                         _logger.LogWarning("No report was in the answer to the {Span} of {First}: {Answer}", span, first, TextCut.CutAtWord(TextCut.OneLine(answer), 200));
@@ -219,13 +222,17 @@ public sealed partial class DayReports : IDayReports, IDisposable
                     return;
                 }
 
-                var report = new DayReport(span, first, parts, lines, _time.GetUtcNow());
+                DayReport report;
                 lock (_lock)
                 {
                     if (deletions != _deletions)
                     {
                         continue;
                     }
+
+                    // Never before its days, which a clock that was ahead may have dated: it would be written over and over.
+                    var written = _reports.Where(r => span == ReportSpan.Week && r.Span == ReportSpan.Day && WorkDay.WeekOf(r.First) == first).Select(r => r.WrittenAt).Append(_time.GetUtcNow()).Max();
+                    report = new DayReport(span, first, parts, span == ReportSpan.Week ? 0 : lines, written);
 
                     Put(report);
                     _saving = InTurnAsync(_saving, () => _store.SaveAsync(report, _stop.Token), "A report could not be saved: it is written again after a restart of the app");
@@ -256,14 +263,14 @@ public sealed partial class DayReports : IDayReports, IDisposable
         Dictionary<(ReportSpan, DateOnly), int> failures;
         lock (_lock)
         {
-            (written, empty, failures) = ([.. _reports], [.. _empty], new(_failures));
+            (written, empty, failures) = ([.. _reports], [.. _empty.Where(e => e.Value >= MostEmpty).Select(e => e.Key)], new(_failures));
         }
 
         // More lines than it was written of: one came late, as what was decided in the talk just before the day's end.
         var days = record.GroupBy(l => WorkDay.Of(l.At, zone)).Where(d => d.Key < today && !(written.Find(r => r.Span == ReportSpan.Day && r.First == d.Key)?.Lines >= d.Count())
             && !empty.Contains((ReportSpan.Day, d.Key, d.Count()))).ToList();
         var weeks = written.Where(r => r.Span == ReportSpan.Day).GroupBy(r => WorkDay.WeekOf(r.First))
-            .Where(w => w.Key.AddDays(6) < today && IsMissing(w) && !empty.Contains((ReportSpan.Week, w.Key, 0)) && !days.Exists(d => WorkDay.WeekOf(d.Key) == w.Key));
+            .Where(w => w.Key.AddDays(6) < today && IsMissing(w) && !empty.Contains((ReportSpan.Week, w.Key, w.Sum(d => d.Lines))) && !days.Exists(d => WorkDay.WeekOf(d.Key) == w.Key));
         var day = days.OrderBy(d => failures.GetValueOrDefault((ReportSpan.Day, d.Key))).ThenByDescending(d => d.Key).FirstOrDefault();
         var week = weeks.OrderBy(w => failures.GetValueOrDefault((ReportSpan.Week, w.Key))).ThenByDescending(w => w.Key).FirstOrDefault();
         if (day is not null && (week is null || failures.GetValueOrDefault((ReportSpan.Day, day.Key)) <= failures.GetValueOrDefault((ReportSpan.Week, week.Key))))
@@ -271,7 +278,7 @@ public sealed partial class DayReports : IDayReports, IDisposable
             return (ReportSpan.Day, day.Key, day.Count(), $"The record of {DayWords.DayOf(day.Key)}, oldest first:\n{Last([.. day.Select(l => DayWords.Line(l, zone, MostOfALine).Replace('|', '/') + "\n")])}");
         }
 
-        return week is null ? null : (ReportSpan.Week, week.Key, 0,
+        return week is null ? null : (ReportSpan.Week, week.Key, week.Sum(d => d.Lines), // known by them where the model says nothing of it
             $"The reports of the days of the week from {DayWords.DayOf(week.Key)} to {DayWords.DayOf(week.Key.AddDays(6))}:\n"
             + string.Concat(week.OrderBy(d => d.First).Select(d => $"{DayWords.DayOf(d.First)}:\n{string.Concat(d.Parts.Select(LineOf))}")));
 
@@ -296,7 +303,7 @@ public sealed partial class DayReports : IDayReports, IDisposable
     private static List<ReportPart> PartsOf(string answer) =>
     [
         .. answer.Split('\n').Select(l => l.Trim().TrimStart('-', '*').Trim().Trim('|').Split('|', 4, StringSplitOptions.TrimEntries))
-            .Where(p => p.Length >= 2 && p[0].Length > 0 && !p[0].Equals("project", StringComparison.OrdinalIgnoreCase) && p[0].Trim('-', ':', ' ').Length > 0)
+            .Where(p => p.Length >= 2 && p[0].Length > 0 && p[0].Trim('*', '`', ' ', ':').ToLowerInvariant() is not ("project" or "project name") && p[0].Trim('-', ':', ' ').Length > 0)
             .Select(p => new ReportPart(TextCut.CutAtWord(TextCut.OneLine(Numbered().Replace(p[0], "").Trim('*', '`', ' ')), 80), Said(p[1], MostDone), Said(p.ElementAtOrDefault(2), MostElse), Said(p.ElementAtOrDefault(3), MostElse)))
             .Where(p => (p.Done + p.Decided + p.Open).Length > 0).Take(MostParts),
     ];

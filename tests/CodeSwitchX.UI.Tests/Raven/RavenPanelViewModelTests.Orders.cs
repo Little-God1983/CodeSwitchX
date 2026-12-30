@@ -1028,4 +1028,17 @@ public sealed partial class RavenPanelViewModelTests
             said.ShouldNotContain("you had asked", Case.Insensitive);
         }
     }
+
+    /// <summary>The page Reports is in the place of the talk as a warning comes: nobody has seen it.</summary>
+    [WpfFact]
+    public async Task A_warning_that_comes_behind_the_reports_is_still_news()
+    {
+        _reports.All.Returns([]);
+        var (vm, _) = await OrdersVmAsync();
+        vm.IsOpen = true;
+        vm.Reports.ShouldNotBeNull().ToggleCommand.Execute(null);
+        vm.Warn("Raven could not send it.");
+        vm.Reports.IsOpen.ShouldBeTrue();
+        vm.WhatsNewForBrain(null, null).ShouldContain("a warning, in the panel");
+    }
 }
