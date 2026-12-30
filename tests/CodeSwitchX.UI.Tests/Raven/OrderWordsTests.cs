@@ -25,6 +25,17 @@ public class OrderWordsTests
     public void A_message_with_no_end_of_its_own_gets_one_as_it_is_said() =>
         ReadBack(new MessageOrder(Docs, "Publish the\npages", [])).ShouldBe("In Harbor, Docs pass: \"Publish the pages\". Shall I send it?");
 
+    /// <summary>As everywhere else (#534): a title may be the start of what the chat was first asked, cut off in a word.</summary>
+    [Fact]
+    public void The_work_is_named_by_what_it_is_about_where_that_is_known()
+    {
+        var order = new MessageOrder(Docs, "Publish the pages.", []) { About = "the pages about the upload" };
+
+        ReadBack(order).ShouldBe("In Harbor, the pages about the upload: \"Publish the pages.\" Shall I send it?");
+        OrderWords.Sent([new Delivery(order, Docs)]).ShouldBe("Done. In Harbor, the pages about the upload: it is sent.");
+        OrderWords.Whom(new AnswerOrder(Docs, "q1", "Which?", ["The second."]) { About = "the upload" }).ShouldBe("In Harbor, the upload");
+    }
+
     [Fact]
     public void Several_take_one_yes() =>
         ReadBack(new MessageOrder(Docs, "Publish the pages.", []), new MessageOrder(Lamp, "Try again.", []))
@@ -70,7 +81,7 @@ public class OrderWordsTests
 
     [Fact]
     public void What_went_out_is_said_by_whom_it_reached() =>
-        OrderWords.Sent([new Delivery(new MessageOrder(Docs, "Go.", []), Docs)]).ShouldBe("Done. In Harbor, Docs pass has it.");
+        OrderWords.Sent([new Delivery(new MessageOrder(Docs, "Go.", []), Docs)]).ShouldBe("Done. In Harbor, Docs pass: it is sent.");
 
     [Fact]
     public void A_new_one_is_on_it() =>

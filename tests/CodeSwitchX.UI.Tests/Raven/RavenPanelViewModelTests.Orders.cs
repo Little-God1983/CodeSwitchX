@@ -117,6 +117,20 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
+    public async Task What_is_to_be_sent_is_said_to_be_for_the_work_and_not_for_a_title()
+    {
+        var (vm, ledger) = await OrdersVmAsync();
+        await EndsAskedAsync(ledger, "docs", "rewrite the pages", "1. the pages are rewritten | asks: whether to publish them | about: the pages about the upload");
+        ledger.Of("docs")!.Subject.ShouldBe("the pages about the upload");
+        await TellsAllAsync(vm);
+        _speech.Spoken.Clear();
+
+        await AskedToSendAsync(vm, [ToDocs()]);
+
+        Said().ShouldContain("In Harbor, the pages about the upload: \"Publish the pages.\"");
+    }
+
+    [WpfFact]
     public async Task What_was_sent_is_followed_with_what_the_user_said_for_it()
     {
         var (vm, ledger) = await OrdersVmAsync();
@@ -411,7 +425,7 @@ public sealed partial class RavenPanelViewModelTests
 
         SendCards(vm).ShouldBeEmpty();
         _delivery.Given.ShouldHaveSingleItem();
-        (await _placed.Single()).ShouldBe("Done. In Harbor, Docs pass has it. What comes of it is told once its turn has ended: say in one short sentence that it is under way.");
+        (await _placed.Single()).ShouldBe("Done. In Harbor, Docs pass: it is sent. What comes of it is told once its turn has ended: say in one short sentence that it is under way.");
         LastSaid(vm).Text.ShouldBe("I am looking.");
         Following(vm).ShouldHaveSingleItem();
     }
@@ -463,7 +477,7 @@ public sealed partial class RavenPanelViewModelTests
         await TypesAsync(vm, "yes");
 
         (await held).ShouldNotBeNull().Answers.ShouldBe(["Postgres"]);
-        LastSaid(vm).Text.ShouldBe("Done. In Harbor, Docs pass has the answer.");
+        LastSaid(vm).Text.ShouldBe("Done. In Harbor, Docs pass: the answer is given.");
 
         _brain.Answer = _ => Places(vm, [answer]);
         await TypesAsync(vm, "once more");

@@ -65,6 +65,7 @@ public sealed partial class RavenPanelViewModel
     public async Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders)
     {
         var turn = TurnOf(askedIn, " Nothing was put on a card.");
+        orders = [.. orders.Select(WithWhatItIsAbout)];
         List<RavenOrder> now = [.. orders.Where(o => GoesAtOnce(o, turn))];
         turn.Placed.AddRange(orders.Except(now, ReferenceEqualityComparer.Instance).Cast<RavenOrder>());
         if (now.Count == 0)
@@ -84,6 +85,14 @@ public sealed partial class RavenPanelViewModel
             + "What comes of it is told once its turn has ended: say in one short sentence that it is under way."
             + (turn.Placed.Count > 0 ? " The rest is " + char.ToLowerInvariant(OnACardReply[0]) + OnACardReply[1..] : "");
     }
+
+    /// <summary>The order with what its chat's work is about, as the ledger has it: Raven names it so (#534).</summary>
+    private RavenOrder WithWhatItIsAbout(RavenOrder order) => order switch
+    {
+        MessageOrder m => m with { About = _ledger?.Of(m.Chat.Id)?.Subject },
+        AnswerOrder a => a with { About = _ledger?.Of(a.Chat.Id)?.Subject },
+        _ => order,
+    };
 
     /// <summary>Has an open card read again, or takes it away (send_card). Returns what the brain is told. UI thread.</summary>
     /// <param name="number">Null for the only one there is.</param>

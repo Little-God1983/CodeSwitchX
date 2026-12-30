@@ -75,18 +75,18 @@ internal static class OrderWords
         {
             [{ Order: StopAskingOrder }] => "I send at once from now on.",
             [{ Order: NewChatOrder o }] => $"A new chat in {WorkNames.InSentence(o.Workspace.Name)} is on it.",
-            [{ Order: AnswerOrder o }] => $"{WorkNames.Of(o.Chat)} has the answer.",
-            [{ Order: MessageOrder o }] => $"{WorkNames.Of(o.Chat)} has it.",
+            [{ Order: AnswerOrder o }] => $"{Whom(o)}: the answer is given.",
+            [{ Order: MessageOrder o }] => $"{Whom(o)}: it is sent.",
             [_, _] => "Both are sent.",
             _ => $"All {of.Count} are sent.",
         };
     }
 
-    /// <summary>Whom an order is for, as Raven says it: "In Harbor, Docs pass".</summary>
+    /// <summary>Whom an order is for, as Raven says it: "In Harbor, the pages about the upload".</summary>
     public static string Whom(RavenOrder order) => order switch
     {
-        MessageOrder o => WorkNames.Of(o.Chat),
-        AnswerOrder o => WorkNames.Of(o.Chat),
+        MessageOrder o => WorkNames.In(o.Chat.Workspace, o.About ?? Briefing.TitleOf(o.Chat)),
+        AnswerOrder o => WorkNames.In(o.Chat.Workspace, o.About ?? Briefing.TitleOf(o.Chat)),
         NewChatOrder o => $"A new chat in {WorkNames.InSentence(o.Workspace.Name)}",
         _ => "Raven",
     };
