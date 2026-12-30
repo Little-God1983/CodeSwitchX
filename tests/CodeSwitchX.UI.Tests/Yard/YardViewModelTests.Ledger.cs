@@ -29,6 +29,12 @@ public partial class YardViewModelTests
 
         public event Action<ChatLedgerEntry>? Changed;
 
+        public event Action<ChatLedgerEntry>? Passed
+        {
+            add { }
+            remove { }
+        }
+
         public void Put(ChatLedgerEntry entry, bool announce = true)
         {
             _entries[entry.SessionId] = entry;

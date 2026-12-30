@@ -753,6 +753,12 @@ public class AppHostTests
         var store = Substitute.For<IChatLedgerStore>();
         store.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
         builder.Services.Replace(ServiceDescriptor.Singleton(store));
+        var days = Substitute.For<IDayRecordStore>(); // the record of the days reads the database in the background too (#536)
+        days.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
+        builder.Services.Replace(ServiceDescriptor.Singleton(days));
+        var reports = Substitute.For<IDayReportStore>(); // and so do the reports (#537)
+        reports.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
+        builder.Services.Replace(ServiceDescriptor.Singleton(reports));
         return builder;
     }
 

@@ -118,6 +118,57 @@ public sealed class DayRecordTests : IDisposable
         _log.Entries.ShouldContain(e => e.Level == LogLevel.Warning);
     }
 
+    /// <summary>The ledger is made, and has told what it saved, before the record is: as at the first start with one.</summary>
+    [Fact]
+    public async Task What_the_ledger_has_already_is_taken_in_and_nothing_older_than_is_kept()
+    {
+        _ledger.Entries.Returns([Entry(), Entry(outcome: "long ago") with { SessionId = "old", At = _time.GetUtcNow().AddDays(-31) }]);
+
+        var record = Record();
+        await record.FlushAsync();
+
+        record.Lines.ShouldHaveSingleItem().Text.ShouldBe("the pages are online");
+        _store.Saved.Count.ShouldBe(1);
+    }
+
+    /// <summary>It is read again at the next start, and has the turns the ledger told meanwhile twice by then.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_start_that_could_not_read_it_no_turn_stands_there_twice(bool pruning)
+    {
+        var entry = Entry();
+        var before = Record();
+        Tells(entry);
+        await before.FlushAsync();
+        before.Dispose();
+        (_store.PruneFailure, _store.LoadFailure) = (pruning ? new IOException("locked") : null, pruning ? null : new IOException("locked"));
+        var unread = Record();
+        Tells(entry);
+        await unread.FlushAsync();
+        unread.IsUnread.ShouldBe(!pruning);
+        unread.Dispose();
+        (_store.PruneFailure, _store.LoadFailure) = (null, null);
+
+        var next = Record();
+        await next.FlushAsync();
+
+        next.Lines.Count.ShouldBe(1);
+        next.IsUnread.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_turn_the_ledger_has_no_entry_for_is_a_line_with_what_it_was_asked()
+    {
+        var record = Record();
+
+        _ledger.Passed += Raise.Event<Action<ChatLedgerEntry>>(Entry(outcome: null));
+        await record.FlushAsync();
+
+        var line = record.Lines.ShouldHaveSingleItem();
+        (line.Asked, line.Text).ShouldBe(("publish them", ""));
+    }
+
     [Fact]
     public async Task A_turn_that_failed_or_was_stopped_says_so()
     {
@@ -240,7 +291,11 @@ internal sealed class FakeDayStore : IDayRecordStore
 
     public Exception? Failure { get; set; }
 
-    public Task<IReadOnlyList<DayLine>> LoadAsync(CancellationToken ct = default) => Failure is { } ex ? Task.FromException<IReadOnlyList<DayLine>>(ex) : Task.FromResult<IReadOnlyList<DayLine>>([.. Stored]);
+    public Exception? LoadFailure { get; set; }
+
+    public Exception? PruneFailure { get; set; }
+
+    public Task<IReadOnlyList<DayLine>> LoadAsync(CancellationToken ct = default) => (Failure ?? LoadFailure) is { } ex ? Task.FromException<IReadOnlyList<DayLine>>(ex) : Task.FromResult<IReadOnlyList<DayLine>>([.. Stored]);
 
     public Task AddAsync(DayLine line, CancellationToken ct = default)
     {
@@ -264,6 +319,6 @@ internal sealed class FakeDayStore : IDayRecordStore
     {
         Pruned = olderThan;
         Stored.RemoveAll(l => l.At < olderThan);
-        return Failure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
+        return (Failure ?? PruneFailure) is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     }
 }

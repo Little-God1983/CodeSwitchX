@@ -99,7 +99,10 @@ public sealed partial class RavenPanelViewModel
     private WorkName WorkOf(ChatNewsLine line, bool alone)
     {
         var entry = _ledger?.Of(line.SessionId);
-        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, entry?.At < line.At ? entry.At : null, alone, entry?.Asked is { } asked ? (asked, line.AskedAt) : null);
+        // The ledger has the turn before while the chat still is in this one, as where it stops on a prompt: what that was asked is done (#536).
+        var isOfBefore = entry is null || entry.At < line.At;
+        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, isOfBefore ? entry?.At : null, alone,
+            isOfBefore ? SentSince(line.SessionId, entry?.At) : entry?.Asked is { } asked ? (asked, line.AskedAt) : null);
     }
 
     /// <summary>What the chat was sent after a turn of it had ended, the last of it, by the record of the day (#536); null for nothing.</summary>

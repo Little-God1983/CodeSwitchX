@@ -9,6 +9,8 @@ internal sealed class FakeDayRecord : IDayRecord
 
     public IReadOnlyList<DayLine> Lines => [.. _lines.OrderBy(l => l.At)];
 
+    public bool IsUnread => false;
+
     public void Add(DayLine line) => _lines.Add(line);
 
     public List<DateOnly> Deleted { get; } = [];
@@ -22,4 +24,6 @@ internal sealed class FakeDayRecord : IDayRecord
         _lines.RemoveAll(l => WorkDay.Of(l.At, TimeZoneInfo.Utc) == day);
         return Task.FromResult(Deletes);
     }
+
+    public Task FlushAsync() => Task.CompletedTask;
 }

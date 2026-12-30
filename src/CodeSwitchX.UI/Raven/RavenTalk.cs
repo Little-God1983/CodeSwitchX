@@ -156,8 +156,10 @@ public sealed class RavenTalk : IDisposable
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // off the timer, and out of the lock
         while (open.Count > 0 && !_stop.IsCancellationRequested)
         {
+            // Of one day only: its lines get the time of the last word in it, and what was decided last night is no decision of this morning.
             List<TalkExchange> part = [];
-            for (var room = MostAtOnce; part.Count < open.Count && (part.Count == 0 || room >= Said(open[part.Count]).Length); part.Add(open[part.Count]))
+            var its = DayOf(open[0]);
+            for (var room = MostAtOnce; part.Count < open.Count && (part.Count == 0 || (room >= Said(open[part.Count]).Length && DayOf(open[part.Count]) == its)); part.Add(open[part.Count]))
             {
                 room -= Said(open[part.Count]).Length;
             }
@@ -175,6 +177,8 @@ public sealed class RavenTalk : IDisposable
                 {
                     day.Add(line);
                 }
+
+                await day.FlushAsync().ConfigureAwait(false); // first saved, then marked as noted: else a crash between the two loses it
             }
 
             lock (_lock)
@@ -191,6 +195,8 @@ public sealed class RavenTalk : IDisposable
             }
         }
     }
+
+    private DateOnly DayOf(TalkExchange exchange) => WorkDay.Of(exchange.At, _time.LocalTimeZone);
 
     /// <summary>What the noter says of a part of the talk; null when it failed.</summary>
     private Task<string?> AskAsync(IConductorBrain noter, List<TalkExchange> part) =>

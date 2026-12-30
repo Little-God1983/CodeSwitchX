@@ -1325,6 +1325,36 @@ public sealed class ChatLedgerTests : IDisposable
         _store.Saved.Select(e => e.At).ShouldBe([second]);
     }
 
+    /// <summary>The user answers a chat at once, and its short second turn is over while the teller still words another chat's: the first has no entry, and the record of the day hears of it (#536).</summary>
+    [Fact]
+    public async Task A_turn_that_gets_no_entry_is_told_with_what_it_was_asked()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        List<ChatLedgerEntry> passed = [];
+        ledger.Passed += entry =>
+        {
+            lock (passed)
+            {
+                passed.Add(entry);
+            }
+        };
+        Ends("lamp");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+        _turn = _ => new LastTurn("publish them", "Done.", null);
+        var first = Ends("a");
+        await Until(() => Volatile.Read(ref _readsDone) == 2);
+        _turn = _ => new LastTurn("and tell the others", "Done.", null);
+        var second = Ends("a");
+        var waits = ledger.EntryAsync("a", second, TestContext.Current.CancellationToken);
+        _teller.Gate.SetResult();
+        await PassUntil(() => waits.IsCompleted);
+
+        await Until(() => passed.Count == 1);
+        (passed[0].SessionId, passed[0].At, passed[0].Asked, passed[0].Said).ShouldBe(("a", first, "publish them", null));
+    }
+
     [Fact]
     public async Task A_late_answer_for_a_chat_s_first_turn_never_stands_for_its_second()
     {

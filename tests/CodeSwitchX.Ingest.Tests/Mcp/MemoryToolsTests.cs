@@ -108,6 +108,29 @@ public sealed class MemoryToolsTests
         (await RecallAsync(project: "boathouse")).ShouldContain("gets a roof");
     }
 
+    /// <summary>A word that stands far behind in a long text is found, and the line shows it.</summary>
+    [Fact]
+    public async Task What_is_found_by_a_word_shows_that_word()
+    {
+        Was(0, 10, Harbor, "Harbor", "the pages", string.Join(' ', Enumerable.Repeat("filler", 400)) + " paint the gangway red " + string.Join(' ', Enumerable.Repeat("filler", 400)));
+
+        var said = await RecallAsync(words: "Gangway");
+
+        said.ShouldContain("filler paint the gangway red filler");
+        said.Length.ShouldBeLessThan(2000);
+    }
+
+    [Fact]
+    public async Task One_that_could_not_be_read_says_so()
+    {
+        _record.Clear();
+        _record.IsUnread = true;
+
+        (await RecallAsync()).ShouldBe("The record could not be read at the start of CodeSwitchX: what was done before that is not known until it is started again.");
+        Was(0, 9, Harbor, "Harbor", "the pages", "The pages are online.");
+        (await RecallAsync()).ShouldEndWith("\nWhat was done before CodeSwitchX was started last is not in it: the record could not be read then.");
+    }
+
     [Fact]
     public async Task Nothing_found_says_so_and_how_far_back_the_record_goes()
     {
@@ -164,6 +187,10 @@ public sealed class MemoryToolsTests
 
         public Task<bool> DeleteDayAsync(DateOnly day) => throw new NotSupportedException();
 
+        public Task FlushAsync() => Task.CompletedTask;
+
         public void Clear() => _lines.Clear();
+
+        public bool IsUnread { get; set; }
     }
 }
