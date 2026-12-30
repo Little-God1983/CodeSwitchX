@@ -96,4 +96,18 @@ public sealed class ReportToolsTests
 
         (await ReadAsync("saturday")).ShouldContain("Saturday 26 December");
     }
+
+    /// <summary>Harbor left the Yard; HarborPilot is another project.</summary>
+    [Fact]
+    public async Task What_was_done_in_a_project_that_left_is_not_told_as_another_ones()
+    {
+        _yard.Workspaces.Clear();
+        _yard.Workspaces.Add(new(Guid.NewGuid(), "HarborPilot", "Apps", @"C:\repo\HarborPilot", [], [], Number: 1));
+        _reports.All.Returns([new DayReport(ReportSpan.Day, new(2026, 12, 29), [new("Harbor", "The lamp was mended.", "", ""), new("harbor pilot", "", "The pilot goes first.", "")], 2, default)]);
+
+        var answer = await ReadAsync("yesterday", "HarborPilot");
+
+        answer.ShouldNotContain("The lamp was mended.");
+        answer.ShouldContain("The pilot goes first.");
+    }
 }

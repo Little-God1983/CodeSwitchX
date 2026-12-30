@@ -111,4 +111,19 @@ public sealed class ReportWordsTests
         text.Length.ShouldBeLessThanOrEqualTo(3000);
         text.ShouldContain("3 earlier reports have no room here: ask for less at once.\nThursday 24 December:");
     }
+
+    /// <summary>The week's report leaves out the small work of Tuesday, which Tuesday's own report and the page have.</summary>
+    [Fact]
+    public void A_project_its_week_does_not_tell_of_is_told_by_its_days()
+    {
+        DateOnly monday = new(2026, 12, 21);
+        DayReport[] all =
+        [
+            new(ReportSpan.Week, monday, [new("Harbor", "A week of pages.", "", "")], 0, default),
+            new(ReportSpan.Day, monday, [new("Harbor", "The pages.", "", "")], 3, default),
+            new(ReportSpan.Day, monday.AddDays(1), [new("Lantern", "The lamp was mended.", "", "")], 1, default),
+        ];
+
+        ReportWords.Of(all, monday, monday.AddDays(6), p => p.Project == "Lantern", 5000).ShouldContain("The lamp was mended.");
+    }
 }

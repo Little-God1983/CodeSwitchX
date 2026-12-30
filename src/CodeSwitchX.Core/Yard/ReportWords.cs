@@ -54,7 +54,8 @@ public static class ReportWords
     public static string Of(IReadOnlyList<DayReport> reports, DateOnly from, DateOnly to, Func<ReportPart, bool>? project, int most)
     {
         var isInItsWeek = from == to && !reports.Any(r => r.Span == ReportSpan.Day && r.First == from);
-        List<DayReport> weeks = [.. reports.Where(r => r.Span == ReportSpan.Week && (isInItsWeek ? r.First <= from && from <= r.Last : r.First >= from && r.Last <= to))];
+        List<DayReport> weeks = [.. reports.Where(r => r.Span == ReportSpan.Week && (isInItsWeek ? r.First <= from && from <= r.Last : r.First >= from && r.Last <= to)
+            && (project is null || r.Parts.Any(project)))]; // what its report leaves out of a project, its days have
         var found = weeks.Concat(reports.Where(r => r.Span == ReportSpan.Day && r.First >= from && r.First <= to && !weeks.Exists(w => w.First <= r.First && r.First <= w.Last)))
             .Select(r => project is null ? r : r with { Parts = [.. r.Parts.Where(project)] }).Where(r => r.Parts.Count > 0).OrderBy(r => r.First);
         var text = Newest([.. found], most - DayWords.WhatItIs.Length - 100, out var left);

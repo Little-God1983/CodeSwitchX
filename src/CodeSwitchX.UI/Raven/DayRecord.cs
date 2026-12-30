@@ -35,6 +35,9 @@ public sealed class DayRecord : IDayRecord, IDisposable
     /// <summary>The days the user deleted. Under the lock.</summary>
     private readonly HashSet<DateOnly> _deleted = [];
 
+    /// <summary>From when to when they were where they were deleted: the PC may be in another time zone since. Under the lock.</summary>
+    private readonly List<(DateTimeOffset From, DateTimeOffset To)> _gone = [];
+
     /// <summary>What is done one after the other, the last of it. Under the lock.</summary>
     private Task _work;
 
@@ -98,6 +101,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
         lock (_lock)
         {
             _deleted.Add(day);
+            _gone.Add((from, to));
             _lines.RemoveAll(l => l.At >= from && l.At < to);
             var deleting = DeleteAsync(_work);
             _work = deleting;
@@ -197,9 +201,10 @@ public sealed class DayRecord : IDayRecord, IDisposable
             {
                 _deleted.UnionWith(saved.Where(l => l.Kind == DayLineKind.Deleted)
                     .Select(l => DateOnly.TryParseExact(l.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : WorkDay.Of(l.At, _time.LocalTimeZone)));
+                _gone.AddRange(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l => (l.At.AddTicks(1).AddDays(-1), l.At.AddTicks(1))));
                 // A turn the ledger told in a run that could not read the record stands there twice, and one told as the app closed may stand there
                 // without what came of it and with it; one of a deleted day may have been told in such a run too.
-                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted && !_deleted.Contains(WorkDay.Of(l.At, _time.LocalTimeZone)))
+                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted && !IsDeleted(l.At))
                     .Where(l => l.Kind != DayLineKind.Turn || l.Text.Length > 0 || !worded.Contains((l.SessionId, l.At)))
                     .DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
             }
@@ -215,6 +220,9 @@ public sealed class DayRecord : IDayRecord, IDisposable
         }
     }
 
+    /// <summary>Under the lock.</summary>
+    private bool IsDeleted(DateTimeOffset at) => _deleted.Contains(WorkDay.Of(at, _time.LocalTimeZone)) || _gone.Exists(g => at >= g.From && at < g.To);
+
     /// <summary>Takes the line in and saves it. Never faults.</summary>
     private async Task KeepAsync(DayLine line)
     {
@@ -227,7 +235,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
             lock (_lock)
             {
-                if (_deleted.Contains(WorkDay.Of(line.At, _time.LocalTimeZone)))
+                if (IsDeleted(line.At))
                 {
                     return;
                 }

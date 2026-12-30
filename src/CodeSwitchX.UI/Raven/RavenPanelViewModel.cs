@@ -1104,6 +1104,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void TogglePanel() => IsOpen = !IsOpen;
 
+    /// <summary>What is written in the talk can be read: the panel is open, and the reports are not in its place (#537).</summary>
+    private bool IsTalkShown => IsOpen && Reports is not { IsOpen: true };
+
     /// <summary>
     /// A project's number, or its row, was clicked (#534): the project opens, and 0 goes back to the Yard (#311). What came of it is seen then.
     /// </summary>
@@ -3082,7 +3085,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (question.ToRead.Count > 0 && whole.Value)
             {
                 // What whats_new told counts as read once the answer is heard to its end, or once it is written (#243).
-                _pendingReads.Add(ReadOnceAsync(spoken, question.ToRead, seen: () => IsOpen && question.Entries.Any(e => e.Kind == RavenLogKind.Raven && Log.Contains(e))));
+                _pendingReads.Add(ReadOnceAsync(spoken, question.ToRead, seen: () => IsTalkShown && question.Entries.Any(e => e.Kind == RavenLogKind.Raven && Log.Contains(e))));
             }
             _asking--;
             if (question.OpenMic && !floor.IsCancellationRequested)
@@ -5571,7 +5574,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             page.IsOpen = false; // the answer to it, or the card the user is to answer, stands in the talk (#537)
         }
 
-        if (entry.Kind == RavenLogKind.Warning && IsOpen)
+        if (entry.Kind == RavenLogKind.Warning && IsTalkShown)
         {
             entry.MarkHeard(); // seen as it comes: "what's new" does not tell of it
         }
@@ -6453,7 +6456,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // What it asked the user, if it did: "shall I close it then?", and their yes is for what they asked at first. Not what the voice left out, past the sentences it speaks of
             // a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
             spoken.Complete(); // so it is known whether anything is left out
-            if (_orders.Standing is null && !floor.IsCancellationRequested && (IsOpen || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
+            if (_orders.Standing is null && !floor.IsCancellationRequested && (IsTalkShown || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
             {
                 StandsAsked(spoken, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))], asks, isQuiet);
             }
