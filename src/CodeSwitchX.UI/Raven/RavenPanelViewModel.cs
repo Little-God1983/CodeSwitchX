@@ -4351,7 +4351,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             string line;
             var before = _ledger?.Of(card.Ask.SessionId);
-            card.Work = WorkOf(card.Ask.SessionId, card.Workspace ?? "", card.Title ?? "some work", card.AskedAt, before, before?.At, alone: true, withAsked: false);
+            card.Work = WorkOf(card.Ask.SessionId, card.Workspace ?? "", card.Title ?? "some work", card.AskedAt, before, before?.At, alone: true, SentSince(card.Ask.SessionId, before?.At));
             if (PermissionLine.NeedsTeller(card) && _teller is not null)
             {
                 asked = true;

@@ -83,20 +83,25 @@ public sealed partial class RavenPanelViewModel
     /// <param name="entry">What the ledger has of the chat's last turn; null for nothing.</param>
     /// <param name="since">When the user may have been on it at the latest, where nothing better is known: after a restart, the end of the turn before.</param>
     /// <param name="alone">It is all that is told: else each is named, and none has the room for a reminder.</param>
-    /// <param name="withAsked">There is room to say what it was asked.</param>
-    private WorkName WorkOf(string sessionId, string projectName, string title, DateTimeOffset? askedAt, ChatLedgerEntry? entry, DateTimeOffset? since, bool alone, bool withAsked)
+    /// <param name="asked">What it was asked last, and when; null when that is not known.</param>
+    private WorkName WorkOf(string sessionId, string projectName, string title, DateTimeOffset? askedAt, ChatLedgerEntry? entry, DateTimeOffset? since, bool alone, (string Words, DateTimeOffset? At)? asked)
     {
         DateTimeOffset? told = _lastOn.TryGetValue(sessionId, out var at) ? at : null;
         var lastOn = told is null || askedAt > told ? askedAt : told;
-        return WorkNames.Of(projectName, entry?.Subject, title, alone ? lastOn ?? since : null, _time.GetUtcNow(), _inMind == sessionId, withAsked ? entry?.Asked : null);
+        return WorkNames.Of(projectName, entry?.Subject, title, alone ? lastOn ?? since : null, _time.GetUtcNow(), _inMind == sessionId, asked?.Words,
+            asked?.At is { } then ? (then, _time.LocalTimeZone) : null);
     }
 
     /// <summary>The same for a line of news, which has room for what it was asked.</summary>
     private WorkName WorkOf(ChatNewsLine line, bool alone)
     {
         var entry = _ledger?.Of(line.SessionId);
-        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, entry?.At < line.At ? entry.At : null, alone, withAsked: true);
+        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, entry?.At < line.At ? entry.At : null, alone, entry?.Asked is { } asked ? (asked, line.AskedAt) : null);
     }
+
+    /// <summary>What the chat was sent after a turn of it had ended, the last of it, by the record of the day (#536); null for nothing.</summary>
+    private (string Words, DateTimeOffset? At)? SentSince(string sessionId, DateTimeOffset? ended) =>
+        _day?.Lines.LastOrDefault(l => l.Kind == DayLineKind.Sent && l.SessionId == sessionId && (ended is null || l.At > ended)) is { } sent ? (sent.Text, sent.At) : null;
 
     /// <summary>For how long after the talk on a project what merely finishes there is said aloud (<see cref="SpeakNews"/>).</summary>
     internal static readonly TimeSpan TalkLasts = TimeSpan.FromMinutes(15);

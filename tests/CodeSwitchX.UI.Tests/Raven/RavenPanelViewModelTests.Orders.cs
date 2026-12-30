@@ -916,4 +916,40 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked[^1].ShouldContain($"{begins}\nUser: keep the banner green\nYou: I leave it.]\n");
         _talk.Recent.Select(e => (e.User, e.Raven)).Last().ShouldBe(("and the other one?", "Yes."));
     }
+
+    /// <summary>The user comes back to a prompt hours later: what the chat had been sent last says what it is about (#536). Not what was sent before its last turn: that is done.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_prompt_read_out_hours_later_says_what_its_chat_was_sent_last(bool since)
+    {
+        var (vm, _, asks, ledger) = await BriefedVmAsync(news: true);
+        _day.Add(new DayLine(_time.GetUtcNow(), DayLineKind.Sent, Harbor, "Harbor", "docs", "Write the pages."));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "docs", "the pages are online");
+        await TellsAllAsync(vm);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var sent = _time.GetUtcNow();
+        if (since)
+        {
+            _day.Add(new DayLine(sent, DayLineKind.Sent, Harbor, "Harbor", "docs", "Take the old banner out."));
+        }
+
+        _time.Advance(TimeSpan.FromHours(20));
+        var before = _speech.Spoken.Count;
+        _ = asks.HoldAsync(PermittingIn("docs", "p1"), CancellationToken.None);
+        await SettleVoiceAsync();
+        await TellsAllAsync(vm);
+
+        var said = SpokenSince(before);
+        said.ShouldContain("In Harbor, you were working on ");
+        if (since)
+        {
+            said.ShouldContain($"{WorkDay.When(sent, _time.GetUtcNow(), TimeZoneInfo.Utc)} you had asked: Take the old banner out.");
+        }
+        else
+        {
+            said.ShouldNotContain("you had asked", Case.Insensitive);
+        }
+    }
 }
