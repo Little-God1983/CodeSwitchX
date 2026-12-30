@@ -332,6 +332,32 @@ public class AppHostTests
         given.ShouldBeTrue();
     }
 
+    /// <summary>#536: what was said to Raven goes on after a restart, from its folder.</summary>
+    [Fact]
+    public async Task The_talk_with_Raven_is_kept_in_its_folder()
+    {
+        var paths = TempPaths();
+        try
+        {
+            using (var host = WithoutLedgerReads(Builder(paths)).Build())
+            {
+                var talk = host.Services.GetRequiredService<RavenTalk>();
+                talk.Add("keep the banner green", "I leave it.");
+                await talk.SaveAsync();
+            }
+
+            File.ReadAllText(Path.Combine(paths.RavenDirectory, "talk.json")).ShouldContain("keep the banner green");
+            using var next = WithoutLedgerReads(Builder(paths)).Build();
+            var kept = next.Services.GetRequiredService<RavenTalk>();
+            await kept.SaveAsync();
+            kept.Recent.ShouldHaveSingleItem().User.ShouldBe("keep the banner green");
+        }
+        finally
+        {
+            Directory.Delete(paths.Root, recursive: true);
+        }
+    }
+
     /// <summary>#536: as the notes are, the record of the days is an optional parameter of both: without it Raven would forget, and nobody would be told.</summary>
     [Theory]
     [InlineData(typeof(EventApiService))]

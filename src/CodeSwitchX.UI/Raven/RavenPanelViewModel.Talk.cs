@@ -7,25 +7,12 @@ namespace CodeSwitchX.UI.Raven;
 /// <summary>The one talk (#534): what was said lately, and what it was about.</summary>
 public sealed partial class RavenPanelViewModel
 {
-    /// <summary>How many exchanges a new conversation of the brain's begins with.</summary>
-    internal const int MostExchanges = 10;
-
-    /// <summary>The most characters of one side of an exchange: a spoken request whole, and an answer as long as Raven gives one.</summary>
-    private const int MostOfASide = 2000;
-
-    /// <summary>What was said last, word for word, the oldest first: the user's words, null for what Raven said to a report, and Raven's. UI thread.</summary>
-    private readonly List<(string? User, string Raven)> _exchanges = [];
+    /// <summary>What was said (#536).</summary>
+    private readonly RavenTalk _talk;
 
     /// <summary>Keeps an exchange for a conversation that begins anew. One nothing was answered to is kept too: the user said it.</summary>
     /// <param name="replied">What the brain itself said, and no tool's card.</param>
-    private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied)
-    {
-        _exchanges.Add((user, string.Join(" ", replied.Select(e => e.Text))));
-        if (_exchanges.Count > MostExchanges)
-        {
-            _exchanges.RemoveAt(0);
-        }
-    }
+    private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied) => _talk.Add(user, string.Join(" ", replied.Select(e => e.Text)));
 
     /// <summary>What was done and decided today (#536), in front of a conversation that begins anew: the one before it had seen it happen. "" for nothing.</summary>
     private string Today(DateTimeOffset now) => _day is { } day ? DayWords.Today(day.Lines, now, _time.LocalTimeZone) : "";
@@ -33,13 +20,17 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The last exchanges, in front of a conversation that begins anew: each on one line with no square bracket, so none can end the block. "" for none.</summary>
     private string TalkSoFar()
     {
-        if (_exchanges.Count == 0)
+        if (_talk.Recent is not { Count: > 0 } said)
         {
             return "";
         }
 
-        var text = new StringBuilder("[You begin a new conversation here, and the user does not notice. What the two of you said last, oldest first:");
-        foreach (var (user, raven) in _exchanges)
+        // Of today it needs no saying; from another day, "it" may mean something else by now.
+        var (now, zone) = (_time.GetUtcNow(), _time.LocalTimeZone);
+        var when = WorkDay.When(said[^1].At, now, zone);
+        var text = new StringBuilder("[You begin a new conversation here, and the user does not notice. What the two of you said last");
+        text.Append(WorkDay.Of(said[^1].At, zone) == WorkDay.Of(now, zone) ? ", oldest first:" : $", {char.ToLowerInvariant(when[0])}{when[1..]}, oldest first:");
+        foreach (var (_, user, raven, _) in said)
         {
             if (user is not null)
             {
@@ -54,7 +45,7 @@ public sealed partial class RavenPanelViewModel
 
         return text.Append("]\n").ToString();
 
-        static string Side(string said) => TextCut.CutAtWord(TextCut.OneLine(said), MostOfASide).Replace('[', '(').Replace(']', ')');
+        static string Side(string said) => TextCut.CutAtWord(TextCut.OneLine(said), RavenTalk.MostOfASide).Replace('[', '(').Replace(']', ')');
     }
 
     /// <summary>

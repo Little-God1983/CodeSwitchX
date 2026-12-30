@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
@@ -891,5 +892,28 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldContain("In the talk, about Harbor, the user decided: The banner stays.");
         asked.ShouldNotContain("The banner goes.");
         asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
+    }
+
+    /// <summary>What was said before a restart; null for the panel's own, which forgets.</summary>
+    private RavenTalk? _talk;
+
+    /// <summary>The app was closed and started again, or it is another day: the talk goes on, and the brain knows how old it is.</summary>
+    [WpfTheory]
+    [InlineData(1, "What the two of you said last, oldest first:")]
+    [InlineData(14, "What the two of you said last, yesterday evening, oldest first:")]
+    public async Task A_new_conversation_goes_on_with_the_talk_from_before_a_restart(int hours, string begins)
+    {
+        _talk = new RavenTalk(null, null, null, _time, NullLogger<RavenTalk>.Instance);
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 30, 20, 0, 0, TimeSpan.Zero));
+        _talk.Add("keep the banner green", "I leave it.");
+        _time.Advance(TimeSpan.FromHours(hours));
+        var (vm, _) = await OrdersVmAsync();
+        _brain.Anew = true;
+        _brain.Answer = _ => Says("Yes.");
+
+        await TypesAsync(vm, "and the other one?");
+
+        _brain.Asked[^1].ShouldContain($"{begins}\nUser: keep the banner green\nYou: I leave it.]\n");
+        _talk.Recent.Select(e => (e.User, e.Raven)).Last().ShouldBe(("and the other one?", "Yes."));
     }
 }

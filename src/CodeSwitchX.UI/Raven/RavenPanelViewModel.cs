@@ -17,6 +17,7 @@ using LittleGod.Speech.Speaking;
 using LittleGod.Speech.Whisper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Raven;
 
@@ -374,19 +375,22 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="followUps">Where what Raven follows for the user is saved (#503); null forgets it as the app closes.</param>
     /// <param name="issueChats">Which chats Raven keeps for GitHub issues (#507), by what it tells them; null keeps none.</param>
     /// <param name="delivery">Sends what the user said yes to (#535); null sends nothing.</param>
+    /// <param name="day">Where what is sent is written down (#536), and what a new conversation begins with; null for neither.</param>
+    /// <param name="talk">What was said, kept over a restart and noted (#536); null keeps the last of it for as long as the app runs.</param>
     public RavenPanelViewModel(IMicrophoneCatalog catalog, IMicrophoneRecorder recorder, IWhisperTranscriber dictation,
         IWhisperModelStore models, IDictationVocabularyProvider vocabulary, IConductorBrain brain, IReplyVoice voice, ITextToSpeech speech,
         IUiDispatcher dispatcher, TimeProvider time, ILogger<RavenPanelViewModel> logger, ChatNews? news = null,
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
-        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null)
+        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
         _followUps = followUps;
         _day = day;
+        _talk = talk ?? new RavenTalk(file: null, noter: null, day: null, time, NullLogger<RavenTalk>.Instance);
         _issueChats = issueChats;
         _delivery = delivery;
         _catalog = catalog;
