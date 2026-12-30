@@ -5,7 +5,17 @@ namespace CodeSwitchX.Core.Yard;
 /// What is done then is this, word for word.
 /// </summary>
 /// <param name="NeedsYes">It takes the yes in the short form too: it changes something on GitHub, or the user has not ordered it themselves.</param>
-public abstract record RavenOrder(bool NeedsYes);
+public abstract record RavenOrder(bool NeedsYes)
+{
+    /// <summary>The most steps a request of the user's takes without a word of theirs in between, the one they asked for first included.</summary>
+    public const int MostSteps = 3;
+
+    /// <summary>
+    /// How a job for a GitHub issue begins, by which the app knows it (#507): a chat that is given nothing else is kept for the next one. Those that change something begin so too, as the brains'
+    /// prompts have them.
+    /// </summary>
+    public const string IssueJob = "Run gh issue";
+}
 
 /// <summary>A message to a chat, whether it runs in CodeSwitchX or is open in a VS Code tab.</summary>
 /// <param name="Then">What it is told once that is done, one after the other.</param>

@@ -214,7 +214,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
                 cancellationToken: TestContext.Current.CancellationToken);
 
             tools.Select(t => t.Name).Order().ShouldBe(["answer_permission", "answer_question", "ask_about_chat", "back_to_yard", "change_follow_up", "close_chat", "close_idle_chats", "compact_chat", "find_workspace", "get_chat", "list_chats",
-                "list_workspaces", "mute_project", "next_question", "open_workspace", "read_chat_answer", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "tell_chat", "watch_chat", "whats_new"]);
+                "list_workspaces", "look_up_issue", "mute_project", "next_question", "open_workspace", "read_chat_answer", "send_card", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "tell_chat", "watch_chat", "whats_new"]);
             tools.Where(t => t.ProtocolTool.Annotations!.DestructiveHint == true).Select(t => t.Name)
                 .ShouldBe(["close_chat", "compact_chat"], "closing or compacting a chat may cut off what it is doing; nothing else Raven does on the Yard destroys anything");
             start.IsError.ShouldBe(true);

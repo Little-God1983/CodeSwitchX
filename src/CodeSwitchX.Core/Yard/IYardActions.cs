@@ -13,7 +13,7 @@ public interface IYardActions
 
     /// <summary>
     /// Opens a new, empty chat of <paramref name="workspace"/>, shown on its tile: in a tab of its VS Code window, or in CodeSwitchX where the project opens there.
-    /// Returns once the chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>), or with <see cref="TellChatAsync"/>.
+    /// Returns once the chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>), or with <see cref="PlaceOrdersAsync"/>.
     /// </summary>
     /// <param name="folder">The folder the user named for it; null for wherever VS Code starts a chat.</param>
     /// <param name="model">A name the alias table knows, or a full id; null for the default.</param>
@@ -23,10 +23,18 @@ public interface IYardActions
     /// </param>
     Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct);
 
-    /// <summary>Tells a chat that runs in CodeSwitchX something (#531), and starts it for it when it is at rest. Returns once the chat has it.</summary>
-    /// <param name="chat">One that <see cref="YardChat.RunsHere"/>.</param>
-    /// <param name="asked">Whether the user's own question has it told; false in the turn of a report (#489).</param>
-    Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct);
+    /// <summary>
+    /// What Raven's brain wants sent (#535): it goes on a card, which the user is read once the brain's turn is over and says yes or no to. Sent at once is what takes no yes: a look-up, and
+    /// where the user has turned "Ask before sending" off, what they ordered themselves.
+    /// </summary>
+    /// <param name="askedIn">As for <see cref="StartChatAsync"/>.</param>
+    /// <returns>What the brain is told.</returns>
+    Task<string> PlaceOrdersAsync(IReadOnlyList<RavenOrder> orders, string? askedIn, CancellationToken ct);
+
+    /// <summary>Has a card nobody answered read to the user again once the brain's turn is over, or takes it away unsent.</summary>
+    /// <param name="card">Its number; null for the only one there is.</param>
+    /// <param name="askedIn">As for <see cref="StartChatAsync"/>.</param>
+    Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct);
 
     /// <summary>
     /// Closes the chat's tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.

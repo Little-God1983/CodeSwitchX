@@ -24,7 +24,7 @@ namespace CodeSwitchX.UI.Raven;
 public sealed class IssueChats : IDisposable
 {
     /// <summary>How a job for an issue begins. The brains' prompts have them begin each one so (<c>BrainSettings</c>): nothing else says what a message is.</summary>
-    internal const string JobStart = "Run gh issue";
+    internal const string JobStart = Core.Yard.RavenOrder.IssueJob;
 
     /// <summary>The most chats that are kept: nobody says that one is gone for good.</summary>
     private const int Most = 100;

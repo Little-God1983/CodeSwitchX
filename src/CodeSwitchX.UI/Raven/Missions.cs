@@ -17,7 +17,7 @@ namespace CodeSwitchX.UI.Raven;
 internal sealed class Missions(TimeProvider time, Action? changed = null)
 {
     /// <summary>The most steps a request of the user's takes without a word of theirs in between, the one they asked for first included.</summary>
-    internal const int MostSteps = 3;
+    internal const int MostSteps = RavenOrder.MostSteps;
 
     /// <summary>How long a mission waits for its chat's turn to end and to be told.</summary>
     internal static readonly TimeSpan KeptFor = TimeSpan.FromHours(6);
