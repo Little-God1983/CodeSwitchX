@@ -514,6 +514,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (pcLock is not null)
         {
             pcLock.Changed += locked => _dispatcher.Post(() => SetLocked(locked));
+            if (pcLock.IsLocked)
+            {
+                SetLocked(true); // started by a build while nobody was there
+            }
         }
     }
 
@@ -3638,7 +3642,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool HasSomethingToTell =>
         _news is { HasNews: true } || _untold.Count > 0 || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
-        || HasReminder || Unsaid.Any();
+        || HasReminder || _cutReports.Count > 0 || Unsaid.Any();
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
@@ -3806,6 +3810,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             _nextPutOff = null;
             _requestGrace = false; // told now
             _ = TellPutOffNextAsync(next, _digest.Token); // not in the conversation itself: what it asks a brain is
+        }
+        else if (!RequestedFirst && _cutReports is [var cut, ..])
+        {
+            _conversation = SayCutReportAsync(_conversation, cut, _digest.Token);
         }
         else if (!RequestedFirst && _missions.NextDue() is { } mission)
         {
@@ -4368,6 +4376,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                         return; // the user has gone on: what Raven asked them since still stands
                     }
 
+                    HeardOf(reading.Ask.SessionId);
                     NoLongerAsked();
                     if (reading.IsOpen)
                     {
@@ -4434,6 +4443,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private void PutBack(ChatAskCard card, bool requested, bool aloud)
     {
+        requested &= !_isLocked; // whoever asked for it has gone
         if (!card.IsOpen || (!requested && card.ShownIn!.IsMuted) || _untold.Contains(card))
         {
             return;
@@ -4595,7 +4605,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             known = unsaid.Where(u => u.Turn is not null).ToDictionary(u => u.Line, u => u.Turn!);
             // The card just written, or those a line passed over before is on.
             cardsOf = line => unsaid.Find(u => u.Line == line)?.Cards ?? (appended.TryGetValue(ChatOf(line.WorkspaceId), out var card) ? [(card, [line])] : []);
-            List<ChatNewsLine> fresh = [.. unsaid.Select(u => u.Line), .. lines.Where(l => !l.Stale && !WasToldAsBack(l))];
+            List<ChatNewsLine> fresh = [.. unsaid.Select(u => u.Line).Where(l => !WasToldAsBack(l)), .. lines.Where(l => !l.Stale && !WasToldAsBack(l))];
             waiting.AddRange(fresh);
             var sure = fresh.Where(l => known.ContainsKey(l) || IsSaidAnyway(l)).ToList(); // what a report was to tell of was asked for
             (var room, asked) = await TellProjectsAsync(sure, SpeechSettings.MaximumNews, known, cardsOf, waiting, floor);
@@ -6436,7 +6446,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 _voice.Expect(evenMuted: mission.Aloud);
             }
 
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || isQuiet });
+            var sounded = false;
+            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = mission.Aloud, Silent = _openSpeech || isQuiet, OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
             if (!isQuiet)
             {
                 (_newsProject, _newsReply) = (project, spoken); // its project muted, it stops
@@ -6449,6 +6460,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             {
                 TellNotSent(toSend);
                 _missions.Told(mission);
+                HeardOf(mission.SessionId);
+                if (!isQuiet && string.Join(" ", answer.Select(a => a.Text)) is { Length: > 0 } text)
+                {
+                    _followUpWaits.Add(KeepReportAsync(spoken, new CutReport(mission.SessionId, project, text), () => Volatile.Read(ref sounded), floor));
+                }
+
                 ReadReported();
                 KeepExchange(null, answer);
             }

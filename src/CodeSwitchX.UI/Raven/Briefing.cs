@@ -337,7 +337,7 @@ internal static class Briefing
     /// Whether the entry is what the chat did last, so the chat is told by it, and what it asks still stands (<see cref="AskedAtTurnsEnd"/>): the chat is
     /// at rest, and it has neither failed nor been used since.
     /// </summary>
-    private static bool ToldByLastTurn(YardChat chat, ChatLedgerEntry entry) =>
+    internal static bool ToldByLastTurn(YardChat chat, ChatLedgerEntry entry) =>
         !chat.NeedsYou && !Works(chat) && !FailedSince(chat, entry) && (chat.LastUsedAt is not { } used || used - entry.At <= OfThatTurn);
 
     /// <summary>The chat has failed, and the entry, if there is one, is of a turn before that: the failed turn's own has that very time.</summary>

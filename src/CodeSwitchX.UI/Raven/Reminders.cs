@@ -115,7 +115,7 @@ internal sealed class Reminders
             return [];
         }
 
-        var open = _things.FindAll(t => !IsQuiet(t.At, now) && (!IsSnoozed || t.At.Anyway) && may(t.Thing));
+        var open = _things.FindAll(t => !IsQuiet(t.At, now) && (!IsSnoozed || t.At.Anyway) && (!_back || t.At.Due <= now) && may(t.Thing));
         return open.Exists(t => t.At.Due <= now) ? [.. open.OrderBy(t => t.Thing.Since).Select(t => t.Thing)] : [];
     }
 
@@ -146,22 +146,26 @@ internal sealed class Reminders
     }
 
     /// <summary>The user is back at the PC: all that waits is told at once, as if for the first time.</summary>
-    public void Back()
+    /// <param name="heard">Whether the user has heard of the chat's thing since: that was its first time.</param>
+    public void Back(Func<string, bool>? heard = null)
     {
         var now = _time.GetUtcNow();
-        Change(_ => true, at => at with { Times = 0, Due = now });
-        _back = _things.Count > 0;
+        Change(_ => true, at => at with { Times = 0, Due = heard?.Invoke(at.SessionId) == true ? now + First : now });
+        _back = _things.Exists(t => t.At.Due <= now);
     }
+
+    /// <summary>The user was told of the chat's thing otherwise, before what waits was.</summary>
+    public void Heard(string sessionId) => Change(t => _back && t.Thing.SessionId == sessionId, at => at with { Due = _time.GetUtcNow() + First });
 
     /// <summary>Nothing of what waits is to be told as the user is back: what is told later goes by the rhythm.</summary>
     public void BackIsOver() => _back = false;
 
     /// <summary>What waits as the user is back was told otherwise, or there is nothing of it to tell.</summary>
-    public void BackIsTold()
+    public void BackIsTold(IReadOnlyList<WaitingThing> told)
     {
         if (_back)
         {
-            Told([.. _things.Select(t => t.Thing)]);
+            Told(told);
         }
     }
 
@@ -176,7 +180,7 @@ internal sealed class Reminders
             _snoozedUntil = until;
             Change(_ => true, at => at with { Due = until, Anyway = false });
         }
-        else if (!Change(t => t.Thing.SessionId == sessionId, at => at with { SnoozedUntil = until, Due = until, Anyway = false }))
+        else if (!Change(t => t.Thing.SessionId == sessionId, at => at with { SnoozedUntil = until, Due = until, Anyway = until < _snoozedUntil }))
         {
             return false;
         }

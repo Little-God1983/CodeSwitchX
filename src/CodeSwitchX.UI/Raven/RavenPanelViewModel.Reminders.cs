@@ -40,6 +40,18 @@ public sealed partial class RavenPanelViewModel
     /// <summary>What was named as the user was back, and when: its news of before that is only written.</summary>
     private (DateTimeOffset At, string[] Chats) _toldAsBack = (default, []);
 
+    /// <summary>The user is back, and the Yard could not be read: at the next look.</summary>
+    private bool _backMissed;
+
+    /// <summary>The chats whose card was read, or whose report told, since the PC was unlocked.</summary>
+    private readonly HashSet<string> _heardSince = new(StringComparer.Ordinal);
+
+    private void HeardOf(string sessionId)
+    {
+        _heardSince.Add(sessionId);
+        _reminders?.Heard(sessionId);
+    }
+
     private bool WasToldAsBack(ChatNewsLine line) => line.At <= _toldAsBack.At && _toldAsBack.Chats.Contains(line.SessionId);
 
     /// <summary>Raven reminds the user of what waits ("Remind me of what waits" in Settings).</summary>
@@ -68,11 +80,10 @@ public sealed partial class RavenPanelViewModel
                 (_isAway, _lockedAt) = (true, _time.GetUtcNow()); // locked again before what waits was told, it is still the first lock's
             }
 
+            _heardSince.Clear();
+            (_requested, _nextPutOff, _readOuts) = (null, null, []); // asked for by one who has gone
             _digest?.Cancel(); // what Raven tells by itself stops; what of it was not begun with is told later
-            if (_asking == 0)
-            {
-                HushVoice();
-            }
+            HushVoice(); // an answer still in the making too: it is written
 
             return;
         }
@@ -108,14 +119,17 @@ public sealed partial class RavenPanelViewModel
         }
 
         _isLooking = true;
+        back |= _backMissed;
+        _backMissed = back;
         try
         {
             if (await WaitingNowAsync(back || _backDue) is { } waiting)
             {
+                _backMissed = false;
                 _reminders.See(waiting);
                 if (back)
                 {
-                    _reminders.Back();
+                    _reminders.Back(_heardSince.Contains);
                     _backDue = true;
                 }
 
@@ -124,7 +138,7 @@ public sealed partial class RavenPanelViewModel
                 {
                     ScheduleNews();
                 }
-                else if (back)
+                else if (_backDue)
                 {
                     BackIsOver();
                 }
@@ -166,7 +180,9 @@ public sealed partial class RavenPanelViewModel
         waiting.AddRange(Briefing.AskedAtTurnsEnd(chatsLeft, EntriesNow(ledger))
             .Select(a => new WaitingThing(a.Chat.Id, a.Entry.At, a.Chat.WorkspaceId, a.Chat.Workspace, WorkOf(a.Chat.Id), WaitingFor.Answer)));
         // A failed turn's chat is stale after half an hour: it is the same failure still, from when it was.
-        waiting.AddRange(chatsLeft.Where(c => Briefing.Failed(c) || c is { State: SessionState.Stale, TurnFailed: true, KeepAliveTurn: false })
+        // After a restart only the ledger knows of it.
+        waiting.AddRange(chatsLeft.Where(c => Briefing.Failed(c) || c is { State: SessionState.Stale, TurnFailed: true, KeepAliveTurn: false }
+                || (ledger.Of(c.Id) is { Kind: LedgerKind.Failed, Ask: null or "" } last && Briefing.ToldByLastTurn(c, last)))
             .Select(c => new WaitingThing(c.Id, ledger.Of(c.Id) is { Kind: LedgerKind.Failed } failed ? failed.At : c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Failed)));
         if (back)
         {
@@ -218,7 +234,7 @@ public sealed partial class RavenPanelViewModel
                 _backDue = false;
                 if (due is [{ OnCard: true } only] && _untold.Exists(c => c.Ask.SessionId == only.SessionId))
                 {
-                    reminders.BackIsTold(); // its card is read next, which says more
+                    reminders.BackIsTold(due); // its card is read next, which says more
                     return;
                 }
 
@@ -247,6 +263,64 @@ public sealed partial class RavenPanelViewModel
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Reminding the user of what waits failed");
+        }
+        finally
+        {
+            spoken?.Complete();
+            _telling = false;
+            UpdateState();
+        }
+    }
+
+    /// <summary>A report whose first sound the lock came before, to be said as the user is back.</summary>
+    private sealed record CutReport(string SessionId, RavenChat Project, string Text);
+
+    private readonly List<CutReport> _cutReports = [];
+
+    /// <summary>The PC was locked before a sound of the report came: nobody has heard it, though its brain has told it.</summary>
+    private async Task KeepReportAsync(ISpokenReply spoken, CutReport report, Func<bool> hasSounded, CancellationToken floor)
+    {
+        await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (_isAway && floor.IsCancellationRequested && !hasSounded())
+            {
+                _cutReports.Add(report);
+                ScheduleNews();
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Says a report the lock cut off; it stands in the talk already. Never faults.</summary>
+    private async Task SayCutReportAsync(Task previous, CutReport report, CancellationToken floor)
+    {
+        ISpokenReply? spoken = null;
+        try
+        {
+            await previous;
+            if (floor.IsCancellationRequested)
+            {
+                return; // the user talks: it is said after that
+            }
+
+            _cutReports.Remove(report);
+            if (IsMuted || report.Project.IsMuted)
+            {
+                return;
+            }
+
+            NoLongerAsked();
+            _voice.Expect();
+            var sounded = false;
+            spoken = _voice.Begin(options: new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+            (_newsProject, _newsReply) = (report.Project, spoken); // its project muted, it stops
+            spoken.Add(report.Text);
+            HeardOf(report.SessionId);
+            _followUpWaits.Add(KeepReportAsync(spoken, report, () => Volatile.Read(ref sounded), floor));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Saying a report again after the lock failed");
         }
         finally
         {
@@ -285,7 +359,7 @@ public sealed partial class RavenPanelViewModel
             return "The reminders are turned off (\"remind me of what waits\" in Settings): there is nothing to snooze.";
         }
 
-        if (await WaitingNowAsync() is { } waiting)
+        if (await WaitingNowAsync(back: chat is null && time is null) is { } waiting) // "I'm on it" may be for one named as they were back, which is VS Code's to show
         {
             reminders.See(waiting);
         }

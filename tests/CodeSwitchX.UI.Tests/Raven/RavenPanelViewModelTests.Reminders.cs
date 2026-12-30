@@ -12,9 +12,13 @@ public sealed partial class RavenPanelViewModelTests
 
     private RemindersFile? _remindersFile;
     private FakePcLock? _pcLock;
+    private bool _lockedAtStart;
+    private RavenPanelViewModel? _reminding;
 
-    private sealed class FakePcLock : IPcLock
+    private sealed class FakePcLock(bool locked = false) : IPcLock
     {
+        public bool IsLocked => locked;
+
         public event Action<bool>? Changed;
 
         public void Now(bool locked) => Changed?.Invoke(locked);
@@ -25,8 +29,9 @@ public sealed partial class RavenPanelViewModelTests
     {
         // A folder that is none: the reminders are kept in memory alone.
         _remindersFile = new RemindersFile(Path.Combine(Path.GetTempPath(), $"csx-none-{Guid.NewGuid():N}?", "reminders.json"));
-        _pcLock = new FakePcLock();
+        _pcLock = new FakePcLock(_lockedAtStart);
         var (vm, raven, asks, ledger) = await BriefedVmAsync(openMic: openMic, news: news);
+        _reminding = vm;
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
         DocsAsks(true);
         await PassesAsync(0.5);
@@ -39,6 +44,8 @@ public sealed partial class RavenPanelViewModelTests
         for (var left = TimeSpan.FromMinutes(minutes); left > TimeSpan.Zero; left -= RavenPanelViewModel.RemindersLookEvery)
         {
             _time.Advance(RavenPanelViewModel.RemindersLookEvery);
+            await SettleVoiceAsync();
+            await WithinAsync(_reminding?.PendingAnswers ?? Task.CompletedTask); // what it tells of may still be read on the pool: the next step would make it old
             await SettleVoiceAsync();
         }
     }

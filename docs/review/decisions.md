@@ -123,6 +123,7 @@ its generated title as `ai-title` lines instead, which count the same, L5 #8), a
 | Shell | A question from before the start of the app is reminded of only if it was before the restart too (#538) | A first start would bring up every old question on the Yard |
 | Shell | While everything is snoozed a card and a failure are told once as they come up, and a finished turn that asks something is only written (#538) | Work that stands still halfway is urgent, "shall I merge?" is not |
 | Shell | A chat that waits in VS Code with no card here is not reminded of, but is named once when it came to that while the PC was locked (#538) | Its card was handed to VS Code for good; behind a locked screen nobody saw that |
+| Shell | As the PC is locked Raven stops at once, also in an answer the user asked for; what was not said of it stays written (#538) | Whoever is in front of a locked screen need not be the user. A report nobody heard the first sound of is said after the unlock |
 | Shell | A chat that was closed is not reminded of, also one whose VS Code window was closed with its question still open (#538) | Closing it is an answer; hourly reminders of a closed chat would not stop before its row goes |
 | Shell | After a reminder Open mic listens only for "Raven", as after any news (#538) | It may come into an empty room with the TV on. "Raven, I'm on it" is heard |
 | Shell | "Remind me of that one again" takes only that one out of a snooze of everything (#538) | What else waits, and what comes up later, stays quiet as the user said |
