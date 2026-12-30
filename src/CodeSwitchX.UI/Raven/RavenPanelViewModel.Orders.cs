@@ -49,6 +49,9 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The card that is being read out, and whether it was heard to its end: a mute settles it as heard, as its text is on the card.</summary>
     private (OrderCard Card, Task<bool> Played)? _cardReading;
 
+    /// <summary>The card whose reading the user cut short by speaking, and when: the words that come of it answer it.</summary>
+    private (OrderCard Card, DateTimeOffset At)? _cutShort;
+
     /// <summary>The card to read once the allow that stands is confirmed: one yes at a time.</summary>
     private OrderCard? _readAfterAllow;
 
@@ -63,14 +66,14 @@ public sealed partial class RavenPanelViewModel
         /// <summary>What it placed is on a card, whether that was read to the user or not.</summary>
         public bool IsOnACard { get; set; }
 
-        /// <summary>What the user ordered went out at once, and they were asked for no yes.</summary>
-        public bool HasSent { get; set; }
+        /// <summary>What the user ordered and that went out at once, as they are asked for no yes.</summary>
+        public List<RavenOrder> Sent { get; } = [];
 
-        /// <summary>A card that is to be read to the user again.</summary>
-        public OrderCard? Again { get; set; }
+        /// <summary>The cards that are to be read to the user again.</summary>
+        public List<OrderCard> Again { get; } = [];
 
         /// <summary>Its brain has nothing more to say: a card is read when it is over.</summary>
-        public bool AsksForYes => Placed.Count > 0 || Again is not null;
+        public bool AsksForYes => Placed.Count > 0 || Again.Count > 0;
 
         public OrderSource Source => Question is { } asked ? new(asked.Lines, asked.Aloud, asked.Mutes) : new(Report!.UserLines, Report.Aloud, Mutes: null);
     }
@@ -88,7 +91,7 @@ public sealed partial class RavenPanelViewModel
             return OnACardReply;
         }
 
-        turn.HasSent |= now.Exists(o => o is not (MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true }));
+        turn.Sent.AddRange(now.Where(o => o is not (MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true })));
         var source = turn.Source;
         var sent = await DeliverAsync(now, source);
         if (turn.Floor.IsCancellationRequested || turn.Question is { Ended: true })
@@ -163,7 +166,11 @@ public sealed partial class RavenPanelViewModel
                 return Task.FromResult($"Card {card.Number} is gone, and nothing of it was sent.");
             }
 
-            turn.Again = card;
+            if (!turn.Again.Contains(card))
+            {
+                turn.Again.Add(card);
+            }
+
             return Task.FromResult(OnACardReply);
         }
         catch (YardActionException ex)
@@ -208,9 +215,10 @@ public sealed partial class RavenPanelViewModel
     {
         try
         {
-            if (turn.Placed.Count == 0)
+            var open = turn.Again.FindAll(c => c.IsOpen);
+            if (turn.Placed.Count == 0 && open.Count < 2)
             {
-                if (turn.Again is { IsOpen: true } again)
+                if (open is [var again])
                 {
                     if (!Log.Any(e => ReferenceEquals(e.Order, again)))
                     {
@@ -224,7 +232,7 @@ public sealed partial class RavenPanelViewModel
             }
 
             var source = turn.Source;
-            if (turn.Again is { IsOpen: true } also)
+            foreach (var also in Enumerable.Reverse(open))
             {
                 // "Yes, and the lamp too": one yes is for all of it. What the brain has placed anew all the same is there once.
                 turn.Placed.InsertRange(0, also.Orders.Where(o => !turn.Placed.Exists(p => IsSame(o, p))));
@@ -257,14 +265,26 @@ public sealed partial class RavenPanelViewModel
 
     private const string Replaced = "Replaced by the next one.";
 
-    /// <summary>The card the turn's question had answered goes, where the brain has put something else on a card or had it sent: that is instead of it. Not one that is to be read again.</summary>
+    /// <summary>
+    /// The card the turn's question had answered goes, where the brain has put something else on a card: that is instead of it. So it is of what went out at once to a chat that is on it; what went
+    /// to another chat has nothing to do with it, and it would go without a word. Not one that is to be read again.
+    /// </summary>
     private void ReplaceAnswered(BrainTurn turn)
     {
-        if ((turn.HasSent || turn.Placed.Count > 0) && turn.Question?.AnswersCard is { IsOpen: true } before && !ReferenceEquals(before, turn.Again))
+        if (turn.Question?.AnswersCard is { IsOpen: true } before && !turn.Again.Contains(before)
+            && (turn.Placed.Count > 0 || turn.Sent.Exists(s => before.Orders.Any(o => IsForTheSame(s, o)))))
         {
             _orders.Close(before, Replaced);
         }
     }
+
+    private static bool IsForTheSame(RavenOrder one, RavenOrder other) => (one, other) switch
+    {
+        (NewChatOrder a, NewChatOrder b) => a.Workspace.Id == b.Workspace.Id,
+        _ => ChatIdOf(one) is { } id && id == ChatIdOf(other),
+    };
+
+    private static string? ChatIdOf(RavenOrder order) => order switch { MessageOrder m => m.Chat.Id, AnswerOrder a => a.Chat.Id, _ => null };
 
     private static bool IsSame(RavenOrder one, RavenOrder other) => (one, other) switch
     {
@@ -370,9 +390,11 @@ public sealed partial class RavenPanelViewModel
     private OrderCard? AnswerCard(string text, DateTimeOffset ended, bool aloud, out bool settled)
     {
         settled = false;
+        var spokenInto = _cutShort is { } before && ended - before.At <= ChatAsks.ProposalLifetime && before.Card.IsOpen ? before.Card : null;
+        _cutShort = null;
         if (_orders.For(ended) is not { } card)
         {
-            var cut = _orders.Standing; // said into the read-back: they take the floor from it
+            var cut = _orders.Standing ?? spokenInto; // said into the read-back: they take the floor from it
             if (cut is not null)
             {
                 LetGo(cut);
@@ -381,7 +403,7 @@ public sealed partial class RavenPanelViewModel
             return cut;
         }
 
-        if (SpokenYes.IsYesToSend(text))
+        if (SpokenYes.IsYesToSend(text) && !(card.Orders.Count == 1 && _orders.Open.Count > 1 && IsForSeveral(text)))
         {
             settled = true;
             TakeFloorForApp(ended);
@@ -401,6 +423,10 @@ public sealed partial class RavenPanelViewModel
 
         return settled ? null : card;
     }
+
+    /// <summary>"Send both", with another card open beside the one that was read: which they mean is the brain's to find out, and it has them read together.</summary>
+    private static bool IsForSeveral(string text) =>
+        text.Split([' ', '.', ',', '!', '?'], StringSplitOptions.RemoveEmptyEntries).Any(w => w.ToLowerInvariant() is "both" or "all" or "them" or "everything" or "beide" or "beides" or "alle" or "alles");
 
     /// <summary>A word on its own that answers the card the user has heard: a short no, or "send it".</summary>
     private bool AnswersCardInShort(string text, DateTimeOffset ended) => _orders.For(ended) is not null && (SpokenYes.IsYesToSend(text) || SpokenNo.IsNo(text));
@@ -540,7 +566,7 @@ public sealed partial class RavenPanelViewModel
 
     private void SayOfCard(string line, OrderCard card, bool aloud)
     {
-        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, EvenMuted = aloud });
+        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech || _capturing, EvenMuted = aloud }); // the user may be at their next words
         AddSaid(line, ProjectOf(card), spoken);
         spoken.Add(line);
         spoken.Complete();
@@ -586,6 +612,23 @@ public sealed partial class RavenPanelViewModel
             var line = $"{owed.Whom} did not get \"{TextCut.CutAtWord(TextCut.OneLine(owed.Message), LongestInANote)}\"";
             AddEntry(RavenLogKind.Warning, $"{line}: Raven was to send it, and did not. Ask for it again.");
             Tell(char.ToLowerInvariant(line[0]) + line[1..] + ": you were to send it, and did not");
+        }
+    }
+
+    /// <summary>
+    /// What the user had ordered for after a turn was not sent, and no report tells them so: the user talked before a word of it came, its brain failed, or the chat is gone. They read it, and the
+    /// brain knows of it.
+    /// </summary>
+    private void TellStepNotSent(Missions.Mission mission, IReadOnlyList<YardChat>? chats)
+    {
+        var steps = mission.Taken is { } taken ? [taken.Message, .. taken.Then] : mission.Then;
+        var why = mission.Taken is null ? "it is not on the Yard any more" : mission.Taken.NotSentAs ?? mission.Taken.Failure; // null for one that went out, or was the brain's to send
+        if (steps.Count > 0 && why is not null)
+        {
+            var line = $"{WorkNames.In(mission.Workspace, TitleNow(mission, chats))} did not get \"{TextCut.CutAtWord(TextCut.OneLine(steps[0]), LongestInANote)}\"{(steps.Count > 1 ? ", nor what was to come after it" : "")}: "
+                + why.TrimEnd('.');
+            AddEntry(RavenLogKind.Warning, $"{line}. Ask for it again if it is still to go out.", ChatOf(mission.WorkspaceId));
+            Tell(char.ToLowerInvariant(line[0]) + line[1..]);
         }
     }
 
