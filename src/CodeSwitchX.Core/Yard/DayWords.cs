@@ -22,7 +22,8 @@ public static class DayWords
 
     /// <summary>"09:14 In Atlas, the lamp that flickers: you sent "Take the old timer out."."</summary>
     /// <param name="most">The most characters of a text that is repeated.</param>
-    public static string Line(DayLine line, TimeZoneInfo zone, int most)
+    /// <param name="looked">The words the line was found by: of a longer text the part that has one is repeated.</param>
+    public static string Line(DayLine line, TimeZoneInfo zone, int most, IReadOnlyList<string>? looked = null)
     {
         var (text, asked) = (Cut(line.Text), line.Asked is { Length: > 0 } words ? Cut(words) : null);
         var work = string.Join(", ", new[] { line.Project.Length > 0 ? $"In {Plain(line.Project)}" : "", line.About is { Length: > 0 } about ? Plain(about) : "" }.Where(p => p.Length > 0));
@@ -37,7 +38,14 @@ public static class DayWords
         };
         return TimeZoneInfo.ConvertTime(line.At, zone).ToString("HH:mm", CultureInfo.InvariantCulture) + " " + said + (said[^1] is '.' or '!' or '?' or '…' ? "" : ".");
 
-        string Cut(string whole) => TextCut.CutAtWord(Plain(whole), most);
+        string Cut(string whole)
+        {
+            var plain = Plain(whole);
+            var at = plain.Length <= most ? -1 : (looked ?? []).Select(w => plain.IndexOf(Plain(w), StringComparison.OrdinalIgnoreCase)).Append(-1).Max();
+            // From the word in front of it on, with as much before it as after it.
+            var from = at < 0 || at + 100 < most ? 0 : plain.LastIndexOf(' ', Math.Max(0, at - (most / 2))) + 1;
+            return (from > 0 ? "…" : "") + TextCut.CutAtWord(plain[from..], most);
+        }
     }
 
     /// <summary>Today's lines, in front of a conversation that begins anew; "" for none. Of too many the newest stay, and the others are counted.</summary>
@@ -56,7 +64,8 @@ public static class DayWords
 
     /// <summary>Lines of several days, each day under its name, the oldest first: what recall answers. Of too many the newest stay, and the others are counted.</summary>
     /// <param name="lines">In the order of their times, and at least one.</param>
-    public static string Days(IReadOnlyList<DayLine> lines, TimeZoneInfo zone, int most)
+    /// <param name="looked">The words they were found by; null for none.</param>
+    public static string Days(IReadOnlyList<DayLine> lines, TimeZoneInfo zone, int most, IReadOnlyList<string>? looked = null)
     {
         const int Counted = 100; // the line that says how many have no room
         List<string> told = [];
@@ -65,7 +74,7 @@ public static class DayWords
         DateOnly? day = null;
         for (; first > 0; first--)
         {
-            var (line, its) = (Line(lines[first - 1], zone, MostOfALineLookedUp), WorkDay.Of(lines[first - 1].At, zone));
+            var (line, its) = (Line(lines[first - 1], zone, MostOfALineLookedUp, looked), WorkDay.Of(lines[first - 1].At, zone));
             var needed = line.Length + 1 + (its == day ? 0 : DayOf(its).Length + 2);
             if (needed > left && told.Count > 0)
             {

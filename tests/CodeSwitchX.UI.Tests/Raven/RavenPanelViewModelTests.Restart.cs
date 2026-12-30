@@ -579,6 +579,12 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
             remove { }
         }
 
+        public event Action<ChatLedgerEntry>? Passed
+        {
+            add { }
+            remove { }
+        }
+
         public ChatLedgerEntry? Of(string sessionId) => ledger.Of(sessionId);
 
         public IReadOnlyList<ChatLedgerEntry> Entries => ledger.Entries;

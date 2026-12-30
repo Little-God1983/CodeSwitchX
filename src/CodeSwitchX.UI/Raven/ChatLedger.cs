@@ -120,6 +120,8 @@ public sealed class ChatLedger : IChatLedger, IDisposable
 
     public event Action<ChatLedgerEntry>? Changed;
 
+    public event Action<ChatLedgerEntry>? Passed;
+
     public ChatLedgerEntry? Of(string sessionId)
     {
         lock (_lock)
@@ -393,11 +395,33 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             {
                 _jobs.Remove(old);
                 old.Done.TrySetResult(null);
+                _ = PassAsync(old);
             }
 
             var taken = _jobs.Take(MostPerQuestion).ToList();
             _jobs.RemoveRange(0, taken.Count);
             return taken;
+        }
+    }
+
+    /// <summary>Tells of a turn that gets no entry with what it was asked (#536). Never faults.</summary>
+    private async Task PassAsync(Job job)
+    {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // out of the lock
+        try
+        {
+            if (Plain(AskedFor(await job.Turn.ConfigureAwait(false)), MostAsked) is { } asked)
+            {
+                Passed?.Invoke(new ChatLedgerEntry(job.Chat.SessionId, job.Chat.WorkspaceId, job.Kind, job.At, asked, Outcome: null, Ask: null) { Subject = Of(job.Chat.SessionId)?.Subject });
+            }
+        }
+        catch (Exception) when (_stop.IsCancellationRequested)
+        {
+            // The app closes.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Telling of a turn of chat {Id} without an entry failed", job.Chat.SessionId);
         }
     }
 

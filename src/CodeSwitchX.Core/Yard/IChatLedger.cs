@@ -80,4 +80,9 @@ public interface IChatLedger
 
     /// <summary>An entry was made, or loaded at the start. Raised on any thread.</summary>
     event Action<ChatLedgerEntry>? Changed;
+
+    /// <summary>
+    /// A turn is over that gets no entry (#536), as its chat had ended a later one before anybody could say what came of it: told with what it was asked, and nothing more. Raised on any thread.
+    /// </summary>
+    event Action<ChatLedgerEntry>? Passed;
 }

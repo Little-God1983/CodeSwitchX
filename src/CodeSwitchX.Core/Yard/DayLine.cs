@@ -1,6 +1,6 @@
 namespace CodeSwitchX.Core.Yard;
 
-/// <summary>What a line of the record of the day tells (#536). Stored by its number: new ones go at the end.</summary>
+/// <summary>What a line of the record of the day tells (#536). Stored by its name.</summary>
 public enum DayLineKind
 {
     /// <summary>A chat's turn is over: <see cref="DayLine.Asked"/> is what it was asked, <see cref="DayLine.Text"/> what came of it.</summary>
@@ -37,6 +37,12 @@ public interface IDayRecord
     /// <summary>All there is, the oldest first.</summary>
     IReadOnlyList<DayLine> Lines { get; }
 
+    /// <summary>What there was before could not be read at the start: nothing is known of it.</summary>
+    bool IsUnread { get; }
+
     /// <summary>A turn that is in it already is not added again.</summary>
     void Add(DayLine line);
+
+    /// <summary>Completes once all that was added before is in the record, and saved or known to be unsaved. Never faults.</summary>
+    Task FlushAsync();
 }

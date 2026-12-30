@@ -2574,7 +2574,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             TellIssueChats(handout.Called, handout.IsIssueJob, asked: true);
-            if (handout is { Called: [var chat], Message: { Length: > 0 } message })
+            if (handout.Message is { Length: > 0 } message && (handout.Called is [var called] ? called : handout.Of?.Chat) is { } chat)
             {
                 RecordSent(chat, message, back);
             }
@@ -6390,7 +6390,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             asked = true;
-            toSend = mission.Taken is { SendTo: { } to } step ? [new Owed(to, WorkNames.In(mission.Workspace, TitleNow(mission, chats)), step.Message, step.Then)] : [];
+            toSend = mission.Taken is { SendTo: { } to } step ? [new Owed(to, WorkNames.In(mission.Workspace, TitleNow(mission, chats)), step.Message, step.Then, chats?.FirstOrDefault(c => c.Id == mission.SessionId))] : [];
             var now = _time.GetUtcNow();
             var report = InFront(chats, _brain.BeginsAnew(), reported: mission) + Missions.Report(mission, ended, now, TitleNow(mission, chats));
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",

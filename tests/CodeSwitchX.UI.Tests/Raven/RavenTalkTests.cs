@@ -63,6 +63,25 @@ public sealed class RavenTalkTests : IDisposable
         _noter.Asked.ShouldHaveSingleItem().ShouldContain("User: keep the banner green\nRaven: I leave it.");
     }
 
+    /// <summary>The PC is shut down five minutes after the last word at night, and Raven is asked something in the first minutes of the morning.</summary>
+    [Fact]
+    public async Task What_was_decided_last_night_stands_under_last_night()
+    {
+        _noter.Answer = asked => [new BrainText(asked.Contains("banner", StringComparison.Ordinal) ? "decided | Harbor | The banner stays green." : "nothing")];
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 30, 22, 45, 0, TimeSpan.Zero));
+        var night = await TalkAsync();
+        night.Add("keep the banner green", "I leave it.");
+        await Patience.Shared.WithinAsync(night.FlushAsync());
+        night.Dispose();
+
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 31, 9, 0, 0, TimeSpan.Zero));
+        var morning = await TalkAsync();
+        morning.Add("good morning, what's new?", "Nothing yet.");
+        await QuietAsync(morning);
+
+        _day.Lines.ShouldHaveSingleItem().At.ShouldBe(new DateTimeOffset(2026, 12, 30, 22, 45, 0, TimeSpan.Zero));
+    }
+
     [Fact]
     public async Task A_word_said_meanwhile_begins_the_wait_anew()
     {

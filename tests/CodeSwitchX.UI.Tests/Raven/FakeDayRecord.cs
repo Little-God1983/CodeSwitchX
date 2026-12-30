@@ -9,5 +9,9 @@ internal sealed class FakeDayRecord : IDayRecord
 
     public IReadOnlyList<DayLine> Lines => [.. _lines.OrderBy(l => l.At)];
 
+    public bool IsUnread => false;
+
     public void Add(DayLine line) => _lines.Add(line);
+
+    public Task FlushAsync() => Task.CompletedTask;
 }

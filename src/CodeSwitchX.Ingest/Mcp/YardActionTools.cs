@@ -158,8 +158,8 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
     // Not read-only, as summarize_chat: it writes in Raven's panel and gives out what the chats did.
     [McpServerTool(Name = "summarize_last_session", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Sums up the user's last working session, from what the chats did in it and the commits made then (\"what did I do "
-        + "yesterday?\", \"summary of yesterday\", \"where did I leave off?\", \"what happened last time?\"). A session ends at a "
+    [Description("Sums up the user's last working session, from what the chats did in it and the commits made then (\"where did I leave off?\", "
+        + "\"what happened last time?\"; what was done on a day, recall knows). A session ends at a "
         + "break of four hours or more; while the user works, it is the one before. Takes up to a minute; a longer one is written in "
         + "Raven's panel when done. Returns what to say: say only the summary it gives, in your own voice.")]
     public Task<string> SummarizeLastSession(CancellationToken cancellationToken = default) =>

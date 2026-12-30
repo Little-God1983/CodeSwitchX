@@ -875,6 +875,23 @@ public sealed partial class RavenPanelViewModelTests
         Recorded().ShouldBe(failed ? [] : ["Harbor/Docs pass: Publish the pages."]);
     }
 
+    /// <summary>The app knew the chat as the user said yes: that another has its name by the time the message goes out leaves nothing out.</summary>
+    [WpfFact]
+    public async Task So_it_is_when_another_chat_has_the_same_name_by_then()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ =>
+        {
+            _yard.Show("other", "Harbor", "Other", "docs-1a");
+            return [new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Publish the pages." })), new BrainToolResult("s1", false), new BrainText("Sent.")];
+        };
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(["Harbor/Docs pass: Publish the pages."]);
+    }
+
     /// <summary>A brain that begins anew has forgotten the day (#536).</summary>
     [WpfFact]
     public async Task A_new_conversation_begins_with_what_was_done_today()
@@ -892,6 +909,33 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldContain("In the talk, about Harbor, the user decided: The banner stays.");
         asked.ShouldNotContain("The banner goes.");
         asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
+    }
+
+    /// <summary>The docs chat was asked one thing and had finished it, was asked another at night, and stops on a prompt in its VS Code tab in the morning.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task News_that_a_chat_needs_the_user_repeats_nothing_it_was_asked_before_that(bool byRaven)
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
+        _askedOf["docs.jsonl"] = "paint the old banner";
+        await EndsWithAsync(ledger, "docs", "the banner is painted");
+        await TellsAllAsync(vm);
+        _time.Advance(TimeSpan.FromDays(2));
+        _yard.Asked("docs", _time.GetUtcNow());
+        if (byRaven)
+        {
+            _day.Add(new DayLine(_time.GetUtcNow(), DayLineKind.Sent, Harbor, "Harbor", "docs", "Publish the pages."));
+        }
+
+        _time.Advance(TimeSpan.FromHours(9));
+        var before = _speech.Spoken.Count;
+        Changes("docs", SessionState.Working, SessionState.Waiting, "Claude needs your permission to use Bash");
+        await TellsAllAsync(vm);
+
+        var said = SpokenSince(before);
+        said.ShouldNotContain("paint the old banner");
+        (said.Contains("Publish the pages.", StringComparison.OrdinalIgnoreCase), said.Contains("had asked", StringComparison.Ordinal)).ShouldBe((byRaven, byRaven));
     }
 
     /// <summary>What was said before a restart; null for the panel's own, which forgets.</summary>

@@ -27,7 +27,8 @@ public sealed class MemoryTools(IDayRecord record, IYardDirectory yard, TimeProv
         var all = record.Lines;
         if (all.Count == 0)
         {
-            return "The record is empty: nothing is written down yet.";
+            return record.IsUnread ? "The record could not be read at the start of CodeSwitchX: what was done before that is not known until it is started again."
+                : "The record is empty: nothing is written down yet.";
         }
 
         var (now, zone) = (time.GetUtcNow(), time.LocalTimeZone);
@@ -39,9 +40,10 @@ public sealed class MemoryTools(IDayRecord record, IYardDirectory yard, TimeProv
             : looked.Length == 0 && isOfProject is null ? today : null;
 
         List<DayLine> found = [.. all.Where(l => (on is null || WorkDay.Of(l.At, zone) == on) && isOfProject?.Invoke(l) != false && Array.TrueForAll(looked, w => Has(l, w)))];
-        return found.Count > 0 ? DayWords.Days(found, zone, Most)
+        var unread = record.IsUnread ? "\nWhat was done before CodeSwitchX was started last is not in it: the record could not be read then." : "";
+        return (found.Count > 0 ? DayWords.Days(found, zone, Most, looked)
             : $"{(on is { } empty && looked.Length == 0 && isOfProject is null ? $"Nothing is written down for {DayWords.DayOf(empty)}" : "Nothing in the record has that")}. "
-                + $"The record goes back to {DayWords.DayOf(WorkDay.Of(all[0].At, zone))}.";
+                + $"The record goes back to {DayWords.DayOf(WorkDay.Of(all[0].At, zone))}.") + unread;
     });
 
     /// <summary>Whether a line is of the project named; null for no project named. One that left the Yard is known by the name it had.</summary>

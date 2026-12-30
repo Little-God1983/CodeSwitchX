@@ -589,7 +589,8 @@ public sealed partial class RavenPanelViewModel
     /// <summary>What a turn of the brain's is to send for the app, to a chat in a VS Code tab.</summary>
     /// <param name="Whom">"In Harbor, Docs pass".</param>
     /// <param name="Then">What that chat is to do after it (<see cref="Missions.Mission.Then"/>).</param>
-    private sealed record Owed(string SendTo, string Whom, string Message, IReadOnlyList<string> Then)
+    /// <param name="Chat">The chat, as it was when the user said yes; null when it was not to be found then.</param>
+    private sealed record Owed(string SendTo, string Whom, string Message, IReadOnlyList<string> Then, YardChat? Chat)
     {
         public bool WentOut { get; set; }
 
@@ -661,7 +662,7 @@ public sealed partial class RavenPanelViewModel
     {
         foreach (var delivery in of)
         {
-            question.ToSend.Add(new Owed(delivery.SendTo!, WorkNames.Of(delivery.Chat!), MessageOf(delivery.Order), ThenOf(delivery.Order)));
+            question.ToSend.Add(new Owed(delivery.SendTo!, WorkNames.Of(delivery.Chat!), MessageOf(delivery.Order), ThenOf(delivery.Order), delivery.Chat));
         }
     }
 

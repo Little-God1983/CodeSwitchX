@@ -52,6 +52,11 @@ public sealed class DayRecord : IDayRecord, IDisposable
         _work = Task.Run(LoadAsync); // not on the thread the app starts on: SQLite reads on its caller's
         _ledger.Changed += OnTurnEnded;
         _asks.Closed += OnAnswered;
+        _ledger.Passed += OnTurnEnded;
+        foreach (var entry in _ledger.Entries)
+        {
+            OnTurnEnded(entry); // told before anybody here listened: at the first start with a record, or one whose line was lost
+        }
     }
 
     public IReadOnlyList<DayLine> Lines
@@ -65,6 +70,8 @@ public sealed class DayRecord : IDayRecord, IDisposable
             }
         }
     }
+
+    public bool IsUnread { get; private set; }
 
     public void Add(DayLine line)
     {
@@ -80,7 +87,6 @@ public sealed class DayRecord : IDayRecord, IDisposable
         }
     }
 
-    /// <summary>Completes once all that was added before is in the record, and saved or known to be unsaved. Never faults.</summary>
     public Task FlushAsync()
     {
         lock (_lock)
@@ -91,7 +97,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
     private void OnTurnEnded(ChatLedgerEntry entry)
     {
-        if (entry.Said is null && entry.Asked is null)
+        if ((entry.Said is null && entry.Asked is null) || entry.At < _time.GetUtcNow() - KeptFor)
         {
             return;
         }
@@ -128,10 +134,22 @@ public sealed class DayRecord : IDayRecord, IDisposable
         try
         {
             await _store.PruneAsync(_time.GetUtcNow() - KeptFor, _stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (!_stop.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Old lines of the record of the days could not be deleted: they are at the next start");
+            }
+        }
+
+        try
+        {
             var saved = await _store.LoadAsync(_stop.Token).ConfigureAwait(false);
             lock (_lock)
             {
-                _lines.AddRange(saved);
+                // A turn the ledger told in a run that could not read the record stands there twice.
+                _lines.AddRange(saved.DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
             }
         }
         catch (Exception) when (_stop.IsCancellationRequested)
@@ -140,6 +158,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
         }
         catch (Exception ex)
         {
+            IsUnread = true;
             _logger.LogWarning(ex, "Reading the record of the days failed: what was done before is not known");
         }
     }
@@ -198,6 +217,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
     public void Dispose()
     {
         _ledger.Changed -= OnTurnEnded;
+        _ledger.Passed -= OnTurnEnded;
         _asks.Closed -= OnAnswered;
         _stop.Cancel();
     }

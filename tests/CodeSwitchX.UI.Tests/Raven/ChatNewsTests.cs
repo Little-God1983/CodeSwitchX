@@ -580,6 +580,9 @@ internal sealed class FakeYardDirectory : IYardDirectory
     /// <summary>The chat runs in CodeSwitchX (#531).</summary>
     public void RunsHere(string id) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { RunsHere = true, SendName = null };
 
+    /// <summary>When the user last asked it something.</summary>
+    public void Asked(string id, DateTimeOffset at) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { AskedAt = at };
+
     /// <summary>The chat is called something else now, as Claude Code names it or the user does.</summary>
     public void Titled(string id, string title) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Title = title };
 
