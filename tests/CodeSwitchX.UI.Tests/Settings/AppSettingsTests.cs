@@ -290,13 +290,12 @@ public sealed class AppSettingsTests
     {
         await StartAsync();
         _h.Shell.Settings.RavenModelAliases = "Fable = claude-fable-5-1\nOpus = claude-opus-5-5[1m]\nSonnet = claude-sonnet-5-5";
-        _h.Shell.Settings.RavenBrainModel = _h.Shell.Settings.RavenOverviewModel = "claude-something-1";
+        _h.Shell.Settings.RavenBrainModel = "claude-something-1";
 
         await _settings.SetAsync("Raven's model", said, Ct);
-        await _settings.SetAsync("chat 0's model", said, Ct);
         await _settings.SetAsync("new chats' model", "Sonnet", Ct);
 
-        (_h.Shell.Settings.RavenBrainModel, _h.Shell.Settings.RavenOverviewModel).ShouldBe((id, id));
+        _h.Shell.Settings.RavenBrainModel.ShouldBe(id);
         _h.Chats.DefaultModelId.ShouldBe("claude-sonnet-5-5", "the chats' default goes by the alias table");
     }
 
@@ -396,9 +395,9 @@ public sealed class AppSettingsTests
     {
         await StartAsync();
 
-        await _settings.SetAsync("chat 0's model", said, Ct);
+        await _settings.SetAsync("Raven's model", said, Ct);
 
-        _h.Shell.Settings.RavenOverviewModel.ShouldBe(id);
+        _h.Shell.Settings.RavenBrainModel.ShouldBe(id);
     }
 
     [Fact]

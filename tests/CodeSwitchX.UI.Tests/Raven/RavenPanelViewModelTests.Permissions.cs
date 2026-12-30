@@ -129,9 +129,9 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
             + "answer here: permission to run a command: npm test (ask id p1). answer_permission denies it on the user's word, or proposes an allow "
-            + "that only the user's next yes, checked by the app, makes real.]\n" + InChatOne + "allow it");
+            + "that only the user's next yes, checked by the app, makes real.]\nallow it");
     }
 
     private static readonly ChatPermissionSuggestion AlwaysNpmTest = new(
@@ -201,7 +201,7 @@ public sealed partial class RavenPanelViewModelTests
         var card = PermissionCards(vm).ShouldHaveSingleItem();
         await card.Naming;
 
-        var proposal = asks.Propose("p1", ContentAutomatorX); // as answer_permission does on "allow it"
+        var proposal = asks.Propose("p1", true); // as answer_permission does on "allow it"
         card.AwaitsYes.ShouldBeTrue();
         await SettleAsync();
         held.IsCompleted.ShouldBeFalse();
@@ -223,8 +223,8 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the user said yes to the "
-            + "allow you proposed, and it was allowed.]\n" + InChatOne + "what's next");
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the user said yes to the "
+            + "allow you proposed, and it was allowed.]\nwhat's next");
     }
 
     // Reviews of #217: the read-back opens the follow-up; after it, the TV's "yes" must not allow, so a yes needs the name
@@ -242,7 +242,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         var card = PermissionCards(vm).ShouldHaveSingleItem();
         await card.Naming;
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal));
         await WithinAsync(vm.PendingFollowUp); // the read-back heard opens the follow-up a moment after
         await Until(() => vm.TakesTurnsWithoutName); // and Raven quiet: the follow-up does not run while it speaks
@@ -272,7 +272,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         var card = PermissionCards(vm).ShouldHaveSingleItem();
         await card.Naming;
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal));
 
         Type(vm, "what time is it");
@@ -284,9 +284,9 @@ public sealed partial class RavenPanelViewModelTests
         asks.Proposed.ShouldBeNull();
         // The card itself was told with it when it came (#125): the brain knows what "it" is.
         var asked = _brain.Asked.ShouldHaveSingleItem();
-        asked.ShouldStartWith(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks");
+        asked.ShouldStartWith(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks");
         asked.ShouldEndWith("; ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the allow you proposed was "
-            + "not confirmed by a yes, so nothing ran, and its card stays open.]\n" + InChatOne + "what time is it");
+            + "not confirmed by a yes, so nothing ran, and its card stays open.]\nwhat time is it");
 
         Type(vm, "yes");
         await WithinAsync(vm.PendingAnswers);
@@ -302,7 +302,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         var card = PermissionCards(vm).ShouldHaveSingleItem();
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal)); // the user's 30 s start here (round 3)
 
         _time.Advance(ChatAsks.ProposalLifetime);
@@ -321,7 +321,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Permitting(), CancellationToken.None);
         await PermissionCards(vm).Single().Naming;
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal));
         _time.Advance(ChatAsks.ProposalLifetime);
         _time.Advance(ChatAsks.ProposalLifetime); // words said after the lapse answer nothing
@@ -352,7 +352,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
         var released = vm.ReleaseMicAsync(TalkInput.MicButton);
         _time.Advance(TimeSpan.FromSeconds(1));
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal));
         transcribed.SetResult(Transcript("Okay.", TimeSpan.FromSeconds(2)));
         await WithinAsync(released);
@@ -362,8 +362,7 @@ public sealed partial class RavenPanelViewModelTests
         held.IsCompleted.ShouldBeFalse("the okay was said before Raven asked for a yes");
         // Round 3: they take the floor from it all the same; left standing, a yes to the brain's answer to them would allow it.
         asks.Proposed.ShouldBeNull();
-        _brain.Asked.ShouldHaveSingleItem().ShouldEndWith("the allow you proposed was not confirmed by a yes, so nothing ran, and its card stays open.]\n"
-            + InChatOne + "Okay.");
+        _brain.Asked.ShouldHaveSingleItem().ShouldEndWith("the allow you proposed was not confirmed by a yes, so nothing ran, and its card stays open.]\nOkay.");
     }
 
     [WpfFact]
@@ -374,10 +373,10 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         await WithinAsync(PermissionCards(vm).Single().Naming);
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
         Type(vm, "how many chats work?");
         await Until(() => _brain.Asked.Count == 1);
-        var again = asks.Propose("p1", ContentAutomatorX); // proposed again: the question cancelled the first one
+        var again = asks.Propose("p1", true); // proposed again: the question cancelled the first one
         await Until(() => asks.IsHeard(again));
 
         Type(vm, "yes");
@@ -400,7 +399,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         await PermissionCards(vm).Single().Naming;
         _speech.Gate = new TaskCompletionSource(); // the read-back has not played yet
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => _speech.Spoken.Count > 0);
 
         Type(vm, "yes");
@@ -411,7 +410,7 @@ public sealed partial class RavenPanelViewModelTests
         held.IsCompleted.ShouldBeFalse();
         asks.IsHeard(proposal).ShouldBeFalse("the yes took the floor from it, so it was never heard to its end");
         asks.Proposed.ShouldBeNull("cut off, it can be answered by no yes any more");
-        _brain.Asked.Last().ShouldEndWith("the allow you proposed was not confirmed by a yes, so nothing ran, and its card stays open.]\n" + InChatOne + "yes");
+        _brain.Asked.Last().ShouldEndWith("the allow you proposed was not confirmed by a yes, so nothing ran, and its card stays open.]\nyes");
     }
 
     /// <summary>A brain steered by a chat's words: it proposes, then follows the app's read-back with its own "Say yes."</summary>
@@ -419,7 +418,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         yield return new BrainText("Asking you now.");
         yield return new BrainToolCall("t1", "answer_permission", "{}");
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
         yield return new BrainToolResult("t1", false);
         yield return new BrainText("Shall I read you the summary? Say yes.");
     }
@@ -475,7 +474,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         await PermissionCards(vm).Single().Naming;
         _speech.Gate = new TaskCompletionSource(); // the read-back has not played yet
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => _speech.Spoken.Count > 0);
 
         vm.IsMuted = true;
@@ -499,7 +498,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         await GraceAsync(vm);
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(proposal));
         var said = _speech.Spoken.Count;
 
@@ -525,7 +524,7 @@ public sealed partial class RavenPanelViewModelTests
         await card.Naming;
         _speech.Fails = new InvalidOperationException("the sidecar broke");
 
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
 
         await Until(() => asks.Proposed is null);
         await Until(() => Lines(vm).Contains((RavenLogKind.Note, RavenPanelViewModel.NotHeardLine)));
@@ -537,7 +536,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await SettleAsync();
         held.IsCompleted.ShouldBeFalse("a yes after it is only words to the brain");
-        _brain.Asked.Last().ShouldEndWith("not confirmed by a yes, so nothing ran, and its card stays open.]\n" + InChatOne + "yes");
+        _brain.Asked.Last().ShouldEndWith("not confirmed by a yes, so nothing ran, and its card stays open.]\nyes");
     }
 
     [WpfFact]
@@ -551,7 +550,7 @@ public sealed partial class RavenPanelViewModelTests
         var card = PermissionCards(vm).ShouldHaveSingleItem();
         await card.Naming;
         _speech.Gate = new TaskCompletionSource(); // the read-back has not played yet
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         await Until(() => _speech.Spoken.Count > 0);
 
         vm.AllowCommand.Execute(card);
@@ -577,7 +576,7 @@ public sealed partial class RavenPanelViewModelTests
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         await PermissionCards(vm).Single().Naming;
         _speech.Gate = new TaskCompletionSource(); // the read-back has not played yet
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
         await Until(() => _speech.Spoken.Count > 0);
 
         vm.IsMuted = true;
@@ -604,7 +603,7 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Fails = new InvalidOperationException("the sidecar broke");
 
         ui.Holding = true; // the UI thread is busy from here
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
         ui.RunHeld(); // the read-back begins, and fails
         (await Task.WhenAny(vm.PendingFollowUp, Task.Delay(500, TestContext.Current.CancellationToken))).ShouldNotBe(vm.PendingFollowUp, "the note has not run yet");
         await RunHeldUntil(ui, () => vm.PendingFollowUp.IsCompleted);
@@ -623,7 +622,7 @@ public sealed partial class RavenPanelViewModelTests
         await PermissionCards(vm).Single().Naming;
         _speech.Fails = new InvalidOperationException("the sidecar broke");
         ui.Holding = true;
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
         ui.RunHeld(); // the read-back begins, and fails
 
         // The clock moves on a second at a time until the wait gives up: the read-back fails on another thread.
@@ -648,14 +647,14 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingOpenMic);
         _ = asks.HoldAsync(Permitting(), CancellationToken.None);
         await PermissionCards(vm).Single().Naming;
-        var first = asks.Propose("p1", ContentAutomatorX);
+        var first = asks.Propose("p1", true);
         await Until(() => asks.IsHeard(first));
         await WithinAsync(vm.PendingFollowUp);
         await Until(() => vm.TakesTurnsWithoutName);
         _openMic.Speak(); // the user talks, in the follow-up: surely theirs
 
         ui.Holding = true;
-        var proposal = asks.Propose("p1", ContentAutomatorX); // proposed again while they talk: only written
+        var proposal = asks.Propose("p1", true); // proposed again while they talk: only written
         ui.RunHeld();
         vm.IsMuted = true; // before the UI thread ends the proposal it was not heard for
 
@@ -674,7 +673,7 @@ public sealed partial class RavenPanelViewModelTests
         await PermissionCards(vm).Single().Naming;
         _speech.Gate = new TaskCompletionSource(); // the read-back has not played yet
         ui.Holding = true;
-        var proposal = asks.Propose("p1", ContentAutomatorX);
+        var proposal = asks.Propose("p1", true);
         ui.RunHeld(); // the read-back begins
         await Until(() => _speech.Spoken.Count > 0);
         _voice.Hush(); // cut off: its end is settled at once, and its note waits for the UI thread
@@ -745,7 +744,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         var held = asks.HoldAsync(Permitting(), CancellationToken.None);
         var card = PermissionCards(vm).ShouldHaveSingleItem();
-        asks.Propose("p1", ContentAutomatorX);
+        asks.Propose("p1", true);
 
         vm.DenyCommand.Execute(card);
         await WithinAsync(held);
@@ -845,7 +844,7 @@ public sealed partial class RavenPanelViewModelTests
         var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null), askedHere: asks.Explains); // last words: the teller sums them up
         _time.Advance(TimeSpan.FromSeconds(1));
         var (vm, _) = await QuestionsVmAsyncWith(asks, news);
-        Changes("b", SessionState.Working, SessionState.Idle);
+        Changes("b", SessionState.Working, SessionState.Errored);
         await Until(() => vm.State == RavenState.Idle);
         _time.Advance(TrafficWatcher.NewsGrace);
         await Until(() => _teller.Asked.Count == 1);
@@ -992,7 +991,7 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
         var again = PermissionCards(vm).ShouldHaveSingleItem();
         again.IsOpen.ShouldBeTrue();
-        vm.Shown.Count(e => e.Ask is not null).ShouldBe(1);
+        vm.Log.Count(e => e.Ask is not null).ShouldBe(1);
 
         asks.EndInChat(ask.Id, answered: true);
         again.Outcome.ShouldBe("Answered in the chat.");

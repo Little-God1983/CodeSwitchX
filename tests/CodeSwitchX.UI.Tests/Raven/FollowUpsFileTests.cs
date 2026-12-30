@@ -69,9 +69,8 @@ public sealed class FollowUpsFileTests : IDisposable
     /// <summary>What the next start follows of it: the user's lines, and what they answer.</summary>
     private static IReadOnlyList<UserLine> Followed(FollowUpRecord record)
     {
-        var harbor = RavenChat.Of(Harbor, 2, "Harbor");
         var missions = new Missions(new FakeTimeProvider(Noted.AddMinutes(1)));
-        return missions.Restore([record], _ => harbor, _ => new FakeBrain()).ShouldHaveSingleItem().UserLines;
+        return missions.Restore([record], _ => true).ShouldHaveSingleItem().UserLines;
     }
 
     /// <summary>"Yes, please." is followed again with what it is a yes to (#511): it is after a restart that the brain knows nothing of that.</summary>
@@ -79,7 +78,7 @@ public sealed class FollowUpsFileTests : IDisposable
     public async Task What_the_user_answered_is_followed_again_with_what_Raven_had_asked()
     {
         UserLine[] lines = [new("publish them"), new("Yes, please.", LinksThen)];
-        var mission = new Missions.Mission("t1", "docs", Harbor, "Docs pass", "Harbor", new FakeBrain(), RavenChat.Of(Harbor, 2, "Harbor"), lines, "publish the pages", Noted, Step: 1,
+        var mission = new Missions.Mission("t1", "docs", Harbor, "Docs pass", "Harbor", lines, "publish the pages", Noted, Step: 1,
             Aloud: true, WasWorking: false);
         _file.Save([mission.ToRecord()]);
         await _file.FlushAsync();

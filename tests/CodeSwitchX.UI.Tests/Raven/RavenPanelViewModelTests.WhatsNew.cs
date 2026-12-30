@@ -12,12 +12,12 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>The brain of the chat the user asks in calls whats_new, with that chat's key, as a real brain sends it.</summary>
     private static IEnumerable<BrainEvent> TellsWhatsNew(RavenPanelViewModel vm)
     {
-        vm.WhatsNewForBrain(YardMcp.ChatKey(vm.SelectedChat.WorkspaceId, vm.SelectedChat == vm.YardChat), null);
+        vm.WhatsNewForBrain(YardMcp.RavenChat, null);
         yield return new BrainText("Chat 2 finished.");
     }
 
     [WpfFact]
-    public async Task Whats_new_gives_every_window_s_unread_news_muted_ones_too_the_chat_asked_from_first_and_facts_only()
+    public async Task Whats_new_gives_every_project_s_news_muted_ones_too_the_one_last_talked_about_first_and_facts_only()
     {
         var (vm, _) = await TrafficVmAsync();
         vm.MuteChat(3, true);
@@ -25,15 +25,17 @@ public sealed partial class RavenPanelViewModelTests
         Changes("c", SessionState.Working, SessionState.Idle); // chat 3's, muted
         await GraceAsync(vm);
 
-        var said = vm.WhatsNewForBrain(FakeYardDirectory.WorkspaceOf("DiffusionNexus").ToString(), null);
+        vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("DiffusionNexus"));
 
-        said.ShouldStartWith("New in chat 3, DiffusionNexus:\n- DiffusionNexus, chat \"Task c\" (chat id c): finished"); // asked from there; the user is in chat 1
-        said.ShouldContain("New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
+        var said = vm.WhatsNewForBrain(YardMcp.RavenChat, null);
+
+        said.ShouldStartWith("New in DiffusionNexus:\n- DiffusionNexus, chat \"Task c\" (chat id c): finished");
+        said.ShouldContain("New in ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
         said.ShouldNotContain("Done.", Case.Sensitive, "what a chat said never goes to the brain that acts");
     }
 
     /// <summary>The key the brain of the chat the user is in sends.</summary>
-    private static string? KeyOfSelected(RavenPanelViewModel vm) => YardMcp.ChatKey(vm.SelectedChat.WorkspaceId, vm.SelectedChat == vm.YardChat);
+    private static string? KeyOfSelected(RavenPanelViewModel vm) => YardMcp.RavenChat;
 
     /// <summary>The user types <paramref name="question"/>; its answer is held until the test lets it go.</summary>
     private async Task AskedAndAnsweringAsync(RavenPanelViewModel vm, string question)
@@ -54,12 +56,12 @@ public sealed partial class RavenPanelViewModelTests
 
         var said = await vm.WhatsNewWithHeldAsync(KeyOfSelected(vm), null);
 
-        said.ShouldContain("New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
+        said.ShouldContain("New in ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
         _brain.Gate!.SetResult();
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
-        ChatNumbered(vm, 2).Unread.ShouldBe(0, "its card was written, and read with the answer that told it");
+        HasNews(vm, 2).ShouldBeFalse("its card was written, and read with the answer that told it");
         var before = _speech.Spoken.Count;
         await GraceAsync(vm);
         await SettleVoiceAsync();
@@ -112,7 +114,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("c", SessionState.Working, SessionState.Idle); // chat 3's
         await GraceAsync(vm);
 
-        var said = vm.WhatsNewForBrain(YardMcp.OverviewChat, 2);
+        var said = vm.WhatsNewForBrain(YardMcp.RavenChat, 2);
 
         said.ShouldContain("Task a");
         said.ShouldNotContain("Task c");
@@ -124,7 +126,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _) = await TrafficVmAsync();
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("Nothing new: no news the user has not read, and no card waits.");
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe("Nothing new: no news the user has not heard, and no card waits.");
     }
 
     [WpfFact]
@@ -133,9 +135,9 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync();
         _ = await AsksFruitAsync(vm, asks, "d");
 
-        var said = vm.WhatsNewForBrain(YardMcp.OverviewChat, null);
+        var said = vm.WhatsNewForBrain(YardMcp.RavenChat, null);
 
-        said.ShouldContain("- chat 3: RawCutX, chat \"Task d\" asks a question");
+        said.ShouldContain("- RawCutX, chat \"Task d\" asks a question");
         said.ShouldNotContain("Which fruit?", Case.Sensitive, "the chat's own words never go to the brain that acts");
     }
 
@@ -146,7 +148,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await TrafficVmAsync();
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's
         await GraceAsync(vm);
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
+        HasNews(vm, 2).ShouldBeTrue();
         _brain.Answer = _ => TellsWhatsNew(vm);
 
         Type(vm, "what's new?");
@@ -154,7 +156,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
         await WithinAsync(vm.PendingHeardCheck);
 
-        ChatNumbered(vm, 2).Unread.ShouldBe(0);
+        HasNews(vm, 2).ShouldBeFalse();
     }
 
     // Decided on #243: an answer only written (muted, typed) counts as read when it is written
@@ -171,7 +173,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(vm.PendingHeardCheck);
 
-        ChatNumbered(vm, 2).Unread.ShouldBe(0);
+        HasNews(vm, 2).ShouldBeFalse();
     }
 
     // Review of #243: an answer cut off by words the user typed told nothing to its end: the news stays unread
@@ -193,13 +195,13 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingHeardCheck);
 
         await SettleAsync();
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
+        HasNews(vm, 2).ShouldBeTrue();
     }
 
     /// <summary>As <see cref="TellsWhatsNew"/>, in two parts: the second waits for the brain's pause.</summary>
     private static IEnumerable<BrainEvent> TellsWhatsNewAtLength(RavenPanelViewModel vm)
     {
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, null);
+        vm.WhatsNewForBrain(YardMcp.RavenChat, null);
         yield return new BrainText("Chat 2 finished. ");
         yield return new BrainText("That is all.");
     }
@@ -231,7 +233,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingHeardCheck);
 
         await SettleAsync();
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
+        HasNews(vm, 2).ShouldBeTrue();
         await vm.ReleaseMicAsync(TalkInput.MicButton);
     }
 
@@ -251,7 +253,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingHeardCheck);
 
         await SettleAsync();
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
+        HasNews(vm, 2).ShouldBeTrue();
     }
 
     [WpfFact]
@@ -259,7 +261,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _) = await TrafficVmAsync();
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, 2)).ShouldBe("Nothing new in chat 2: no news there the user has not read, and no card waits there.");
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, 2)).ShouldBe("Nothing new in ContentAutomatorX: no news there the user has not heard, and no card waits there.");
     }
 
     [WpfFact]
@@ -267,7 +269,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _) = await TrafficVmAsync();
 
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, 9).ShouldBe("There is no chat 9.");
+        vm.WhatsNewForBrain(YardMcp.RavenChat, 9).ShouldBe("There is no project 9.");
     }
 
     // A whats_new nobody's answer tells is not read: it was not heard
@@ -278,9 +280,9 @@ public sealed partial class RavenPanelViewModelTests
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's
         await GraceAsync(vm);
 
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, null);
+        vm.WhatsNewForBrain(YardMcp.RavenChat, null);
         await Task.Delay(100, TestContext.Current.CancellationToken);
 
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0);
+        HasNews(vm, 2).ShouldBeTrue();
     }
 }

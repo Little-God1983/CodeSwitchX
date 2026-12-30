@@ -127,8 +127,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         await RestartAsync(closedFor: TimeSpan.FromMinutes(1));
 
         (await BriefAsync()).ShouldBe(BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 3 minutes ago; what its last turn came to is not known."
-            + "\nChat 2, Harbor: \"Write the notes\" (id bbbbbbbb) is idle, last used 1 minute ago; what its last turn came to is not known.]\n");
+            + "\nLighthouse (number 1): \"Fix the header\" (id aaaaaaaa) is idle, last used 3 minutes ago; what its last turn came to is not known."
+            + "\nHarbor (number 2): \"Write the notes\" (id bbbbbbbb) is idle, last used 1 minute ago; what its last turn came to is not known.]\n");
     }
 
     /// <summary>The end of it reached nobody, and there is no turn before it either.</summary>
@@ -144,8 +144,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
 
         (await BriefAsync()).ShouldBe(BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Build the export\" (id aaaaaaaa) is idle, last used 2 minutes ago; what its last turn came to is not known."
-            + "\nNothing going on in chat 2 Harbor.]\n");
+            + "\nLighthouse (number 1): \"Build the export\" (id aaaaaaaa) is idle, last used 2 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in Harbor (number 2).]\n");
     }
 
     /// <summary>
@@ -165,8 +165,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         }
 
         const string told = BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) finished 2 hours ago, it was asked: \"Fix the header\": the header no longer jumps; "
-            + "it asks whether to merge it.\nNothing going on in chat 2 Harbor.]\n";
+            + "\nLighthouse (number 1): \"Fix the header\" (id aaaaaaaa) finished 2 hours ago, it was asked: \"Fix the header\": the header no longer jumps; "
+            + "it asks whether to merge it.\nNothing going on in Harbor (number 2).]\n";
         (await BriefAsync(entry)).ShouldBe(told, "10:44, right after the last ping");
 
         _time.Advance(TimeSpan.FromMinutes(10));
@@ -191,8 +191,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         Reads("aaaaaaaa", request: _time.GetUtcNow().AddMinutes(-5));
 
         (await BriefAsync(entry)).ShouldBe(BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
-            + "\nNothing going on in chat 2 Harbor.]\n");
+            + "\nLighthouse (number 1): \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in Harbor (number 2).]\n");
     }
 
     /// <summary>
@@ -208,8 +208,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         await RestartAsync(closedFor: TimeSpan.FromMinutes(20));
         Reads("aaaaaaaa", request: _time.GetUtcNow().AddMinutes(-5));
         const string told = BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
-            + "\nNothing going on in chat 2 Harbor.]\n";
+            + "\nLighthouse (number 1): \"Fix the header\" (id aaaaaaaa) is idle, last used 5 minutes ago; what its last turn came to is not known."
+            + "\nNothing going on in Harbor (number 2).]\n";
 
         await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
         (await BriefAsync(entry)).ShouldBe(told.Replace("5 minutes", "7 minutes"));
@@ -231,8 +231,8 @@ public sealed class BriefingAfterRestartTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(10));
         Reads("aaaaaaaa", request: _time.GetUtcNow());
         const string told = BriefingTests.EveryWindow
-            + "\nChat 1, Lighthouse: \"Run the tests in the background\" (id aaaaaaaa) is idle, last used just now; what its last turn came to is not known."
-            + "\nNothing going on in chat 2 Harbor.]\n";
+            + "\nLighthouse (number 1): \"Run the tests in the background\" (id aaaaaaaa) is idle, last used just now; what its last turn came to is not known."
+            + "\nNothing going on in Harbor (number 2).]\n";
         (await BriefAsync(entry)).ShouldBe(told);
 
         await RestartAsync(closedFor: TimeSpan.FromMinutes(1));

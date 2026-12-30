@@ -3775,6 +3775,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             card.ShownIn = Append(entry, ChatOf(card.WorkspaceId)).Chat;
+            RefreshWaitingCards(); // from here on it counts as open (IsOpenInList)
             Arrive(card);
         });
     }
@@ -5284,7 +5285,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             };
             chat.IsWaiting = true;
             chat.IsWaitingUnseen |= !IsOpen;
-            RefreshWaitingCards();
         }
 
         if (entry.Lines?.Any(l => l.Kind == ChatNewsKind.Failed) == true)

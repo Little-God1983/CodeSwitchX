@@ -27,7 +27,7 @@ public sealed partial class RavenPanelViewModelTests
         [new ChatQuestion("Which format?", "Format", [new ChatQuestionOption("Markdown", null), new ChatQuestionOption("HTML", null)], false)]);
 
     [WpfFact]
-    public async Task The_Measure_asks_chat_zero_as_the_panel_does()
+    public async Task The_Measure_asks_on_the_Yard_as_the_panel_does()
     {
         var (vm, _, asks, ledger) = await BriefedVmAsync(notes: _notes);
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
@@ -39,14 +39,14 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 0, "What's going on?");
 
         var known = await KnownAsync(ledger, asks);
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 0, "What's going on?", known.Cards));
-        _brain.Asked[0].ShouldContain("Chat 3, Quay (1 card waiting)");
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 0, "What's going on?"));
+        _brain.Asked[0].ShouldContain("Quay (number 3, 1 card waiting)");
     }
 
     [WpfFact]
-    public async Task The_Measure_asks_a_window_s_chat_as_the_panel_does()
+    public async Task The_Measure_asks_with_a_project_on_screen_as_the_panel_does()
     {
-        var (vm, brains, asks, ledger) = await BriefedVmAsync(notes: _notes);
+        var (vm, raven, asks, ledger) = await BriefedVmAsync(notes: _notes);
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
         await EndsWithAsync(ledger, "lamp", "the timer counts down");
 
@@ -54,34 +54,31 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "publish them");
 
         var known = await KnownAsync(ledger, asks);
-        brains.Windows[Lighthouse].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 1, "how far is it?", []));
-        brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, "publish them", []));
+        raven.Asked.ShouldBe([QuestionText.Of(known, 1, "how far is it?"), QuestionText.Of(known, 2, "publish them")]);
     }
 
-    /// <summary>Each chat is given the notes that hold there: a window's its own and those for everything, chat 0 all of them.</summary>
+    /// <summary>The notes of every project go along, whatever is on screen.</summary>
     [WpfTheory]
-    [InlineData(2, "(everything) Answer in short sentences; (Harbor) never delete branches.]")]
-    [InlineData(3, "(everything) Answer in short sentences; (Quay) (old) push at noon.]")]
-    [InlineData(0, "(everything) Answer in short sentences; (Harbor) never delete branches; (Quay) (old) push at noon.]")]
-    public async Task The_Measure_asks_with_the_notes_as_the_panel_does(int chat, string notes)
+    [InlineData(2)]
+    [InlineData(0)]
+    public async Task The_Measure_asks_with_the_notes_as_the_panel_does(int onScreen)
     {
         _notes.Add(null, "Answer in short sentences.");
         _notes.Add(Harbor, "never delete branches");
         _notes.Add(Quay, "[old]\npush at noon");
-        var (vm, brains, _, ledger) = await BriefedVmAsync(notes: _notes);
+        var (vm, raven, _, ledger) = await BriefedVmAsync(notes: _notes);
 
-        await AsksInAsync(vm, chat, "merge it");
+        await AsksInAsync(vm, onScreen, "merge it");
 
-        var asked = chat == 0 ? _brain.Asked : ((FakeBrain)brains.For(chat == 2 ? Harbor : Quay)).Asked;
-        asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), chat, "merge it", []));
-        asked[0].ShouldStartWith("[Notes the user told you to keep: " + notes);
+        raven.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), onScreen, "merge it"));
+        raven.Asked[0].ShouldStartWith("[Notes the user told you to keep: (everything) Answer in short sentences; (Harbor) never delete branches; (Quay) (old) push at noon.]");
     }
 
-    /// <summary>A card goes with the first question after it came, in its own window's chat; the briefing says that it waits with every one.</summary>
+    /// <summary>What every open card asks goes along with each question while it waits.</summary>
     [WpfFact]
     public async Task The_Measure_tells_of_a_card_as_the_panel_does()
     {
-        var (vm, brains, asks, ledger) = await BriefedVmAsync(notes: _notes);
+        var (vm, raven, asks, ledger) = await BriefedVmAsync(notes: _notes);
         _ = asks.HoldAsync(QuestionOf("docs", "q1", _time.GetUtcNow()), CancellationToken.None);
         _ = asks.HoldAsync(PermittingIn("crane", "p1"), CancellationToken.None);
         await Until(() => vm.Log.Count(e => e.Ask is { ShownIn: not null }) == 2);
@@ -93,16 +90,14 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 3, "allow it");
 
         var known = await KnownAsync(ledger, asks);
-        brains.Windows[Harbor].Asked.ShouldBe([QuestionText.Of(known, 2, "the first one", known.Cards), QuestionText.Of(known, 2, "or no, the other one", [])]);
-        brains.Windows[Harbor].Asked[0].ShouldContain("asks, and waits for the answer here: \"Which format?\" (one of: Markdown, HTML). answer_question answers it.]\n");
-        brains.Windows[Quay].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 3, "allow it", known.Cards));
-        brains.Windows[Quay].Asked[0].ShouldContain("permission to run a command: npm test (ask id p1). ");
+        raven.Asked.ShouldBe([QuestionText.Of(known, 2, "the first one"), QuestionText.Of(known, 2, "or no, the other one"), QuestionText.Of(known, 3, "allow it")]);
+        raven.Asked.ShouldAllBe(q => q.Contains("'Which format?' (one of: Markdown, HTML)") && q.Contains("permission to run a command: npm test"));
     }
 
     [WpfFact]
     public async Task The_Measure_tells_of_two_cards_at_once_as_the_panel_does()
     {
-        var (vm, brains, asks, ledger) = await BriefedVmAsync(notes: _notes);
+        var (vm, raven, asks, ledger) = await BriefedVmAsync(notes: _notes);
         _ = asks.HoldAsync(PermittingIn("docs", "p1"), CancellationToken.None);
         _time.Advance(TimeSpan.FromSeconds(5));
         _ = asks.HoldAsync(PermittingIn("docs", "p2"), CancellationToken.None);
@@ -111,7 +106,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "deny both");
 
         var known = await KnownAsync(ledger, asks);
-        brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, "deny both", known.Cards));
+        raven.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, "deny both"));
     }
 
     /// <summary>
@@ -121,8 +116,8 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task The_Measure_leaves_out_news_the_panel_no_longer_hands_on()
     {
-        var (vm, brains, _, ledger) = await BriefedVmAsync(news: true, notes: _notes);
-        vm.SelectedChat = ChatNumbered(vm, 2);
+        var (vm, raven, _, ledger) = await BriefedVmAsync(news: true, notes: _notes);
+        vm.Shows(ChatNumbered(vm, 2).WorkspaceId);
         await EndsWithAsync(ledger, "docs", "the pages are rewritten");
         await GraceAsync(vm);
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.News));
@@ -132,7 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "publish them");
 
         ago.ShouldBeGreaterThan(RavenPanelViewModel.ToldNewsLifetime);
-        brains.Windows[Harbor].Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), 2, "publish them", []));
+        raven.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), 2, "publish them"));
     }
 
     /// <summary>
@@ -140,9 +135,9 @@ public sealed partial class RavenPanelViewModelTests
     /// asked something, where they may be the answer (#507; <see cref="MeasureCasesTests"/>).
     /// </summary>
     [WpfTheory]
-    [InlineData("Next question.", 1)]
-    [InlineData("Go to chat 2.", 2)]
-    public async Task The_Measure_says_what_the_panel_takes_itself_only_where_it_asks_a_brain(string words, int goesTo)
+    [InlineData("Next question.")]
+    [InlineData("Go to chat 2.")]
+    public async Task The_Measure_says_what_the_panel_takes_itself_only_where_it_asks_a_brain(string words)
     {
         var (vm, _, asks, _) = await BriefedVmAsync();
         _ = asks.HoldAsync(QuestionOf("lamp", "q1", _time.GetUtcNow()), CancellationToken.None);
@@ -150,7 +145,6 @@ public sealed partial class RavenPanelViewModelTests
 
         await AsksInAsync(vm, 0, words);
         _brain.Asked.ShouldBeEmpty();
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, goesTo));
 
         _brain.Answer = _ => [new BrainText("Close the Docs pass chat?")];
         await AsksInAsync(vm, 0, "Close the docs chat in Harbor.");
@@ -158,15 +152,14 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Asked.Count.ShouldBe(2);
         _brain.Asked[1].ShouldEndWith($"]\n{words}");
-        vm.SelectedChat.ShouldBe(vm.YardChat);
     }
 
     [WpfFact]
     public async Task The_Measure_reports_as_the_panel_does()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
         _notes.Add(Harbor, "never delete branches");
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var harbor = raven;
         DateTimeOffset at = default;
         var answers = Answers(Gives("docs", "publish the pages"), Says("The pages are online."));
         harbor.Answer = text =>
@@ -180,21 +173,21 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         var report = new ReportTurn("Docs pass", [ThenTheReaders], "publish the pages");
-        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, report, harbor));
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, report));
         harbor.Reported[0].ShouldContain("[Report from CodeSwitchX");
     }
 
     /// <summary>
-    /// What is followed goes along with every question, in the chat it was asked in and in any other, and with a report what else is (#503). By the rig's own lines of the same
+    /// What is followed goes along with every question, whatever is on screen, and with a report what else is (#503). By the rig's own lines of the same
     /// follow-ups: how a case's are made (<see cref="ScenarioYard.FollowedIn"/>) is held there.
     /// </summary>
     [WpfFact]
     public async Task The_Measure_tells_of_what_is_followed_as_the_panel_does()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = raven;
         DateTimeOffset at = default;
-        var answers = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")], Says("The docs."));
+        var answers = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")], Says("The docs."), Says("The docs."));
         harbor.Answer = text =>
         {
             at = _time.GetUtcNow();
@@ -204,23 +197,20 @@ public sealed partial class RavenPanelViewModelTests
         var noted = at;
         _yard.Now("docs", SessionState.Working);
         _time.Advance(TimeSpan.FromMinutes(5));
-        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", UserLineTests.Said("have the pages published and the cranes logged"), "publish the pages", noted, Missions.Standing.Works, null);
+        var docs = new Missions.FollowedLine("Docs pass", "Harbor", "docs", UserLineTests.Said("have the pages published and the cranes logged"), "publish the pages", noted, Missions.Standing.Works);
         var crane = docs with { Title = "Crane log", Workspace = "Quay", SessionId = "crane", Sent = "log the cranes", Stands = Missions.Standing.AtRest };
 
         await AsksInAsync(vm, 2, "what are you waiting for?");
         await AsksInAsync(vm, 0, "what are you waiting for?");
 
-        harbor.Asked[1].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs, crane]), 2, "what are you waiting for?", []));
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs with { AskedElsewhere = "chat 2 Harbor" }, crane with
-        {
-            AskedElsewhere = "chat 2 Harbor",
-        }]), 0, "what are you waiting for?", []));
+        harbor.Asked[1].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs, crane]), 2, "what are you waiting for?"));
+        harbor.Asked[2].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [docs, crane]), 0, "what are you waiting for?"));
 
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at, followed: [crane]), 2,
-            new ReportTurn("Docs pass", ["have the pages published and the cranes logged"], "publish the pages"), harbor));
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at, followed: [crane]), 0,
+            new ReportTurn("Docs pass", ["have the pages published and the cranes logged"], "publish the pages")));
         harbor.Reported[0].ShouldContain("[Follow-ups: ");
     }
 
@@ -228,8 +218,8 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task The_Measure_tells_of_what_the_user_answered_as_the_panel_does()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = raven;
         DateTimeOffset at = default;
         await SaysYesToTheLinkCheckAsync(vm, harbor);
         var noted = _time.GetUtcNow();
@@ -246,11 +236,11 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "what are you waiting for?");
 
         harbor.Asked[^1].ShouldBe(QuestionText.Of(await KnownAsync(ledger, followed: [new Missions.FollowedLine("Docs pass", "Harbor", "docs", QuestionText.LinesOf(said, answers),
-            "publish the pages", noted, Missions.Standing.Works, null)]), 2, "what are you waiting for?", []));
+            "publish the pages", noted, Missions.Standing.Works)]), 2, "what are you waiting for?"));
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, new ReportTurn("Docs pass", said, "publish the pages") { Answers = answers }, harbor));
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger, at: at), 2, new ReportTurn("Docs pass", said, "publish the pages") { Answers = answers }));
         harbor.Reported[0].ShouldContain($"\"Yes, please.\" (said right after Raven had asked them: \"{LinksThen}\")");
     }
 
@@ -258,8 +248,8 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task The_Measure_reports_of_a_watched_chat_as_the_panel_does()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
+        var harbor = raven;
         var docs = (await _yard.ChatsAsync(CancellationToken.None)).Single(c => c.Id == "docs");
         DateTimeOffset at = default;
         harbor.Answer = text =>
@@ -267,7 +257,7 @@ public sealed partial class RavenPanelViewModelTests
             at = _time.GetUtcNow();
             if (!text.Contains("[Report from CodeSwitchX"))
             {
-                vm.Watch(YardMcp.ChatKey(Harbor, overview: false), docs); // as watch_chat does, while the brain answers
+                vm.Watch(YardMcp.RavenChat, docs); // as watch_chat does, while the brain answers
             }
 
             return Says("Fine.");
@@ -279,9 +269,9 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         var known = await KnownAsync(ledger, at: at);
-        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null), harbor));
-        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Step = Missions.MostSteps }, harbor)
+        harbor.Reported.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null)));
+        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Step = Missions.MostSteps })
             .ShouldContain("Take no further step now");
-        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Restored = true }, harbor).ShouldContain("Take no further step now");
+        QuestionText.Of(known, 2, new ReportTurn("Docs pass", ["tell me when it is done"], Task: null) { Restored = true }).ShouldContain("Take no further step now");
     }
 }

@@ -620,15 +620,13 @@ public class HotkeyServiceTests
             {
                 StaThread.SendMessage(hwnd, HotkeyInterop.WmHotkey, HotkeyService.ChatBaseId + 2, 0); // chat 2
 
-                harness.Shell.Raven.SelectedChat.Label.ShouldBe("2 App");
                 window.WindowState.ShouldBe(WindowState.Minimized, "VS Code keeps the focus");
                 harness.Shell.Mode.ShouldBe(ShellMode.Yard, "switching never opens the window");
 
                 StaThread.SendMessage(hwnd, HotkeyInterop.WmHotkey, HotkeyService.ChatBaseId + 12, 0); // previous
-                harness.Shell.Raven.SelectedChat.ShouldBe(harness.Shell.Raven.YardChat);
 
                 StaThread.SendMessage(hwnd, HotkeyInterop.WmHotkey, HotkeyService.ChatBaseId + 5, 0); // no window has 5
-                harness.Shell.Raven.Shown.Last().Text.ShouldBe("There is no chat 5.");
+                harness.Shell.Raven.Log.Last().Text.ShouldBe("There is no project 5.");
             }
             finally
             {

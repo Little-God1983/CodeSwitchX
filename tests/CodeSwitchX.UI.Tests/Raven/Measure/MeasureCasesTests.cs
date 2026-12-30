@@ -168,7 +168,6 @@ public sealed class MeasureCasesTests : IDisposable
         {
             var chat = measured.Yard.Chats.Where(c => c.Title == it.Chat).ShouldHaveSingleItem(measured.Name);
             (chat.State != SessionState.Idle, chat.LastTurn is not null && chat.Since < it.Ago).ShouldBe((!it.Ended, it.Ended), measured.Name);
-            it.AskedIn.ShouldBeInRange(0, measured.Yard.Windows.Count);
             it.Said.ShouldNotBeEmpty(measured.Name);
             measured.Turns.OfType<ReportTurn>().ShouldAllBe(r => r.Chat != it.Chat);
         }
@@ -180,9 +179,9 @@ public sealed class MeasureCasesTests : IDisposable
     [Fact]
     public void No_question_leaves_out_news_the_panel_would_hand_on()
     {
-        var asked = MeasureCases.All.Where(c => c.Yard.In != 0 && c.Turns.Any(t => t is UserTurn));
+        var asked = MeasureCases.All.Where(c => c.Turns.Any(t => t is UserTurn));
 
-        asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.Window == c.Yard.Windows[c.Yard.In - 1] && chat.LastTurn is not null)).ShouldAllBe(
+        asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.IsNews && chat.LastTurn is not null)).ShouldAllBe(
             chat => chat.Since > RavenPanelViewModel.ToldNewsLifetime.TotalMinutes);
     }
 

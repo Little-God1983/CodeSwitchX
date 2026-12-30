@@ -28,11 +28,18 @@ public sealed partial class RavenPanelViewModelTests
     private static void InContentAutomatorX(RavenPanelViewModel vm)
     {
         vm.SetWorkspaces([(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), 1, "ContentAutomatorX")]);
-        vm.SelectedChat = vm.Chats.Single(c => c.Number == 1);
+        vm.Shows(vm.Chats.Single(c => c.Number == 1).WorkspaceId);
     }
 
-    /// <summary>What the brain of chat 1, where the user is, is told before their words.</summary>
-    private const string InChatOne = "[The user is in chat 1, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\n";
+    /// <summary>What Raven is told of what is on screen (#534), with ContentAutomatorX open, where "a" runs.</summary>
+    private static readonly string InChatOne = ScreenIs("ContentAutomatorX");
+
+    /// <summary>What Raven is told with a project on screen, and maybe a chat of it, as in <c>, with its Claude Code chat "…" (id …)</c>.</summary>
+    private static string ScreenIs(string project, string chat = "") => $"[On screen is {project}{chat}. \"Here\" and \"this chat\" mean that; \"it\" means "
+        + "what you were last talking about. For anything that sends, closes or answers, what is on screen is never enough.]\n";
+
+    /// <summary>What Raven is told with the Yard on screen.</summary>
+    private const string OnTheYard = "[On screen is the Yard, and no project in particular.]\n";
 
     private ChatAsk Asking(params ChatQuestion[] questions) => new("toolu_1",
         new HookEvent { SessionId = "a", EventName = "PreToolUse", At = _time.GetUtcNow(), ToolName = "AskUserQuestion", ToolUseId = "toolu_1" },
@@ -212,8 +219,8 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
-            + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\n" + InChatOne + "the first one");
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
+            + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\nthe first one");
     }
 
     [WpfFact]
@@ -273,7 +280,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task With_news_not_to_be_spoken_the_question_is_only_shown()
+    public async Task With_chat_news_off_a_question_is_still_read_out()
     {
         var (vm, asks) = await QuestionsVmAsync();
         vm.SpeakNews = false;
@@ -282,7 +289,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         await SettleVoiceAsync();
-        _speech.Spoken.ShouldBeEmpty();
+        string.Join(" ", _speech.Spoken).ShouldContain("Which fruit?", customMessage: "the setting is about what merely finished; the mutes are for cards (#534)");
         Card(vm).IsOpen.ShouldBeTrue();
     }
 
@@ -295,6 +302,7 @@ public sealed partial class RavenPanelViewModelTests
         var news = new ChatNews(_bus, _yard, _time, _ => null, askedHere: asks.Explains);
         _time.Advance(TimeSpan.FromSeconds(1));
         var (vm, _) = await QuestionsVmAsyncWith(asks, news);
+        vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("ContentAutomatorX")); // what merely finishes is said there
 
         Changes("b", SessionState.Working, SessionState.Idle);
         _ = asks.HoldAsync(Asking(), CancellationToken.None);

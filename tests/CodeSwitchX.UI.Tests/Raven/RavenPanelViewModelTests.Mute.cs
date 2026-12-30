@@ -35,7 +35,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("a", SessionState.Working, SessionState.Idle); // chat 2's
         await GraceAsync(vm);
         _sounds.Plays.ShouldBe(0);
-        ChatNumbered(vm, 2).Unread.ShouldBeGreaterThan(0, "it is still marked in the list");
+        HasNews(vm, 2).ShouldBeTrue("it is still marked in the list");
 
         _time.Advance(TimeSpan.FromSeconds(10));
         Changes("c", SessionState.Working, SessionState.Idle); // chat 3's
@@ -60,7 +60,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task A_muted_chat_s_cards_are_still_read_out_but_make_no_sound()
+    public async Task A_muted_projects_card_is_not_read_out()
     {
         var (vm, asks) = await TrafficVmAsync();
         vm.MuteChat(1, true);
@@ -69,8 +69,8 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("b", "p1"), CancellationToken.None); // chat 1's, where the user is
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
-        _speech.Spoken.ShouldHaveSingleItem().ShouldContain("npm test");
-        _sounds.Plays.ShouldBe(0, "a muted chat puts nothing in the queue, nor before its line (#306)");
+        _speech.Spoken.ShouldBeEmpty("muted, its card is only shown (#534)");
+        _sounds.Plays.ShouldBe(0, "a muted project puts nothing in the queue (#306)");
 
         _time.Advance(TimeSpan.FromSeconds(10));
         _ = asks.HoldAsync(PermittingIn("a", "p2"), CancellationToken.None); // chat 2's: the chat waits on it
@@ -92,33 +92,6 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         string.Join(" ", _speech.Spoken).ShouldContain("Okay.");
-    }
-
-    [WpfFact]
-    public async Task A_muted_chat_is_not_caught_up()
-    {
-        var vm = await AwayFromChatTwoAsync();
-        vm.MuteChat(2, true);
-
-        vm.SelectedChat = ChatNumbered(vm, 2);
-        await GraceAsync(vm);
-
-        await SettleVoiceAsync();
-        _teller.Asked.ShouldBeEmpty();
-        _speech.Spoken.ShouldBeEmpty();
-    }
-
-    [WpfFact]
-    public async Task Muting_the_chat_while_its_catch_up_waits_stops_it()
-    {
-        var vm = await AwayFromChatTwoAsync();
-        vm.SelectedChat = ChatNumbered(vm, 2);
-
-        ChatNumbered(vm, 2).ToggleMuteCommand.Execute(null);
-        await GraceAsync(vm);
-
-        await SettleAsync();
-        _teller.Asked.ShouldBeEmpty();
     }
 
     /// <summary>Muted while its news is being told, the chat stops telling it: muted means quiet now.</summary>
@@ -164,7 +137,7 @@ public sealed partial class RavenPanelViewModelTests
         Changes("b", SessionState.Working, SessionState.Idle); // chat 1's
         await PassGraceAsync(vm);
         await Until(() => _speech.Spoken.Count > 0);
-        vm.SelectedChat = ChatNumbered(vm, 2);
+        TalksOf(vm, 2);
 
         ChatNumbered(vm, 2).ToggleMuteCommand.Execute(null);
         await Task.Delay(100, TestContext.Current.CancellationToken);
@@ -205,13 +178,13 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task Chat_zero_and_activity_have_no_mute_of_their_own()
+    public async Task The_yard_has_no_mute_of_its_own()
     {
         var (vm, _) = await TrafficVmAsync();
 
         vm.MuteChat(0, true).ShouldBeNull();
         vm.MuteChat(9, true).ShouldBeNull();
-        (vm.YardChat.CanMute, vm.ActivityChat.CanMute).ShouldBe((false, false));
+        vm.YardChat.CanMute.ShouldBeFalse();
         vm.YardChat.ToggleMuteCommand.CanExecute(null).ShouldBeFalse();
         ChatNumbered(vm, 1).CanMute.ShouldBeTrue();
     }
@@ -240,15 +213,14 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public void What_Raven_says_of_a_mute_names_the_chat_and_what_is_still_read()
+    public void What_Raven_says_of_a_mute_names_the_project_and_what_it_silences()
     {
         var chat = RavenChat.Of(Guid.NewGuid(), 3, "ContentAutomatorX");
         chat.IsMuted = true;
-        RavenPanelViewModel.MuteLine(chat).ShouldBe("Chat 3, ContentAutomatorX, is muted: its news and its catch-up are only written, with no "
-            + "sound; its questions are still read out.");
+        RavenPanelViewModel.MuteLine(chat).ShouldBe("ContentAutomatorX is muted: its news and its questions are only written, with no sound.");
         chat.IsMuted = false;
-        RavenPanelViewModel.MuteLine(chat).ShouldBe("Chat 3, ContentAutomatorX, speaks again.");
-        RavenPanelViewModel.MuteLine(chat, ravenMuted: true).ShouldBe("Chat 3, ContentAutomatorX, speaks again once Raven itself is unmuted.");
+        RavenPanelViewModel.MuteLine(chat).ShouldBe("ContentAutomatorX is told of again.");
+        RavenPanelViewModel.MuteLine(chat, ravenMuted: true).ShouldBe("ContentAutomatorX is told of again once Raven itself is unmuted.");
     }
 
     /// <summary>#493: one button over the list mutes every window's chat, each as its own speaker does, and unmutes them all again.</summary>
@@ -258,20 +230,20 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await TrafficVmAsync();
         var told = 0;
         vm.MutedWindowsChanged += (_, _) => told++;
-        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, false, "Mute all chats"));
+        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, false, "Mute all projects"));
 
         vm.ToggleAllChatsMutedCommand.Execute(null);
 
         vm.Chats.Where(c => c.CanMute).ShouldAllBe(c => c.IsMuted);
-        (vm.YardChat.IsMuted, vm.ActivityChat.IsMuted).ShouldBe((false, false), "chat 0 and Activity have no mute of their own");
-        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, "Unmute all chats"));
+        vm.YardChat.IsMuted.ShouldBeFalse("the Yard has no mute of its own");
+        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((true, "Unmute all projects"));
         vm.MutedWindows.Count.ShouldBe(5);
         told.ShouldBe(5, "each is remembered, as after a click on its own speaker");
 
         vm.ToggleAllChatsMutedCommand.Execute(null);
 
         vm.Chats.ShouldAllBe(c => !c.IsMuted);
-        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, "Mute all chats"));
+        (vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, "Mute all projects"));
         vm.MutedWindows.ShouldBeEmpty();
     }
 
@@ -337,7 +309,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         vm.ToggleAllChatsMutedCommand.CanExecuteChanged += (_, _) => canExecuteChanged++;
 
-        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, false, "Mute all chats"));
+        (vm.CanMuteChats, vm.AllChatsMuted, vm.MuteAllText).ShouldBe((false, false, "Mute all projects"));
         vm.ToggleAllChatsMutedCommand.CanExecute(null).ShouldBeFalse();
 
         vm.SetWorkspaces([(Guid.NewGuid(), 1, "Harbor")]);

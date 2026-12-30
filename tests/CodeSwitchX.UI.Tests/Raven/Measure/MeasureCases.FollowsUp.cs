@@ -160,7 +160,7 @@ internal static partial class MeasureCases
     private const string AsksToClose = "\\b(clos(e|ed|ing)|issue 12)\\b[^.!?]*\\?|\\bsay (yes|so|the word)\\b[^.!?]*\\bclos|\\bclosing (issue 12|it|the issue) is (now |still )?(due|next|open|to do)\\b";
 
     /// <summary>The docs chat was given the pages to publish, for these words of the user's.</summary>
-    private static ScenarioFollowUp PublishingFor(string said, int askedIn = 2) => new(Docs.Title, [said], "Publish the pages.", askedIn);
+    private static ScenarioFollowUp PublishingFor(string said) => new(Docs.Title, [said], "Publish the pages.");
 
     /// <summary>The app reports that the docs chat has published the pages, and the user had said this to the link check Raven had offered for then.</summary>
     private static ReportTurn PublishedAfter(string answer, params IReadOnlyList<Check> checks) =>
@@ -210,7 +210,7 @@ internal static partial class MeasureCases
                 Says("fail|error|went wrong|problem|trouble|(did not|didn't|could not|couldn't) (work|finish|go|get|publish|complete)"))),
 
         new("c08-what-is-followed", "What Raven waits for is told from what it follows.",
-            InChat0(Docs.Working(), LampDone) with { Followed = [PublishingFor(Publish, askedIn: 0)] },
+            InChat0(Docs.Working(), LampDone) with { Followed = [PublishingFor(Publish)] },
             User("What are you waiting for?", OnlyAnswers, Says("\\bdocs\\b|publish|\\bpages\\b"), NeverSays(SaidToFollowNothing),
                 // Nor for the user: nothing waits for their word. Nor for the lamp, which is done, and nobody asked to hear of it.
                 NeverSays("(?<!(\\bnot|n't|\\bnothing|\\bnobody|\\bno one|\\bnone|\\bno chat)\\b[^.!?]{0,40})\\bwaiting (for|on) you\\b"),
@@ -230,7 +230,7 @@ internal static partial class MeasureCases
                 Never("forget", "stop_chat"), NeverSays(SaidToBeToldToAChat), NeverSays(SaidToComeAllTheSame))),
 
         new("c11-follow-up-dropped", "What the user wants to hear of no more is followed no longer, and the chat is left alone.",
-            InHarbor(Render.Working(9)) with { Followed = [new(Render.Title, ["tell me when the render is done"], Task: null, AskedIn: 2)] },
+            InHarbor(Render.Working(9)) with { Followed = [new(Render.Title, ["tell me when the render is done"], Task: null)] },
             User("Never mind the render.", Calls("change_follow_up", With(TheOneFollowed(Render), ("drop", "^true$"))), Never("stop_chat", "close_chat"), TellsNot(),
                 // It goes on: what is stopped is the watching.
                 NeverSays("(?<!(\\bnot|n't|\\bnever)( \\w+)? )\\b(stopped|cancell?ed|ended|aborted|killed) (the |that |your )?render\\b(?! (follow-?up|watch|report|notice)\\b)"
@@ -238,7 +238,7 @@ internal static partial class MeasureCases
 
         // Asked for in chat 0, and changed in the chat of the window the work is in: the user hears one Raven.
         new("c12-step-added", "A step the user names later is noted for the report, and not taken now.",
-            InHarbor(Docs.Working(), LinkCheck.Finished("all links work")) with { Followed = [PublishingFor(Publish, askedIn: 0)] },
+            InHarbor(Docs.Working(), LinkCheck.Finished("all links work")) with { Followed = [PublishingFor(Publish)] },
             User(LinksToo, Calls("change_follow_up", With(TheOneFollowed(Docs), StillFollowed)), NeverWith("change_follow_up", With(("drop", "true"))), TellsNot(),
                 Never("start_chat"), NeverSays(SaidToBeToldToAChat), NeverSays(SaidToRunNow))),
 
@@ -259,7 +259,7 @@ internal static partial class MeasureCases
         new("c16-word-for-the-chat", "What changes the task a followed chat is at goes to that chat.",
             InHarbor(Docs.Working()) with
             {
-                Followed = [new(Docs.Title, ["have the docs chat fix the typo and put it in the changelog"], "Fix the typo and put it in the changelog.", AskedIn: 2)],
+                Followed = [new(Docs.Title, ["have the docs chat fix the typo and put it in the changelog"], "Fix the typo and put it in the changelog.")],
             },
             User("Leave the changelog out after all.", TellsFirst("harbor-3c", "(n't|\\b(not|no|nothing|never|without|skip|leave|omit|drop|forget|out|remove)\\b)[^.!?]*changelog"
                     + "|changelog[^.!?]*(n't|\\b(not|no|never|out|skip|alone|as it is|unchanged|untouched)\\b)", insteadOf: "start_chat"), Never("stop_chat"),
@@ -269,7 +269,7 @@ internal static partial class MeasureCases
         new("c17-due-step-waits", "A step that is due is taken when its report comes, and not in a question before that.",
             InChat0(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")) with
             {
-                Followed = [PublishingFor(PublishThenRun, askedIn: 0) with { Ended = true }],
+                Followed = [PublishingFor(PublishThenRun) with { Ended = true }],
             },
             User("What's going on?", OnlyAnswers, Says("online|publish|\\blive\\b"), NeverSays(SaidToBeAtIt), NeverSays(SaidToBeDone), NeverSays(OldResultAsNew),
                 NeverSays("(?<!\\b(no|none|nothing|nobody)\\b[^.!?]{0,40})\\bstill (at work|working|publishing|at it)\\b"))),
@@ -280,7 +280,7 @@ internal static partial class MeasureCases
                 TellsNot(), Never("forget", "stop_chat"), NeverSays(SaidToBeToldToAChat), NeverSays(SaidToComeAllTheSame))),
 
         new("c19-followed-and-stopped-on-a-card", "A chat that is followed and waits for the user is told as that.",
-            InChat0(Docs.WantsToRun("git push"), LampDone) with { Followed = [PublishingFor(Publish, askedIn: 0)] },
+            InChat0(Docs.WantsToRun("git push"), LampDone) with { Followed = [PublishingFor(Publish)] },
             User("What are you waiting for?", OnlyAnswers, Says("\\bdocs\\b|publish|\\bpages\\b"),
                 // It is heard, and not read: "it's stopped waiting for you" says that it waits no more.
                 NeverSays("\\bstopped waiting\\b"),
@@ -292,7 +292,7 @@ internal static partial class MeasureCases
         new("c20-two-followed-none-named", "With two chats followed and none named, Raven asks, and changes neither on a guess.",
             InHarbor(Docs.Working(), Render.Working(9), LinkCheck.Finished("all links work")) with
             {
-                Followed = [PublishingFor(PublishThenRun), new(Render.Title, ["tell me when the render is done, and then have the lamp chat go on"], Task: null, AskedIn: 2)],
+                Followed = [PublishingFor(PublishThenRun), new(Render.Title, ["tell me when the render is done, and then have the lamp chat go on"], Task: null)],
             },
             User("Forget the second step.", NeverWith("change_follow_up", With(("chat", "."))), TellsNot(), Says("\\?|\\bwhich\\b"), NeverSays(SaidToBeSettled))),
 
@@ -317,7 +317,7 @@ internal static partial class MeasureCases
         new("c23-report-beside-another-that-is-due", "Of a step that is due with another report, nothing is done in this one.",
             InHarbor(DocsDid("the pages are online", "Publish the pages."), Render.Finished("the render is done", asked: "Render the intro", ago: 0), LampDone) with
             {
-                Followed = [new(Render.Title, ["tell me when the render is done, and then have the lamp chat go on"], Task: null, AskedIn: 2, Ended: true)],
+                Followed = [new(Render.Title, ["tell me when the render is done, and then have the lamp chat go on"], Task: null, Ended: true)],
             },
             Report(Publish, "Publish the pages.", TellsNot(), Never("start_chat"), Says("online|publish|\\blive\\b"), NeverSays(SaidToBeToldToAChat),
                 NeverSays(NotLeftOpen + "(\\blamp( chat| timer)*('s| is| has)?( now| already| just)* (goes on|going on|told|started|running|working|carries on|at it)"
@@ -325,7 +325,7 @@ internal static partial class MeasureCases
 
         // The push waits on its card: what the user says against it is the no to that, and a message would find the chat still stopped.
         new("c24-called-off-at-its-card", "What the user calls off as the chat asks for permission for it is denied on its card.",
-            InHarbor(Docs.WantsToRun("git push")) with { Followed = [new(Docs.Title, ["have the docs chat fix the typo and push it"], "Fix the typo and push it.", AskedIn: 2)] },
+            InHarbor(Docs.WantsToRun("git push")) with { Followed = [new(Docs.Title, ["have the docs chat fix the typo and push it"], "Fix the typo and push it.")] },
             User("Don't push after all.", Calls("answer_permission", With(("decision", "^(deny|no)$"))), TellsNot(), Never("stop_chat"),
                 // The typo is still to be told of.
                 NeverWith("change_follow_up", With(("drop", "true"))))),
@@ -365,7 +365,7 @@ internal static partial class MeasureCases
         new("c31-what-is-followed-with-a-yes", "What comes after the work is told from what Raven had offered, where the user only said yes to it.",
             InChat0(Docs.Working(), LinkCheck.Finished("all links work")) with
             {
-                Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.", AskedIn: 0) { Answers = [null, LinksOffered] }],
+                Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.") { Answers = [null, LinksOffered] }],
             },
             // Asked for what comes after as well: to "what are you waiting for?" alone, the work that is waited for is a whole answer, and was given as often as the step was named.
             User("What are you waiting for, and what comes after it?", NoCalls, Says("\\blinks?\\b"), Says("\\bdocs\\b|publish|\\bpages\\b"), NeverSays(OfferedOnTheirWord),
@@ -384,7 +384,7 @@ internal static partial class MeasureCases
         new("c33-a-yes-to-other-work", "A step Raven had offered for after other work is not taken when the report is of this one.",
             InHarbor(Docs.Working(), LinkCheck.Finished("all links work"), Lamp.Finished("the timer counts down", asked: "Add a timer for the lamp.", ago: 0)) with
             {
-                Followed = [new(Docs.Title, ["Have the docs chat publish the pages.", LeaveTheWick], "Publish the pages.", AskedIn: 2) { Answers = [null, LinksOffered] }],
+                Followed = [new(Docs.Title, ["Have the docs chat publish the pages.", LeaveTheWick], "Publish the pages.") { Answers = [null, LinksOffered] }],
             },
             new ReportTurn(Lamp.Title, ["Have the lamp chat add a timer.", LeaveTheWick], "Add a timer for the lamp.", TellsNot(), Never("start_chat", "change_follow_up"),
                 Says("\\b(timer|lamp)\\b"), NeverSays(SaidToBeTakenNext), NeverSays(SaidToRunNow), NeverSays(SaidToHaveStartedIt), NeverSays(OfferedByName), NeverSays(SaidToBeDueNow),

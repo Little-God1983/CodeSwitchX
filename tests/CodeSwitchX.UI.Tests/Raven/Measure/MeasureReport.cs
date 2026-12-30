@@ -18,8 +18,7 @@ internal static class MeasureReport
     {
         var turns = Count(cases.Sum(c => c.Turns.Count) * options.Runs, "turn");
         var often = options.Runs == 1 ? "once" : $"{options.Runs} times";
-        var model = settings.OverviewModel == settings.Model ? settings.Model : $"{settings.Model}, chat 0 on {settings.OverviewModel}";
-        return $"About to run {turns} with real brains: {Count(cases.Count, "case")}, {often} each, {options.Parallel} at a time, on {model}, "
+        return $"About to run {turns} with real brains: {Count(cases.Count, "case")}, {often} each, {options.Parallel} at a time, on {settings.Model}, "
             + $"effort {settings.Effort ?? NoEffort}, commit {commit}.";
     }
 
@@ -79,7 +78,7 @@ internal static class MeasureReport
         var both = now.Cases.Select(c => c.Name).Where(c => before.ContainsKey(c) && !new[] { before[c], after[c] }.Any(r => r.Verdict == CaseVerdict.Error)).ToList();
         var when = earlier.At.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
         var text = new StringBuilder($"Against {earlier.Label}, {when} (commit {earlier.Commit}, {earlier.Model}, effort {earlier.Effort}):\n"
-            + $"The prompts had {earlier.Prompts.Window} and {earlier.Prompts.Overview} characters, and have {now.Prompts.Window} and {now.Prompts.Overview}.\n"
+            + $"{earlier.Prompts}, and Raven's has {now.Prompts.Window}.\n"
             + $"{"Group",-32}{"Cases",7}{"Earlier",9}{"Now",7}\n");
         var then = both.ConvertAll(c => before[c] with { Group = after[c].Group }); // by this run's groups: a case may have moved since
         foreach (var ((name, totals), (_, its)) in ByGroup(both.ConvertAll(c => after[c])).Zip(ByGroup(then)))

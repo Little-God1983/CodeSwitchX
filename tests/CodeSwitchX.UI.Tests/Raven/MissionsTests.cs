@@ -10,10 +10,8 @@ namespace CodeSwitchX.UI.Tests.Raven;
 public sealed class MissionsTests
 {
     private static readonly Guid Harbor = Guid.Parse("22222222-2222-2222-2222-222222222222");
-    private static readonly RavenChat InHarbor = RavenChat.Of(Harbor, 2, "Harbor");
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 14, 0, 0, TimeSpan.Zero));
-    private readonly FakeBrain _brain = new();
     private readonly Missions _missions;
     private int _calls;
 
@@ -21,8 +19,8 @@ public sealed class MissionsTests
 
     /// <summary>A task given to the docs chat now, or to another; noted by the test.</summary>
     /// <param name="sent">The task; null for a watch, which no call sent.</param>
-    private Missions.Mission Mission(string? sent = "publish the pages", bool wasWorking = false, string id = "docs", FakeBrain? by = null, string? call = null) =>
-        new(sent is null ? null : call ?? $"t{++_calls}", id, Harbor, "Docs pass", "Harbor", by ?? _brain, InHarbor, Said("have the docs published"), sent, _time.GetUtcNow(),
+    private Missions.Mission Mission(string? sent = "publish the pages", bool wasWorking = false, string id = "docs", string? call = null) =>
+        new(sent is null ? null : call ?? $"t{++_calls}", id, Harbor, "Docs pass", "Harbor", Said("have the docs published"), sent, _time.GetUtcNow(),
             Step: 1, Aloud: true, wasWorking);
 
     /// <summary>A minute later a turn of the chat ends: what the ledger has of it.</summary>
@@ -57,33 +55,27 @@ public sealed class MissionsTests
     }
 
     [Fact]
-    public void A_task_given_again_by_the_same_brain_takes_the_place_of_the_one_the_chat_is_still_at()
+    public void A_task_given_again_takes_the_place_of_the_one_the_chat_is_still_at()
     {
-        var other = new FakeBrain();
         _missions.Note(Mission("write the pages"));
         var second = _missions.Note(Mission("and check the links", wasWorking: true));
         var elsewhere = _missions.Note(Mission("and check the links", id: "crane"));
-        var others = _missions.Note(Mission("write the pages", by: other));
 
         var entry = Ends("write the pages");
         _missions.Offer(entry).ShouldBeSameAs(second);
 
-        others.Due.ShouldBe(entry, "another brain is told of the same turn too");
         elsewhere.Due.ShouldBeNull();
         _missions.Done(second);
-        _missions.NextDue().ShouldBeSameAs(others);
-        _missions.Done(others);
         _missions.NextDue().ShouldBeNull("the one replaced is gone");
     }
 
     /// <summary>
     /// "Have the docs published, and then tell the others", and then "tell me when it is done": one turn answers both, and what the user said for the
-    /// first, with its further step, is still what they want. Another brain's was asked of another; a step further is for the same lines.
+    /// first, with its further step, is still what they want.
     /// </summary>
     [Fact]
     public void One_that_takes_the_place_of_another_has_its_lines_in_front_of_its_own_and_none_twice()
     {
-        var others = _missions.Note(Mission(by: new FakeBrain()) with { UserLines = Said("have the docs looked at") });
         var first = _missions.Note(Mission() with { UserLines = Said("have it published, and then tell the others", "the docs one") });
 
         var second = _missions.Note(Mission(call: "t9") with { UserLines = Said("the docs one", "and check the links") });
@@ -92,7 +84,6 @@ public sealed class MissionsTests
         var both = Said("have it published, and then tell the others", "the docs one", "and check the links");
         second.UserLines.ShouldBe(both);
         watch.UserLines.ShouldBe([.. both, .. Said("tell me when it is done")]);
-        others.UserLines.ShouldBe(Said("have the docs looked at"));
         first.UserLines.Count.ShouldBe(2, "it has its own again, should the call of the one after it have failed");
         _missions.Note(Mission("tell them now") with { UserLines = Said("have it published, and then tell the others", "now") })
             .UserLines.ShouldBe(Said("the docs one", "and check the links", "tell me when it is done", "have it published, and then tell the others", "now"), "said again, it stands where it was said last");
@@ -166,14 +157,15 @@ public sealed class MissionsTests
     {
         var before = Ends();
         _time.Advance(TimeSpan.FromSeconds(1));
-        var idle = _missions.Note(Mission());
-        var working = _missions.Note(Mission(wasWorking: true, by: new FakeBrain()));
-        var watch = _missions.Note(Mission(sent: null, by: new FakeBrain()));
+        foreach (var mission in new[] { Mission(), Mission(wasWorking: true), Mission(sent: null) })
+        {
+            _missions.Note(mission); // in the place of the one before
 
-        _missions.Offer(before).ShouldBeNull();
+            _missions.Offer(before).ShouldBeNull();
 
-        new[] { idle, working, watch }.ShouldAllBe(m => m.Due == null);
-        _missions.Tells(before).ShouldBeFalse();
+            mission.Due.ShouldBeNull();
+            _missions.Tells(before).ShouldBeFalse();
+        }
     }
 
     /// <summary>The user typed something into the chat before the message came: that turn's end says nothing of the task.</summary>
@@ -362,14 +354,13 @@ public sealed class MissionsTests
         second.IsInDoubt.ShouldBeTrue("its own message may have begun a turn after that one");
     }
 
-    /// <summary>Two tasks of one brain that one turn ended, and one of another's: as the first is told the second goes with it, and the other brain is told by itself.</summary>
+    /// <summary>Two tasks that one turn ended: as the first is told the second goes with it.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_mission_that_is_told_takes_in_those_of_its_brain_that_the_same_turn_ended(bool begunSince)
+    public void A_mission_that_is_told_takes_in_those_that_the_same_turn_ended(bool begunSince)
     {
         var first = _missions.Note(Mission("publish the pages", wasWorking: true) with { UserLines = Said("have the docs published", "the new ones") });
-        var others = _missions.Note(Mission("publish the pages", wasWorking: true, by: new FakeBrain()));
         _missions.Offer(Ends("mend the header first"));
         var second = _missions.Note(Mission("and check the links", wasWorking: true) with { UserLines = Said("the new ones", "and the links checked") });
         var both = Ends("publish the pages");
@@ -379,7 +370,7 @@ public sealed class MissionsTests
 
         _missions.IsDue(second).ShouldBe(begunSince, "it may have begun a turn after that one");
         first.UserLines.ShouldBe(Said(["have the docs published", "the new ones", .. begunSince ? [] : new[] { "and the links checked" }]));
-        (_missions.IsDue(first), _missions.IsDue(others), _missions.Tells(both)).ShouldBe((true, true, true));
+        (_missions.IsDue(first), _missions.Tells(both)).ShouldBe((true, true));
     }
 
     /// <summary>
@@ -550,7 +541,7 @@ public sealed class MissionsTests
     }
 
     /// <summary>
-    /// Two brains are after the same turn, and the report of one comes to nothing. The user has heard of the turn from the other, or is still to: it is no
+    /// Two tasks were ended by the same turn, and the report of one comes to nothing. The user has heard of the turn from the other's, or is still to: it is no
     /// news. With neither, it is.
     /// </summary>
     [Theory]
@@ -559,9 +550,10 @@ public sealed class MissionsTests
     public void A_mission_given_up_leaves_the_turn_to_another_s_report(bool told)
     {
         var first = _missions.Note(Mission());
-        var second = _missions.Note(Mission(by: new FakeBrain()));
         var entry = Ends();
         _missions.Offer(entry);
+        var second = _missions.Note(Mission(sent: null)); // asked for as the first was due already
+        second.Due = entry;
         if (told)
         {
             _missions.Done(first);
@@ -598,7 +590,7 @@ public sealed class MissionsTests
         new[] { reporting, due, replaced, waiting }.ShouldAllBe(m => !m.Aloud && m.OnlyWritten);
         (later.Aloud, later.OnlyWritten).ShouldBe((true, false));
         var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", CodeSwitchX.Core.Sessions.SessionState.Idle, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
-        var step = due.Next(crane, due.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: false);
+        var step = due.Next(crane, "t7", "tell the others", _time.GetUtcNow(), wasWorking: false);
         (step.Aloud, step.OnlyWritten).ShouldBe((false, true));
     }
 
@@ -689,32 +681,20 @@ public sealed class MissionsTests
         _missions.Offer(Ends(id: "lamp")).ShouldBeSameAs(stays);
     }
 
-    /// <summary>Asked in one chat, the talk may have gone on in another (#289): the answer is written there, and the brain is the first one's.</summary>
-    [Fact]
-    public void A_mission_is_of_the_chat_it_was_asked_in_wherever_its_answer_goes()
-    {
-        var mission = Mission();
-        mission.AskedIn.ShouldBeSameAs(InHarbor);
-
-        mission.Chat = RavenChat.Yard();
-
-        mission.AskedIn.ShouldBeSameAs(InHarbor);
-    }
-
     /// <summary>A step taken from a report is of the same request, and one further: it is told of as the first was, and the third is the last.</summary>
     [Fact]
     public void A_next_step_is_of_the_same_request_and_one_further()
     {
-        var first = Mission() with { AskedIn = RavenChat.Yard() };
+        var first = Mission();
         first.Due = Ends();
         first.Tries = 1;
         var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", CodeSwitchX.Core.Sessions.SessionState.Working, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
 
-        var second = first.Next(crane, first.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true);
-        var third = second.Next(crane, first.Chat, "t8", "and thank them", _time.GetUtcNow(), wasWorking: true);
+        var second = first.Next(crane, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true);
+        var third = second.Next(crane, "t8", "and thank them", _time.GetUtcNow(), wasWorking: true);
 
-        second.ShouldBe(new Missions.Mission("t7", "crane", Harbor, "Crane log", "Harbor", _brain, InHarbor, first.UserLines, "tell the others", _time.GetUtcNow(), Step: 2, Aloud: true,
-            WasWorking: true) { AskedIn = first.AskedIn });
+        second.ShouldBe(new Missions.Mission("t7", "crane", Harbor, "Crane log", "Harbor", first.UserLines, "tell the others", _time.GetUtcNow(), Step: 2, Aloud: true,
+            WasWorking: true));
         new[] { first, second, third }.Select(m => m.IsLastStep).ShouldBe([false, false, true]);
     }
 
@@ -799,7 +779,7 @@ public sealed class MissionsTests
         second.UserLines.ShouldBe([yes, please]);
 
         var crane = new YardChat("crane", "Crane log", Harbor, "Harbor", SessionState.Working, false, _time.GetUtcNow(), "1m", null, null, 0, null, null);
-        second.Next(crane, second.Chat, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true).UserLines.ShouldBe([yes, please]);
+        second.Next(crane, "t7", "tell the others", _time.GetUtcNow(), wasWorking: true).UserLines.ShouldBe([yes, please]);
 
         _time.Advance(TimeSpan.FromSeconds(1));
         var third = Mission("now") with { UserLines = [new("yes", "Now?")] };
@@ -867,47 +847,35 @@ public sealed class MissionsTests
     // Saved, and followed again after a restart of the app (#503).
 
     private static readonly Guid Quay = Guid.Parse("33333333-3333-3333-3333-333333333333");
-    private static readonly RavenChat InQuay = RavenChat.Of(Quay, 3, "Quay");
-    private static readonly RavenChat Yard = RavenChat.Yard();
 
-    /// <summary>The Raven chats of the next start, whose windows are Harbor and Quay: other objects than before, as everything is.</summary>
-    private static readonly RavenChat[] Again = [RavenChat.Yard(), RavenChat.Of(Harbor, 2, "Harbor"), RavenChat.Of(Quay, 3, "Quay")];
-
-    private static RavenChat? AgainOf(Guid? window) => Again.FirstOrDefault(c => c.WorkspaceId == window);
-
-    /// <summary>What the next start follows: what <see cref="_missions"/> has saved, for the brain each Raven chat has then.</summary>
-    /// <param name="chatOf">The Raven chats there are then; the three of <see cref="Again"/> when not given.</param>
-    private (Missions Missions, IReadOnlyList<Missions.Mission> Restored, Dictionary<RavenChat, FakeBrain> Brains) Restarts(Func<Guid?, RavenChat?>? chatOf = null)
+    /// <summary>What the next start follows: what <see cref="_missions"/> has saved.</summary>
+    /// <param name="isThere">Which projects are on the Yard then; every one when not given.</param>
+    private (Missions Missions, IReadOnlyList<Missions.Mission> Restored) Restarts(Func<Guid, bool>? isThere = null)
     {
-        var brains = Again.ToDictionary(c => c, _ => new FakeBrain());
         var missions = new Missions(_time);
-        return (missions, missions.Restore(_missions.Records(), chatOf ?? AgainOf, c => brains[c]), brains);
+        return (missions, missions.Restore(_missions.Records(), isThere ?? (_ => true)));
     }
 
-    /// <summary>Asked in one Raven chat, told in another, changed since: all of that is as it was, and its brain is the one its Raven chat has now.</summary>
+    /// <summary>Changed since it was asked for: all of that is as it was.</summary>
     [Fact]
     public void What_was_followed_is_followed_again_as_it_was()
     {
-        var yard = new FakeBrain();
-        var first = _missions.Note(Mission(by: yard, call: "t1") with { AskedIn = Yard, UserLines = Said("publish them, then check the links") });
-        _missions.Note(Mission("and tell the others", wasWorking: true, by: yard, call: "t2") with { AskedIn = Yard, UserLines = Said("and tell the others"), Step = 2 });
+        var first = _missions.Note(Mission(call: "t1") with { UserLines = Said("publish them, then check the links") });
+        _missions.Note(Mission("and tell the others", wasWorking: true, call: "t2") with { UserLines = Said("and tell the others"), Step = 2 });
         var watch = _missions.Note(Mission(sent: null, id: "crane"));
-        _missions.MoveTo(watch, InQuay);
         _missions.Add(watch, Said("but quietly"), aloud: false, onlyWritten: true);
 
-        var (missions, restored, brains) = Restarts();
+        var (missions, restored) = Restarts();
 
         missions.Open.ShouldBe(restored);
         var (task, crane) = (restored[0], restored[1]);
         (task.CallId, task.SessionId, task.WorkspaceId, task.Title, task.Workspace, task.Sent, task.NotedAt, task.Step, task.Aloud, task.OnlyWritten, task.WasWorking)
             .ShouldBe(("t2", "docs", Harbor, "Docs pass", "Harbor", "and tell the others", first.NotedAt, 2, true, false, true));
         task.UserLines.ShouldBe(Said("publish them, then check the links", "and tell the others"));
-        (task.Brain, task.AskedIn, task.Chat).ShouldBe((brains[Again[0]], Again[0], Again[1]), "asked in chat 0, and told in Harbor's");
-        (crane.CallId, crane.Sent, crane.Aloud, crane.OnlyWritten, crane.Brain, crane.AskedIn, crane.Chat).ShouldBe((null, null, false, true, brains[Again[1]], Again[1], Again[2]));
+        (crane.CallId, crane.Sent, crane.Aloud, crane.OnlyWritten).ShouldBe((null, null, false, true));
         restored.ShouldAllBe(m => m.Restored && m.Due == null && m.Tries == 0);
         missions.Drop("t2");
-        missions.Open[0].ShouldSatisfyAllConditions(m => m.Sent.ShouldBe("publish the pages"), m => m.CallId.ShouldBe("t1"), m => m.Restored.ShouldBeTrue(),
-            m => m.Brain.ShouldBe(brains[Again[0]]));
+        missions.Open[0].ShouldSatisfyAllConditions(m => m.Sent.ShouldBe("publish the pages"), m => m.CallId.ShouldBe("t1"), m => m.Restored.ShouldBeTrue());
     }
 
     /// <summary>The ledger has the chat's last turn: offered again, it ends the mission as it did, or would have. One that was let go before does not again.</summary>
@@ -922,7 +890,7 @@ public sealed class MissionsTests
         _missions.Offer(letGo);
         _missions.Release(doubt);
 
-        var (missions, restored, _) = Restarts();
+        var (missions, restored) = Restarts();
 
         missions.NextDue().ShouldBeNull("nothing was offered yet");
         missions.Offer(docs).ShouldBeSameAs(restored[0]);
@@ -947,7 +915,7 @@ public sealed class MissionsTests
     {
         _missions.Note(Mission(wasWorking: wasWorking));
         var before = new ChatLedgerEntry("docs", Harbor, LedgerKind.Finished, _time.GetUtcNow(), "publish the pages", "the pages were online already", null);
-        var (missions, restored, _) = Restarts();
+        var (missions, restored) = Restarts();
         var docs = restored.ShouldHaveSingleItem();
 
         missions.Offer(before).ShouldBeNull("it was over as the task was given");
@@ -963,50 +931,43 @@ public sealed class MissionsTests
     public void After_a_restart_a_turn_Raven_stopped_ends_it_with_nothing_to_tell()
     {
         _missions.Note(Mission());
-        var (missions, _, _) = Restarts();
+        var (missions, _) = Restarts();
 
         missions.Offer(Ends("mend the header", LedgerKind.Stopped)).ShouldBeNull();
 
         missions.Open.ShouldBeEmpty();
     }
 
-    /// <summary>What nobody waits for any more is not followed again: it waited long enough, its Raven chat is gone and its brain with it, or its chat is with its window.</summary>
+    /// <summary>What nobody waits for any more is not followed again: it waited long enough, or its project is gone.</summary>
     [Fact]
     public void What_has_nobody_left_to_tell_or_waited_too_long_is_not_followed_again()
     {
         _missions.Note(Mission(id: "old"));
         _time.Advance(Missions.KeptFor);
         _missions.Note(Mission(id: "docs"));
-        _missions.Note(Mission(id: "crane") with { AskedIn = InQuay, WorkspaceId = Harbor });
-        _missions.Note(Mission(id: "pier") with { AskedIn = Yard, WorkspaceId = Quay });
-        var moved = _missions.Note(Mission(id: "lamp"));
-        _missions.MoveTo(moved, InQuay);
+        _missions.Note(Mission(id: "pier") with { WorkspaceId = Quay });
         _time.Advance(TimeSpan.FromSeconds(1));
 
-        var (missions, restored, _) = Restarts(window => window == Quay ? null : AgainOf(window));
+        var (missions, restored) = Restarts(project => project != Quay);
 
-        restored.Select(m => m.SessionId).ShouldBe(["docs", "lamp"]);
-        restored[1].Chat.ShouldBe(Again[1], "where it was to be told is gone: it is told where it was asked");
-        missions.Records().Count.ShouldBe(2);
+        restored.Select(m => m.SessionId).ShouldBe(["docs"]);
+        missions.Records().Count.ShouldBe(1);
     }
 
     /// <summary>
-    /// Handed out since the start, before what was followed is followed again: a turn of the chat answers both, and the user has heard of the later one. Another brain's is its own,
-    /// and so is one of a chat it has only now been given something.
+    /// Handed out since the start, before what was followed is followed again: a turn of the chat answers both, and the user has heard of the later one.
     /// </summary>
     [Fact]
-    public void One_whose_brain_has_given_the_chat_something_since_the_start_is_not_followed_again()
+    public void One_whose_chat_was_given_something_since_the_start_is_not_followed_again()
     {
         _missions.Note(Mission());
-        _missions.Note(Mission(by: new FakeBrain()) with { AskedIn = Yard });
         _missions.Note(Mission(id: "crane"));
-        var brains = Again.ToDictionary(c => c, _ => new FakeBrain());
         var missions = new Missions(_time);
-        var since = missions.Note(Mission("and check the links", by: brains[Again[1]]));
+        var since = missions.Note(Mission("and check the links"));
 
-        var restored = missions.Restore(_missions.Records(), AgainOf, c => brains[c]);
+        var restored = missions.Restore(_missions.Records(), _ => true);
 
-        restored.Select(m => (m.SessionId, m.AskedIn.Number)).ShouldBe([("docs", 0), ("crane", 2)]);
+        restored.Select(m => m.SessionId).ShouldBe(["crane"]);
         missions.Open.ShouldBe([.. restored, since], "what was noted before the restart comes first");
         since.Restored.ShouldBeFalse();
     }
@@ -1048,7 +1009,6 @@ public sealed class MissionsTests
         Does("a call failed", () => missions.Drop("t9"));
         docs = missions.Open.ShouldHaveSingleItem();
         Does("said more of", () => missions.Add(docs, Said("forget the links"), aloud: true, onlyWritten: false));
-        Does("told elsewhere", () => missions.MoveTo(docs, InQuay));
         Does("muted", missions.Quiet);
         Does("noted, another", () => crane = missions.Note(Mission(id: "crane")));
         Does("stopped", () => missions.Offer(Ends(id: "crane", kind: LedgerKind.Stopped)));
@@ -1059,7 +1019,7 @@ public sealed class MissionsTests
         Does("noted, one more of it", () => missions.Note(Mission(sent: null)));
         Does("due, one more of it", () => missions.Offer(Ends()), changes: false);
         Does("nothing goes with it", () => missions.TakeIn(docs, begunSince: false), changes: false);
-        var same = new Missions.Mission(null, "docs", Harbor, "Docs pass", "Harbor", _brain, InHarbor, Said("tell me too"), null, docs.NotedAt, 1, true, true) { Due = docs.Due };
+        var same = new Missions.Mission(null, "docs", Harbor, "Docs pass", "Harbor", Said("tell me too"), null, docs.NotedAt, 1, true, true) { Due = docs.Due };
         Does("noted, one the same turn ended", () => missions.Note(same));
         Does("told with it", () => missions.TakeIn(docs, begunSince: false));
         Does("its brain has the report", () => missions.Done(docs));
@@ -1072,8 +1032,8 @@ public sealed class MissionsTests
         Does("noted, for much later", () => missions.Note(Mission(id: "pier")));
         _time.Advance(Missions.KeptFor + TimeSpan.FromSeconds(1));
         Does("waited for long enough", () => missions.NextDue());
-        Does("followed again", () => missions.Restore([Mission().ToRecord()], AgainOf, _ => _brain));
-        Does("not followed again", () => new Missions(_time, () => told.Add(Saved())).Restore([], AgainOf, _ => _brain), changes: false);
+        Does("followed again", () => missions.Restore([Mission().ToRecord()], _ => true));
+        Does("not followed again", () => new Missions(_time, () => told.Add(Saved())).Restore([], _ => true), changes: false);
     }
 
     /// <summary>What was left out is to go from the file too, and what was noted since the start to come into it, though no mission is changed by that.</summary>
@@ -1091,7 +1051,7 @@ public sealed class MissionsTests
         }
 
         times = 0;
-        missions.Restore(before ? [Mission().ToRecord() with { AskedIn = Guid.NewGuid() }] : [], AgainOf, _ => _brain).ShouldBeEmpty();
+        missions.Restore(before ? [Mission().ToRecord()] : [], _ => false).ShouldBeEmpty();
 
         times.ShouldBe(told);
     }
@@ -1101,21 +1061,20 @@ public sealed class MissionsTests
     internal const string FollowUps =
         "[Follow-ups: what Raven follows for the user now, as the app has it. What comes of each is told to the user once its chat's turn has ended.";
 
-    /// <summary>The docs chat was given a task twelve minutes ago, in the chat that is asked now.</summary>
-    private Missions.FollowedLine Line(string? sent = "Publish the pages.", int minutesAgo = 12, Missions.Standing stands = Missions.Standing.Works, string? elsewhere = null,
+    /// <summary>The docs chat was given a task twelve minutes ago.</summary>
+    private Missions.FollowedLine Line(string? sent = "Publish the pages.", int minutesAgo = 12, Missions.Standing stands = Missions.Standing.Works,
         string title = "Docs pass", string id = "1a2b3c4d-0000-0000-0000-000000000000", params string[] said) =>
-        new(title, "Harbor", id, Said(said is [] ? ["have the docs chat publish the pages, then run the link check"] : said), sent, _time.GetUtcNow().AddMinutes(-minutesAgo), stands, elsewhere);
+        new(title, "Harbor", id, Said(said is [] ? ["have the docs chat publish the pages, then run the link check"] : said), sent, _time.GetUtcNow().AddMinutes(-minutesAgo), stands);
 
     private string Followed(params Missions.FollowedLine[] lines) => Missions.Followed(lines, _time.GetUtcNow());
 
     [Fact]
     public void Each_follow_up_is_told_in_a_line_with_what_it_is_for_and_where_it_stands() =>
-        Followed(Line(), Line(sent: null, minutesAgo: 3, Missions.Standing.Ended, elsewhere: "chat 0", title: "Render", id: "5e6f7a8b-0000", said: "tell me when the render is done"))
+        Followed(Line(), Line(sent: null, minutesAgo: 3, Missions.Standing.Ended, title: "Render", id: "5e6f7a8b-0000", said: "tell me when the render is done"))
             .ShouldBe(FollowUps
                 + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" 12 minutes ago, for the user's words \"have the docs chat publish the pages, then run "
                 + "the link check\"; still at work."
-                + "\n\"Render\" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words \"tell me when the render is done\"; its report is next; asked "
-                + "in chat 0.]\n");
+                + "\n\"Render\" in Harbor (id 5e6f7a8b): watched since 3 minutes ago, for the user's words \"tell me when the render is done\"; its report is next.]\n");
 
     /// <summary>
     /// By what the Yard shows of the chat: "still at work" was said of one that had stopped on a card, beside a briefing that said it waits for the user, and of one that had long
@@ -1146,12 +1105,12 @@ public sealed class MissionsTests
     public void With_the_Yard_not_read_it_is_not_known_where_a_followed_chat_stands(bool ended, string told) =>
         Followed(Line(stands: Missions.StandingOf(ended, "docs", chats: null))).ShouldEndWith($"then run the link check\"; {told}.]\n");
 
-    /// <summary>The user hears one Raven: what they asked in one chat is known in another, and where they asked it is said there.</summary>
+    /// <summary>A request in several lines is one request.</summary>
     [Fact]
-    public void The_lines_of_a_request_are_told_together_and_where_it_was_asked_when_that_is_elsewhere() =>
-        Followed(Line(minutesAgo: 0, elsewhere: "chat 2 Atlas", said: ["have it published, then tell the others", "the docs one", "yes"])).ShouldBe(FollowUps
+    public void The_lines_of_a_request_are_told_together() =>
+        Followed(Line(minutesAgo: 0, said: ["have it published, then tell the others", "the docs one", "yes"])).ShouldBe(FollowUps
             + "\n\"Docs pass\" in Harbor (id 1a2b3c4d): given the task \"Publish the pages.\" just now, for the user's words \"have it published, then tell the others / the docs "
-            + "one / yes\"; still at work; asked in chat 2 Atlas.]\n");
+            + "one / yes\"; still at work.]\n");
 
     /// <summary>
     /// "What are you waiting for?" was answered with a bare "yes" (#511). It is Raven's question and not "yours": the block goes to every brain of Raven's, and the one that asked may be
@@ -1218,11 +1177,11 @@ public sealed class MissionsTests
     [Fact]
     public void Nothing_in_a_follow_up_closes_the_block_or_a_quote_in_it()
     {
-        var line = Line(sent: "publish [all]\r\nof \"them\"", elsewhere: "chat 2 The\n\"[old]\" one", title: "Docs\n[pass] \"two\"", id: "[1]\n2", said: ["have \"it\"\n[now]", "[\"yes\"]"])
+        var line = Line(sent: "publish [all]\r\nof \"them\"", title: "Docs\n[pass] \"two\"", id: "[1]\n2", said: ["have \"it\"\n[now]", "[\"yes\"]"])
             with { Workspace = "The \"[old]\"\r\nHarbor" };
 
         Followed(line).ShouldBe(FollowUps + "\n\"Docs (pass) 'two'\" in The '(old)' Harbor (id (1) 2): given the task \"publish (all) of 'them'\" 12 minutes ago, for the user's "
-            + "words \"have 'it' (now) / ('yes')\"; still at work; asked in chat 2 The '(old)' one.]\n");
+            + "words \"have 'it' (now) / ('yes')\"; still at work.]\n");
     }
 
     // The report, word for word.

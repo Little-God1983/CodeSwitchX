@@ -42,10 +42,10 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
             "on", "mic mode", "always listening", "listening mode"),
         new(new AppSetting("push to talk", "Listening", "On, the user holds a key or the mic button to talk; off, open mic: Raven listens all the time.", OnOff),
             "off", "push-to-talk"),
-        new(new AppSetting("Raven's model", "Brain & chats", "The model Raven's window chats think with; the next question starts a new conversation with it.",
+        new(new AppSetting("Raven's model", "Brain & chats", "The model Raven thinks with; the next question starts a new conversation with it.",
                 BrainSettings.KnownModels),
             BrainSettings.DefaultModel, "brain model", "raven model", "your model"),
-        new(new AppSetting("Raven's effort", "Brain & chats", "How hard all of Raven's chats think before they answer (\"default\": Claude Code's own); higher "
+        new(new AppSetting("Raven's effort", "Brain & chats", "How hard Raven thinks before it answers (\"default\": Claude Code's own); higher "
                 + "follows its rules more reliably and answers later. The conversation carries on.", SettingsViewModel.EffortChoices),
             "medium", "your effort", "your own effort", "raven effort", "brain effort", "brains effort", "thinking effort"),
         new(new AppSetting("new chats' effort", "Brain & chats", "The effort a chat Raven starts runs at (\"default\": Claude Code's own).",

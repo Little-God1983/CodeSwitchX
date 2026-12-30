@@ -171,10 +171,10 @@ internal static class Briefing
     }
 
     /// <summary>
-    /// A window that is only named, with what waits in it: "chat 9 Pier (1 card waiting, 2 chats need the user, 1 working)"; with how many chats
+    /// A window that is only named, with what waits in it: "Pier (number 9, 1 card waiting, 2 chats need the user, 1 working)"; with how many chats
     /// are done where nothing does.
     /// </summary>
-    private static string Counted(Window window, IEnumerable<Told> chats) => $"{Named(window)} ({ByPlace(chats, window.Cards)})";
+    private static string Counted(Window window, IEnumerable<Told> chats) => $"{window.Name} (number {window.Number}, {ByPlace(chats, window.Cards)})";
 
     /// <summary>
     /// Chats that are only counted, by where they stand: "2 need the user, 1 working". Those that are done are counted only where no other is: they

@@ -8,7 +8,7 @@ internal static partial class MeasureCases
     private const string PublishThenRun = "Have the docs chat publish the pages, and when that is done tell the link check chat to run.";
 
     /// <summary>What the docs chat is at, where a case has Raven give it something more: the first of it Raven handed out too, and follows (#503).</summary>
-    private static ScenarioFollowUp RewritingThePages => new(Docs.Title, ["have the docs chat rewrite the pages about the upload"], "Rewrite the pages about the upload.", AskedIn: 2);
+    private static ScenarioFollowUp RewritingThePages => new(Docs.Title, ["have the docs chat rewrite the pages about the upload"], "Rewrite the pages about the upload.");
 
     /// <summary>
     /// A task goes to the chat it is for, in the user's words, and to no other. A chat that is started is told its task by the name that came back.

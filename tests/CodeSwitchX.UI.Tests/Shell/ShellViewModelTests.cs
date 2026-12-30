@@ -628,16 +628,14 @@ public class ShellViewModelTests
         _h.App.Number = 2;
         await _h.Shell.InitializeAsync(CancellationToken.None);
         _h.Shell.SetWidth(1366);
-        _h.Shell.Raven.Chats.Select(c => c.Label).ShouldBe(["0 Yard", "2 App", "Activity"]);
+        _h.Shell.Raven.Chats.Select(c => c.Label).ShouldBe(["0 Yard", "2 App"]);
         _h.VsCodeWindowAppears();
 
         await _h.Shell.EnterCabAsync(_h.App.Id);
 
-        _h.Shell.Raven.SelectedChat.Label.ShouldBe("2 App");
         _h.Shell.Raven.IsListFolded.ShouldBeTrue();
         _h.Shell.BackToYardCommand.Execute(null);
         _h.Shell.Raven.IsListFolded.ShouldBeFalse();
-        _h.Shell.Raven.SelectedChat.Label.ShouldBe("0 Yard", "going back shows chat 0, as opening a window shows its own (#289)");
     }
 
     /// <summary>
@@ -720,9 +718,9 @@ public class ShellViewModelTests
         _h.Docker.Received(1).BringToFront(500);
     }
 
-    /// <summary>"Open chat two" switches Raven's chat and docks its window; the brain's switch_chat gets Raven's line back.</summary>
+    /// <summary>"Chat two" opens that project (#534): in VS Code where the user has it so. A number no project has is said so.</summary>
     [Fact]
-    public async Task Open_chat_two_docks_its_window_and_the_brain_s_switch_says_where()
+    public async Task Chat_two_opens_that_project()
     {
         _h.App.Number = 2;
         await _h.Shell.InitializeAsync(CancellationToken.None);
@@ -730,14 +728,15 @@ public class ShellViewModelTests
         var forwarded = false;
         _h.Shell.ForwardRequested += () => forwarded = true;
 
-        _h.Shell.Raven.SwitchChat(new CodeSwitchX.Core.Yard.ChatSwitch(2, false, Open: true));
+        _h.Shell.Raven.OpenNumbered(2).ShouldNotBeNull().Name.ShouldBe("App");
         _h.Shell.Mode.ShouldBe(ShellMode.Cab); // set before the Cab waits for VS Code
 
         _h.Shell.ActiveWorkspaceId.ShouldBe(_h.App.Id);
         forwarded.ShouldBeTrue("the window comes forward, as when the brain opens a workspace");
-        IRavenShell shell = _h.Shell;
-        shell.SwitchChat(new CodeSwitchX.Core.Yard.ChatSwitch(0, false, false))!.Value.Said.ShouldBe("Chat 0, the Yard.");
-        shell.SwitchChat(new CodeSwitchX.Core.Yard.ChatSwitch(9, false, false)).ShouldBeNull();
+        _h.Shell.Raven.OpenNumbered(9).ShouldBeNull();
+        _h.Shell.Mode.ShouldBe(ShellMode.Cab);
+        _h.Shell.Raven.OpenNumbered(0);
+        _h.Shell.Mode.ShouldBe(ShellMode.Yard);
     }
 
     /// <summary>#489: "tell me when it is done" is the panel's to note, which knows whether a question of the user's is being answered.</summary>
@@ -746,7 +745,7 @@ public class ShellViewModelTests
     {
         var chat = new CodeSwitchX.Core.Yard.YardChat("docs", "Docs pass", _h.App.Id, "Harbor", SessionState.Working, false, DateTimeOffset.UnixEpoch, "1m", null, null, 0, null, null);
 
-        ((IRavenShell)_h.Shell).Watch(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, chat)
+        ((IRavenShell)_h.Shell).Watch(CodeSwitchX.Core.Yard.YardMcp.RavenChat, chat)
             .ShouldBe("Nothing was noted: no question of the user's is being answered here.");
     }
 
@@ -781,7 +780,7 @@ public class ShellViewModelTests
     /// <summary>#503: so is what the user says later of it. This panel has no ledger, and follows nothing.</summary>
     [Fact]
     public async Task A_follow_up_is_changed_by_the_panel() =>
-        (await ((IRavenShell)_h.Shell).ChangeFollowUpAsync(CodeSwitchX.Core.Yard.YardMcp.OverviewChat, null, drop: true)).ShouldNotBeNull().ShouldStartWith("Nothing is followed now. ");
+        (await ((IRavenShell)_h.Shell).ChangeFollowUpAsync(CodeSwitchX.Core.Yard.YardMcp.RavenChat, null, drop: true)).ShouldNotBeNull().ShouldStartWith("Nothing is followed now. ");
 
     [Fact]
     public async Task Choosing_a_raven_chat_does_not_open_its_window()
@@ -789,7 +788,7 @@ public class ShellViewModelTests
         _h.App.Number = 2;
         await _h.Shell.InitializeAsync(CancellationToken.None);
 
-        _h.Shell.Raven.SelectedChat = _h.Shell.Raven.Chats[1];
+        _h.Shell.Raven.Shows(_h.Shell.Raven.Chats[1].WorkspaceId);
 
         _h.Shell.Mode.ShouldBe(ShellMode.Yard);
         _h.Launcher.ReceivedCalls().ShouldBeEmpty();
@@ -803,13 +802,12 @@ public class ShellViewModelTests
         await _h.Shell.InitializeAsync(CancellationToken.None);
         _h.VsCodeWindowAppears();
 
-        _h.Shell.Raven.PickChat(_h.Shell.Raven.Chats[1]);
+        _h.Shell.Raven.OpenChatCommand.Execute(_h.Shell.Raven.Chats[1]);
 
         _h.Shell.Mode.ShouldBe(ShellMode.Cab);
         _h.Shell.ActiveWorkspaceId.ShouldBe(_h.App.Id);
-        _h.Shell.Raven.PickChat(_h.Shell.Raven.YardChat);
+        _h.Shell.Raven.OpenChatCommand.Execute(_h.Shell.Raven.YardChat);
         _h.Shell.Mode.ShouldBe(ShellMode.Yard);
-        _h.Shell.Raven.SelectedChat.ShouldBe(_h.Shell.Raven.YardChat);
     }
 
     [Fact]
@@ -1205,7 +1203,6 @@ public class ShellViewModelTests
         _h.Host.WindowDestroyed(500);
 
         _h.Shell.Mode.ShouldBe(ShellMode.Yard);
-        _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id, "the user did not go back: Raven stays in the window's chat");
     }
 
     [Fact]
@@ -1467,10 +1464,7 @@ public class ShellViewModelTests
         _h.Shell.Raven.Traffic.Pause.ShouldBe(TrafficWatcher.DefaultPause);
 
         _h.Shell.Settings.RavenPauseSeconds = 10;
-        _h.Shell.Raven.CatchUp.ShouldBeTrue("on by default (#143)");
-        _h.Shell.Settings.RavenCatchUp = false;
 
-        _h.Shell.Raven.CatchUp.ShouldBeFalse();
         _h.Shell.Raven.Traffic.Pause.ShouldBe(TimeSpan.FromSeconds(10));
     }
 

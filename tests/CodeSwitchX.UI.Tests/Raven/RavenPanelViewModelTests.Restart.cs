@@ -44,25 +44,25 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     /// <param name="again">It ran before.</param>
     /// <param name="before">What happens before the panel follows anything.</param>
     /// <param name="given">As for <see cref="BriefedVmAsync"/>.</param>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> StartsAsync(bool again = false, Action<RavenPanelViewModel, FakeChatBrains>? before = null,
+    private async Task<(RavenPanelViewModel Vm, FakeBrain Raven, ChatLedger Ledger)> StartsAsync(bool again = false, Action<RavenPanelViewModel, FakeBrain>? before = null,
         Func<ChatLedger, IChatLedger>? given = null)
     {
         // No news in the first run: its panel is there still once the app is started again, and would tell it too.
-        var (vm, brains, _, ledger) = await BriefedVmAsync(news: again, followUps: FollowUps(), again: again, given: given);
+        var (vm, raven, _, ledger) = await BriefedVmAsync(news: again, followUps: FollowUps(), again: again, given: given);
         foreach (var id in again ? [] : new[] { "lamp", "docs", "crane" })
         {
             _yard.Named(id, $"{id}-1a");
         }
 
         vm.IsMuted = true;
-        before?.Invoke(vm, brains);
+        before?.Invoke(vm, raven);
         await WithinAsync(vm.RestoreFollowUpsAsync());
-        return (vm, brains, ledger);
+        return (vm, raven, ledger);
     }
 
     /// <summary>The app is closed and started again: every brain is a new one, and the ledger has read what was saved of the chats' turns, or is about to.</summary>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> RestartsAsync((RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger) run,
-        int minutes = 10, Action<RavenPanelViewModel, FakeChatBrains>? before = null, Func<ChatLedger, IChatLedger>? given = null)
+    private async Task<(RavenPanelViewModel Vm, FakeBrain Raven, ChatLedger Ledger)> RestartsAsync((RavenPanelViewModel Vm, FakeBrain Raven, ChatLedger Ledger) run,
+        int minutes = 10, Action<RavenPanelViewModel, FakeBrain>? before = null, Func<ChatLedger, IChatLedger>? given = null)
     {
         await _followUpsFile!.FlushAsync();
         run.Vm.Dispose();
@@ -84,12 +84,12 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     public async Task What_was_followed_before_a_restart_is_reported_after_it_and_takes_no_step_by_itself()
     {
         var first = await StartsAsync();
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = AnswersEach(Gives("docs", "publish the pages"), ChangesFollowUp(first.Vm, null, by: Harbor));
+        first.Raven.Answer = AnswersEach(Gives("docs", "publish the pages"), ChangesFollowUp(first.Vm, null));
         await AsksInAsync(first.Vm, 2, ThenTheReaders);
         await AsksInAsync(first.Vm, 2, "and in English");
 
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await RestartsAsync(first);
+        var harbor = raven;
         harbor.Answer = Answers([], Gives("crane", "tell the readers", "The pages are online. Shall I have the readers told?"));
         Is("docs", SessionState.Working);
         await AsksInAsync(vm, 2, "what are you waiting for?");
@@ -118,10 +118,10 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     public async Task What_the_user_said_yes_to_before_a_restart_is_in_the_report_after_it()
     {
         var first = await StartsAsync();
-        await SaysYesToTheLinkCheckAsync(first.Vm, (FakeBrain)first.Brains.For(Harbor));
+        await SaysYesToTheLinkCheckAsync(first.Vm, first.Raven);
 
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await RestartsAsync(first);
+        var harbor = raven;
         harbor.Answer = Answers([], Says("The pages are online. Shall I have the link check run now?"));
         Is("docs", SessionState.Working);
         await AsksInAsync(vm, 2, "what are you waiting for?");
@@ -141,9 +141,9 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_step_named_after_a_restart_is_in_the_report_and_not_taken()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        var harbor = (FakeBrain)brains.For(Harbor);
-        harbor.Answer = AnswersEach(ChangesFollowUp(vm, null, by: Harbor));
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var harbor = raven;
+        harbor.Answer = AnswersEach(ChangesFollowUp(vm, null));
         Is("docs", SessionState.Working);
 
         await AsksInAsync(vm, 2, "and when that is done, run the tests too");
@@ -163,12 +163,12 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     {
         const string request = "have the pages published, then the readers told, and then the lamp lit";
         var first = await StartsAsync();
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
+        first.Raven.Answer = Answers(Gives("docs", "publish the pages"));
         await AsksInAsync(first.Vm, 2, request);
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await RestartsAsync(first);
+        var harbor = raven;
         harbor.Answer = Answers(Gives("crane", "tell the readers"), Says("The pages are online. Shall I have the readers told?"), Gives("lamp", "light the lamp"));
-        vm.SelectedChat = ChatNumbered(vm, 2); // where they read it
+        vm.Shows(ChatNumbered(vm, 2).WorkspaceId); // where they read it
         Is("docs", SessionState.Working);
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
@@ -177,14 +177,14 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await EndsAskedAsync(ledger, "crane", "tell the readers", "the readers know");
         await TellsAllAsync(vm);
 
-        Following(vm).Select(e => e.Text).ShouldBe(["Following the \"Crane log\" chat: you are told what comes of it.", "Following the \"Lamp timer\" chat: you are told what comes of it."]);
+        Following(vm).Select(e => e.Text).ShouldBe(["Following Crane log: you are told what comes of it.", "Following Lamp timer: you are told what comes of it."]);
         UserSaid(Reports(harbor)[1]).ShouldBe(Answered([request, "yes"], null, "The pages are online. Shall I have the readers told?"));
         Reports(harbor)[1].ShouldEndWith(TellsAndStepsOrYes);
     }
 
     /// <summary>
     /// The chat was through before the app was closed, and the user was talking: what came of it was not told yet. The ledger has it saved, and the panel is told of it whichever of
-    /// the two is ready first as the app starts. Asked in chat 0, it is chat 0's brain that tells it, where the talk had gone.
+    /// the two is ready first as the app starts. It is written as its project's.
     /// </summary>
     [WpfTheory]
     [InlineData(true)]
@@ -192,7 +192,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     public async Task What_was_through_and_not_told_before_a_restart_is_told_after_it(bool ledgerFirst)
     {
         var first = await StartsAsync();
-        _brain.Answer = Answers(Gives("docs", "publish the pages"));
+        first.Raven.Answer = Answers(Gives("docs", "publish the pages"));
         await AsksInAsync(first.Vm, 0, "have the docs published");
         first.Vm.PressMic(TalkInput.MicButton); // and the user talks on as the app is closed
         await EndsAskedAsync(first.Ledger, "docs", "publish the pages", "the pages are online");
@@ -203,11 +203,11 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
             _ledgerStore.LoadGate.SetResult();
         }
 
-        var (vm, _, ledger) = await RestartsAsync(first, minutes: 30, (_, _) => _brain.Answer = Answers([], Says("The pages are online.")));
+        var (vm, raven, ledger) = await RestartsAsync(first, minutes: 30, (_, brain) => brain.Answer = Answers([], Says("The pages are online.")));
         if (!ledgerFirst)
         {
             await GraceAsync(vm);
-            Reports(_brain).ShouldBeEmpty();
+            Reports(raven).ShouldBeEmpty();
             _ledgerStore.LoadGate.SetResult();
         }
 
@@ -215,29 +215,28 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await SettleAsync();
         await TellsAllAsync(vm);
 
-        Reports(_brain).ShouldHaveSingleItem().ShouldContain("That chat's turn has ended: it finished 30 minutes ago: the pages are online. ");
+        Reports(raven).ShouldHaveSingleItem().ShouldContain("That chat's turn has ended: it finished 30 minutes ago: the pages are online. ");
         (LastSaid(vm).Text, LastSaid(vm).Chat).ShouldBe(("The pages are online.", ChatNumbered(vm, 2)));
     }
 
     /// <summary>
-    /// What nobody waits for any more is dropped, and goes from the file: the window it was asked in was removed, or the one its chat is in, or it is hours old. As it is where the app
+    /// What nobody waits for any more is dropped, and goes from the file: the project its chat is in was removed, or it is hours old. As it is where the app
     /// runs on.
     /// </summary>
     [WpfTheory]
-    [InlineData(10, "docs")]
-    [InlineData(6 * 60, "")]
-    public async Task What_has_nobody_left_to_tell_is_not_followed_after_a_restart(int minutes, string follows)
+    [InlineData(10, "docs", "lamp")]
+    [InlineData(6 * 60)]
+    public async Task What_has_nobody_left_to_tell_is_not_followed_after_a_restart(int minutes, params string[] follows)
     {
         var first = await StartsAsync();
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")]);
-        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("lamp", "light the lamp"));
+        first.Raven.Answer = AnswersEach([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")], Gives("lamp", "light the lamp"));
         await AsksInAsync(first.Vm, 2, "have the docs published and the cranes logged");
         await AsksInAsync(first.Vm, 3, "have the lamp lit");
         (await SavedAsync()).ShouldBe(["docs", "crane", "lamp"]);
 
         await RestartsAsync(first, minutes, (vm, _) => vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor")]));
 
-        (await SavedAsync()).ShouldBe(follows.Length == 0 ? [] : [follows]);
+        (await SavedAsync()).ShouldBe(follows);
     }
 
     /// <summary>
@@ -248,13 +247,13 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     public async Task What_is_handed_out_before_a_restart_is_over_writes_over_nothing()
     {
         var first = await StartsAsync();
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")]);
+        first.Raven.Answer = Answers([.. Gives("docs", "publish the pages"), .. Gives("crane", "log the cranes")]);
         await AsksInAsync(first.Vm, 2, "have the docs published and the cranes logged");
         await _followUpsFile!.FlushAsync();
         first.Vm.Dispose();
         first.Ledger.Dispose();
-        var (vm, brains, _, ledger) = await BriefedVmAsync(followUps: FollowUps(), again: true);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, _, ledger) = await BriefedVmAsync(followUps: FollowUps(), again: true);
+        var harbor = raven;
         harbor.Answer = Answers([.. Gives("docs", "check the links"), .. Gives("lamp", "light the lamp")]);
 
         await AsksInAsync(vm, 2, "have the links checked and the lamp lit");
@@ -277,10 +276,10 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         $"That chat's turn was not seen to end: its last words came {minutesAgo} minutes ago: {came}." + RanToItsEnd;
 
     /// <summary>The docs chat is given the pages to publish, by the brain of Harbor's chat, and the app is closed.</summary>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatLedger Ledger)> PublishingAsTheAppClosesAsync(string words = ThenTheReaders)
+    private async Task<(RavenPanelViewModel Vm, FakeBrain Raven, ChatLedger Ledger)> PublishingAsTheAppClosesAsync(string words = ThenTheReaders)
     {
         var run = await StartsAsync();
-        ((FakeBrain)run.Brains.For(Harbor)).Answer = AnswersEach(Gives("docs", "publish the pages"));
+        run.Raven.Answer = AnswersEach(Gives("docs", "publish the pages"));
         await AsksInAsync(run.Vm, 2, words);
         return run;
     }
@@ -320,10 +319,10 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     }
 
     /// <summary>What the brain of Harbor's chat is asked with now.</summary>
-    private async Task<string> AskedOfHarborAsync(RavenPanelViewModel vm, FakeChatBrains brains)
+    private async Task<string> AskedOfHarborAsync(RavenPanelViewModel vm, FakeBrain raven)
     {
         await AsksInAsync(vm, 2, "what are you waiting for?");
-        return ((FakeBrain)brains.For(Harbor)).Asked[^1];
+        return raven.Asked[^1];
     }
 
     /// <summary>
@@ -333,8 +332,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task What_ended_while_the_app_was_closed_is_reported_after_the_restart()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var harbor = raven;
         harbor.Answer = Answers([], Says("The pages are online, as far as I can tell."));
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         _saidAt["lamp.jsonl"] = _time.GetUtcNow();
@@ -349,7 +348,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         ledger.Of("lamp").ShouldBeNull("nobody follows it");
         vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("nothing is left to look for");
         (await SavedAsync()).ShouldBeEmpty();
-        (await AskedOfHarborAsync(vm, brains)).ShouldContain("\nHarbor: \"Docs pass\" (id docs, send_to \"docs-1a\") was last heard of 5 minutes ago: the pages are online.]\n");
+        (await AskedOfHarborAsync(vm, raven)).ShouldContain("\nHarbor (number 2): \"Docs pass\" (id docs, send_to \"docs-1a\") was last heard of 5 minutes ago: the pages are online.\n");
     }
 
     /// <summary>
@@ -359,13 +358,13 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task Of_a_chat_the_user_typed_on_in_the_last_turn_is_told()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "mend the header", "the header is mended");
 
         await LooksAsync(vm, ledger, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(
             MissionsTests.Restarted + NotSeenToEnd(5, "the header is mended") + MissionsTests.Tell + MissionsTests.NoStep);
         (await SavedAsync()).ShouldBeEmpty();
     }
@@ -381,14 +380,14 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await EndsAskedAsync(first.Ledger, "docs", "mend the header", "the header is mended");
         await Until(() => _ledgerStore.Saved.Count == 1);
         await TellsAllAsync(first.Vm);
-        Reports((FakeBrain)first.Brains.For(Harbor)).ShouldBeEmpty("in this run the task's own is still to come");
+        Reports(first.Raven).ShouldBeEmpty("in this run the task's own is still to come");
 
-        var (vm, brains, ledger) = await RestartsAsync(first, minutes: 20);
+        var (vm, raven, ledger) = await RestartsAsync(first, minutes: 20);
         await Until(() => ledger.Of("docs") is not null);
         await SettleAsync();
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(
             MissionsTests.Restarted + "That chat's turn has ended: it finished 20 minutes ago: the header is mended. " + MissionsTests.Tell);
         await LooksAsync(vm, ledger);
         vm.PendingAfterRestart.IsCompleted.ShouldBeTrue("nothing is left to look for");
@@ -403,26 +402,26 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     {
         var first = await StartsAsync();
         Is("docs", SessionState.Working);
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
+        first.Raven.Answer = Answers(Gives("docs", "publish the pages"));
         await AsksInAsync(first.Vm, 2, ThenTheReaders);
         await EndsAskedAsync(first.Ledger, "docs", "mend the header", "the header is mended");
         await Until(() => _ledgerStore.Saved.Count == 1);
         IsInAnotherTurn("docs"); // the task's own
         await TellsAllAsync(first.Vm);
-        Reports((FakeBrain)first.Brains.For(Harbor)).ShouldBeEmpty();
+        Reports(first.Raven).ShouldBeEmpty();
         Is("docs", SessionState.Idle);
 
-        var (vm, brains, ledger) = await RestartsAsync(first, minutes: 20);
+        var (vm, raven, ledger) = await RestartsAsync(first, minutes: 20);
         await Until(() => ledger.Of("docs") is not null);
         await SettleAsync();
         await GraceAsync(vm);
-        Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty("that one was let go");
+        Reports(raven).ShouldBeEmpty("that one was let go");
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         await LooksAsync(vm, ledger, with: "docs");
         await TellsAllAsync(vm);
 
         ledger.Of("docs")!.Outcome.ShouldBe("the pages are online");
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
     }
 
     /// <summary>
@@ -437,7 +436,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [InlineData(SessionState.Working, false, "mend the header")]
     public async Task A_chat_in_a_turn_after_the_restart_is_left_to_its_hooks(SessionState state, bool needsYou, string asked)
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         _yard.Now("docs", state, needsYou, since: _time.GetUtcNow());
         await LooksAsync(vm, ledger);
@@ -447,7 +446,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await EndsAskedAsync(ledger, "docs", asked, "it is done");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("it finished just now: it is done. " + MissionsTests.Tell);
+        Reports(raven).ShouldHaveSingleItem().ShouldContain("it finished just now: it is done. " + MissionsTests.Tell);
         _ledgerTeller.Asked.ShouldHaveSingleItem();
     }
 
@@ -457,18 +456,18 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_chat_that_comes_to_rest_with_no_hook_is_found_at_a_later_look()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         Is("docs", SessionState.Working);
         await LooksAsync(vm, ledger);
-        Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty();
+        Reports(raven).ShouldBeEmpty();
 
         Is("docs", SessionState.Idle);
         SaidLast("docs", 0, "publish the pages", "the pages are online");
         await LooksAsync(vm, ledger, again: true, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(
             "That chat's turn was not seen to end: its last words came 1 minute ago: the pages are online." + RanToItsEnd + MissionsTests.Tell);
     }
 
@@ -479,7 +478,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_chat_that_speaks_soon_after_the_restart_is_left_to_its_hooks()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
 
         _time.Advance(RavenPanelViewModel.RestoreSettle - TimeSpan.FromMilliseconds(1));
@@ -492,7 +491,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         ledger.InTheMaking.ShouldBeEmpty();
         _ledgerTeller.Asked.ShouldBeEmpty();
-        Reports((FakeBrain)brains.For(Harbor)).ShouldBeEmpty();
+        Reports(raven).ShouldBeEmpty();
         (await SavedAsync()).ShouldBe(["docs"]);
     }
 
@@ -505,7 +504,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [InlineData(false)]
     public async Task With_nothing_said_since_the_task_the_user_reads_that_nothing_is_followed(bool known)
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 60, "mend the header", "the header is mended");
         _yard.Titled("docs", "Pages online");
         if (!known)
@@ -519,7 +518,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         Notes(vm).ShouldBe([(ChatNumbered(vm, 2), $"Nothing was seen of the \"{title}\" chat's task since CodeSwitchX was restarted: it is no longer followed.")]);
         vm.PendingAfterRestart.IsCompleted.ShouldBeTrue();
         (await SavedAsync()).ShouldBeEmpty();
-        FollowUpsIn(await AskedOfHarborAsync(vm, brains)).ShouldBeEmpty();
+        FollowUpsIn(await AskedOfHarborAsync(vm, raven)).ShouldBeEmpty();
         _ledgerTeller.Asked.ShouldBeEmpty();
     }
 
@@ -531,7 +530,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [InlineData(SessionState.Working, true)]
     public async Task What_a_chat_did_that_the_Yard_does_not_show_is_reported_too(SessionState state, bool later)
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         _hidden["docs"] = _yard.Find("docs")! with { State = state };
         _yard.Gone("docs");
@@ -546,7 +545,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await LooksAsync(vm, ledger, again: later, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(later ? 6 : 5, "the pages are online"));
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(later ? 6 : 5, "the pages are online"));
         Notes(vm).ShouldBeEmpty();
     }
 
@@ -554,7 +553,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_Yard_that_does_not_answer_at_the_first_look_is_asked_again()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         _yard.Gate = new TaskCompletionSource();
         _time.Advance(RavenPanelViewModel.RestoreSettle);
@@ -568,7 +567,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await LooksAsync(vm, ledger, again: true, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
+        Reports(raven).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
     }
 
     /// <summary>The ledger as the panel has it, whose announcements do not come: what it makes, only who asks for it knows.</summary>
@@ -595,60 +594,14 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task What_is_found_is_reported_before_the_ledger_has_announced_it()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync(), given: l => new UnannouncedLedger(l));
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync(), given: l => new UnannouncedLedger(l));
         SaidLast("docs", 5, "publish the pages", "the pages are online");
 
         await LooksAsync(vm, ledger, with: "docs");
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
+        Reports(raven).ShouldHaveSingleItem().ShouldContain("the pages are online." + RanToItsEnd);
         Notes(vm).ShouldBeEmpty();
-    }
-
-    /// <summary>Two Raven chats had the docs chat do something: the ledger is asked for its turn once, and each of the reports says what it is made of.</summary>
-    [WpfFact]
-    public async Task Two_that_follow_one_chat_are_told_of_the_turn_nobody_saw_end_alike()
-    {
-        var first = await StartsAsync();
-        Is("docs", SessionState.Working);
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
-        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
-        await AsksInAsync(first.Vm, 2, "have the docs published");
-        await AsksInAsync(first.Vm, 3, "and the links checked");
-        Is("docs", SessionState.Idle);
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        SaidLast("docs", 5, "publish the pages", "the pages are online");
-
-        await LooksAsync(vm, ledger, with: "docs");
-        await TellsAllAsync(vm);
-
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
-        Reports((FakeBrain)brains.For(Quay)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(5, "the pages are online") + MissionsTests.Tell);
-        _ledgerTeller.Asked.ShouldHaveSingleItem();
-    }
-
-    /// <summary>
-    /// Two follow one chat, asked for at different times, and its last words came in between: they are the first one's, and to the second nothing has come since. Asked for from the later time on,
-    /// the ledger had nothing, and both were given up.
-    /// </summary>
-    [WpfFact]
-    public async Task Words_that_came_between_two_tasks_are_told_for_the_first_of_them()
-    {
-        var first = await StartsAsync();
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
-        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
-        await AsksInAsync(first.Vm, 2, "have the docs published");
-        _time.Advance(TimeSpan.FromMinutes(5));
-        await AsksInAsync(first.Vm, 3, "and the links checked");
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        SaidLast("docs", 12, "publish the pages", "the pages are online");
-
-        await LooksAsync(vm, ledger, with: "docs");
-        await TellsAllAsync(vm);
-
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(NotSeenToEnd(12, "the pages are online"));
-        Reports((FakeBrain)brains.For(Quay)).ShouldBeEmpty();
-        Notes(vm).ShouldBe([(ChatNumbered(vm, 2), "Nothing was seen of the \"Docs pass\" chat's task since CodeSwitchX was restarted: it is no longer followed.")], "where the talk had gone");
     }
 
     /// <summary>
@@ -658,7 +611,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task The_true_end_of_a_turn_is_told_when_it_comes_before_the_report_on_the_chat_s_last_words()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         vm.PressMic(TalkInput.MicButton); // the user talks
         await LooksAsync(vm, ledger, with: "docs");
@@ -669,7 +622,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await vm.ReleaseMicAsync(TalkInput.MicButton);
         await TellsAllAsync(vm);
 
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain(MissionsTests.Restarted + "That chat's turn has ended: it finished just now: the pages are online. ");
+        Reports(raven).ShouldHaveSingleItem().ShouldContain(MissionsTests.Restarted + "That chat's turn has ended: it finished just now: the pages are online. ");
         (await SavedAsync()).ShouldBeEmpty();
     }
 
@@ -680,10 +633,11 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task The_true_end_that_comes_while_the_report_on_the_last_words_is_on_its_way_is_news()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         vm.IsMuted = false;
-        vm.SelectedChat = ChatNumbered(vm, 2);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        vm.Shows(ChatNumbered(vm, 2).WorkspaceId);
+        vm.TalkedAbout(Harbor); // what merely finished is said of that one
+        var harbor = raven;
         harbor.Answer = Answers([], Says("It was at the second page when I last heard of it."));
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         await LooksAsync(vm, ledger, with: "docs");
@@ -706,8 +660,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_report_on_the_last_words_that_did_not_get_to_its_brain_is_on_the_true_end_when_it_is_told_again()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var harbor = raven;
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         await LooksAsync(vm, ledger, with: "docs");
         harbor.BeforeSent = new TaskCompletionSource();
@@ -734,11 +688,11 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task The_panel_looks_once_a_minute_however_many_messages_are_refused_meanwhile()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "it is at the second page");
         Is("docs", SessionState.Working);
         await LooksAsync(vm, ledger);
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var harbor = raven;
         harbor.Answer = AnswersEach(AnotherCall("another call", Gives("docs", "check the links", failed: true)));
         await AsksInAsync(vm, 2, "have the links checked");
         Is("docs", SessionState.Idle);
@@ -763,12 +717,12 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task What_a_task_that_was_not_sent_had_taken_the_place_of_is_looked_for_again()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
         SaidLast("docs", 5, "publish the pages", "the pages are online");
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var harbor = raven;
         harbor.Answer = Answers(AnotherCall("another call", Gives("docs", "check the links", failed: true)));
         harbor.Pause = new TaskCompletionSource(); // it is made, and its answer is not there yet
-        vm.SelectedChat = ChatNumbered(vm, 2);
+        vm.Shows(ChatNumbered(vm, 2).WorkspaceId);
         Type(vm, "have the links checked");
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Action));
         await LooksAsync(vm, ledger);
@@ -810,9 +764,9 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
             await Until(() => _ledgerStore.Saved.Count == 1);
         }
 
-        var (vm, brains, ledger) = await RestartsAsync(first);
+        var (vm, raven, ledger) = await RestartsAsync(first);
         vm.IsMuted = false;
-        var harbor = (FakeBrain)brains.For(Harbor);
+        var harbor = raven;
         harbor.Answer = Answers([], how == "it fails" ? [new BrainFailed("The limit is reached.")] : Says("The docs are published."));
         harbor.FailsBeforeSent = how == "it does not take it";
         if (unseen)
@@ -837,41 +791,13 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         var card = vm.Log.Where(e => e.Kind == RavenLogKind.News).ShouldHaveSingleItem();
         card.Chat.ShouldBe(ChatNumbered(vm, 2));
         card.Lines.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe($"Harbor · Docs pass: {ended} (older than 2 minutes)");
-        vm.WhatsNewForBrain(YardMcp.OverviewChat, null).ShouldContain($"- Harbor, chat \"Docs pass\" (chat id docs): {ended}: the pages are online");
+        vm.WhatsNewForBrain(YardMcp.RavenChat, null).ShouldContain($"- Harbor, chat \"Docs pass\" (chat id docs): {ended}: the pages are online");
         Said().ShouldNotContain("published");
-        vm.Log.Count(e => e.Kind == RavenLogKind.Warning && e.Text.EndsWith("chat: its news card has it.", StringComparison.Ordinal)).ShouldBe(how == "it does not take it" ? 1 : 0);
+        vm.Log.Count(e => e.Kind == RavenLogKind.Warning && e.Text.EndsWith(": its news card has it.", StringComparison.Ordinal)).ShouldBe(how == "it does not take it" ? 1 : 0);
         (await SavedAsync()).ShouldBeEmpty();
     }
 
     private const string EndNotSeen = "was not seen to end its turn";
-
-    /// <summary>
-    /// Two Raven chats follow the docs, and one turn ended both: it has one card, once both reports have come to nothing, and none where one of them told of it.
-    /// </summary>
-    [WpfTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Two_reports_of_one_turn_leave_one_card_between_them_or_none(bool firstTells)
-    {
-        var first = await StartsAsync();
-        Is("docs", SessionState.Working);
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
-        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
-        await AsksInAsync(first.Vm, 2, "have the docs published");
-        await AsksInAsync(first.Vm, 3, "and the links checked");
-        Is("docs", SessionState.Idle);
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers([], firstTells ? Says("The pages are online.") : [new BrainFailed("The limit is reached.")]);
-        ((FakeBrain)brains.For(Quay)).Answer = Answers([], [new BrainFailed("The limit is reached.")]);
-        SaidLast("docs", 5, "publish the pages", "the pages are online");
-
-        await LooksAsync(vm, ledger, with: "docs");
-        await TellsAllAsync(vm);
-        await TellsAllAsync(vm);
-
-        brains.Windows.Values.Sum(b => Reports(b).Count).ShouldBe(2);
-        vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe(firstTells ? [] : [$"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)"]);
-    }
 
     /// <summary>
     /// The user wants to hear no more of what is followed as its report is next, on a turn no news of this run has. Its brain is told that what the turn comes to is told as any chat's news, and so it has its
@@ -884,8 +810,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     {
         var first = await StartsAsync();
         Is("docs", SessionState.Working);
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"));
-        ((FakeBrain)first.Brains.For(Quay)).Answer = Answers(Gives("docs", "check the links"));
+        first.Raven.Answer = Answers(Gives("docs", "publish the pages"));
+        first.Raven.Answer = Answers(Gives("docs", "check the links"));
         await AsksInAsync(first.Vm, 2, "have the docs published");
         if (byTwo)
         {
@@ -893,9 +819,9 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         }
 
         Is("docs", SessionState.Idle);
-        var (vm, brains, ledger) = await RestartsAsync(first);
+        var (vm, raven, ledger) = await RestartsAsync(first);
         vm.IsMuted = false;
-        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true, by: Harbor));
+        raven.Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true));
         SaidLast("docs", 5, "publish the pages", "the pages are online");
         vm.PressMic(TalkInput.MicButton); // the user talks as it is found
         await LooksAsync(vm, ledger, with: "docs");
@@ -905,7 +831,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
-        brains.Windows.Values.SelectMany(Reports).ShouldBeEmpty();
+        Reports(raven).ShouldBeEmpty();
         vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([$"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)"]);
         Said().ShouldBe("Noted.");
         (await SavedAsync()).ShouldBeEmpty();
@@ -924,8 +850,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
             Aloud: false, OnlyWritten: false, WasWorking: false, null, null);
         _followUpsFile!.Save([Asked(Harbor, "publish the pages", 30), Asked(Quay, "check the links", 10)]);
         await _ledgerStore.SaveAsync(new ChatLedgerEntry("docs", Harbor, LedgerKind.Finished, now.AddMinutes(-20), "publish the pages", "the pages are online", null), CancellationToken.None);
-        var (vm, brains, ledger) = await RestartsAsync(first);
-        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true, by: Harbor));
+        var (vm, raven, ledger) = await RestartsAsync(first);
+        raven.Answer = AnswersEach(ChangesFollowUp(vm, "docs", drop: true));
         SaidLast("docs", 5, "check the links", "the links work");
         vm.PressMic(TalkInput.MicButton); // the user talks as it is found
         await LooksAsync(vm, ledger, with: "docs");
@@ -934,7 +860,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await AsksInAsync(vm, 2, "never mind the docs");
         await TellsAllAsync(vm);
 
-        brains.Windows.Values.SelectMany(Reports).ShouldBeEmpty();
+        Reports(raven).ShouldBeEmpty();
         vm.Log.Where(e => e.Kind == RavenLogKind.News).SelectMany(e => e.Lines!).Select(l => l.Text).ShouldBe([
             "Harbor · Docs pass: finished (older than 2 minutes)", $"Harbor · Docs pass: {EndNotSeen} (older than 2 minutes)",
         ]);
@@ -944,8 +870,8 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
     [WpfFact]
     public async Task A_report_that_comes_to_nothing_leaves_a_turn_of_this_run_to_its_news()
     {
-        var (vm, brains, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers([], [new BrainFailed("The limit is reached.")]);
+        var (vm, raven, ledger) = await RestartsAsync(await PublishingAsTheAppClosesAsync());
+        raven.Answer = Answers([], [new BrainFailed("The limit is reached.")]);
         Is("docs", SessionState.Working);
 
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
@@ -981,7 +907,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
 
         await WithinAsync(vm.RestoreFollowUpsAsync());
 
-        (await vm.ChangeFollowUpAsync(YardMcp.OverviewChat, null, drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
+        (await vm.ChangeFollowUpAsync(YardMcp.RavenChat, null, drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
         (await SavedAsync()).ShouldBe(["docs"]);
     }
 }

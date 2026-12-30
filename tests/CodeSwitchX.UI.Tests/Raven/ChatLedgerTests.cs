@@ -1036,6 +1036,8 @@ public sealed class ChatLedgerTests : IDisposable
 
     private sealed class ThrowingBrain : IConductorBrain
     {
+        public bool BeginsAnew() => false;
+
         public IAsyncEnumerable<BrainEvent> AskAsync(string text, CancellationToken ct) => throw new InvalidOperationException("broken");
 
         public IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct) => AskAsync(report, ct);

@@ -28,14 +28,14 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         _shell.Here.Add(Diffusion.Id);
 
-        var started = await StartAsync("Fable", "high", askedIn: "overview");
+        var started = await StartAsync("Fable", "high", askedIn: YardMcp.RavenChat);
 
         _hosted.Asked.ShouldBe([@"new E:\Repos\DiffusionNexus []", $"wake {_hosted.LastNew}"]);
         _vsCode.Requests.ShouldBeEmpty();
         started.ShouldBe(new VoiceChatView(_hosted.LastNew!, Diffusion.Id, "Diffusion-Full", @"E:\Repos\DiffusionNexus", "claude-fable-5-1", "high", null));
         _actions.StartedByRaven(started.Id).ShouldBeTrue();
         _shell.Marks.ShouldBe([(started.Id, "Fable 5.1 · high")]);
-        _shell.Followed.ShouldBe([("overview", Diffusion.Id, "start_chat")]);
+        _shell.About.ShouldBe([(Diffusion.Id, started.Id)]);
     }
 
     [Fact]

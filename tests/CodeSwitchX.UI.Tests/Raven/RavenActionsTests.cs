@@ -47,30 +47,17 @@ public sealed partial class RavenActionsTests
     private Task<VoiceChatView> StartAsync(string? model = null, string? effort = null, YardFolder? folder = null, string? askedIn = null) =>
         _actions.StartChatAsync(Diffusion, folder, model, effort, askedIn, Ct);
 
+    /// <summary>What Raven started or acted on is what the talk is about now (#534); asked by somebody else, the panel is told nothing.</summary>
     [Theory]
-    [InlineData("11111111-1111-1111-1111-111111111111", true)]
-    [InlineData("overview", true)]
+    [InlineData(YardMcp.RavenChat, true)]
     [InlineData(null, false)]
-    public async Task The_user_follows_a_chat_started_from_a_Raven_chat(string? askedIn, bool follows)
+    public async Task What_Raven_does_is_what_the_talk_is_about(string? askedIn, bool ofTheTalk)
     {
-        // #180: asked in a Raven chat, the panel is told which, and moves the user when it is another window's; asked by
-        // no Raven chat, nothing moves.
-        await StartAsync(askedIn: askedIn);
+        var started = await StartAsync(askedIn: askedIn);
+        _actions.ActedOn(askedIn, Diffusion.Id, "a chat");
+        _actions.ActedOn(askedIn, null);
 
-        _shell.Followed.ShouldBe(follows ? [(askedIn!, Diffusion.Id, "start_chat")] : []);
-    }
-
-    [Theory]
-    [InlineData("11111111-1111-1111-1111-111111111111", true)]
-    [InlineData("overview", true)]
-    [InlineData(null, false)]
-    public void The_user_follows_the_talk_to_a_window_a_Raven_chat_acted_on(string? askedIn, bool follows)
-    {
-        // #289: as for a chat started there, the panel is told which chat asked; asked by no Raven chat, nothing moves.
-        _actions.ActedOn(askedIn, Diffusion.Id, "stop_chat");
-        _actions.ActedOn(askedIn, null, "back_to_yard");
-
-        _shell.Followed.ShouldBe(follows ? [(askedIn!, Diffusion.Id, "stop_chat"), (askedIn!, null, "back_to_yard")] : []);
+        _shell.About.ShouldBe(ofTheTalk ? [(Diffusion.Id, started.Id), (Diffusion.Id, "a chat"), (null, null)] : []);
     }
 
     [Fact]
@@ -815,8 +802,8 @@ public sealed partial class RavenActionsTests
     {
         (await _actions.MuteChatAsync(4, true, Ct)).ShouldBe("Chat 4, Diffusion-Full, muted: True.");
 
-        (await Should.ThrowAsync<YardActionException>(() => _actions.MuteChatAsync(0, true, Ct))).Message.ShouldStartWith("Chat 0 has no mute");
-        (await Should.ThrowAsync<YardActionException>(() => _actions.MuteChatAsync(9, true, Ct))).Message.ShouldStartWith("No window has the number 9");
+        (await Should.ThrowAsync<YardActionException>(() => _actions.MuteChatAsync(0, true, Ct))).Message.ShouldStartWith("The Yard has no mute");
+        (await Should.ThrowAsync<YardActionException>(() => _actions.MuteChatAsync(9, true, Ct))).Message.ShouldStartWith("No project has the number 9");
     }
 
     private sealed class FakeShell(ChatSettings chats) : IRavenShell
@@ -890,8 +877,10 @@ public sealed partial class RavenActionsTests
         {
         }
 
-        public (string Said, Guid? WorkspaceId)? SwitchChat(ChatSwitch target) =>
-            target.Number == 4 ? ("Chat 4, Diffusion-Full.", Diffusion.Id) : null;
+        /// <summary>What the panel was told the talk is about.</summary>
+        public List<(Guid? Workspace, string? Session)> About { get; } = [];
+
+        public void TalkedAbout(Guid? workspaceId, string? sessionId = null) => About.Add((workspaceId, sessionId));
 
         public string? MuteChat(int number, bool muted) => number == 4 ? $"Chat 4, Diffusion-Full, muted: {muted}." : null;
 
@@ -944,10 +933,6 @@ public sealed partial class RavenActionsTests
         public List<(Guid WorkspaceId, string Text, bool Failed)> Told { get; } = [];
 
         public void Tell(Guid workspaceId, string text, bool failed) => Told.Add((workspaceId, text, failed));
-
-        public List<(string AskedIn, Guid? WorkspaceId, string Tool)> Followed { get; } = [];
-
-        public void FollowWork(string askedIn, Guid? workspaceId, string tool) => Followed.Add((askedIn, workspaceId, tool));
 
         public List<WindowRequest> Windows { get; } = [];
 
@@ -1293,17 +1278,6 @@ public sealed partial class RavenActionsTests
     public async Task Whats_new_passes_where_it_was_asked_and_the_chat_named()
     {
         (await _actions.WhatsNewAsync(null, 2, Ct)).ShouldBe("News for chat 0, 2.");
-    }
-
-    [Fact]
-    public async Task Switch_chat_with_open_says_when_the_window_could_not_be_opened()
-    {
-        _shell.OpenProblem = "VS Code did not start.";
-
-        var error = await Should.ThrowAsync<YardActionException>(() => _actions.SwitchChatAsync(new ChatSwitch(4, false, Open: true), Ct));
-
-        error.Message.ShouldBe("Chat 4, Diffusion-Full. Its window could not be opened: VS Code did not start.");
-        _shell.Opened.ShouldBe([Diffusion.Id]);
     }
 
     /// <summary>A chat with one of each, all from 14:32 on 27 December, and the actions that show places in it. The clock says the same day.</summary>

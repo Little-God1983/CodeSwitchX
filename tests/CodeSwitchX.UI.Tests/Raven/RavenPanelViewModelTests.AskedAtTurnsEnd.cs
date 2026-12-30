@@ -27,20 +27,20 @@ public sealed partial class RavenPanelViewModelTests
 
     /// <summary>As <see cref="BriefedVmAsync"/>, with each chat in a tab, and Harbor's has ended its turn on a question.</summary>
     /// <param name="asks">Or it had: it works again, and asks nothing.</param>
-    private async Task<(RavenPanelViewModel Vm, FakeChatBrains Brains, ChatAsks Asks, ChatLedger Ledger)> DocsAskVmAsync(bool openMic = false, bool asks = true)
+    private async Task<(RavenPanelViewModel Vm, FakeBrain Raven, ChatAsks Asks, ChatLedger Ledger)> DocsAskVmAsync(bool openMic = false, bool asks = true)
     {
-        var (vm, brains, cards, ledger) = await BriefedVmAsync(openMic: openMic);
+        var (vm, raven, cards, ledger) = await BriefedVmAsync(openMic: openMic);
         InTabs("lamp", "docs", "crane");
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
         DocsAsks(asks);
-        return (vm, brains, cards, ledger);
+        return (vm, raven, cards, ledger);
     }
 
     /// <summary>Whether the docs chat still asks: at work, it has its answer.</summary>
     private void DocsAsks(bool asks) => _yard.Now("docs", asks ? SessionState.Idle : SessionState.Working);
 
     /// <summary>What next_question returns to the brain of chat 0.</summary>
-    private static Task<string> NextOfTheToolAsync(RavenPanelViewModel vm) => WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.OverviewChat));
+    private static Task<string> NextOfTheToolAsync(RavenPanelViewModel vm) => WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.RavenChat));
 
     /// <summary>
     /// What Raven says to "next question" where none waits, by either of its ways: asked of the brain, whose tool returns it, or typed in chat 0; then it is written and said, and no
@@ -94,22 +94,21 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>A brain that goes by its prompt: on "next question" it calls next_question, and says what that returns. Anything else is passed on, it says.</summary>
-    /// <param name="window">The window whose chat's brain it is; null for chat 0's.</param>
-    private static Func<string, IEnumerable<BrainEvent>> GoesByItsPrompt(RavenPanelViewModel vm, Guid? window)
+    private static Func<string, IEnumerable<BrainEvent>> GoesByItsPrompt(RavenPanelViewModel vm)
     {
         return text => SpokenNextQuestion.Is(text[(text.LastIndexOf('\n') + 1)..]) ? Next() : Says("Passed on.");
 
         IEnumerable<BrainEvent> Next()
         {
             yield return new BrainToolCall("next", "next_question", "{}");
-            var line = vm.NextQuestionForBrainAsync(YardMcp.ChatKey(window, overview: window is null));
+            var line = vm.NextQuestionForBrainAsync(YardMcp.RavenChat);
             yield return new BrainToolResult("next", Failed: false);
             yield return new BrainText(line.IsCompletedSuccessfully ? line.Result : "The Yard was not read at once.");
         }
     }
 
     /// <summary>
-    /// "Next question", said or typed, is for the brain of the chat the user is in, as any other words of theirs: it is asked once, with what goes with any question there, to the letter,
+    /// "Next question", said or typed, is for Raven's brain, as any other words of theirs: it is asked once, with what goes with any question, to the letter,
     /// and Raven writes and says nothing of its own. The hotkey has no words, and stands for them.
     /// </summary>
     [WpfTheory]
@@ -121,17 +120,15 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("key", 1, "Next question.")]
     public async Task Next_question_with_no_card_open_is_asked_of_the_brain_when_a_chat_has_asked_something(string way, int chat, string words)
     {
-        var (vm, brains, _, ledger) = await DocsAskVmAsync();
-        var (userIn, brain, answer) = chat == 0 ? (vm.YardChat, _brain, "Yard answer.") : (ChatNumbered(vm, chat), (FakeBrain)brains.For(Lighthouse), "Window answer.");
-        vm.SelectedChat = userIn;
+        var (vm, raven, _, ledger) = await DocsAskVmAsync();
+        const string answer = "An answer.";
+        vm.Shows(chat == 0 ? null : ChatNumbered(vm, chat).WorkspaceId);
 
         await AsksForNextAsync(vm, way);
 
-        brain.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), chat, words, []));
-        brains.Windows.Values.Append(_brain).Sum(b => b.Asked.Count).ShouldBe(1, "no other brain hears of it");
-        vm.Log.Select(e => (e.Kind, e.Text, e.Chat)).ShouldBe([(RavenLogKind.You, words, userIn), (RavenLogKind.Raven, answer, userIn)]);
+        raven.Asked.ShouldHaveSingleItem().ShouldBe(QuestionText.Of(await KnownAsync(ledger), chat, words));
+        vm.Log.Select(e => (e.Kind, e.Text)).ShouldBe([(RavenLogKind.You, words), (RavenLogKind.Raven, answer)]);
         Said().ShouldBe(answer);
-        vm.SelectedChat.ShouldBe(userIn);
     }
 
     /// <summary>
@@ -143,23 +140,21 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(1)]
     public async Task Next_question_is_answered_by_the_brain_the_user_s_answer_goes_to(int chat)
     {
-        var (vm, brains, _, ledger) = await DocsAskVmAsync();
+        var (vm, raven, _, ledger) = await DocsAskVmAsync();
         _time.Advance(TimeSpan.FromMinutes(1));
         await EndsWithAsync(ledger, "lamp", "the timer counts down | it asks whether to keep the old one");
-        var (userIn, brain) = chat == 0 ? (vm.YardChat, _brain) : (ChatNumbered(vm, chat), (FakeBrain)brains.For(Lighthouse));
-        brain.Answer = GoesByItsPrompt(vm, chat == 0 ? null : Lighthouse);
-        vm.SelectedChat = userIn;
+        raven.Answer = GoesByItsPrompt(vm);
+        vm.Shows(chat == 0 ? null : ChatNumbered(vm, chat).WorkspaceId);
         const string line = "No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Harbor, Docs pass asks whether to publish them. "
             + "Say your answer, and I pass it on.";
 
         await AsksForNextAsync(vm, "typed");
-        (LastSaid(vm).Text, LastSaid(vm).Chat).ShouldBe((line, userIn));
+        LastSaid(vm).Text.ShouldBe(line);
         Said().ShouldBe(line);
         await AsksInAsync(vm, chat, "yes");
 
-        brain.Asked.Count.ShouldBe(2);
-        brain.Asked[1].ShouldBe(QuestionText.Of(await KnownAsync(ledger), chat, "yes", []));
-        brains.Windows.Values.Append(_brain).Sum(b => b.Asked.Count).ShouldBe(2);
+        raven.Asked.Count.ShouldBe(2);
+        raven.Asked[1].ShouldBe(QuestionText.Of(await KnownAsync(ledger), chat, "yes"));
     }
 
     /// <summary>
@@ -180,7 +175,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _, _, _) = await DocsAskVmAsync();
         _yard.Gone("docs");
         _yard.Show("docs", window, title, "docs-1a");
-        _brain.Answer = GoesByItsPrompt(vm, window: null);
+        _brain.Answer = GoesByItsPrompt(vm);
 
         await AsksForNextAsync(vm, "typed");
 
@@ -192,11 +187,10 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_with_no_card_open_says_what_a_chat_asked_at_the_end_of_its_turn()
     {
         var (vm, _, _, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
 
         (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1), "the answer can be said here");
     }
 
     /// <summary>The one that has waited longest is named, wherever it is on the Yard, and the rest are counted. One that is done, or failed, asked nothing.</summary>
@@ -317,32 +311,6 @@ public sealed partial class RavenPanelViewModelTests
         (await NoneOfThemAsync(vm, byTool, () => _time.Advance(TimeSpan.FromSeconds(2)))).ShouldBe("No questions are waiting.");
     }
 
-    /// <summary>
-    /// One brain for every chat is given no briefing from the ledger (#487), and "next question" says no more than it did, and as fast: it does not wait for a Yard that tells it nothing.
-    /// </summary>
-    [WpfTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Next_question_with_no_ledger_to_go_by_says_at_once_that_none_waits(bool byTool)
-    {
-        var (vm, ledger) = await LedgerVmAsync();
-        InTabs("a");
-        await EndsWithAsync((ChatLedger)ledger, "a", "the tests pass | it asks whether to merge"); // chat 2's
-        await GraceAsync(vm);
-        _yard.Gate = new TaskCompletionSource(); // never answers
-
-        if (byTool)
-        {
-            (await NextOfTheToolAsync(vm)).ShouldBe("No questions are waiting.");
-        }
-        else
-        {
-            Type(vm, "next question");
-            vm.Log[^1].Text.ShouldBe("No questions are waiting.");
-            _brain.Asked.ShouldBeEmpty();
-        }
-    }
-
     /// <summary>Where a card is open nothing has changed: it is gone to at once, without a look at the Yard, and nothing is said of the chat that asked before it.</summary>
     [WpfTheory]
     [InlineData(true)]
@@ -356,14 +324,13 @@ public sealed partial class RavenPanelViewModelTests
 
         if (byTool)
         {
-            (await WithinAsync(vm.NextQuestionForBrainAsync(null))).ShouldBe("Chat 3, Quay. Its question is read out next.");
+            (await WithinAsync(vm.NextQuestionForBrainAsync(null))).ShouldBe("It is of Quay, chat \"Crane log\". Its question is read out next.");
         }
         else
         {
             Type(vm, "next question");
         }
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await Until(() => _speech.Spoken.Count > said);
         await SettleVoiceAsync();
         SpokenSince(said).ShouldBe("Chat Quay wants to run npm test.");
@@ -385,6 +352,8 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_goes_to_a_card_that_comes_as_it_looks_who_asked(bool byTool)
     {
         var (vm, _, asks, _) = await DocsAskVmAsync();
+        RavenLogEntry? shown = null;
+        vm.CardRequested += entry => shown = entry;
         var board = _yard.Gate = new TaskCompletionSource();
         var answer = byTool ? vm.NextQuestionForBrainAsync(null) : null;
         if (!byTool)
@@ -396,10 +365,10 @@ public sealed partial class RavenPanelViewModelTests
         await PromptsAsync(vm, asks);
         board.SetResult();
 
-        await Until(() => vm.SelectedChat == ChatNumbered(vm, 3));
+        await Until(() => shown?.Chat == ChatNumbered(vm, 3));
         if (answer is not null)
         {
-            (await WithinAsync(answer)).ShouldBe("Chat 3, Quay. Its question is read out next.");
+            (await WithinAsync(answer)).ShouldBe("It is of Quay, chat \"Crane log\". Its question is read out next.");
         }
 
         await Until(() => Said() == "Chat Quay wants to run npm test.");
@@ -415,12 +384,14 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript("Raven, next question.", TimeSpan.FromSeconds(1))));
         var (vm, _, asks, _) = await DocsAskVmAsync(openMic: true);
         await ToOpenMicAsync(vm);
+        RavenLogEntry? shown = null;
+        vm.CardRequested += entry => shown = entry;
         var board = _yard.Gate = new TaskCompletionSource();
         await TurnAsync(vm);
         _yard.Gate = null; // the card's chat is named at once
         await PromptsAsync(vm, asks);
         board.SetResult();
-        await Until(() => vm.SelectedChat == ChatNumbered(vm, 3));
+        await Until(() => shown?.Chat == ChatNumbered(vm, 3));
         await SettleVoiceAsync();
         _speech.Spoken.ShouldBeEmpty();
 
@@ -430,32 +401,36 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     /// <summary>The Yard takes a moment to be read, and the user moves on meanwhile: neither the line nor a brain would answer anything then.</summary>
-    [WpfTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Next_question_with_no_card_open_comes_to_nothing_once_the_user_has_moved_on(bool toAnotherChat)
+    [WpfFact]
+    public async Task Next_question_with_no_card_open_comes_to_nothing_once_the_user_has_moved_on()
     {
-        var (vm, brains, _, _) = await DocsAskVmAsync();
-        vm.SelectedChat = toAnotherChat ? ChatNumbered(vm, 1) : vm.YardChat;
+        var (vm, _, _, _) = await DocsAskVmAsync();
         var board = _yard.Gate = new TaskCompletionSource();
         Type(vm, "next question");
 
-        if (toAnotherChat)
-        {
-            vm.SelectedChat = vm.YardChat;
-        }
-        else
-        {
-            Type(vm, "what time is it");
-        }
-
+        Type(vm, "what time is it");
         board.SetResult();
         await IsOverAsync(vm);
 
-        vm.Log.Select(e => e.Text).ShouldBe(toAnotherChat ? [] : ["what time is it", "Yard answer."]);
-        Said().ShouldBe(toAnotherChat ? "" : "Yard answer.");
-        _brain.Asked.Count.ShouldBe(toAnotherChat ? 0 : 1);
-        brains.Windows.Values.ShouldAllBe(b => b.Asked.Count == 0);
+        vm.Log.Select(e => e.Text).ShouldBe(["what time is it", "An answer."]);
+        Said().ShouldBe("An answer.");
+        _brain.Asked.ShouldHaveSingleItem();
+    }
+
+    /// <summary>#534: opening a project says nothing to Raven, so what was asked for is still wanted.</summary>
+    [WpfFact]
+    public async Task Next_question_with_no_card_open_is_answered_though_the_user_opens_a_project_meanwhile()
+    {
+        var (vm, _, _, _) = await DocsAskVmAsync();
+        var board = _yard.Gate = new TaskCompletionSource();
+        Type(vm, "next question");
+
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
+        board.SetResult();
+        await IsOverAsync(vm);
+
+        vm.Log.Select(e => e.Text).ShouldBe(["next question", "An answer."]);
+        _brain.Asked.ShouldHaveSingleItem();
     }
 
     /// <summary>The brain, still at what the user asked before, calls next_question itself as they ask for the next question too: they are told once, by the brain.</summary>
@@ -488,8 +463,8 @@ public sealed partial class RavenPanelViewModelTests
 
         await IsOverAsync(vm);
 
-        vm.Log.Select(e => e.Text).ShouldBe(asks ? ["next question", "Yard answer."] : [NoneWaits]);
-        Said().ShouldBe(asks ? "Yard answer." : NoneWaits);
+        vm.Log.Select(e => e.Text).ShouldBe(asks ? ["next question", "An answer."] : [NoneWaits]);
+        Said().ShouldBe(asks ? "An answer." : NoneWaits);
     }
 
     /// <summary>
@@ -509,10 +484,10 @@ public sealed partial class RavenPanelViewModelTests
 
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
-        await Until(() => Said() == (asks ? "Yard answer." : NoneWaits));
+        await Until(() => Said() == (asks ? "An answer." : NoneWaits));
         await IsOverAsync(vm);
 
-        vm.Log.Select(e => e.Text).ShouldBe(asks ? ["I didn't hear anything.", "next question", "Yard answer."] : [NoneWaits, "I didn't hear anything."]);
+        vm.Log.Select(e => e.Text).ShouldBe(asks ? ["I didn't hear anything.", "next question", "An answer."] : [NoneWaits, "I didn't hear anything."]);
         _brain.Asked.Count.ShouldBe(asks ? 1 : 0);
         vm.State.ShouldBe(RavenState.Idle);
     }
@@ -531,21 +506,16 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What the press has put off comes to nothing once the user says something else, goes to another chat, or tells Raven to stop.</summary>
     [WpfTheory]
     [InlineData("says something else")]
-    [InlineData("goes to another chat")]
     [InlineData("tells Raven to stop")]
     public async Task Next_question_with_no_card_open_that_was_put_off_comes_to_nothing_once_the_user_has_moved_on(string how)
     {
-        var (vm, brains, _, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        var (vm, raven, _, _) = await DocsAskVmAsync();
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         await PressesAsNextIsLookedForAsync(vm);
         if (how == "says something else")
         {
             Transcribes(Task.FromResult(Transcript("What time is it?", TimeSpan.FromSeconds(1))));
             Speak();
-        }
-        else if (how == "goes to another chat")
-        {
-            vm.SelectedChat = vm.YardChat;
         }
         else
         {
@@ -557,43 +527,34 @@ public sealed partial class RavenPanelViewModelTests
         await IsOverAsync(vm);
 
         vm.Log.ShouldNotContain(e => e.Text == "next question");
-        var asked = brains.Windows.Values.Append(_brain).SelectMany(b => b.Asked).ToList();
+        var asked = _brain.Asked;
         asked.Count.ShouldBe(how == "says something else" ? 1 : 0);
         asked.ShouldAllBe(q => q.EndsWith("]\nWhat time is it?", StringComparison.Ordinal));
-        Said().ShouldBe(how == "says something else" ? "Window answer." : "");
+        Said().ShouldBe(how == "says something else" ? "An answer." : "");
     }
 
     /// <summary>
-    /// Once the press is over Raven looks again who asks, which takes a moment too. The user goes to another chat in it, or says something else: they are done, and their words still to
+    /// Once the press is over Raven looks again who asks, which takes a moment too. The user says something else in it: they are done, and their words still to
     /// be written, as Raven has looked.
     /// </summary>
-    [WpfTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Next_question_with_no_card_open_comes_to_nothing_once_the_user_moves_on_as_Raven_looks_again(bool toAnotherChat)
+    [WpfFact]
+    public async Task Next_question_with_no_card_open_comes_to_nothing_once_the_user_moves_on_as_Raven_looks_again()
     {
-        var (vm, brains, _, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        var (vm, raven, _, _) = await DocsAskVmAsync();
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         await PressesAsNextIsLookedForAsync(vm);
         var board = _yard.Gate = new TaskCompletionSource();
         _time.Advance(Hold);
         await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await SettleAsync();
         var words = new TaskCompletionSource<WhisperTranscript>();
-        if (toAnotherChat)
-        {
-            vm.SelectedChat = vm.YardChat;
-        }
-        else
-        {
-            Transcribes(words.Task);
-            vm.PressMic(TalkInput.MicButton);
-            await WithinAsync(vm.PendingStart);
-            Speak();
-            _time.Advance(Hold);
-            _ = vm.ReleaseMicAsync(TalkInput.MicButton);
-            await WithinAsync(vm.PendingStop);
-        }
+        Transcribes(words.Task);
+        vm.PressMic(TalkInput.MicButton);
+        await WithinAsync(vm.PendingStart);
+        Speak();
+        _time.Advance(Hold);
+        _ = vm.ReleaseMicAsync(TalkInput.MicButton);
+        await WithinAsync(vm.PendingStop);
 
         _yard.Gate = null;
         board.SetResult();
@@ -603,10 +564,8 @@ public sealed partial class RavenPanelViewModelTests
         await IsOverAsync(vm);
 
         vm.Log.ShouldNotContain(e => e.Text == "next question");
-        var asked = brains.Windows.Values.Append(_brain).SelectMany(b => b.Asked).ToList();
-        asked.Count.ShouldBe(toAnotherChat ? 0 : 1);
-        asked.ShouldAllBe(q => q.EndsWith("]\nWhat time is it?", StringComparison.Ordinal));
-        Said().ShouldBe(toAnotherChat ? "" : "Window answer.");
+        _brain.Asked.ShouldHaveSingleItem().ShouldEndWith("]\nWhat time is it?");
+        Said().ShouldBe("An answer.");
     }
 
     /// <summary>A card that comes while it is put off is what the user asked for, and no brain is asked. It has a word before it only where that none waits is written.</summary>
@@ -624,7 +583,6 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => Said() == "Chat Quay wants to run npm test.");
         await IsOverAsync(vm);
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         vm.Log.Where(e => e.Ask is null).Select(e => e.Text).ShouldBe(asks ? ["I didn't hear anything."] : [NoneWaits, "I didn't hear anything.", "A question came meanwhile."]);
         _brain.Asked.ShouldBeEmpty();
     }
@@ -686,8 +644,8 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => _speech.Spoken.Count > said);
         await IsOverAsync(vm);
 
-        SpokenSince(said).ShouldBe(asksThen ? "Yard answer." : NoneWaits);
-        string[] asked = asksThen ? ["Next question.", "Yard answer."] : [];
+        SpokenSince(said).ShouldBe(asksThen ? "An answer." : NoneWaits);
+        string[] asked = asksThen ? ["Next question.", "An answer."] : [];
         vm.Log.Skip(written).Select(e => e.Text).ShouldBe([.. asks && asksThen ? [] : (string[])[NoneWaits], .. asked]);
         _brain.Asked.Count(q => q.EndsWith("\nNext question.", StringComparison.Ordinal)).ShouldBe(asksThen ? 1 : 0);
     }
@@ -720,7 +678,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked.Count.ShouldBe(1, "Raven was greeted before");
         _time.Advance(TrafficWatcher.NewsGrace);
 
-        await Until(() => SpokenSince(said) == (asks ? "Yard answer." : NoneWaits));
+        await Until(() => SpokenSince(said) == (asks ? "An answer." : NoneWaits));
     }
 
     /// <summary>Said in Open mic, with nobody asking: that none waits is said after the grace (#252), also when the Yard took a moment to be read.</summary>
@@ -762,7 +720,7 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
         board.SetResult(); // the question itself is briefed as ever
 
-        await Until(() => Said() == (asks ? "Yard answer." : NoneWaits));
+        await Until(() => Said() == (asks ? "An answer." : NoneWaits));
 
         vm.Log.Count(e => e.Text == NoneWaits).ShouldBe(asks ? 0 : 1);
     }
@@ -793,7 +751,7 @@ public sealed partial class RavenPanelViewModelTests
             await AsksForNextAsync(vm, way);
         }
 
-        await Until(() => Said() == (asks ? "Yard answer." : NoneWaits));
+        await Until(() => Said() == (asks ? "An answer." : NoneWaits));
         await SettleVoiceAsync();
         await WithinAsync(vm.PendingFollowUp);
         _time.Advance(RavenPanelViewModel.ContinueWindow + TimeSpan.FromSeconds(1)); // no rest of what they said with the name
@@ -913,54 +871,6 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked[1].ShouldNotContain("After a pause the user goes on");
     }
 
-    /// <summary>
-    /// As any words it goes to the chat it was said in, wherever the user has gone while it was transcribed, and so do those said right behind it: it switched to no chat they would follow
-    /// it to.
-    /// </summary>
-    [WpfFact]
-    public async Task What_is_said_right_behind_next_question_goes_to_the_chat_both_were_said_in()
-    {
-        var (vm, brains, _, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 1);
-        var first = new TaskCompletionSource<WhisperTranscript>();
-        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
-            .Returns(first.Task, Task.FromResult(Transcript("And the lamp?", TimeSpan.FromSeconds(1))));
-        var said = await QueueClipsAsync(vm, 2);
-        vm.SelectedChat = ChatNumbered(vm, 2); // a click
-
-        first.SetResult(Transcript("Next question.", TimeSpan.FromSeconds(1)));
-        await WithinAsync(Task.WhenAll(said));
-        await IsOverAsync(vm);
-
-        vm.Log.Where(e => e.Kind == RavenLogKind.You).Select(e => (e.Text, e.Chat.Number)).ShouldBe([("Next question.", 1), ("And the lamp?", 1)]);
-        brains.Windows[Lighthouse].Asked.Count.ShouldBe(2);
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
-    }
-
-    /// <summary>Where a card is open "next question" does go to a chat, and what is said behind it is for there: also when the user has clicked that chat before Raven heard them.</summary>
-    [WpfTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task What_is_said_right_behind_next_question_goes_to_the_chat_of_the_card_it_found(bool clicked)
-    {
-        var (vm, brains, asks, _) = await DocsAskVmAsync();
-        await PromptsAsync(vm, asks);
-        vm.SelectedChat = ChatNumbered(vm, 1);
-        var first = new TaskCompletionSource<WhisperTranscript>();
-        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
-            .Returns(first.Task, Task.FromResult(Transcript("What does it test?", TimeSpan.FromSeconds(1))));
-        var said = await QueueClipsAsync(vm, 2);
-        vm.SelectedChat = ChatNumbered(vm, clicked ? 3 : 1);
-
-        first.SetResult(Transcript("Next question.", TimeSpan.FromSeconds(1)));
-        await WithinAsync(Task.WhenAll(said));
-        await IsOverAsync(vm);
-
-        var asked = vm.Log.Where(e => e.Kind == RavenLogKind.You).ShouldHaveSingleItem();
-        (asked.Text, asked.Chat.Number).ShouldBe(("What does it test?", 3));
-        brains.Windows[Quay].Asked.ShouldHaveSingleItem();
-    }
-
     /// <summary>As any question it takes the floor from an answer on its way, and words that have not gone to the brain yet go along as its first half.</summary>
     [WpfFact]
     public async Task Next_question_asked_of_the_brain_takes_the_floor_as_any_question()
@@ -980,7 +890,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Asked.Count.ShouldBe(2);
         _brain.Asked[1].ShouldEndWith("]\nand the crane log?\nNext question.");
-        vm.Log.Select(e => e.Text).ShouldBe(["how is the lamp timer doing?", "and the crane log?", "Next question.", "Yard answer."]);
+        vm.Log.Select(e => e.Text).ShouldBe(["how is the lamp timer doing?", "and the crane log?", "Next question.", "An answer."]);
     }
 
     /// <summary>
@@ -990,11 +900,11 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task A_yes_to_the_offer_of_a_card_that_is_gone_asks_the_brain_for_the_next_question()
     {
-        var (vm, brains, asks, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        var (vm, raven, asks, _) = await DocsAskVmAsync();
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         var answered = await AsksFruitAsync(vm, asks, "lamp");
         _ = await AsksFruitAsync(vm, asks, "crane");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "lamp").Questions[0].Options[1]);
         await WithinAsync(answered);
         await GraceAsync(vm);
@@ -1006,8 +916,8 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "yes");
         await IsOverAsync(vm);
 
-        brains.Windows[Lighthouse].Asked.ShouldHaveSingleItem().ShouldEndWith("]\nNext question.");
-        vm.Log.Skip(written).Select(e => (e.Kind, e.Text)).ShouldBe([(RavenLogKind.You, "yes"), (RavenLogKind.Raven, "Window answer.")]);
+        raven.Asked.ShouldHaveSingleItem().ShouldEndWith("]\nNext question.");
+        vm.Log.Skip(written).Select(e => (e.Kind, e.Text)).ShouldBe([(RavenLogKind.You, "yes"), (RavenLogKind.Raven, "An answer.")]);
     }
 
     // #242: as any words of the user's: muted, what was said aloud is answered aloud, and what was typed, or asked for by a key, in writing
@@ -1024,7 +934,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await AsksForNextAsync(vm, way);
 
-        vm.Log[^1].Text.ShouldBe(asks ? "Yard answer." : NoneWaits);
+        vm.Log[^1].Text.ShouldBe(asks ? "An answer." : NoneWaits);
         Said().ShouldBe(aloud ? vm.Log[^1].Text : "");
     }
 
@@ -1049,8 +959,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        vm.SelectedChat.ShouldBe(cardCame ? ChatNumbered(vm, 3) : vm.YardChat);
-        vm.Log.Where(e => e.Ask is null).Select(e => e.Text).ShouldBe(cardCame ? [] : ["Next question.", "Yard answer."]);
+        vm.Log.Where(e => e.Ask is null).Select(e => e.Text).ShouldBe(cardCame ? [] : ["Next question.", "An answer."]);
         _speech.Spoken.ShouldBeEmpty();
     }
 
@@ -1090,7 +999,7 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Next_question_is_not_offered_after_the_last_card_for_a_chat_that_asked_at_the_end_of_its_turn()
     {
         var (vm, _, asks, _) = await DocsAskVmAsync();
-        vm.SelectedChat = ChatNumbered(vm, 3);
+        vm.Shows(ChatNumbered(vm, 3).WorkspaceId);
         var card = await AsksFruitAsync(vm, asks, "crane");
         await GraceAsync(vm);
         await Until(() => Said().EndsWith("Banana.", StringComparison.Ordinal));
@@ -1104,7 +1013,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.ShouldNotContain(e => e.Text.EndsWith("Next?", StringComparison.Ordinal));
     }
 
-    private const string NothingNew = "Nothing new: no news the user has not read, and no card waits.";
+    private const string NothingNew = "Nothing new: no news the user has not heard, and no card waits.";
     private const string AskedSince = "\nAsked at the end of a turn and not answered since (the user's answer is told to the chat):";
     private const string DocsAsked = "\n- Harbor, chat \"Docs pass\" (chat id docs): it asks whether to publish them";
     private const string LampAsked = "\n- Lighthouse, chat \"Lamp timer\" (chat id lamp): it needs the new bulbs";
@@ -1115,10 +1024,10 @@ public sealed partial class RavenPanelViewModelTests
     /// </summary>
     [WpfTheory]
     [InlineData(null, NothingNew + AskedSince + DocsAsked + LampAsked)]
-    [InlineData(1, "Nothing new in chat 1: no news there the user has not read, and no card waits there." + AskedSince + LampAsked)]
-    [InlineData(2, "Nothing new in chat 2: no news there the user has not read, and no card waits there." + AskedSince + DocsAsked)]
-    [InlineData(3, "Nothing new in chat 3: no news there the user has not read, and no card waits there.")]
-    [InlineData(0, "Nothing new in chat 0: no news there the user has not read, and no card waits there.")]
+    [InlineData(1, "Nothing new in Lighthouse: no news there the user has not heard, and no card waits there." + AskedSince + LampAsked)]
+    [InlineData(2, "Nothing new in Harbor: no news there the user has not heard, and no card waits there." + AskedSince + DocsAsked)]
+    [InlineData(3, "Nothing new in Quay: no news there the user has not heard, and no card waits there.")]
+    [InlineData(0, "Nothing new in the Yard: no news there the user has not heard, and no card waits there.")]
     public async Task Whats_new_lists_what_chats_asked_at_the_end_of_their_turns_the_oldest_first(int? number, string said)
     {
         var (vm, _, _, ledger) = await DocsAskVmAsync();
@@ -1126,7 +1035,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
         await EndsWithAsync(ledger, "crane", "the cranes are logged");
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), number)).ShouldBe(said);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, number)).ShouldBe(said);
     }
 
     /// <summary>What a closed chat asked is asked all the same, and the briefing says it too: only "next question", which offers to pass the answer on, leaves it out.</summary>
@@ -1140,7 +1049,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromMinutes(1));
         await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe(NothingNew + AskedSince + DocsAsked + LampAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe(NothingNew + AskedSince + DocsAsked + LampAsked);
     }
 
     /// <summary>The line of the news has what the chat asks; what another asked, whose news is read, comes after it.</summary>
@@ -1148,15 +1057,15 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Whats_new_does_not_list_a_chat_again_whose_turn_is_among_its_news()
     {
         var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         await EndsWithAsync(ledger, "lamp", "the timer counts down | it needs the new bulbs");
         await GraceAsync(vm);
         await SettleVoiceAsync();
         await EndsWithAsync(ledger, "docs", "the pages are rewritten | it asks whether to publish them");
         await GraceAsync(vm);
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe(
-            "New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished: the pages are rewritten; it asks whether to publish them" + AskedSince + LampAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe(
+            "New in Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished: the pages are rewritten; it asks whether to publish them" + AskedSince + LampAsked);
     }
 
     /// <summary>The news is of the turn before, and does not have what the later one asked, whose own news is still to come.</summary>
@@ -1164,14 +1073,14 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Whats_new_lists_what_a_chat_asked_after_the_turn_its_news_is_of()
     {
         var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         await EndsWithAsync(ledger, "docs", "the pages are rewritten");
         await GraceAsync(vm);
         Changes("docs", SessionState.Idle, SessionState.Working);
         _time.Advance(TimeSpan.FromMinutes(1));
         await EndsWithAsync(ledger, "docs", "the pages are checked | it asks whether to publish them");
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("New in chat 2, Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished" + AskedSince + DocsAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe("New in Harbor:\n- Harbor, chat \"Docs pass\" (chat id docs): finished" + AskedSince + DocsAsked);
     }
 
     [WpfFact]
@@ -1181,8 +1090,8 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("crane", "p1"), CancellationToken.None);
         await Until(() => vm.Log.Any(e => e.Ask is { ShownIn: not null }));
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null)).ShouldBe("Waiting for the user (\"next question\" goes through them, oldest first):\n"
-            + "- chat 3: Quay, chat \"Crane log\" asks for a permission" + AskedSince + DocsAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe("Waiting for the user (\"next question\" goes through them, oldest first):\n"
+            + "- Quay, chat \"Crane log\" asks for a permission" + AskedSince + DocsAsked);
     }
 
     /// <summary>
@@ -1197,7 +1106,7 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Answer = _ => Tells();
         IEnumerable<BrainEvent> Tells()
         {
-            given.Add(vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null));
+            given.Add(vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null));
             yield return new BrainText("Docs pass asks whether to publish the pages.");
         }
 
@@ -1219,14 +1128,14 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task Whats_new_lists_what_a_chat_asked_when_a_report_has_told_of_its_turn()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync();
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "rewrite the pages"), Says("The pages are rewritten. It asks whether to publish them."));
+        var (vm, raven, ledger) = await MissionsVmAsync();
+        raven.Answer = Answers(Gives("docs", "rewrite the pages"), Says("The pages are rewritten. It asks whether to publish them."));
         await AsksInAsync(vm, 2, "have the pages rewritten");
-        vm.SelectedChat = ChatNumbered(vm, 3);
+        vm.Shows(ChatNumbered(vm, 3).WorkspaceId);
         await EndsAskedAsync(ledger, "docs", "rewrite the pages", "the pages are rewritten | it asks whether to publish them");
         await TellsAllAsync(vm);
 
-        (await vm.WhatsNewWithHeldAsync(YardMcp.ChatKey(Quay, overview: false), null)).ShouldBe(NothingNew + AskedSince + DocsAsked);
+        (await vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null)).ShouldBe(NothingNew + AskedSince + DocsAsked);
     }
 
     /// <summary>Whether what the ledger has still stands only the Yard says.</summary>
@@ -1236,23 +1145,10 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _, _, _) = await DocsAskVmAsync();
         _yard.Gate = new TaskCompletionSource(); // never answers
 
-        var asking = vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null);
+        var asking = vm.WhatsNewWithHeldAsync(YardMcp.RavenChat, null);
         _time.Advance(TimeSpan.FromSeconds(2));
 
         (await WithinAsync(asking)).ShouldBe(NothingNew);
-    }
-
-    /// <summary>One brain for every chat is given what it was before there were briefings, and the Yard is not looked at for it.</summary>
-    [WpfFact]
-    public async Task Whats_new_with_no_ledger_to_go_by_lists_nothing_asked()
-    {
-        var (vm, ledger) = await LedgerVmAsync();
-        await EndsWithAsync((ChatLedger)ledger, "a", "the tests pass | it asks whether to merge"); // chat 2's
-        await GraceAsync(vm);
-        _yard.Gate = new TaskCompletionSource(); // never answers
-
-        (await WithinAsync(vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null))).ShouldBe(
-            "New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
     }
 
     [WpfFact]

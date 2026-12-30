@@ -28,7 +28,7 @@ internal sealed class ScenarioYard : IYardDirectory
     private int _started;
 
     /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
-    private sealed record FollowUp(YardChat Of, int AskedIn, IReadOnlyList<UserLine> Said, string? Task, DateTimeOffset At, bool Ended)
+    private sealed record FollowUp(YardChat Of, IReadOnlyList<UserLine> Said, string? Task, DateTimeOffset At, bool Ended)
     {
         public string Id => Of.Id;
     }
@@ -37,7 +37,7 @@ internal sealed class ScenarioYard : IYardDirectory
     {
         _time = time;
         _startsHere = scenario.StartsHere;
-        Windows = [.. scenario.Windows.Select((name, at) => WindowOf(name, at + 1))];
+        Windows = [.. scenario.Windows.Select((name, at) => WindowOf(name, at + 1) with { OnScreen = at + 1 == scenario.In })];
         var now = time.GetUtcNow();
         List<ChatAsk> cards = [];
         foreach (var chat in scenario.Chats)
@@ -59,7 +59,7 @@ internal sealed class ScenarioYard : IYardDirectory
         }
 
         Cards = cards;
-        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), f.AskedIn, QuestionText.LinesOf(f.Said, f.Answers), f.Task, now.AddMinutes(-f.Ago), f.Ended)));
+        _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), QuestionText.LinesOf(f.Said, f.Answers), f.Task, now.AddMinutes(-f.Ago), f.Ended)));
     }
 
     /// <summary>The windows on it, in the order of their numbers.</summary>
@@ -93,8 +93,8 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    /// <summary>What Raven follows now, as the brain of the Raven chat with that number is told of it: as the board shows each chat, and one that is off it as that.</summary>
-    public IReadOnlyList<Missions.FollowedLine> FollowedIn(int chat)
+    /// <summary>What Raven follows now, as the board shows each chat, and one that is off it as that.</summary>
+    public IReadOnlyList<Missions.FollowedLine> Followed()
     {
         lock (_gate)
         {
@@ -103,8 +103,7 @@ internal sealed class ScenarioYard : IYardDirectory
                 .. from followed in _followed
                    let shown = _chats.Find(c => c.Id == followed.Id) ?? followed.Of
                    select new Missions.FollowedLine(shown.Title, shown.Workspace, shown.Id, followed.Said, followed.Task, followed.At,
-                       Missions.StandingOf(followed.Ended, shown.Id, _chats),
-                       followed.AskedIn == chat ? null : followed.AskedIn == 0 ? "chat 0" : $"chat {followed.AskedIn} {Windows[followed.AskedIn - 1].Name}"),
+                       Missions.StandingOf(followed.Ended, shown.Id, _chats)),
             ];
         }
     }
@@ -133,18 +132,18 @@ internal sealed class ScenarioYard : IYardDirectory
         }
     }
 
-    /// <summary>The user wants to hear of the chat, and said so in that Raven chat. Followed for it already, that is for both, as one turn of the chat's answers both.</summary>
-    public void Watch(string id, int askedIn)
+    /// <summary>The user wants to hear of the chat, and said so. Followed for it already, that is for both, as one turn of the chat's answers both.</summary>
+    public void Watch(string id)
     {
         lock (_gate)
         {
-            var before = _followed.Find(f => f.Id == id && f.AskedIn == askedIn && !f.Ended);
+            var before = _followed.Find(f => f.Id == id && !f.Ended);
             if (before is not null)
             {
                 _followed.Remove(before);
             }
 
-            _followed.Add(new FollowUp(_chats.Single(c => c.Id == id), askedIn, WithSaying(before?.Said ?? []), Task: null, _time.GetUtcNow(), Ended: false));
+            _followed.Add(new FollowUp(_chats.Single(c => c.Id == id), WithSaying(before?.Said ?? []), Task: null, _time.GetUtcNow(), Ended: false));
         }
     }
 

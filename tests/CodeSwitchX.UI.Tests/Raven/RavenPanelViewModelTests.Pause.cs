@@ -42,31 +42,6 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task A_card_that_came_while_away_is_read_a_pause_after_the_catch_up()
-    {
-        var (vm, asks) = await TrafficVmAsync();
-        vm.CatchUp = true;
-        Changes("a", SessionState.Working, SessionState.Idle);
-        await GraceAsync(vm);
-        _ = asks.HoldAsync(PermittingIn("a", "p1"), CancellationToken.None);
-        await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Permission));
-        _time.Advance(TimeSpan.FromSeconds(10));
-
-        vm.SelectedChat = ChatNumbered(vm, 2);
-        await GraceAsync(vm);
-        await WithinAsync(_voice.WhenQuietAsync());
-        _speech.Spoken.First().ShouldStartWith("Chat ContentAutomatorX finished:");
-
-        await OnlyTheGracePassesAsync(vm);
-        string.Join(" ", _speech.Spoken).ShouldNotContain("npm test");
-
-        _time.Advance(TrafficWatcher.DefaultPause - TrafficWatcher.NewsGrace);
-        await WithinAsync(vm.PendingAnswers);
-        await WithinAsync(_voice.WhenQuietAsync());
-        string.Join(" ", _speech.Spoken).ShouldContain("npm test");
-    }
-
-    [WpfFact]
     public async Task News_of_the_chat_the_user_is_in_waits_a_pause_after_another_chat_s_sound()
     {
         var (vm, _) = await TrafficVmAsync();

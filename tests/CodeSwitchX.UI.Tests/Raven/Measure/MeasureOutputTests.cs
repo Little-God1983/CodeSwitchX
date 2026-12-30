@@ -33,7 +33,7 @@ public sealed class MeasureOutputTests : IDisposable
             (options.Label, options.Compare, options.Out).ShouldBe(("run", null, @"C:\out"));
             options.Of(MeasureCases.All).Count.ShouldBe(MeasureCases.All.Count);
             var settings = options.ToSettings();
-            (settings.Model, settings.OverviewModel, settings.Effort).ShouldBe((BrainSettings.DefaultModel, BrainSettings.DefaultOverviewModel, null));
+            (settings.Model, settings.Effort).ShouldBe((BrainSettings.DefaultModel, null));
         }
     }
 
@@ -49,7 +49,7 @@ public sealed class MeasureOutputTests : IDisposable
         (options.Runs, options.Parallel, options.Label, options.Compare, options.Out).ShouldBe((2, 8, "after the rewrite", file, @"D:\results"));
         options.Of(MeasureCases.All).Select(c => c.Name).ShouldBe(["a01-overview-going-on", "c01-report-told"]);
         var settings = options.ToSettings();
-        (settings.Model, settings.OverviewModel, settings.Effort).ShouldBe(("claude-opus-5-6", "claude-opus-5-6", "high"), "all the brains run on it");
+        (settings.Model, settings.Effort).ShouldBe(("claude-opus-5-6", "high"));
     }
 
     /// <summary>A run spends some of the user's plan: what cannot be meant is refused before that, and not taken for something else.</summary>
@@ -125,12 +125,10 @@ public sealed class MeasureOutputTests : IDisposable
         file.ShouldBe(Path.Combine(_folder, "artifacts", "raven-measure", "20261223-090507-after-the-rewrite--1-2.json"));
         using var written = JsonDocument.Parse(File.ReadAllText(file));
         var top = written.RootElement;
-        top.EnumerateObject().Select(p => p.Name).ShouldBe(["label", "at", "commit", "model", "overviewModel", "effort", "prompts", "totals", "cases"]);
-        (Text(top, "label"), Text(top, "commit"), Text(top, "model"), Text(top, "overviewModel"), Text(top, "effort"))
-            .ShouldBe(("after the rewrite: 1/2", "0123456789", "claude-opus-5-6", BrainSettings.DefaultOverviewModel, "high"));
-        var prompts = top.GetProperty("prompts");
-        (prompts.GetProperty("window").GetInt32(), prompts.GetProperty("overview").GetInt32())
-            .ShouldBe((BrainSettings.SystemPrompt.Length, BrainSettings.OverviewPrompt.Length));
+        top.EnumerateObject().Select(p => p.Name).ShouldBe(["label", "at", "commit", "model", "effort", "prompts", "totals", "cases"]);
+        (Text(top, "label"), Text(top, "commit"), Text(top, "model"), Text(top, "effort"))
+            .ShouldBe(("after the rewrite: 1/2", "0123456789", "claude-opus-5-6", "high"));
+        top.GetProperty("prompts").GetProperty("window").GetInt32().ShouldBe(BrainSettings.SystemPrompt.Length);
         top.GetProperty("totals").GetRawText().ReplaceLineEndings("").Replace(" ", "")
             .ShouldBe("""{"cases":3,"passed":1,"errors":0,"share":0.3333,"runs":6,"runsPassed":3}""");
 
@@ -176,8 +174,8 @@ public sealed class MeasureOutputTests : IDisposable
     {
         MeasureReport.Before(Read(("RUNS", "2"), ("PARALLEL", "3")), OpusAtHigh, "0123456789", Three).ShouldBe(
             "About to run 8 turns with real brains: 3 cases, 2 times each, 3 at a time, on claude-opus-5-6, "
-            + $"chat 0 on {BrainSettings.DefaultOverviewModel}, effort high, commit 0123456789.");
-        MeasureReport.Before(Read(), new BrainSettings { Model = "m", OverviewModel = "m" }, "0123456789", [Told]).ShouldBe(
+            + "effort high, commit 0123456789.");
+        MeasureReport.Before(Read(), new BrainSettings { Model = "m" }, "0123456789", [Told]).ShouldBe(
             "About to run 1 turn with real brains: 1 case, once each, 4 at a time, on m, effort default, commit 0123456789.");
     }
 
@@ -240,7 +238,7 @@ public sealed class MeasureOutputTests : IDisposable
 
         MeasureReport.Against(earlier, now).ShouldBe($"""
             Against baseline, 23 Dec 2026 09:05 (commit 0123456789, claude-opus-5-6, effort high):
-            The prompts had 30123 and 27001 characters, and have {BrainSettings.SystemPrompt.Length} and {BrainSettings.OverviewPrompt.Length}.
+            The prompts had 30123 and 27001 characters, and Raven's has {BrainSettings.SystemPrompt.Length}.
             Group                             Cases  Earlier    Now
             A Tells                               2      50%    50%
             B Does                                1     100%   100%
@@ -488,7 +486,7 @@ public sealed class MeasureOutputTests : IDisposable
     [Fact]
     public async Task The_real_brains_are_the_app_s()
     {
-        var chat = BrainChat.Of(Guid.NewGuid(), new BrainSessionFile(Path.Combine(_folder, "sessions.json")));
+        var chat = new BrainChat(new BrainSessionFile(Path.Combine(_folder, "sessions.json")));
         var setup = new BrainSetup(new AppPaths(_folder), BrainRole.Raven, chat, new UnaskedTurns(), new AskedChats());
 
         await using var brain = RavenMeasureRun.RealBrains(new BrainSettings())(setup);

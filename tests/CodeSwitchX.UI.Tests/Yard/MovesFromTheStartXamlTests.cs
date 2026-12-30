@@ -10,13 +10,13 @@ using CodeSwitchX.UI.Yard;
 
 namespace CodeSwitchX.UI.Tests.Yard;
 
-/// <summary>Signs that move and may have to from the first drawing on (#532), taken out of their views: a tile's sheen (#287), the pulse of a chat's news (#173).</summary>
+/// <summary>Signs that move and may have to from the first drawing on (#532), taken out of their views: a tile's sheen (#287), the blinking of a number whose card waits (#534).</summary>
 [Collection(KeyboardFocusCollection.Name)]
 public sealed class MovesFromTheStartXamlTests
 {
     private static readonly XNamespace Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
-    private sealed record Chat(bool IsNewsPulsing, int Unread, string UnreadText);
+    private sealed record Number(bool IsWaiting, bool IsWaitingUnseen);
 
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
@@ -59,32 +59,31 @@ public sealed class MovesFromTheStartXamlTests
         Is(finished: true);
     });
 
-    /// <summary>The number of a chat is made when its row or the folded strip is first shown, also within the pulse's three beats.</summary>
+    /// <summary>A project's number is made when its row or the folded strip is first shown, also with a card waiting that nobody saw.</summary>
     [Fact]
-    public Task The_number_of_a_chat_whose_news_pulses_is_drawn_and_pulses() => StaThread.RunAsync(() =>
+    public Task A_number_whose_card_waits_unseen_is_drawn_and_blinks() => StaThread.RunAsync(() =>
     {
-        var template = (DataTemplate)ComfyRegistryXamlTests.FromView(System.IO.Path.Combine("..", "Raven", "RavenPanelView.xaml"), e => (string?)e.Attribute(X + "Key") == "ChatNumber", NewsOnly);
-        var shown = new ContentPresenter { Content = new Chat(IsNewsPulsing: true, Unread: 1, UnreadText: "1"), ContentTemplate = template, Width = 60, Height = 60 };
+        var template = (DataTemplate)ComfyRegistryXamlTests.FromView(System.IO.Path.Combine("..", "Raven", "RavenPanelView.xaml"), e => (string?)e.Attribute(X + "Key") == "ChatNumber", BlinkOnly);
+        var shown = new ContentPresenter { Content = new Number(IsWaiting: true, IsWaitingUnseen: true), ContentTemplate = template, Width = 60, Height = 60 };
 
         using var window = KeyboardFocusCollection.NewWindow(shown);
 
-        var scale = (ScaleTransform)((Border)VisualTreeHelper.GetChild(shown, 0)).RenderTransform;
-        for (var frame = 0; frame < 100 && !scale.HasAnimatedProperties && SystemParameters.ClientAreaAnimation; frame++)
+        var ring = (UIElement)VisualTreeHelper.GetChild(shown, 0);
+        for (var frame = 0; frame < 100 && !ring.HasAnimatedProperties && SystemParameters.ClientAreaAnimation; frame++)
         {
             Thread.Sleep(10);
             shown.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         }
 
-        // not its size, which is back at 1 after the three beats
-        scale.HasAnimatedProperties.ShouldBe(SystemParameters.ClientAreaAnimation);
+        (ring.IsVisible, ring.HasAnimatedProperties).ShouldBe((true, SystemParameters.ClientAreaAnimation));
     });
 
-    /// <summary>The template of a chat's number with nothing but the count of its news.</summary>
-    private static void NewsOnly(XElement template)
+    /// <summary>The template of a project's number with nothing but the outline of a card that waits.</summary>
+    private static void BlinkOnly(XElement template)
     {
-        var news = template.Descendants(Wpf + "Border").Single(b => (string?)b.Attribute(X + "Name") == "News");
-        template.Elements().First().ReplaceWith(news);
+        var ring = template.Descendants().Single(e => ((string?)e.Attribute("Visibility"))?.Contains("IsWaiting,", StringComparison.Ordinal) == true);
+        template.Elements().First().ReplaceWith(ring);
         template.Attribute("DataType")!.Remove();
-        template.Descendants(Wpf + "DataTrigger").Single(t => t.Elements().Any(s => (string?)s.Attribute("TargetName") == "Dot")).Remove(); // the disc under it
+        template.Elements(Wpf + "DataTemplate.Triggers").Remove(); // of the disc under it
     }
 }

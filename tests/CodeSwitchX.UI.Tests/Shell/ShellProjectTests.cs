@@ -51,7 +51,6 @@ public sealed class ShellProjectTests
         _h.Shell.Mode.ShouldBe(ShellMode.Project);
         Project.Tile.ShouldNotBeNull().Id.ShouldBe(workspace.Id);
         _h.Shell.ActiveWorkspaceId.ShouldBe(workspace.Id);
-        _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(workspace.Id);
         _h.Launcher.DidNotReceive().Launch(Arg.Any<Workspace>());
         _h.VsCode.Shown.ShouldBeEmpty();
     }
@@ -221,7 +220,6 @@ public sealed class ShellProjectTests
 
         _h.Shell.ToggleMode();
         _h.Shell.Mode.ShouldBe(ShellMode.Yard);
-        _h.Shell.Raven.SelectedChat.ShouldBe(_h.Shell.Raven.YardChat);
 
         _h.Shell.ToggleMode();
         ShouldShowHere(_shop);
@@ -231,13 +229,13 @@ public sealed class ShellProjectTests
     public async Task Ravens_numbers_lead_from_project_to_project()
     {
         await StartAsync();
-        _h.Shell.Raven.PickChat(_h.Shell.Raven.Chats.First(c => c.WorkspaceId == _h.App.Id));
+        _h.Shell.Raven.OpenNumbered(_h.Shell.Raven.Chats.First(c => c.WorkspaceId == _h.App.Id).Number);
         ShouldShowHere(_h.App);
 
-        _h.Shell.Raven.PickChat(_h.Shell.Raven.Chats.First(c => c.WorkspaceId == _shop.Id));
+        _h.Shell.Raven.OpenNumbered(_h.Shell.Raven.Chats.First(c => c.WorkspaceId == _shop.Id).Number);
         ShouldShowHere(_shop);
 
-        _h.Shell.Raven.PickChat(_h.Shell.Raven.YardChat);
+        _h.Shell.Raven.OpenNumbered(0);
         _h.Shell.Mode.ShouldBe(ShellMode.Yard);
     }
 
@@ -489,12 +487,11 @@ public sealed class ShellProjectTests
         await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
         _h.Shell.Settings.RavenVoiceSetupShown = true; // offered once, as the panel opens for the first time
         _h.Shell.Raven.IsOpen = false;
-        _h.Shell.Raven.SelectedChat = _h.Shell.Raven.YardChat;
+        _h.Shell.Raven.Shows(_h.Shell.Raven.YardChat.WorkspaceId);
 
         Project.AnswerCommand.Execute(null);
 
         _h.Shell.Raven.IsOpen.ShouldBeTrue();
-        _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id);
         _h.Shell.Mode.ShouldBe(ShellMode.Project);
     }
 

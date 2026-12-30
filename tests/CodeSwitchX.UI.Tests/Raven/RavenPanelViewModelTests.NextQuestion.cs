@@ -16,7 +16,7 @@ namespace CodeSwitchX.UI.Tests.Raven;
 public sealed partial class RavenPanelViewModelTests
 {
     /// <summary>Three windows: ContentAutomatorX (1, chat "a"), DiffusionNexus (2, chat "c"), RawCutX (3, chat "d"); the user is in chat 1.</summary>
-    private async Task<(RavenPanelViewModel Vm, ChatAsks Asks)> NextQuestionVmAsync(ChatNews? news = null, bool openMic = false, IChatBrains? brains = null,
+    private async Task<(RavenPanelViewModel Vm, ChatAsks Asks)> NextQuestionVmAsync(ChatNews? news = null, bool openMic = false,
         bool sounds = false)
     {
         string[] workspaces = ["ContentAutomatorX", "DiffusionNexus", "RawCutX"];
@@ -28,12 +28,12 @@ public sealed partial class RavenPanelViewModelTests
 
         var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, news, _teller, openMic ? _openMic : null, asks: asks, yard: _yard, brains: brains,
+            NullLogger<RavenPanelViewModel>.Instance, news, _teller, openMic ? _openMic : null, asks: asks, yard: _yard,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && news is not null ? new ChatSoundCues(_bus, news, _time) : null);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([.. workspaces.Select((w, i) => (FakeYardDirectory.WorkspaceOf(w), i + 1, w))]);
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         return (vm, asks);
     }
 
@@ -50,6 +50,16 @@ public sealed partial class RavenPanelViewModelTests
         return held;
     }
 
+    /// <summary>Every card open now has been read out, one after the other, each a pause after the one before.</summary>
+    private async Task CardsReadAsync(RavenPanelViewModel vm)
+    {
+        for (var card = 0; card < vm.OpenQuestions; card++)
+        {
+            await GraceAsync(vm);
+            await WithinAsync(_voice.WhenQuietAsync());
+        }
+    }
+
     private static ChatAskCard CardOf(RavenPanelViewModel vm, string sessionId) =>
         vm.Log.Single(e => e.Kind == RavenLogKind.Question && e.Ask!.Ask.SessionId == sessionId).Ask!;
 
@@ -61,12 +71,11 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync();
         _ = await AsksFruitAsync(vm, asks, "d"); // RawCutX asks first
         _ = await AsksFruitAsync(vm, asks, "c");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         var before = _speech.Spoken.Count;
 
         Type(vm, "next question");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         await WithinAsync(_voice.WhenQuietAsync());
         SpokenSince(before).ShouldBe("Chat RawCutX wants to know: Which fruit? Apple or Banana.");
@@ -80,7 +89,6 @@ public sealed partial class RavenPanelViewModelTests
 
         Type(vm, "nächste Frage");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         vm.Log[^1].Text.ShouldBe("No questions are waiting.");
         await Until(() => _speech.Spoken.Contains("No questions are waiting."));
     }
@@ -89,10 +97,9 @@ public sealed partial class RavenPanelViewModelTests
     public async Task After_an_answer_the_next_card_is_offered_and_a_yes_goes_there()
     {
         var (vm, asks) = await NextQuestionVmAsync();
-        var first = await AsksFruitAsync(vm, asks, "a"); // in chat 1, where the user is: read out
+        var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
-        await GraceAsync(vm);
-        await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Banana.", StringComparison.Ordinal));
+        await CardsReadAsync(vm);
 
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
@@ -103,7 +110,6 @@ public sealed partial class RavenPanelViewModelTests
 
         Type(vm, "yes");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         await WithinAsync(_voice.WhenQuietAsync());
         SpokenSince(before).ShouldBe("Chat RawCutX wants to know: Which fruit? Apple or Banana.");
@@ -118,13 +124,14 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
         await Until(() => vm.OffersNext); // heard to its end
         await Until(() => vm.State == RavenState.Idle);
 
-        Changes("a", SessionState.Working, SessionState.Idle);
+        Changes("a", SessionState.Working, SessionState.Errored);
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await Task.Delay(100, TestContext.Current.CancellationToken);
         _speech.Spoken.ShouldNotContain(s => s.Contains("Task a is done."), "the offer stands");
@@ -141,6 +148,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)), sounds: true);
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -162,7 +170,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TrafficWatcher.NewsGrace);
         _time.Advance(SoundQueue.Gap);
 
-        _sounds.Ids.ShouldBe([.. before, "kalimba-up", "wood-knock"], "chat 3's question and chat 2's start, both held by the offer");
+        _sounds.Ids.ShouldBe([.. before, "wood-knock"], "chat 2's start, held by the offer");
     }
 
     [WpfFact]
@@ -172,6 +180,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync();
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -183,7 +192,6 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         _brain.Asked.Count.ShouldBe(2, "both went to the brain: the offer was let go");
     }
 
@@ -194,6 +202,7 @@ public sealed partial class RavenPanelViewModelTests
         var first = await AsksFruitAsync(vm, asks, "a");
         var second = await AsksFruitAsync(vm, asks, "c");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -216,6 +225,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync();
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -227,7 +237,6 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         _brain.Asked.ShouldHaveSingleItem();
     }
 
@@ -238,8 +247,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await NextQuestionVmAsync();
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
-        await GraceAsync(vm);
-        await WithinAsync(_voice.WhenQuietAsync());
+        await CardsReadAsync(vm);
 
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
@@ -261,7 +269,7 @@ public sealed partial class RavenPanelViewModelTests
         _ = await AsksFruitAsync(vm, asks, "c");
         var before = _speech.Spoken.Count;
 
-        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("It is of DiffusionNexus, chat \"Task c\". Its question is read out next.");
         await GraceAsync(vm);
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
     }
@@ -283,60 +291,55 @@ public sealed partial class RavenPanelViewModelTests
         _speech.Spoken.ShouldNotContain("Next?");
     }
 
+    /// <summary>#534: the user stays where they are; the panel shows the card, and it is read out.</summary>
     [WpfFact]
-    public async Task The_brain_s_next_question_takes_its_answer_along_to_the_card_s_chat()
+    public async Task Next_question_shows_the_card_and_reads_it()
     {
-        // #289: shown chat 2, the user would not see the answer in chat 1, where they asked.
         var (vm, asks) = await NextQuestionVmAsync();
         _ = await AsksFruitAsync(vm, asks, "c");
-        await GraceAsync(vm);
-        IEnumerable<BrainEvent> Next()
-        {
-            yield return new BrainToolCall("t1", "next_question", "{}");
-            _ = vm.NextQuestionForBrainAsync(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
-            yield return new BrainToolResult("t1", false);
-            yield return new BrainText("Chat 2, DiffusionNexus.");
-        }
+        await CardsReadAsync(vm);
+        var before = _speech.Spoken.Count;
+        List<RavenLogEntry> shown = [];
+        var opened = 0;
+        vm.CardRequested += shown.Add;
+        vm.CabRequested += (_, _) => opened++;
 
-        _brain.Answer = _ => Next();
+        Type(vm, "next question");
 
-        Type(vm, "take me through what waits for me");
-        await WithinAsync(vm.PendingAnswers);
-
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
-        vm.Log.Single(e => e.Kind == RavenLogKind.Raven && e.Text == "Chat 2, DiffusionNexus.").Chat.ShouldBe(ChatNumbered(vm, 2));
+        shown.ShouldHaveSingleItem().Ask.ShouldBe(CardOf(vm, "c"));
+        await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
+        SpokenSince(before).ShouldBe("Chat DiffusionNexus wants to know: Which fruit? Apple or Banana.");
+        opened.ShouldBe(0, "its project is not opened");
     }
 
     [WpfFact]
-    public async Task The_brain_s_next_question_shows_the_chat_and_its_card_is_read_after_the_answer()
+    public async Task The_card_the_brain_asked_for_is_read_after_the_answer()
     {
         var (vm, asks) = await NextQuestionVmAsync();
         _ = await AsksFruitAsync(vm, asks, "c");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         var before = _speech.Spoken.Count;
 
-        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("Chat 2, DiffusionNexus. Its question is read out next.");
+        (await vm.NextQuestionForBrainAsync(null)).ShouldBe("It is of DiffusionNexus, chat \"Task c\". Its question is read out next.");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         await GraceAsync(vm);
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         await WithinAsync(_voice.WhenQuietAsync());
         SpokenSince(before).ShouldBe("Chat DiffusionNexus wants to know: Which fruit? Apple or Banana.");
     }
 
-    /// <summary>#234: a chat's summary is written in the Raven chat it was asked in.</summary>
+    /// <summary>#234: a chat's summary is written in the log, and not said.</summary>
     [WpfFact]
-    public async Task A_summary_is_written_where_it_was_asked()
+    public async Task A_summary_is_written_and_not_said()
     {
         var (vm, _) = await NextQuestionVmAsync();
 
-        vm.WriteSummary("overview", "Summary one");
-        vm.WriteSummary(FakeYardDirectory.WorkspaceOf("DiffusionNexus").ToString(), "Summary two");
-        vm.WriteSummary(null, "Summary three");
+        vm.WriteSummary(YardMcp.RavenChat, "Summary one");
 
-        vm.Log.Single(e => e.Text == "Summary one").Chat.ShouldBe(vm.YardChat);
-        vm.Log.Single(e => e.Text == "Summary two").Chat.ShouldBe(ChatNumbered(vm, 2));
-        vm.Log.Single(e => e.Text == "Summary three").Chat.ShouldBe(ChatNumbered(vm, 1), "the chat the user is in");
+        var entry = vm.Log.ShouldHaveSingleItem();
+        (entry.Kind, entry.Text, entry.Said).ShouldBe((RavenLogKind.Raven, "Summary one", false));
+        await SettleVoiceAsync();
+        _speech.Spoken.ShouldBeEmpty();
     }
 
     [WpfFact]
@@ -355,7 +358,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var first = await AsksFruitAsync(vm, asks, "a");
         _ = await AsksFruitAsync(vm, asks, "d");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -372,20 +375,11 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     // #233: the offer is Raven speaking up on its own; the card a yes asks for is read out all the same
-    [WpfTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task With_chat_news_only_written_or_the_chat_muted_the_offer_is_only_written_and_a_yes_still_takes_it(bool muted)
+    [WpfFact]
+    public async Task The_offer_of_a_muted_project_s_card_is_only_written_and_a_yes_still_takes_it()
     {
         var (vm, asks) = await NextQuestionVmAsync();
-        if (muted)
-        {
-            ChatNumbered(vm, 1).IsMuted = true;
-        }
-        else
-        {
-            vm.SpeakNews = false;
-        }
+        vm.MuteChat(3, true); // where "d" asks
 
         await OfferedAfterAnAnswerAsync(vm, asks, quiet: true);
 
@@ -395,7 +389,6 @@ public sealed partial class RavenPanelViewModelTests
 
         Type(vm, "yes");
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
     }
 
@@ -412,7 +405,6 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.GoToNextQuestionByKey();
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         SpokenSince(before).ShouldBe("Chat DiffusionNexus wants to know: Which fruit? Apple or Banana.");
     }
@@ -457,7 +449,6 @@ public sealed partial class RavenPanelViewModelTests
 
         vm.GoToNextQuestionByKey(); // its hotkey
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await Task.Delay(100, TestContext.Current.CancellationToken);
         SpokenSince(before).ShouldBeEmpty("Raven does not talk over the user");
         vm.State.ShouldBe(RavenState.Listening, "the user still has the floor");
@@ -477,25 +468,24 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("Sounds good to me.", true, false)]
     [InlineData("Yes.", false, false)] // only written: talk around the room must not read a card aloud
     [InlineData("Raven, yes.", false, true)]
-    public async Task In_Open_mic_the_offer_heard_takes_a_yes_without_the_name_and_nothing_else(string said, bool speakNews, bool taken)
+    public async Task In_Open_mic_the_offer_heard_takes_a_yes_without_the_name_and_nothing_else(string said, bool heard, bool taken)
     {
         _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
         var (vm, asks) = await NextQuestionVmAsync(openMic: true);
-        vm.SpeakNews = speakNews;
+        vm.MuteChat(3, !heard); // where "d" asks: of a muted project's card the offer is only written
         vm.MicMode = MicMode.OpenMic;
         await WithinAsync(vm.PendingOpenMic);
-        await OfferedAfterAnAnswerAsync(vm, asks, quiet: !speakNews);
+        await OfferedAfterAnAnswerAsync(vm, asks, quiet: !heard);
         vm.TakesTurnsWithoutName.ShouldBeFalse("the offer followed a click: only a yes gets through");
 
         _openMic.Speak();
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions);
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, taken ? 3 : 1));
         await SettleAsync();
         _brain.Asked.ShouldBeEmpty();
-        vm.OffersNext.ShouldBe(!taken && speakNews);
+        vm.OffersNext.ShouldBe(!taken && heard);
     }
 
     // #233: a new offer stands for its own lifetime, not what was left of the one before it
@@ -506,6 +496,7 @@ public sealed partial class RavenPanelViewModelTests
         var first = await AsksFruitAsync(vm, asks, "a");
         var second = await AsksFruitAsync(vm, asks, "c");
         _ = await AsksFruitAsync(vm, asks, "d");
+        await CardsReadAsync(vm);
         vm.ChooseOptionCommand.Execute(CardOf(vm, "a").Questions[0].Options[1]);
         await WithinAsync(first);
         await GraceAsync(vm);
@@ -521,38 +512,6 @@ public sealed partial class RavenPanelViewModelTests
         vm.OffersNext.ShouldBeTrue();
         _time.Advance(RavenPanelViewModel.NextOfferLifetime / 2);
         await Until(() => !vm.OffersNext);
-    }
-
-    // #233: a yes to "Next?" goes to the next card's chat, and so does what was said right after it, as after "chat three"
-    [WpfFact]
-    public async Task A_question_said_right_after_a_yes_to_the_offer_goes_to_the_chat_it_switched_to()
-    {
-        var yes = new TaskCompletionSource<WhisperTranscript>();
-        var (vm, asks) = await NextQuestionVmAsync();
-        await OfferedAfterAnAnswerAsync(vm, asks);
-        _dictation.TranscribeAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<WhisperRequest?>(), Arg.Any<CancellationToken>())
-            .Returns(yes.Task, Task.FromResult(Transcript("what is it doing", TimeSpan.FromSeconds(2))));
-        vm.PressMic(TalkInput.MicButton);
-        Speak();
-        _time.Advance(Hold);
-        var yesRelease = vm.ReleaseMicAsync(TalkInput.MicButton);
-        await WithinAsync(vm.PendingStop);
-        vm.PressMic(TalkInput.MicButton);
-        await WithinAsync(vm.PendingStart);
-        Speak();
-        _time.Advance(Hold);
-        var questionRelease = vm.ReleaseMicAsync(TalkInput.MicButton);
-        await WithinAsync(vm.PendingStop);
-
-        yes.SetResult(Transcript("yes", TimeSpan.FromSeconds(1)));
-        await WithinAsync(yesRelease);
-        await WithinAsync(questionRelease);
-        await WithinAsync(vm.PendingAnswers);
-
-        await SettleAsync();
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
-        vm.Log.Single(e => e.Kind == RavenLogKind.You && e.Text == "what is it doing").Chat.ShouldBe(ChatNumbered(vm, 3));
-        _brain.Asked.ShouldHaveSingleItem().ShouldContain("[The user is in chat 3, RawCutX");
     }
 
     // #233: "next question" ends an allow waiting for its yes: a yes then must not allow it, nor the card wait behind it
@@ -572,7 +531,6 @@ public sealed partial class RavenPanelViewModelTests
         vm.GoToNextQuestionByKey();
 
         asks.Proposed.ShouldBeNull("the user moved on");
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 1));
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
         card.IsOpen.ShouldBeTrue("only the proposal ended: the card waits for a click or a new allow");
     }
@@ -584,9 +542,9 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Answer = _ => [new BrainText("Task a is done.")];
         var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         _ = await AsksFruitAsync(vm, asks, "d");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user asks
-        Changes("a", SessionState.Working, SessionState.Idle);
+        Changes("a", SessionState.Working, SessionState.Errored);
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await Until(() => _teller.Asked.Count > 0);
         var before = _speech.Spoken.Count;
@@ -599,12 +557,12 @@ public sealed partial class RavenPanelViewModelTests
         SpokenSince(before).ShouldBe("Chat RawCutX wants to know: Which fruit? Apple or Banana.");
     }
 
-    // #233: an offer Raven kept quiet holds no floor: a card that comes meanwhile in the muted chat is read at once
+    // #233: an offer Raven kept quiet holds no floor: a card that comes meanwhile in another project is read at once
     [WpfFact]
     public async Task An_offer_kept_quiet_holds_no_floor()
     {
         var (vm, asks) = await NextQuestionVmAsync();
-        ChatNumbered(vm, 1).IsMuted = true; // its cards are still read; its news and the offer are not
+        vm.MuteChat(3, true); // where "d" asks
         await OfferedAfterAnAnswerAsync(vm, asks, quiet: true);
         var before = _speech.Spoken.Count;
 
@@ -668,7 +626,6 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TrafficWatcher.NewsGrace);
 
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         await SettleVoiceAsync();
         SpokenSince(before).ShouldNotContain(RavenPanelViewModel.NoQuestionsLine);
     }
@@ -745,9 +702,9 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Answer = _ => [new BrainText("Task a is done.")];
         var (vm, asks) = await NextQuestionVmAsync(new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)));
         _ = await AsksFruitAsync(vm, asks, "d");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         _teller.Gate = new TaskCompletionSource(); // the teller is still at it when the user asks, and stays so
-        Changes("a", SessionState.Working, SessionState.Idle);
+        Changes("a", SessionState.Working, SessionState.Errored);
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await Until(() => _teller.Asked.Count > 0);
         var before = _speech.Spoken.Count;
@@ -802,64 +759,26 @@ public sealed partial class RavenPanelViewModelTests
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions);
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         _time.Advance(TrafficWatcher.NewsGrace); // said in Open mic: the user may go on after a breath
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
     }
 
-    // #254: muted, next_question from a brain's own turn read the card when another brain answered words said aloud
+    // #254: muted, the card is read out only when next_question was called in the turn of words said aloud
     [WpfFact]
-    public async Task Muted_the_card_next_question_finds_is_read_out_only_for_the_brain_answering_words_said_aloud()
+    public async Task Muted_the_card_next_question_finds_is_read_out_only_for_words_said_aloud()
     {
-        var brains = new FakeChatBrains(_brain);
-        var (vm, asks) = await NextQuestionVmAsync(brains: brains);
+        var (vm, asks) = await NextQuestionVmAsync();
         _ = await AsksFruitAsync(vm, asks, "d"); // in window 3
         vm.IsMuted = true;
-        var one = (FakeBrain)brains.For(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"));
-        one.Gate = new TaskCompletionSource(); // chat 1's brain answers words said aloud, and is still at it
-        Transcribes(Task.FromResult(Transcript("What's waiting?", TimeSpan.FromSeconds(1))));
-        vm.PressMic(TalkInput.MicButton);
-        await WithinAsync(vm.PendingStart);
-        Speak();
-        _time.Advance(Hold);
-        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
-        await WithinAsync(vm.PendingTranscriptions);
-        await Until(() => one.Sent.Count == 1);
+        const string shown = "It is of RawCutX, chat \"Task d\". Its card is shown in Raven's panel.";
+        (await WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.RavenChat))).ShouldBe(shown, "Raven began its turn itself");
 
-        (await WithinAsync(vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString())))
-            .ShouldBe("Chat 3, RawCutX. Its card is shown there.", "chat 3's brain began its turn itself");
-        (await WithinAsync(vm.NextQuestionForBrainAsync(null))).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a caller that is no Raven chat");
-        (await WithinAsync(vm.NextQuestionForBrainAsync(Guid.NewGuid().ToString()))).ShouldBe("Chat 3, RawCutX. Its card is shown there.", "a window gone, its brain with it");
-        (await WithinAsync(vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString())))
-            .ShouldBe("Chat 3, RawCutX. Its question is read out next.", "chat 1's brain answers what the user said");
-        one.Gate.SetResult();
-        await WithinAsync(vm.PendingAnswers);
-    }
+        await AskAloudInChatOneHeldAsync(vm, _brain);
 
-    // Round 2 of #254: a window removed while its brain answers spoken words does not make that chat 0's turn
-    [WpfFact]
-    public async Task Muted_a_window_s_spoken_question_does_not_count_for_chat_0_once_the_window_is_gone()
-    {
-        var brains = new FakeChatBrains(_brain);
-        var (vm, asks) = await NextQuestionVmAsync(brains: brains);
-        _ = await AsksFruitAsync(vm, asks, "c"); // in window 2
-        vm.IsMuted = true;
-        vm.SelectedChat = ChatNumbered(vm, 3);
-        var three = (FakeBrain)brains.For(FakeYardDirectory.WorkspaceOf("RawCutX"));
-        three.Gate = new TaskCompletionSource(); // chat 3's brain answers words said aloud, and is still at it
-        Transcribes(Task.FromResult(Transcript("What's waiting?", TimeSpan.FromSeconds(1))));
-        vm.PressMic(TalkInput.MicButton);
-        await WithinAsync(vm.PendingStart);
-        Speak();
-        _time.Advance(Hold);
-        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
-        await WithinAsync(vm.PendingTranscriptions);
-        await Until(() => three.Sent.Count == 1);
-
-        vm.SetWorkspaces([.. new[] { "ContentAutomatorX", "DiffusionNexus" }.Select((w, i) => (FakeYardDirectory.WorkspaceOf(w), i + 1, w))]);
-
-        (await WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.OverviewChat))).ShouldBe("Chat 2, DiffusionNexus. Its card is shown there.", "chat 0 began its turn itself");
-        three.Gate.SetResult();
+        (await WithinAsync(vm.NextQuestionForBrainAsync(null))).ShouldBe(shown, "a caller that is not Raven");
+        (await WithinAsync(vm.NextQuestionForBrainAsync(Guid.NewGuid().ToString()))).ShouldBe(shown, "nor is this one");
+        (await WithinAsync(vm.NextQuestionForBrainAsync(YardMcp.RavenChat))).ShouldBe("It is of RawCutX, chat \"Task d\". Its question is read out next.");
+        _brain.Gate!.SetResult();
         await WithinAsync(vm.PendingAnswers);
     }
 
@@ -867,7 +786,7 @@ public sealed partial class RavenPanelViewModelTests
     private async Task AskAloudInChatOneHeldAsync(RavenPanelViewModel vm, FakeBrain brain)
     {
         vm.IsMuted = true;
-        vm.SelectedChat = ChatNumbered(vm, 1);
+        vm.Shows(ChatNumbered(vm, 1).WorkspaceId);
         brain.Gate = new TaskCompletionSource();
         Transcribes(Task.FromResult(Transcript("What's waiting?", TimeSpan.FromSeconds(1))));
         vm.PressMic(TalkInput.MicButton);
@@ -877,20 +796,6 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
         await WithinAsync(vm.PendingTranscriptions);
         await Until(() => brain.Sent.Count == 1);
-    }
-
-    // Round 3 of #254: with one brain for every chat, the chat that asks still decides, by its key
-    [WpfFact]
-    public async Task With_one_brain_muted_the_card_is_read_out_only_for_the_chat_whose_words_were_said_aloud()
-    {
-        var (vm, asks) = await NextQuestionVmAsync();
-        _ = await AsksFruitAsync(vm, asks, "d"); // in window 3
-        await AskAloudInChatOneHeldAsync(vm, _brain);
-
-        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("RawCutX").ToString())).ShouldBe("Chat 3, RawCutX. Its card is shown there.");
-        (await vm.NextQuestionForBrainAsync(FakeYardDirectory.WorkspaceOf("ContentAutomatorX").ToString())).ShouldBe("Chat 3, RawCutX. Its question is read out next.");
-        _brain.Gate!.SetResult();
-        await WithinAsync(vm.PendingAnswers);
     }
 
     // Round 3 of #254: chat 0 proposes nothing, so an allow with no window comes from a caller that is no Raven chat
@@ -941,7 +846,6 @@ public sealed partial class RavenPanelViewModelTests
         await Task.Delay(100, TestContext.Current.CancellationToken);
 
         SpokenSince(before).ShouldBeEmpty("told to stop: not read at once");
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 3));
         _time.Advance(vm.Traffic.WaitBeforeTelling);
         await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal)); // later, as Raven's own
     }
