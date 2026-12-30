@@ -35,7 +35,7 @@ public sealed class ProjectViewModelTests : IDisposable
         Directory.CreateDirectory(_folder);
         var bus = new EventBus(NullLogger<EventBus>.Instance);
         _asks = new ChatAsks(bus, _time) { Takes = _ => true };
-        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, new HostedPrompts(_hosted, bus, _time), _time,
+        _project = new ProjectViewModel(Open, _asks, _ui, _hosted, TestPrompts.Of(_hosted, bus, _time), _time,
             new ChatMove(_vsCode, _hosted, _ => null, _ => _inTerminal, _ => null, NullLogger<ChatMove>.Instance)) { IsOnScreen = true };
     }
 

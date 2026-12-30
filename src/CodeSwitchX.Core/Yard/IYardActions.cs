@@ -12,8 +12,8 @@ public interface IYardActions
     ChatDefaults Defaults { get; }
 
     /// <summary>
-    /// Opens a new, empty chat in a tab of <paramref name="workspace"/>'s VS Code window, shown on its tile. Returns once the
-    /// chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>).
+    /// Opens a new, empty chat of <paramref name="workspace"/>, shown on its tile: in a tab of its VS Code window, or in CodeSwitchX where the project opens there.
+    /// Returns once the chat runs; its first message is sent to it by name (<see cref="VoiceChatView.SendTo"/>), or with <see cref="TellChatAsync"/>.
     /// </summary>
     /// <param name="folder">The folder the user named for it; null for wherever VS Code starts a chat.</param>
     /// <param name="model">A name the alias table knows, or a full id; null for the default.</param>
@@ -24,6 +24,11 @@ public interface IYardActions
     /// the new chat's news comes (#180).
     /// </param>
     Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct);
+
+    /// <summary>Tells a chat that runs in CodeSwitchX something (#531), and starts it for it when it is at rest. Returns once the chat has it.</summary>
+    /// <param name="chat">One that <see cref="YardChat.RunsHere"/>.</param>
+    /// <param name="asked">Whether the user's own question has it told; false in the turn of a report (#489).</param>
+    Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct);
 
     /// <summary>
     /// Closes the chat's tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.
@@ -220,7 +225,7 @@ public sealed record ChatDefaults(string? Model, string? Effort);
 
 /// <summary>A chat Raven started, as the brain is told about it.</summary>
 /// <param name="Folder">The folder it runs in.</param>
-/// <param name="Model">The full model id, or null for VS Code's own.</param>
-/// <param name="Effort">The effort level, or null for VS Code's own.</param>
-/// <param name="SendTo">The name it is messaged by (<c>SendMessage</c>).</param>
-public sealed record VoiceChatView(string Id, Guid WorkspaceId, string Workspace, string Folder, string? Model, string? Effort, string SendTo);
+/// <param name="Model">The full model id, or null for Claude Code's own.</param>
+/// <param name="Effort">The effort level, or null for Claude Code's own.</param>
+/// <param name="SendTo">The name it is messaged by (<c>SendMessage</c>); null for one that runs in CodeSwitchX, which the app sends to (#531).</param>
+public sealed record VoiceChatView(string Id, Guid WorkspaceId, string Workspace, string Folder, string? Model, string? Effort, string? SendTo);

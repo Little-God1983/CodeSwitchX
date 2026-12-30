@@ -1254,4 +1254,13 @@ public sealed partial class RavenPanelViewModelTests
         (await WithinAsync(vm.WhatsNewWithHeldAsync(YardMcp.OverviewChat, null))).ShouldBe(
             "New in chat 2, ContentAutomatorX:\n- ContentAutomatorX, chat \"Task a\" (chat id a): finished");
     }
+
+    [WpfFact]
+    public async Task A_chat_that_runs_in_CodeSwitchX_can_be_told_the_answer_too()
+    {
+        var (vm, _, _, _) = await DocsAskVmAsync();
+        _yard.RunsHere("docs");
+
+        (await NextOfTheToolAsync(vm)).ShouldContain("Docs pass");
+    }
 }

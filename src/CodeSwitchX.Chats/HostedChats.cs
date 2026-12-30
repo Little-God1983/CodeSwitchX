@@ -18,6 +18,9 @@ public sealed record HostedChat(string Id, Guid WorkspaceId, string Folder, Date
 {
     /// <summary>The messages on their way to it: one at rest takes a few seconds to start.</summary>
     public IReadOnlyList<WaitingMessage> Sending { get; init; } = [];
+
+    /// <summary>Closing it now would cut something off, or lose a message.</summary>
+    public bool IsBusy => Status is { AtWork: true } || Sending.Count > 0;
 }
 
 /// <summary>A chat's draft as a box takes it over.</summary>
@@ -62,6 +65,9 @@ public interface IHostedChats
 
     /// <summary>Starts the chat first when it is at rest. A message that does not get there is <see cref="Returned"/>, unless it was cancelled.</summary>
     Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct);
+
+    /// <summary>As <see cref="SendAsync"/>, for what is not the user's own (Raven's, a compaction): one that does not get there is the caller's to tell of.</summary>
+    Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct);
 
     /// <summary>Starts the chat's Claude Code, unless it runs.</summary>
     Task WakeAsync(string sessionId, CancellationToken ct);
@@ -248,7 +254,19 @@ public sealed class HostedChats : IHostedChats, IHostedService
         await EnsureRunsAsync(sessionId, ct).ConfigureAwait(false);
     }, ct);
 
-    public async Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    public Task SendAsync(string sessionId, string messageId, string text, CancellationToken ct) => SendAsync(sessionId, messageId, text, isUsers: true, ct);
+
+    public Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    {
+        if (text.StartsWith('/'))
+        {
+            _givenBack[messageId] = true; // a command of the app's (/compact) is never the user's to send
+        }
+
+        return SendAsync(sessionId, messageId, text, isUsers: false, ct);
+    }
+
+    private async Task SendAsync(string sessionId, string messageId, string text, bool isUsers, CancellationToken ct)
     {
         var message = new WaitingMessage(messageId, text, _time.GetUtcNow());
         _sending.AddOrUpdate(sessionId, [message], (_, others) => others.Add(message));
@@ -261,14 +279,14 @@ public sealed class HostedChats : IHostedChats, IHostedService
                 await EnsureRunsAsync(sessionId, ct).ConfigureAwait(false);
                 try
                 {
-                    await SendAsync().ConfigureAwait(false);
+                    await TellHostAsync().ConfigureAwait(false);
                 }
                 catch (ChatHostException ex) when (ex.Message == Reply.NotRunning)
                 {
                     await EnsureRunsAsync(sessionId, ct).ConfigureAwait(false); // it ended just now
-                    await SendAsync().ConfigureAwait(false);
+                    await TellHostAsync().ConfigureAwait(false);
                 }
-            }, ct, why => GiveBackAsync(sessionId, [message], why)).ConfigureAwait(false);
+            }, ct, why => isUsers ? GiveBackAsync(sessionId, [message], why) : Task.CompletedTask).ConfigureAwait(false);
         }
         finally
         {
@@ -276,8 +294,11 @@ public sealed class HostedChats : IHostedChats, IHostedService
             await StoreDraftAsync(sessionId).ConfigureAwait(false);
         }
 
-        Task SendAsync() => _host.AskAsync(ask => new SendText(ask, sessionId, messageId, text), ct);
+        Task TellHostAsync() => _host.AskAsync(ask => new SendText(ask, sessionId, messageId, text), ct);
     }
+
+    /// <summary>What Raven sent comes back in its words alone: sent again, it is the user's.</summary>
+    private static WaitingMessage InWords(WaitingMessage message) => message with { Text = CrossSessionMessage.WordsOf(message.Text) };
 
     /// <summary>With one of these, Claude Code goes on under another id (measured on 2.1.358), and the app would show the old conversation for good.</summary>
     private static void RefuseNewChat(string text)
@@ -684,7 +705,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
     /// <summary>First to the draft: between the two, the app that ends has it twice rather than not at all.</summary>
     private async Task GiveBackAsync(string sessionId, IReadOnlyList<WaitingMessage> messages, string? reason)
     {
-        List<WaitingMessage> back = [.. messages.Where(m => _givenBack.TryAdd(m.Id, true))];
+        List<WaitingMessage> back = [.. messages.Where(m => _givenBack.TryAdd(m.Id, true)).Select(InWords)];
         if (back.Count == 0)
         {
             return;
@@ -715,7 +736,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
         await _savingDrafts.WaitAsync().ConfigureAwait(false);
         try
         {
-            var draft = Joined(SendingTo(sessionId).Where(m => !_givenBack.ContainsKey(m.Id)), DraftOf(sessionId));
+            var draft = Joined(SendingTo(sessionId).Where(m => !_givenBack.ContainsKey(m.Id)).Select(InWords), DraftOf(sessionId));
             await _store.SaveDraftAsync(sessionId, draft).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

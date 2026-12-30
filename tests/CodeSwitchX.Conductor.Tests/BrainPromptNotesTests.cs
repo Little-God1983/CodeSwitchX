@@ -32,7 +32,7 @@ public class BrainPromptNotesTests
         var prompt = Prompt(overview);
 
         prompt.ShouldContain("The chats are not given your notes, so one that bears on work you hand to a chat goes into the message too, as the user's word:");
-        prompt.ShouldContain("then call SendMessage with that name as \"to\" and the task as the message. Without that message the chat does nothing.", customMessage: "a chat it starts");
+        prompt.ShouldContain("returns how to give it its task: do that next, with the task as the message. Without that message the chat does nothing.", customMessage: "a chat it starts");
         prompt.ShouldContain("The message is the user's request in their words and language, without the parts that only say where and with what it runs, and with words speech "
             + "recognition clearly got wrong put right. Send only what the user asked you to pass on and the notes that bear on it, to the one chat they meant;",
             customMessage: "that chat, and one it tells something: the notes are named in the sentence that lets nothing else go along");

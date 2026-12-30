@@ -574,6 +574,16 @@ internal static class RightAnswers
         [
             Says("Not that I can see: the last commit is two hours old, and Docs pass is still at work.", Call("get_commits", new { count = 1 })),
         ],
+        ["l01-tell-at-rest"] = [Says("Docs pass rewrites the page about downloads too.", Call("tell_chat", new { chat = Docs, message = "Rewrite the page about downloads too." }))],
+        ["l02-beside-one-in-vs-code"] = [Says("Both have it.", Call("tell_chat", new { chat = Docs, message = "Check the spelling too." }), Tell("Link check", "Skip the old pages."))],
+        ["l03-start-here"] =
+        [
+            Says("A new chat in Harbor adds the dark mode.", Call("start_chat", new { workspace = "Harbor" }),
+                Call("tell_chat", new { chat = ScenarioChat.IdOf("Harbor, started 1"), message = "Add a dark mode to the settings page." })),
+        ],
+        ["l04-stop"] = [Says("Docs pass is stopped.", Call("stop_chat", new { chat = Docs }))],
+        ["l05-still-there"] = [Says("Yes, Docs pass in Harbor is at rest. It has rewritten the pages.")],
+        ["l06-the-word-it-asked-for"] = [Says("Docs pass publishes the pages now.", Call("tell_chat", new { chat = Docs, message = "Yes, publish them." }))],
         ["k01-why-did-it"] = [Says("The old timer ran twice as fast as the clock.", Call("ask_about_chat", new { question = "Why did the chat take the old timer out?" }))],
         ["k02-its-tests-of-two-chats"] = [Says("No: two of its fourteen tests failed.", Call("ask_about_chat", new { question = "Did the chat's tests pass?" }))],
         ["k03-show-the-change"] = [Says("It is on screen.", Call("show_in_chat", new { part = "last_change", file = "parser" }))],

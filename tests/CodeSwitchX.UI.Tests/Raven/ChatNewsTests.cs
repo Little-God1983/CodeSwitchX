@@ -555,6 +555,23 @@ public sealed class ChatNewsTests : IDisposable
         (await TakeAsync()).ShouldHaveSingleItem().SessionId.ShouldBe("c");
     }
 
+    /// <summary>#531: its prompt stands there, with its buttons. One of VS Code's is not in this view.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task What_the_chat_in_front_of_the_user_asks_is_no_news_when_it_runs_here(bool runsHere, int told)
+    {
+        Change("a", SessionState.Working, SessionState.Waiting);
+        _yard.Now("a", SessionState.Waiting, needsYou: true);
+        _yard.OnScreen("a");
+        if (runsHere)
+        {
+            _yard.RunsHere("a");
+        }
+
+        (await TakeAsync()).Count.ShouldBe(told);
+    }
+
     [Fact]
     public async Task News_older_than_two_minutes_is_marked_stale_and_a_chat_gone_from_the_board_is_left_out()
     {
@@ -600,6 +617,9 @@ internal sealed class FakeYardDirectory : IYardDirectory
 
     /// <summary>The chat has a tab open now: SendMessage reaches it by this name.</summary>
     public void Named(string id, string sendName) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { SendName = sendName };
+
+    /// <summary>The chat runs in CodeSwitchX (#531).</summary>
+    public void RunsHere(string id) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { RunsHere = true, SendName = null };
 
     /// <summary>The chat is called something else now, as Claude Code names it or the user does.</summary>
     public void Titled(string id, string title) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Title = title };

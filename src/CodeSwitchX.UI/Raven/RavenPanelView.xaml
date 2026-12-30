@@ -430,9 +430,9 @@
                     Visibility="{Binding NeedsSend, Converter={StaticResource BoolVisible}}"
                     Command="{Binding DataContext.SendAnswersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
                     ToolTip="Send the chosen options to the chat" />
-            <Button Style="{StaticResource CardButton}" Content="Answer in VS Code"
+            <Button Style="{StaticResource CardButton}" Content="{Binding LeaveText}"
                     Command="{Binding DataContext.AnswerInVsCodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                    ToolTip="Leave the question to the chat's VS Code tab, which asks it there" />
+                    ToolTip="{Binding LeaveToolTip}" />
           </StackPanel>
           <ContentPresenter x:Name="Outcome" Content="{Binding}" ContentTemplate="{StaticResource CardOutcome}" Visibility="Collapsed" />
         </StackPanel>
@@ -514,9 +514,9 @@
             <Button Style="{StaticResource CardButton}" Content="Deny"
                     Command="{Binding DataContext.DenyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
                     ToolTip="Don't let it; the chat is told and carries on without it" />
-            <Button Style="{StaticResource CardButton}" Content="Answer in VS Code"
+            <Button Style="{StaticResource CardButton}" Content="{Binding LeaveText}"
                     Command="{Binding DataContext.AnswerInVsCodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                    ToolTip="Leave it to the prompt in the chat's VS Code tab" />
+                    ToolTip="{Binding LeaveToolTip}" />
           </StackPanel>
           <!-- What Claude Code suggests to allow for good, one button each; by click only (#109). None when it suggests none. -->
           <ItemsControl x:Name="Always" ItemsSource="{Binding Suggestions}" Focusable="False">

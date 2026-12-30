@@ -312,6 +312,66 @@ public sealed class ShellProjectTests
     }
 
     [Fact]
+    public async Task Raven_asks_for_a_chat_that_runs_here_unless_it_is_on_screen()
+    {
+        await StartAsync();
+        Chat("one");
+        Chat("two");
+        var changes = 0;
+        _h.Shell.AskRulesChanged += (_, _) => changes++;
+
+        await _h.Shell.OpenProjectAsync(_h.App.Id, "one");
+
+        _h.Shell.KeepsAsks(_h.App.Id, "one").ShouldBeFalse("its prompt is in front of the user");
+        _h.Shell.ShowsChat("one").ShouldBeTrue();
+        _h.Shell.KeepsAsks(_h.App.Id, "two").ShouldBeTrue("that one's is not");
+        changes.ShouldBeGreaterThan(0);
+        changes = 0;
+
+        _h.Shell.SetShellMinimized(true);
+        _h.Shell.KeepsAsks(_h.App.Id, "one").ShouldBeTrue();
+        changes.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Raven_asks_for_a_chat_that_runs_here_while_its_VS_Code_shows()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+
+        await _h.Shell.JumpToAsync(1);
+
+        _h.Shell.KeepsAsks(_h.App.Id).ShouldBeFalse();
+        _h.Shell.KeepsAsks(_h.App.Id, "one").ShouldBeTrue("VS Code does not have it");
+    }
+
+    [Fact]
+    public async Task With_Ravens_panel_opened_what_waits_is_offered_to_her()
+    {
+        await StartAsync();
+        _h.Shell.Raven.IsOpen = false;
+        var changes = 0;
+        _h.Shell.AskRulesChanged += (_, _) => changes++;
+
+        _h.Shell.Raven.IsOpen = true;
+
+        changes.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Answer_in_the_chat_opens_it()
+    {
+        await StartAsync();
+        Chat("one");
+
+        _h.Shell.Raven.AnswerInVsCodeCommand.Execute(new ChatAskCard(new ChatAsk("ask-1",
+            new HookEvent { SessionId = "one", EventName = "PermissionRequest", At = _h.Time.GetUtcNow() }, [], new ChatPermission("Bash", "run a command", "ls", null)) { RunsHere = true })
+            { WorkspaceId = _h.App.Id });
+
+        _h.Shell.Mode.ShouldBe(ShellMode.Project);
+        Project.ChatId.ShouldBe("one");
+    }
+
+    [Fact]
     public async Task Only_the_chat_on_screen_counts_as_seen()
     {
         await StartAsync();

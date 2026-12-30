@@ -58,6 +58,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private readonly Lock _askGate = new();
     private bool _ravenOpen;
     private Guid? _cabShowing;
+    private string? _chatShowing;
 
     /// <summary>The workspaces with a Raven chat (#148): only their chats' questions are taken. Under <see cref="_askGate"/>.</summary>
     private HashSet<Guid> _tiled = [];
@@ -199,6 +200,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         // chat in Raven's list or on the strip comes here too (#311), and a click on chat 0 goes back to the Yard.
         Raven.CabRequested += (_, workspaceId) => _ = ((IRavenShell)this).OpenProjectAsync(workspaceId, null);
         Raven.YardRequested += (_, _) => BackToYard();
+        Raven.AskingChatRequested += (workspace, chat) => _ = OpenProjectAsync(workspace, chat);
         _ = Raven.RefreshMicrophonesAsync(); // listed off the UI thread: a slow endpoint must not hold up the first frame
         if (Raven.Speakers is { } speakers)
         {
@@ -412,7 +414,19 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     private void TellYardWhichChatShows()
     {
         var shows = !_shellMinimized && Mode == ShellMode.Project;
-        Yard.ChatShows(shows ? Project.Tile?.Id : null, shows ? Project.ChatId : null);
+        var chat = shows ? Project.ChatId : null;
+        Yard.ChatShows(shows ? Project.Tile?.Id : null, chat);
+        bool changed;
+        lock (_askGate)
+        {
+            changed = chat != _chatShowing;
+            _chatShowing = chat;
+        }
+
+        if (changed)
+        {
+            AskRulesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     [RelayCommand]
@@ -538,11 +552,12 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// (<see cref="KeepsAsks"/>). Asked on the hook's thread.
     /// </summary>
     /// <param name="workspaceId">The chat's workspace on the Yard; null when it is on none.</param>
-    public bool TakesAsks(Guid? workspaceId)
+    /// <param name="chatHere">The chat, when it runs in CodeSwitchX.</param>
+    public bool TakesAsks(Guid? workspaceId, string? chatHere = null)
     {
         lock (_askGate)
         {
-            return _ravenOpen && Keeps(workspaceId);
+            return _ravenOpen && Keeps(workspaceId, chatHere);
         }
     }
 
@@ -550,18 +565,30 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// Whether Raven keeps a question it holds (<c>ChatAsks.Keeps</c>): only a chat's on a tile, which has a Raven chat to
     /// read it in; a chat on no tile, its folder never added or its workspace removed, is asked in its VS Code tab (#148).
     /// Not once the Cab shows the chat's own VS Code either, where the user answers it in the tab. A collapsed panel keeps
-    /// it: the rail counts it. A minimised window keeps it too: push-to-talk answers what Raven reads out.
+    /// it: the rail counts it. A minimised window keeps it too: push-to-talk answers what Raven reads out. One of a chat that runs in CodeSwitchX (#531) is not
+    /// kept while that chat is on screen, where it stands with its buttons.
     /// </summary>
-    public bool KeepsAsks(Guid? workspaceId)
+    /// <param name="chatHere">The chat, when it runs in CodeSwitchX.</param>
+    public bool KeepsAsks(Guid? workspaceId, string? chatHere = null)
     {
         lock (_askGate)
         {
-            return Keeps(workspaceId);
+            return Keeps(workspaceId, chatHere);
         }
     }
 
     /// <summary>Under <see cref="_askGate"/>.</summary>
-    private bool Keeps(Guid? workspaceId) => workspaceId is { } id && _tiled.Contains(id) && id != _cabShowing;
+    private bool Keeps(Guid? workspaceId, string? chatHere) =>
+        workspaceId is { } id && _tiled.Contains(id) && (chatHere is null ? id != _cabShowing : chatHere != _chatShowing);
+
+    /// <summary>Whether this chat is in front of the user in the app's own view. Asked on any thread.</summary>
+    public bool ShowsChat(string chat)
+    {
+        lock (_askGate)
+        {
+            return chat == _chatShowing;
+        }
+    }
 
     /// <summary>
     /// Whether the Cab shows this workspace's VS Code now (<c>ChatAsks.OpenInVsCode</c>): a question let go then was let go
@@ -575,7 +602,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
     }
 
-    /// <summary>The window changed what <see cref="KeepsAsks"/> says. Raised on the UI thread.</summary>
+    /// <summary>The window changed what <see cref="KeepsAsks"/> or <see cref="TakesAsks"/> says. Raised on the UI thread.</summary>
     public event EventHandler? AskRulesChanged;
 
     /// <summary>The tiles follow the Yard page: how long a closed chat is kept, when an idle one is hidden (#164), and how many show (#295).</summary>
@@ -594,9 +621,16 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     private void TrackRavenOpen()
     {
+        bool changed;
         lock (_askGate)
         {
+            changed = Raven.IsOpen != _ravenOpen;
             _ravenOpen = Raven.IsOpen;
+        }
+
+        if (changed)
+        {
+            AskRulesChanged?.Invoke(this, EventArgs.Empty); // what a chat that runs here asks waits for her
         }
     }
 

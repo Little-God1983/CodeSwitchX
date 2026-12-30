@@ -276,6 +276,20 @@ public sealed class YardDirectoryTests
         chats.Single(c => c.Id == "s-code").Voice.ShouldBeFalse();
     }
 
+    /// <summary>#531: whatever name its Claude Code goes by, the app tells it things itself.</summary>
+    [Fact]
+    public async Task A_chat_that_runs_in_CodeSwitchX_has_no_send_name()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-here", _codeSwitchX, SessionState.Idle, "Runs here");
+        Chat("s-code", _codeSwitchX, SessionState.Idle, "In VS Code");
+        var directory = new YardDirectory(_yard, id => _sessions.GetValueOrDefault(id), new ImmediateDispatcher(), _ => null,
+            sendNameOf: id => "name-of-" + id, runsHere: id => id == "s-here", closingCosts: id => id == "s-here" ? "a message is lost" : null, isBusyHere: _ => true);
+
+        (await directory.ChatsAsync(CancellationToken.None)).Select(c => (c.Id, c.RunsHere, c.SendName, c.ClosingCosts, c.IsBusyHere))
+            .ShouldBe([("s-here", true, null, "a message is lost", true), ("s-code", false, "name-of-s-code", null, false)], ignoreOrder: true);
+    }
+
     /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
     [Fact]
     public async Task A_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()

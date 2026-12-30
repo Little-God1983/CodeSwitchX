@@ -124,12 +124,18 @@ public partial class App : Application
             var engine = _host.Services.GetRequiredService<SessionEngine>();
             // One it holds goes to VS Code once the Cab shows the chat's own VS Code.
             var asks = _host.Services.GetRequiredService<ChatAsks>();
-            asks.Takes = ask => shell.TakesAsks(engine.Get(ask.SessionId)?.WorkspaceId);
-            asks.Keeps = ask => shell.KeepsAsks(engine.Get(ask.SessionId)?.WorkspaceId);
-            asks.OpenInVsCode = ask => shell.CabShows(engine.Get(ask.SessionId)?.WorkspaceId);
+            asks.Takes = ask => shell.TakesAsks(engine.Get(ask.SessionId)?.WorkspaceId, ask.RunsHere ? ask.SessionId : null);
+            asks.Keeps = ask => shell.KeepsAsks(engine.Get(ask.SessionId)?.WorkspaceId, ask.RunsHere ? ask.SessionId : null);
+            asks.OpenInVsCode = ask => ask.RunsHere ? shell.ShowsChat(ask.SessionId) : shell.CabShows(engine.Get(ask.SessionId)?.WorkspaceId);
             // A permission prompt held here closes once the chat's tab shows none: answered there (#102).
             asks.ShowsPrompt = _host.Services.GetRequiredService<ClaudeLiveSessions>().ShowsPrompt;
-            shell.AskRulesChanged += (_, _) => asks.Recheck();
+            var prompts = _host.Services.GetRequiredService<HostedPrompts>();
+            shell.AskRulesChanged += (_, _) =>
+            {
+                asks.Recheck();
+                prompts.OfferAgain();
+            };
+            prompts.OfferAgain(); // what a chat asked before the app was started anew
             // The dots: the engines and the speech-to-text model say whether they are on disk (after Settings picked the engine).
             _host.Services.GetRequiredService<VoiceStatusViewModel>().Start();
 
@@ -315,7 +321,9 @@ public partial class App : Application
         services.AddSingleton<IssueChats>();
         services.AddSingleton<IYardDirectory>(sp => new YardDirectory(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<SessionEngine>().Get,
             sp.GetRequiredService<IUiDispatcher>(), WorkspaceProbe.FoldersOf, id => sp.GetRequiredService<IYardActions>().StartedByRaven(id),
-            sp.GetRequiredService<ClaudeLiveSessions>().NameOf, sp.GetRequiredService<IssueChats>().Has));
+            sp.GetRequiredService<ClaudeLiveSessions>().NameOf, sp.GetRequiredService<IssueChats>().Has, sp.GetRequiredService<IHostedChats>().Has,
+            id => HostedChatWork.ClosingCosts(sp.GetRequiredService<IHostedChats>(), id),
+            id => sp.GetRequiredService<IHostedChats>().Get(id) is { IsBusy: true }));
         // What the tiles and the bar show beyond the board (#488), for the tools the Event API serves only when it is given this.
         services.AddSingleton<IYardInsight>(sp => new YardInsight(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<PlanLimitsViewModel>(),
@@ -348,7 +356,7 @@ public partial class App : Application
             id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<VsCodeChats>>(),
             id => sp.GetRequiredService<IHostedChats>().Has(id)));
-        services.AddSingleton<IYardActions>(sp => new RavenActions(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<ChatSettings>(),
+        services.AddSingleton<IYardActions>(sp => new RavenActions(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<IHostedChats>(), sp.GetRequiredService<ChatSettings>(),
             sp.GetRequiredService<IEventBus>(), sp.GetRequiredService<SessionEngine>().Claim, () => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             async (id, ct) => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id),
             sp.GetRequiredService<TurnStops>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RavenActions>>(),

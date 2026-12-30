@@ -1,5 +1,6 @@
 using CodeSwitchX.Chats;
 using CodeSwitchX.Chats.Protocol;
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Infrastructure;
@@ -421,5 +422,15 @@ public sealed class ChatWriterViewModelTests : IDisposable
                 action();
             }
         }
+    }
+
+    [Fact]
+    public async Task What_Raven_sent_waits_in_its_words()
+    {
+        _hosted.Show(Status(HostedState.Working, new WaitingMessage("m-1", CrossSessionMessage.OfRaven("Fix the lamp"), _time.GetUtcNow())));
+
+        using var writer = await WriterAsync();
+
+        Waits(writer).ShouldBe(["Fix the lamp"]);
     }
 }

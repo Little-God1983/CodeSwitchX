@@ -378,35 +378,46 @@ After A, Raven reads and explains hosted chats, but tells them nothing, and star
 ### Task 11: One way to a chat, wherever it runs
 
 **Files:**
-- Create: `src/CodeSwitchX.UI/Raven/ClaudeChats.cs`; Modify: `Raven/VsCodeChats.cs` (`IVsCodeChats` becomes `IClaudeChats`, `VsCodeChat` becomes `StartedChat`), `RavenActions.cs`, `App.xaml.cs`, `Yard/ChatRowMenu.cs`
-- Test: `Raven/ClaudeChatsTests.cs`, `RavenActionsTests.cs`
+- Create: `src/CodeSwitchX.UI/Raven/HostedChatWork.cs`; Modify: `Raven/RavenActions.cs`, `App.xaml.cs`, `Yard/ChatRowMenu.cs`
+- Test: `Raven/RavenActionsTests.Hosted.cs`, `Yard/ChatRowMenuTests.cs`
 
-**Interfaces (produces):** `internal sealed class ClaudeChats(IClaudeChats vsCode, IHostedChats hosted, Func<Guid, CancellationToken, Task<bool>> opensHere, …) : IClaudeChats`: hosted chats go to `IHostedChats`, all others to `vsCode`.
+**Changed 2026-12-29:** no common interface over both kinds. What Raven says and waits for differs in every one of these tools, so an interface over both would have had to carry VS Code's
+tabs, names and session list along. `RavenActions` asks `IHostedChats.Has` and hands the hosted ones to `HostedChatWork`; what it does for VS Code's chats is not touched.
 
 | Tool | For a hosted chat |
 |---|---|
-| `start_chat` | Runs here when the project opens in CodeSwitchX (its own place, else the setting), with the model and effort of `ChatSettings`; returns once its `send_to` is known, within 30 s |
+| `start_chat` | Runs here when the project opens in CodeSwitchX (its own place, else the setting), in any folder of the project, with the model and effort of `ChatSettings`. One that does not start is closed again, and the reason is said |
 | `close_chat` | `CloseAsync`; Raven says "The … chat is closed.", and nothing of VS Code's list |
 | `stop_chat` | `StopTurnAsync`, in the middle of a step; `TurnStops.CutOff` first, so that its end is no news |
-| `compact_chat`, Compact now | Sends `/compact`, with what to keep behind it; done at the next `compact_boundary`, failed when the turn ends without one. At work it is refused, as the turn would come first |
+| `compact_chat`, Compact now | Sends `/compact`, with what to keep behind it; done once the chat is at rest again and its conversation has the new `compact_boundary`, failed when it has none. At work it is stopped first, as with VS Code's: the user was asked, and the question is the same for every chat |
 | Naming | Nothing to do: no list of VS Code's needs it |
 
-- [ ] **Step 1: Failing tests:** one per row; `A_project_that_opens_in_VS_Code_starts_its_chat_there`; `Stopping_a_hosted_chat_is_no_news`; `A_chat_of_VS_Codes_is_handled_as_before` (theory over the tools).
+- [ ] **Step 1: Failing tests:** one per row; `A_project_that_opens_in_VS_Code_starts_its_chat_there`; `Stopping_a_hosted_chat_is_no_news`.
 - [ ] **Step 2 to 4: Run, implement, run.** **Step 5: Commit** `feat: Raven starts, stops, compacts and closes the chats that run here`.
 
 ### Task 12: Telling a chat something
 
-**Files:** Modify `Yard/YardDirectory.cs`, `App.xaml.cs` (the send name: `ClaudeLiveSessions` for a hosted chat's process too), `IYardActions.cs`, `RavenActions.cs`, `Ingest/Mcp/YardActionTools.cs`, `YardTools.cs`, `Raven/Briefing.cs`; tests as in Task 11, `YardActionToolsTests.cs`, `AskedOnlyTests.cs`.
+**Changed 2026-12-29 on the user's word: the app sends, not Raven's brain.** "Raven: a real talk" (#535) has the app take the user's yes before anything goes out, and it can only do that for what
+it sends itself. So there is no `wake_chat`, and a hosted chat never has a `send_to`.
 
-**Interfaces (produces):** `string? ClaudeLiveSessions.NameOfProcess(string sessionId, int pid)`; `Task<string> IYardActions.WakeChatAsync(YardChat chat, CancellationToken ct)`; tool `wake_chat(chat)`; `YardChat.AtRest`.
+**Files:** Modify `Core/Yard/IYardDirectory.cs` (`YardChat.RunsHere`), `Core/Yard/IYardActions.cs`, `Core/Sessions/CrossSessionMessage.cs`, `ChatTitle.cs`, `Ingest/Hooks/RavenMessages.cs`,
+`Ingest/Mcp/YardActionTools.cs`, `YardTools.cs`, `ToolActs.cs`, `UI/Yard/YardDirectory.cs`, `UI/Raven/RavenActions.cs`, `Briefing.cs`, `RavenPanelViewModel.cs`, `UI/Project/ChatWriterViewModel.cs`; tests of each.
+
+**Interfaces (produces):** `Task<string> IYardActions.TellChatAsync(YardChat chat, string message, CancellationToken ct)`; tool `tell_chat(chat, message)`; `YardChat.RunsHere` (`runs_here` in the tools);
+`CrossSessionMessage.OfRaven(string text)`, `CrossSessionMessage.RavenSender`.
 
 Decided:
-- The brain goes on sending with Claude Code's `SendMessage`, so that Raven's words stay marked as Raven's (design).
-- A chat at rest has no process and so no `send_to`. The briefing and the tools say `at_rest` for it, and `wake_chat` starts it and returns its `send_to`. The app cannot do that unasked: the brain's `SendMessage` does not pass through it. `wake_chat` is `ReadOnly = false`, so a turn nobody asked for is refused it.
-- `RavenMessages.FromRaven` and the note against approving prompts work through the prompt's hook, which hosted chats run too.
+- `tell_chat` sends the text word for word and at once, as `SendMessage` does today. A chat at rest is started by it. A chat of VS Code's is refused with its `send_to` name.
+- The message carries a mark in its text, `<raven-message>…</raven-message>`. `CrossSessionMessage` reads it as it reads Claude Code's own envelope, with `RavenSender` as the sender, so the title, the ledger, the
+  project view and the note against approving prompts (`RavenMessages`) know it for Raven's as they do today. A chat cannot forge it: what another session sends begins with Claude Code's envelope.
+- It is followed up on like a `SendMessage` (`Handout`), found by the chat's id instead of its name.
+- In a report's turn it is open beside `start_chat`, as `SendMessage` is today; #535 changes both.
+- The briefing and the tools say `runs in CodeSwitchX` where another chat has its `send_to`. Nothing says "at rest": it makes no difference to the brain.
+- A message of Raven's that waits above the box, or that comes back as the chat dies, is shown without the mark.
 
-- [ ] **Step 1: Failing tests:** `A_running_hosted_chat_has_a_send_name`; `One_at_rest_says_so_and_has_none`; `Waking_starts_it_and_gives_its_name`; `Waking_one_that_runs_gives_its_name`; `It_is_refused_in_a_turn_nobody_asked_for`; `A_message_of_Ravens_in_a_hosted_chat_is_named_as_Ravens`.
-- [ ] **Step 2 to 4: Run, implement, run.** **Step 5: Commit** `feat: Raven tells the chats that run here something, and wakes one at rest`.
+- [ ] **Step 1: Failing tests:** `A_hosted_chat_runs_here_and_has_no_send_name`; `tell_chat` sends, refuses one of VS Code's with its name, an empty message, a chat that cannot start; `It_is_refused_in_a_turn_nobody_asked_for`,
+  `…_and_open_in_a_reports_turn`; `A_message_of_Ravens_in_a_hosted_chat_is_named_as_Ravens` (title, sender, context, conversation); `What_Raven_told_a_hosted_chat_is_followed_up_on`.
+- [ ] **Step 2 to 4: Run, implement, run.** **Step 5: Commit** `feat: Raven tells the chats that run here something, and the app sends it`.
 
 ### Task 13: Their prompts on Raven's card
 
@@ -425,13 +436,15 @@ Decided:
 
 ### Task 14: The prompts, measured; on screen; merge
 
-**Files:** Modify `Conductor/BrainSettings.cs` (lines 92, 152 and 163: a chat with a `send_to` runs, in VS Code or in CodeSwitchX; one `at_rest` is woken with `wake_chat` first; a chat is started "in the project", not "in VS Code"), `Raven/Measure/*`; Create `MeasureCases.RunningHere.cs` (group L).
+**Files:** Modify `Conductor/BrainSettings.cs` (a chat with a `send_to` runs in VS Code and is told with `SendMessage`; one that runs in CodeSwitchX is told with `tell_chat` and its id, at rest or not; a chat is started
+"in the workspace", not "in VS Code"), `Raven/Measure/*`; Create `MeasureCases.RunningHere.cs` (group L).
 
-Cases: "Tell the docs chat to go on" with that chat at rest (`wake_chat`, then `SendMessage` to the name it returned); the same with it running (no `wake_chat`); "Start a chat in Harbor and have it fix the login" in a project that opens here; "Stop it"; "Is the docs chat still there?" at rest (no call, and not "closed").
+Cases: "Tell the docs chat to go on" with that chat running here, at work and at rest (`tell_chat` with its id, no `SendMessage`); the same for one in VS Code beside it (`SendMessage`); "Start a chat in Harbor and have it fix
+the login" in a project that opens here (`start_chat`, then `tell_chat`); "Stop it"; "Is the docs chat still there?" at rest (no call, and not "closed").
 
 - [ ] **Step 1: The baseline, before the prompts change:** `.\scripts\measure-raven.ps1 -Runs 2 -Label before-hosted`. **Only with the user's yes: it uses their plan's limit, about 320 turns here and as many in step 3.** Without the yes the prompts are changed and the pull request says that they were not measured.
 - [ ] **Step 2: Change the prompts, add the cases.** `dotnet test --project tests/CodeSwitchX.UI.Tests --filter-class "*Measure*"`. Expected: pass.
-- [ ] **Step 3: Measure again** with `-Compare <the file of step 1>`. Expected: no group below the baseline, group L at 90 percent or more. Else change the wording, not the cases.
+- [ ] **Step 3: Measure group L** and the groups that tell chats something. The whole is measured again after #534: the user allowed three whole runs for the night of 2026-12-29, and this step's is saved for that. The pull request says so.
 - [ ] **Step 4: On the BenQ**, typed and by voice, with the microphone setting put back after: start, tell, wake, stop, compact and close; a permission read out and allowed by a spoken yes; the same prompt with the project on screen.
 - [ ] **Step 5: Commit, pull request, review, merge** as in Task 10.
 

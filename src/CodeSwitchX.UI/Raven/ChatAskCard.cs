@@ -108,6 +108,12 @@ public sealed partial class ChatAskCard : ObservableObject
     /// <summary>The card's line while it awaits the yes.</summary>
     public static string AwaitsYesLine => "Say yes to allow it, or click.";
 
+    /// <summary>The button that leaves the answer to the chat itself: in its VS Code tab, or in CodeSwitchX (#531).</summary>
+    public string LeaveText => Ask.RunsHere ? "Answer in the chat" : "Answer in VS Code";
+
+    public string LeaveToolTip => Ask.RunsHere ? "Open the chat, which asks it there too"
+        : Permission is null ? "Leave the question to the chat's VS Code tab, which asks it there" : "Leave it to the prompt in the chat's VS Code tab";
+
     /// <summary>Every question has an option chosen, and the card is still open.</summary>
     public bool CanSend => IsOpen && Questions.All(q => q.HasAnswer);
 

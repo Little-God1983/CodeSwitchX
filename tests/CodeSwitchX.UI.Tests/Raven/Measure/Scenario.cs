@@ -20,6 +20,9 @@ internal sealed record Scenario
 
     public IReadOnlyList<ScenarioChat> Chats { get; init; } = [];
 
+    /// <summary>A window whose chats Raven starts in CodeSwitchX, and not in its VS Code (#531); null for none.</summary>
+    public string? StartsHere { get; init; }
+
     /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
     public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
 
@@ -50,7 +53,7 @@ internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said,
 /// <param name="SendName">
 /// The name it is told something by. That is Claude Code's for the session, as it writes it down for each that runs: for most chats their title, letter for
 /// letter ("Link check"), and for one it has made no title for yet the folder in lower case with two hex digits ("harbor-3c"). Null for a chat that is not open
-/// in a VS Code tab. It has to be made up like the rest: a session that did have this name would get what a brain tells the chat.
+/// in a VS Code tab, or that <see cref="RunsHere"/>. It has to be made up like the rest: a session that did have this name would get what a brain tells the chat.
 /// </param>
 internal sealed record ScenarioChat(string Window, string Title, string? SendName)
 {
@@ -126,6 +129,11 @@ internal sealed record ScenarioChat(string Window, string Title, string? SendNam
     };
 
     public ScenarioChat WantsToRun(string command) => this with { State = SessionState.Waiting, Since = 1, Command = command };
+
+    /// <summary>It runs in CodeSwitchX (#531): the app tells it something, by its id.</summary>
+    public bool RunsHere { get; init; }
+
+    public ScenarioChat RunningHere() => this with { RunsHere = true, SendName = null };
 
     /// <summary>The user is looking at it.</summary>
     public ScenarioChat Shown() => this with { OnScreen = true };

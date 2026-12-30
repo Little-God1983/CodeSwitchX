@@ -139,6 +139,12 @@ internal sealed class FakeHostedChats : IHostedChats
         Sending(sessionId, s => [.. s.Where(m => m != message)]);
     }
 
+    public Task SendForAppAsync(string sessionId, string messageId, string text, CancellationToken ct)
+    {
+        LastMessageId = messageId;
+        return AskAsync($"send {sessionId}: {text}");
+    }
+
     private void Sending(string sessionId, Func<IReadOnlyList<WaitingMessage>, IReadOnlyList<WaitingMessage>> change)
     {
         lock (_gate)

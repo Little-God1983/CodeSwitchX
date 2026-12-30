@@ -58,11 +58,12 @@ public class BrainPromptOrderTests
     /// question and the tool that changes them are new to the brains, and no other sentence says any of it, nor that a word on the chat's own task goes to the chat. Some
     /// of them are for a chat that was last heard of, which the briefing says of one whose turn nobody saw end, and whose question is answered as any.
     /// And by 366 (#517) for the three tools for what stands in a chat: a question about it, a place in it, and its answer read aloud. The brains had none of them,
-    /// and which chat they take when none is named holds for them alone.
+    /// and which chat they take when none is named holds for them alone. And by 333 and 335 (#531): a chat is told something in one of two ways, by whether it runs in
+    /// CodeSwitchX, and no other sentence says which chat is told in which. And by 101 more, as closing one of those can cost what no list brings back.
     /// </remarks>
     [Theory]
-    [InlineData(false, 18_262)]
-    [InlineData(true, 16_553)]
+    [InlineData(false, 18_696)]
+    [InlineData(true, 16_989)]
     public void Neither_prompt_grows_past_its_limit(bool overview, int limit) => Prompt(overview).Length.ShouldBeLessThanOrEqualTo(limit);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>

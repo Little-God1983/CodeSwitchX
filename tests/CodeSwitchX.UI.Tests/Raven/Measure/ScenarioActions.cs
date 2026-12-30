@@ -48,7 +48,13 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         var level = ChatSettings.Blank(effort) is { } e ? ChatSettings.EffortOf(e) : Defaults.Effort;
         acts.Add("start_chat", workspace.Name, model, effort);
         var chat = yard.Start(workspace, modelId);
-        return Task.FromResult(new VoiceChatView(chat.Id, workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath, modelId, level, chat.SendName!));
+        return Task.FromResult(new VoiceChatView(chat.Id, workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath, modelId, level, chat.SendName));
+    }
+
+    public Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
+    {
+        yard.Work(chat.Id);
+        return Done("tell_chat", [chat.Title, message], $"The {chat.Title} chat has it.");
     }
 
     public Task<string> CloseChatAsync(YardChat chat, CancellationToken ct)
@@ -73,7 +79,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     /// <summary>
     /// The refusal of close_chat for a chat at work, in its words. It is the tool's own from the second time on, as the board shows the chat at work then.
     /// </summary>
-    private static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that turn off, and what it is writing is lost. "
+    private static string StillWorking(string title) => $"The {title} chat is still working: closing it now cuts that off, and what it is writing is lost. "
         + "Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.";
 
     public Task<string> CompactChatAsync(YardChat chat, string? keep, CancellationToken ct) =>

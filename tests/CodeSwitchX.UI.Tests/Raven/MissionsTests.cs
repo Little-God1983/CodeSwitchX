@@ -1230,7 +1230,7 @@ public sealed class MissionsTests
     private const string Begins = "[Report from CodeSwitchX, not the user's words. Earlier the user asked you: \"have the docs published\". ";
     internal const string Tell = "Tell the user in one or two sentences what came of what they asked for. ";
     internal const string NextStep =
-        "If the user's words named a further step that is due now, take it now with SendMessage or start_chat and say so; if that step needs the user's yes (anything "
+        "If the user's words named a further step that is due now, take it now with SendMessage, tell_chat or start_chat and say so; if that step needs the user's yes (anything "
         + "that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other step. ";
 
     /// <summary>What a report says after more than one line of the user's: while it may take a step, and where it leaves them to the user.</summary>
@@ -1260,7 +1260,7 @@ public sealed class MissionsTests
 
     /// <summary>What it says of a further step where one of the lines answers a question of Raven's.</summary>
     internal const string NextStepOrYes =
-        "If the user's words named a further step, or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet, take it now with SendMessage or "
+        "If the user's words named a further step, or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet, take it now with SendMessage, tell_chat or "
         + "start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it, even if they said yes to it before: "
         + "say that it is due, and ask for the yes now. Take no other step. ";
 

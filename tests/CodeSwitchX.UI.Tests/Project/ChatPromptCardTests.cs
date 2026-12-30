@@ -30,7 +30,7 @@ public sealed class ChatPromptCardTests
         {
             Hosted.Put(new HostedChat("a", Guid.NewGuid(), @"C:\lamp", default, FakeHostedChats.Status("a")));
             Hosted.Ask("a", new HostedPrompt("ask-1", "", request, default));
-            var prompts = new HostedPrompts(Hosted, new EventBus(NullLogger<EventBus>.Instance), new FakeTimeProvider());
+            var prompts = TestPrompts.Of(Hosted);
             Prompt = new ChatPromptViewModel(prompts.Open("a").ShouldHaveSingleItem(), prompts, new ImmediateDispatcher());
             View = new ChatPromptCard { DataContext = Prompt, MostHeight = 300 };
             var around = new Grid { Width = 800, Height = 600 };

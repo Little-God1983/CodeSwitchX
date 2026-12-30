@@ -15,7 +15,7 @@ namespace CodeSwitchX.Ingest.Tests.Mcp;
 /// A message from another Claude session starts a turn of a Raven chat's brain, with all its tools (#193). What it asks is
 /// no word of the user's, so the server refuses every tool that acts to a Raven chat that is not in its user's question,
 /// in one filter for every tool not marked read-only (#200); the looking tools stay open, and a caller that is no Raven
-/// chat is let be. In the turn the app starts with a report of what Raven handed out (#489), one that acts is open: start_chat.
+/// chat is let be. In the turn the app starts with a report of what Raven handed out (#489), two that act are open: start_chat and tell_chat.
 /// </summary>
 public sealed class AskedOnlyTests : IAsyncLifetime
 {
@@ -137,7 +137,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
     /// nothing: by no tool may it remember, set, close or answer anything for that. A further step the user named is a task for a chat.
     /// </summary>
     [Fact]
-    public async Task In_a_report_s_turn_every_tool_that_acts_is_refused_but_start_chat()
+    public async Task In_a_report_s_turn_every_tool_that_acts_is_refused_but_those_that_give_a_chat_a_task()
     {
         await using var client = await ConnectAsync(InCodeSwitchX);
         var acting = await ToolsAsync(client, acting: true);
@@ -146,7 +146,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         some.ShouldBeSubsetOf(acting);
         _asked.BeginReport(InCodeSwitchX);
 
-        foreach (var tool in acting.Where(t => t != "start_chat"))
+        foreach (var tool in acting.Where(t => t is not ("start_chat" or "tell_chat")))
         {
             var result = await client.CallToolAsync(tool, cancellationToken: Ct);
             result.IsError.ShouldBe(true, tool);
@@ -159,6 +159,13 @@ public sealed class AskedOnlyTests : IAsyncLifetime
 
         (await client.CallToolAsync("start_chat", cancellationToken: Ct)).IsError.ShouldNotBe(true);
         _actions.Started.ShouldNotBeNull().Workspace.Name.ShouldBe("CodeSwitchX");
+        _yard.Chats[0] = _yard.Chats[0] with { RunsHere = true };
+        (await client.CallToolAsync("tell_chat", new Dictionary<string, object?> { ["chat"] = "aaaaaaaa", ["message"] = "Go on" }, cancellationToken: Ct)).IsError.ShouldNotBe(true);
+        _actions.Told.ShouldNotBeNull().ShouldSatisfyAllConditions(t => t.Message.ShouldBe("Go on"), t => t.Asked.ShouldBeFalse("a report's turn: the user said nothing of it now"));
+        _asked.Begin(InCodeSwitchX);
+        await client.CallToolAsync("tell_chat", new Dictionary<string, object?> { ["chat"] = "aaaaaaaa", ["message"] = "Go on" }, cancellationToken: Ct);
+        _actions.Told.ShouldNotBeNull().Asked.ShouldBeTrue();
+        _asked.End(InCodeSwitchX);
         foreach (var tool in await ToolsAsync(client, acting: false))
         {
             var result = await client.CallToolAsync(tool, cancellationToken: Ct); // some want arguments: refused for that, not for the turn
@@ -233,7 +240,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
     [Fact]
     public void What_is_refused_in_a_report_s_turn_says_what_is_open_and_leaves_the_rest_to_the_user() =>
         ToolActs.ReportOnly.ShouldBe("Only the user's own question can do that: a report from CodeSwitchX started this turn, and the user has said nothing since. In this turn "
-            + "you can give a chat a task (SendMessage) and start a chat (start_chat), for a step the user's own words named. For anything else, say what is to do, and let "
+            + "you can give a chat a task (tell_chat or SendMessage) and start a chat (start_chat), for a step the user's own words named. For anything else, say what is to do, and let "
             + "the user decide.");
 
     [Fact]
