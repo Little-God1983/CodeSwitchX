@@ -13,7 +13,7 @@ internal static class ReminderWords
     public static string Of(IReadOnlyList<WaitingThing> waiting, int step, DateTimeOffset now) => waiting is [var one] ? One(one, step, now) : Several(waiting, step, now);
 
     /// <summary>What Raven's brain is told of a reminder with the user's next words, each chat by its id.</summary>
-    public static string Fact(IReadOnlyList<WaitingThing> named) => "a reminder of what waits for them: " + string.Join("; ", named.Select(n => $"{n.ProjectName}, {n.Work} (chat id {n.SessionId}) " + n.For switch
+    public static string Fact(IReadOnlyList<WaitingThing> named) => "a reminder of what waits for them: " + string.Join("; ", named.Select(n => $"{n.ProjectName}, \"{n.Work.Replace('"', '\'')}\" (chat id {n.SessionId}) " + n.For switch
     {
         WaitingFor.Failed => "failed",
         WaitingFor.Permission => "waits for a permission",
@@ -78,6 +78,25 @@ internal static class ReminderWords
         1 => "one", 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", 10 => "ten",
         _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
     };
+
+    /// <summary>To the minute, as an order is said back: "an hour and 15 minutes".</summary>
+    internal static string Exactly(TimeSpan time)
+    {
+        var all = Math.Max(1, (int)Math.Round(time.TotalMinutes));
+        List<string> parts = [];
+        Add(all / (24 * 60), "a day", "days");
+        Add(all / 60 % 24, "an hour", "hours");
+        Add(all % 60, "a minute", "minutes");
+        return parts is [.. var first, var last] && first.Count > 0 ? $"{string.Join(", ", first)} and {last}" : parts[0];
+
+        void Add(int count, string one, string several)
+        {
+            if (count > 0)
+            {
+                parts.Add(count == 1 ? one : $"{count} {several}");
+            }
+        }
+    }
 
     /// <summary>"a minute", "20 minutes", "an hour", "an hour and a half", "3 hours", "2 days": as one says it, not as a clock does.</summary>
     internal static string Long(TimeSpan time)

@@ -119,7 +119,7 @@ public sealed class BrainSettings
     private const string Looking =
         "\"What's new?\", \"what happened?\", \"what did I miss?\": call whats_new and tell briefly what it returns, the most pressing first, "
         + "naming every chat it lists. \"Next question\", \"go through my questions\": call next_question and say only what it returns. "
-        + "The app comes back to what waits for the user by itself: \"snooze that\", \"later\", \"I'm on it\" are for snooze_reminders, and are no answer to the chat. "
+        + "The app comes back to what waits for the user by itself: \"snooze that\", \"I'm on it\", or \"later\" right after a reminder, are for snooze_reminders, and are no answer to the chat. "
         + "\"Summarize the upload chat\", \"what did it do?\": call summarize_chat with the chat's id. "
         + "\"Where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. "
         + "\"What did I do yesterday?\", \"what did we decide about ...?\", \"when did I ...?\", \"what about that thing from this morning?\": what was done, sent, answered and decided is written "

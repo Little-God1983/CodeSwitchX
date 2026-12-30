@@ -1,3 +1,4 @@
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.Logging;
@@ -36,13 +37,18 @@ public sealed partial class RavenPanelViewModel
 
     private ITimer? _backTimer;
 
+    /// <summary>What was named as the user was back, and when: its news of before that is only written.</summary>
+    private (DateTimeOffset At, string[] Chats) _toldAsBack = (default, []);
+
+    private bool WasToldAsBack(ChatNewsLine line) => line.At <= _toldAsBack.At && _toldAsBack.Chats.Contains(line.SessionId);
+
     /// <summary>Raven reminds the user of what waits ("Remind me of what waits" in Settings).</summary>
     public bool Reminds { get; set; } = true;
 
     /// <summary>The app's own window is the active one: the project it shows is in front of the user.</summary>
     public bool IsWindowActive { get; set; }
 
-    private bool HasReminder => _remindOf.Count > 0 && Reminds && !IsMuted;
+    internal bool HasReminder => _remindOf.Count > 0 && Reminds && !IsMuted;
 
     /// <summary>Windows was locked or unlocked (UI thread).</summary>
     internal void SetLocked(bool locked)
@@ -57,7 +63,17 @@ public sealed partial class RavenPanelViewModel
         _backTimer = null;
         if (locked)
         {
-            (_isAway, _lockedAt) = (true, _time.GetUtcNow());
+            if (!_isAway)
+            {
+                (_isAway, _lockedAt) = (true, _time.GetUtcNow()); // locked again before what waits was told, it is still the first lock's
+            }
+
+            _digest?.Cancel(); // what Raven tells by itself stops; what of it was not begun with is told later
+            if (_asking == 0)
+            {
+                HushVoice();
+            }
+
             return;
         }
 
@@ -108,6 +124,10 @@ public sealed partial class RavenPanelViewModel
                 {
                     ScheduleNews();
                 }
+                else if (back)
+                {
+                    BackIsOver();
+                }
             }
         }
         catch (Exception ex)
@@ -118,6 +138,12 @@ public sealed partial class RavenPanelViewModel
         {
             _isLooking = false;
         }
+    }
+
+    private void BackIsOver()
+    {
+        _backDue = false;
+        _reminders?.BackIsOver();
     }
 
     /// <summary>
@@ -136,11 +162,12 @@ public sealed partial class RavenPanelViewModel
         string WorkOf(string id) => ledger.Of(id)?.Subject is { Length: > 0 } subject ? subject : known.TryGetValue(id, out var chat) ? Briefing.TitleOf(chat) : "";
         List<WaitingThing> waiting = [.. OpenCards().DistinctBy(c => c.Ask.SessionId).Select(c => new WaitingThing(c.Ask.SessionId, c.Ask.At, c.ShownIn?.WorkspaceId, c.ShownIn?.Name ?? "",
             WorkOf(c.Ask.SessionId), c.Permission is null ? WaitingFor.Answer : WaitingFor.Permission, OnCard: true))];
-        var chatsLeft = chats.Where(c => !c.ForIssues && !waiting.Exists(w => w.SessionId == c.Id)).ToList();
+        var chatsLeft = chats.Where(c => !c.ForIssues && (c.State != SessionState.Ended || c.RunsHere) && !waiting.Exists(w => w.SessionId == c.Id)).ToList();
         waiting.AddRange(Briefing.AskedAtTurnsEnd(chatsLeft, EntriesNow(ledger))
             .Select(a => new WaitingThing(a.Chat.Id, a.Entry.At, a.Chat.WorkspaceId, a.Chat.Workspace, WorkOf(a.Chat.Id), WaitingFor.Answer)));
-        waiting.AddRange(chatsLeft.Where(Briefing.Failed)
-            .Select(c => new WaitingThing(c.Id, c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Failed)));
+        // A failed turn's chat is stale after half an hour: it is the same failure still, from when it was.
+        waiting.AddRange(chatsLeft.Where(c => Briefing.Failed(c) || c is { State: SessionState.Stale, TurnFailed: true, KeepAliveTurn: false })
+            .Select(c => new WaitingThing(c.Id, ledger.Of(c.Id) is { Kind: LedgerKind.Failed } failed ? failed.At : c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Failed)));
         if (back)
         {
             waiting.AddRange(chatsLeft.Where(c => c.NeedsYou && c.StateSince >= _lockedAt)
@@ -160,9 +187,20 @@ public sealed partial class RavenPanelViewModel
         try
         {
             await previous;
-            if (floor.IsCancellationRequested || _reminders is not { } reminders || await WaitingNowAsync(_backDue) is not { } waiting || floor.IsCancellationRequested)
+            if (floor.IsCancellationRequested || _reminders is not { } reminders)
             {
                 return; // the user talks: it stays due
+            }
+
+            if (await WaitingNowAsync(_backDue) is not { } waiting)
+            {
+                _remindOf = []; // the Yard cannot be read: the next look finds it again
+                return;
+            }
+
+            if (floor.IsCancellationRequested)
+            {
+                return;
             }
 
             reminders.See(waiting); // answered meanwhile, it is not named
@@ -170,11 +208,12 @@ public sealed partial class RavenPanelViewModel
             _remindOf = [];
             if (!Reminds || IsMuted || due.Count == 0)
             {
-                _backDue = false;
+                BackIsOver();
                 return;
             }
 
-            if (_backDue)
+            var asBack = _backDue;
+            if (asBack)
             {
                 _backDue = false;
                 if (due is [{ OnCard: true } only] && _untold.Exists(c => c.Ask.SessionId == only.SessionId))
@@ -183,7 +222,8 @@ public sealed partial class RavenPanelViewModel
                     return;
                 }
 
-                _untold.RemoveAll(c => due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
+                _toldAsBack = (_time.GetUtcNow(), [.. due.Select(d => d.SessionId)]);
+                _untold.RemoveAll(c => c != _requested && due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
             }
 
             var text = ReminderWords.Of(due, reminders.Step(due), _time.GetUtcNow());
@@ -198,13 +238,11 @@ public sealed partial class RavenPanelViewModel
             spoken = _voice.Begin(options: new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
             _reminded = AddSaid(text, due is [var one] ? ChatOf(one.Project) : YardChat, spoken);
             spoken.Add(text);
+            (_newsProject, _newsReply) = (due.DistinctBy(d => d.Project).Count() == 1 ? ChatOf(due[0].Project) : null, spoken); // its project muted, it stops
+            _inMind = due is [var alone] ? alone.SessionId : null;
             reminders.Told(due);
-            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), floor));
+            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, floor));
             Tell(ReminderWords.Fact(due));
-            if (MicMode == MicMode.OpenMic)
-            {
-                _followUpWaits.Add(OpenFollowUpOnceHeardAsync(spoken));
-            }
         }
         catch (Exception ex)
         {
@@ -219,7 +257,7 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>A reminder the user talked over before a sound of it came was none: it is due again.</summary>
-    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, CancellationToken floor)
+    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, bool asBack, CancellationToken floor)
     {
         await spoken.Played.ConfigureAwait(false);
         await OnUiAsync(() =>
@@ -227,6 +265,10 @@ public sealed partial class RavenPanelViewModel
             if (floor.IsCancellationRequested && !hasSounded())
             {
                 _reminders?.TakeBack();
+                if (asBack)
+                {
+                    (_backDue, _toldAsBack) = (true, (default, []));
+                }
             }
         }).ConfigureAwait(false);
     }
@@ -262,12 +304,13 @@ public sealed partial class RavenPanelViewModel
 
         if (span <= TimeSpan.Zero)
         {
-            reminders.Resume(chat?.Id);
-            return $"You are reminded{(of.Length > 0 ? of : " of what waits")} again.";
+            return reminders.Resume(chat?.Id) || chat is null
+                ? $"You are reminded{(of.Length > 0 ? of : " of what waits")} again."
+                : $"Nothing{of} waits that you would be reminded of.";
         }
 
         return reminders.Snooze(chat?.Id, span)
-            ? $"No reminders{of} for {ReminderWords.Long(span)}."
+            ? $"No reminders{of} for {ReminderWords.Exactly(span)}."
             : $"Nothing{of} waits that you would be reminded of.";
     }
 }

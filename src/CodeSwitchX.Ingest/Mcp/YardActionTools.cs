@@ -160,7 +160,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
     private const int MostMinutes = 7 * 24 * 60;
 
     [McpServerTool(Name = "snooze_reminders", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Quiets the reminders of what waits for the user (\"snooze that for an hour\", \"later\", \"not now\", \"I'm on it\", \"I'll do it myself\"), or lets them go on "
+    [Description("Quiets the reminders of what waits for the user (\"snooze that for an hour\", \"I'm on it\", \"I'll do it myself\", and right after a reminder also \"later\" or \"not now\"), or lets them go on "
         + "(\"remind me again\"). It answers no chat, and mutes nothing else. Returns what you say.")]
     public async Task<string> SnoozeReminders(
         [Description("The chat's id, when it is about one; its start is enough. Left out: everything that waits, or with on_it what the last reminder named.")] string? chat = null,

@@ -3813,7 +3813,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
         else
         {
-            if (_backDue && HasReminder)
+            if (_backDue && HasReminder && !RequestedFirst)
             {
                 _conversation = TellReminderAsync(_conversation, _digest.Token); // the user is back: it names the cards that came meanwhile too
             }
@@ -4595,12 +4595,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             known = unsaid.Where(u => u.Turn is not null).ToDictionary(u => u.Line, u => u.Turn!);
             // The card just written, or those a line passed over before is on.
             cardsOf = line => unsaid.Find(u => u.Line == line)?.Cards ?? (appended.TryGetValue(ChatOf(line.WorkspaceId), out var card) ? [(card, [line])] : []);
-            List<ChatNewsLine> fresh = [.. unsaid.Select(u => u.Line), .. lines.Where(l => !l.Stale)];
+            List<ChatNewsLine> fresh = [.. unsaid.Select(u => u.Line), .. lines.Where(l => !l.Stale && !WasToldAsBack(l))];
             waiting.AddRange(fresh);
             var sure = fresh.Where(l => known.ContainsKey(l) || IsSaidAnyway(l)).ToList(); // what a report was to tell of was asked for
             (var room, asked) = await TellProjectsAsync(sure, SpeechSettings.MaximumNews, known, cardsOf, waiting, floor);
             var finished = fresh.Except(sure).Where(l => !ChatOf(l.WorkspaceId).IsMuted).ToList();
-            if (finished.Count > 0 && !IsMuted && _reminders is not { IsSnoozed: true } && !floor.IsCancellationRequested)
+            if (finished.Count > 0 && !IsMuted && !(Reminds && _reminders is { IsSnoozed: true }) && !floor.IsCancellationRequested)
             {
                 var asking = await ThatAskAsync(finished, known, floor);
                 if (room > 0)

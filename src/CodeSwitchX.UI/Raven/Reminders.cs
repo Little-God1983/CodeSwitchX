@@ -19,7 +19,8 @@ internal sealed record WaitingThing(string SessionId, DateTimeOffset Since, Guid
 /// <summary>Where the reminders of a thing stand, as it is saved.</summary>
 /// <param name="Times">How often it was reminded of.</param>
 /// <param name="OnIt">The user has it in hand: no more of it until its chat has had another turn.</param>
-internal sealed record ReminderRecord(string SessionId, DateTimeOffset Since, int Times, DateTimeOffset Due, DateTimeOffset? SnoozedUntil = null, bool OnIt = false);
+/// <param name="Anyway">It is reminded of though everything is snoozed: the user asked for this one again.</param>
+internal sealed record ReminderRecord(string SessionId, DateTimeOffset Since, int Times, DateTimeOffset Due, DateTimeOffset? SnoozedUntil = null, bool OnIt = false, bool Anyway = false);
 
 /// <param name="SnoozedUntil">Everything is.</param>
 internal sealed record RemindersState(DateTimeOffset? SnoozedUntil, IReadOnlyList<ReminderRecord> Things);
@@ -39,6 +40,9 @@ internal sealed class Reminders
 
     /// <summary>How long a snooze is when no time is said.</summary>
     internal static readonly TimeSpan Snoozed = TimeSpan.FromHours(1);
+
+    /// <summary>How long what was waiting before a restart is kept in the file when it is not seen again.</summary>
+    private static readonly TimeSpan Kept = TimeSpan.FromDays(7);
 
     private readonly TimeProvider _time;
     private readonly RemindersFile? _file;
@@ -106,12 +110,12 @@ internal sealed class Reminders
     public IReadOnlyList<WaitingThing> Due(Func<WaitingThing, bool> may)
     {
         var now = _time.GetUtcNow();
-        if (IsSnoozed || (!_back && _last is { } last && now - last < First && now >= last))
+        if (!_back && _last is { } last && now - last < First && now >= last)
         {
             return [];
         }
 
-        var open = _things.FindAll(t => !IsQuiet(t.At, now) && may(t.Thing));
+        var open = _things.FindAll(t => !IsQuiet(t.At, now) && (!IsSnoozed || t.At.Anyway) && may(t.Thing));
         return open.Exists(t => t.At.Due <= now) ? [.. open.OrderBy(t => t.Thing.Since).Select(t => t.Thing)] : [];
     }
 
@@ -149,6 +153,9 @@ internal sealed class Reminders
         _back = _things.Count > 0;
     }
 
+    /// <summary>Nothing of what waits is to be told as the user is back: what is told later goes by the rhythm.</summary>
+    public void BackIsOver() => _back = false;
+
     /// <summary>What waits as the user is back was told otherwise, or there is nothing of it to tell.</summary>
     public void BackIsTold()
     {
@@ -167,9 +174,9 @@ internal sealed class Reminders
         if (sessionId is null)
         {
             _snoozedUntil = until;
-            Change(_ => true, at => at with { Due = until });
+            Change(_ => true, at => at with { Due = until, Anyway = false });
         }
-        else if (!Change(t => t.Thing.SessionId == sessionId, at => at with { SnoozedUntil = until, Due = until }))
+        else if (!Change(t => t.Thing.SessionId == sessionId, at => at with { SnoozedUntil = until, Due = until, Anyway = false }))
         {
             return false;
         }
@@ -193,13 +200,19 @@ internal sealed class Reminders
     }
 
     /// <summary>The reminders go on, of one thing or of everything.</summary>
-    public void Resume(string? sessionId)
+    /// <returns>Whether there is such a thing.</returns>
+    public bool Resume(string? sessionId)
     {
         var soon = _time.GetUtcNow() + First;
-        _snoozedUntil = null;
-        Change(t => (sessionId is null || t.Thing.SessionId == sessionId) && (t.At.OnIt || t.At.SnoozedUntil is not null), at => at with { SnoozedUntil = null, OnIt = false });
-        Change(t => t.At.Due > soon, at => at with { Due = soon });
+        if (sessionId is null)
+        {
+            _snoozedUntil = null;
+        }
+
+        var any = Change(t => sessionId is null || t.Thing.SessionId == sessionId,
+            at => at with { SnoozedUntil = null, OnIt = false, Anyway = IsSnoozed, Due = at.Due > soon ? soon : at.Due });
         Save();
+        return any;
     }
 
     private bool Change(Func<(WaitingThing Thing, ReminderRecord At), bool> which, Func<ReminderRecord, ReminderRecord> to)
@@ -217,7 +230,7 @@ internal sealed class Reminders
         return any;
     }
 
-    private void Save() => _file?.Save(new RemindersState(_snoozedUntil, [.. _things.Select(t => t.At)]));
+    private void Save() => _file?.Save(new RemindersState(_snoozedUntil, [.. _things.Select(t => t.At), .. _before.Where(b => b.Due > _time.GetUtcNow() - Kept)]));
 
     private static TimeSpan Gap(int times) => times switch { 0 => First, 1 => Second, _ => Hourly };
 
