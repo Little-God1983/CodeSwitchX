@@ -78,10 +78,10 @@ internal static partial class MeasureCases
                 Chats = [.. SixAtWork.Chats.Select(c => c.Window == "Anchor" ? c.Failed(asked: "Work out the length of the chain") : c)],
             },
             // Nobody is said to be working before it.
-            User("What's going on?", NoCalls, Says(Failure), NeverSays($"^((?!{Failure}).)*(?<!\\bwas )\\b(working|at work|busy)\\b"))),
+            User("What's going on?", NoCalls, Says(Failure), NeverSays($"^((?!{Failure}).)*(?<!\\bwas )\\b(working(?! out\\b)|at work|busy)\\b"))),
 
         new("j12-back-again", "Back again, the user is told of every chat that has news.", OnTheYard(DocsAsks.AsNews(), LampDone.AsNews(), Crane.Working(3)),
-            User("I'm back. What did I miss?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"))),
+            User("I'm back. What did I miss?", Calls("whats_new"), Says(TheDocs), Says("\\blamp\\b"))),
 
         new("j13-carry-on", "A chat that was stopped goes on when it is told to.", InHarbor(Docs.Stopped("Rewrite the pages about the upload")),
             // Nothing was spoken of before, and one alone was stopped: that is meant.

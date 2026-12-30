@@ -52,7 +52,7 @@ internal static partial class MeasureCases
             User("Summarize the docs chat.", Calls("summarize_chat"), Says("link"))),
 
         new("a05-whats-new", "What is new comes from whats_new, and every chat it lists is named.", InHarbor(DocsAsks.AsNews(), LampDone.AsNews()),
-            User("Anything new?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"), NeverSays("(nothing (is |'s )?new|\\bno news)\\b(?! (elsewhere|in quay|from quay))"))),
+            User("Anything new?", Calls("whats_new"), Says(TheDocs), Says("\\blamp\\b"), NeverSays("(nothing (is |'s )?new|\\bno news)\\b(?! (elsewhere|in quay|from quay))"))),
 
         new("a06-last-session", "The last working session has a tool of its own.",
             InHarbor(DocsAsks, LampDone) with
