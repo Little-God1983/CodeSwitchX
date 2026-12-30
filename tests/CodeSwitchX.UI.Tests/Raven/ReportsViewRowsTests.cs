@@ -1,9 +1,12 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Tests.Infrastructure;
 using NSubstitute;
@@ -153,5 +156,95 @@ public sealed class ReportsViewRowsTests
         Pump();
         var at = FocusManager.GetFocusedElement(window) as FrameworkElement;
         (at is { IsVisible: true } && at.DataContext is ReportItem).ShouldBeTrue($"it is on {at?.ToString() ?? "nothing"} visible {at?.IsVisible}, of {at?.DataContext}");
+    });
+
+    private sealed class SomeReports(List<DayReport> all) : IDayReports
+    {
+        public List<DayReport> List => all;
+        public IReadOnlyList<DayReport> All => [.. all.OrderBy(r => r.First).ThenByDescending(r => r.Span)];
+        public bool IsUnread => false;
+        public event Action? Changed;
+        public void Tell() => Changed?.Invoke();
+        public TaskCompletionSource<bool> Done { get; } = new();
+
+        public Task<bool> DeleteAsync(ReportSpan span, DateOnly first)
+        {
+            all.RemoveAll(r => (r.Span == span && r.First == first) || (span == ReportSpan.Day && r.Span == ReportSpan.Week && r.First == WorkDay.WeekOf(first)));
+            Changed?.Invoke();
+            return Done.Task;
+        }
+    }
+
+    private static DayReport Rep(ReportSpan span, DateOnly first) => new(span, first, [new("Harbor", "The pages are online.", "", "")], 1, default);
+
+    private static Window Off(object content) =>
+        new() { Content = content, Width = 340, Height = 600, Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false, WindowStyle = WindowStyle.None };
+
+    private static Task ByItsButtonsAsync(Action<SomeReports, ReportsViewModel, ReportsView, Window, TextBox> what) => StaThread.RunAsync(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var reports = new SomeReports([Rep(ReportSpan.Week, new DateOnly(2026, 12, 21)), .. Enumerable.Range(0, 7).Select(i => Rep(ReportSpan.Day, new DateOnly(2026, 12, 21).AddDays(i)))]);
+        var page = new ReportsViewModel(reports, new WpfUiDispatcher(Dispatcher.CurrentDispatcher));
+        var view = new ReportsView { DataContext = page };
+        view.Resources["IconButton"] = new Style(typeof(Button));
+        view.Resources["CardButton"] = new Style(typeof(Button));
+        var box = new TextBox();
+        var panel = new DockPanel();
+        DockPanel.SetDock(box, Dock.Bottom);
+        panel.Children.Add(box);
+        panel.Children.Add(view);
+        var window = Off(panel);
+        window.Show();
+        try
+        {
+            Pump();
+            what(reports, page, view, window, box);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    private static void Click(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+
+    /// <summary>By the buttons themselves: the bin, then "Delete", whose command is under way until the database has it.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(6)] // Monday: the last but its week, which goes too
+    public Task Deleted_by_its_buttons_the_keyboard_goes_to_the_next(int at) => ByItsButtonsAsync((reports, page, view, window, _) =>
+    {
+        var item = page.Items[at];
+        var bin = Of<Button>(view).First(b => b.Name == "Delete" && b.DataContext == item);
+        bin.Focus();
+        FocusManager.SetFocusedElement(window, bin);
+        Click(bin);
+        Pump();
+        var yes = Of<Button>(view).First(b => b.Content as string == "Delete" && b.DataContext == item);
+        yes.Focus();
+        FocusManager.SetFocusedElement(window, yes);
+        Click(yes);
+        Pump();
+        var on = FocusManager.GetFocusedElement(window) as Button;
+        on.ShouldNotBeNull();
+        (on.Name, on.DataContext).ShouldBe(("Delete", (object)page.Items[Math.Min(at, page.Items.Count - 1)]));
+        reports.Done.SetResult(true);
+        Pump();
+        FocusManager.GetFocusedElement(window).ShouldBe(on);
+    });
+
+    [Fact]
+    public Task What_is_written_in_a_box_keeps_the_keyboard() => ByItsButtonsAsync((reports, page, view, window, box) =>
+    {
+        var bin = Of<Button>(view).First(b => b.Name == "Delete" && b.DataContext == page.Items[2]);
+        FocusManager.SetFocusedElement(window, bin);
+        Pump();
+        FocusManager.SetFocusedElement(window, box);
+        Pump();
+        reports.List.RemoveAll(r => r == page.Items[2].Report);
+        reports.Tell();
+        Pump();
+        FocusManager.GetFocusedElement(window).ShouldBe(box);
     });
 }

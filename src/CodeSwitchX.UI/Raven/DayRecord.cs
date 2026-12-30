@@ -32,10 +32,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
     /// <summary>In the order of their times. Under the lock.</summary>
     private readonly List<DayLine> _lines = [];
 
-    /// <summary>The days the user deleted. Under the lock.</summary>
-    private readonly HashSet<DateOnly> _deleted = [];
-
-    /// <summary>From when to when they were where they were deleted: the PC may be in another time zone since. Under the lock.</summary>
+    /// <summary>The days the user deleted, from when to when they were where they were deleted: the PC may be in another time zone since. Under the lock.</summary>
     private readonly List<(DateTimeOffset From, DateTimeOffset To)> _gone = [];
 
     /// <summary>What is done one after the other, the last of it. Under the lock.</summary>
@@ -100,7 +97,6 @@ public sealed class DayRecord : IDayRecord, IDisposable
         var (from, to) = (WorkDay.Start(day, zone).ToUniversalTime(), WorkDay.Start(day.AddDays(1), zone).ToUniversalTime());
         lock (_lock)
         {
-            _deleted.Add(day);
             _gone.Add((from, to));
             _lines.RemoveAll(l => l.At >= from && l.At < to);
             var deleting = DeleteAsync(_work);
@@ -120,7 +116,10 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
                 await _store.DeleteAsync(from, to, _stop.Token).ConfigureAwait(false);
                 // At its very end: kept for as long as the ledger may tell any turn of it. The day itself in words: the PC may be in another time zone when it is read.
-                await _store.AddAsync(new DayLine(to.AddTicks(-1), DayLineKind.Deleted, null, "", null, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), _stop.Token).ConfigureAwait(false);
+                await _store.AddAsync(new DayLine(to.AddTicks(-1), DayLineKind.Deleted, null, "", null, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                {
+                    Asked = from.ToString("O", CultureInfo.InvariantCulture), // a day has 23 or 25 hours twice a year
+                }, _stop.Token).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex)
@@ -199,9 +198,8 @@ public sealed class DayRecord : IDayRecord, IDisposable
             var worded = saved.Where(l => l.Kind == DayLineKind.Turn && l.Text.Length > 0).Select(l => (l.SessionId, l.At)).ToHashSet();
             lock (_lock)
             {
-                _deleted.UnionWith(saved.Where(l => l.Kind == DayLineKind.Deleted)
-                    .Select(l => DateOnly.TryParseExact(l.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : WorkDay.Of(l.At, _time.LocalTimeZone)));
-                _gone.AddRange(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l => (l.At.AddTicks(1).AddDays(-1), l.At.AddTicks(1))));
+                _gone.AddRange(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l =>
+                    (DateTimeOffset.TryParseExact(l.Asked, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ? from : l.At.AddTicks(1).AddDays(-1), l.At.AddTicks(1))));
                 // A turn the ledger told in a run that could not read the record stands there twice, and one told as the app closed may stand there
                 // without what came of it and with it; one of a deleted day may have been told in such a run too.
                 _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted && !IsDeleted(l.At))
@@ -221,7 +219,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
     }
 
     /// <summary>Under the lock.</summary>
-    private bool IsDeleted(DateTimeOffset at) => _deleted.Contains(WorkDay.Of(at, _time.LocalTimeZone)) || _gone.Exists(g => at >= g.From && at < g.To);
+    private bool IsDeleted(DateTimeOffset at) => _gone.Exists(g => at >= g.From && at < g.To);
 
     /// <summary>Takes the line in and saves it. Never faults.</summary>
     private async Task KeepAsync(DayLine line)

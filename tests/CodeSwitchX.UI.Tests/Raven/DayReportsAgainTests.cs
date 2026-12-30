@@ -205,4 +205,81 @@ public sealed class DayReportsAgainTests : IDisposable
         await last.FlushAsync();
         last.Lines.ShouldBeEmpty();
     }
+
+    /// <summary>Some days of last week have nothing to tell; the PC is off every night.</summary>
+    [Theory]
+    [InlineData(1, 9)]
+    [InlineData(2, 5)]
+    [InlineData(4, 9)]
+    public async Task The_week_is_written_though_the_app_is_closed_every_evening(int empty, int hours)
+    {
+        var record = new FakeDayRecord();
+        for (var i = 0; i < 6; i++)
+        {
+            record.Add(Line(LastMonday.AddDays(i), i < empty ? "nothing" : "the pages are online"));
+        }
+
+        var asked = 0;
+        _writer.Answer = q => { asked++; return [new BrainText(q.Contains("nothing", StringComparison.Ordinal) ? "Harbor | | | " : "Harbor | The pages. | | ")]; };
+        for (var day = 0; day < 10; day++)
+        {
+            var reports = new DayReports(_store, record, _writer, talk: null, _time, NullLogger<DayReports>.Instance);
+            await PassAsync(reports, DayReports.FirstRound);
+            for (var i = 0; i < hours * 6; i++)
+            {
+                await PassAsync(reports, DayReports.Period);
+            }
+
+            reports.Dispose();
+            _time.Advance(TimeSpan.FromHours(24 - hours) - DayReports.FirstRound);
+        }
+
+        _store.Stored.Count(r => r.Span == ReportSpan.Week).ShouldBe(1, $"ten days later, the model asked {asked} times");
+    }
+
+    /// <summary>The day before is deleted; the PC then goes west. What is done the next morning at home, and there, is of no deleted day.</summary>
+    [Theory]
+    [InlineData(1, -9, "2026-12-30T05:00:00Z")] // the next morning at home (+1), kept before the journey
+    [InlineData(9, -8, "2026-12-30T03:00:00Z")] // worked there after the landing: it is the 29th once more
+    public async Task Work_after_a_deleted_day_is_kept_west_of_there(int home, int there, string at)
+    {
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Home", TimeSpan.FromHours(home), "Home", "Home"));
+        var ledger = Substitute.For<IChatLedger>();
+        ledger.Entries.Returns([]);
+        using var asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time) { Takes = _ => true };
+        var days = new FakeDayStore();
+        var record = Record(ledger, days, asks);
+        await record.FlushAsync();
+        await record.DeleteDayAsync(new DateOnly(2026, 12, 29));
+        record.Dispose();
+
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("There", TimeSpan.FromHours(there), "There", "There"));
+        var next = Record(ledger, days, asks);
+        next.Add(new DayLine(DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture), DayLineKind.Turn, Harbor, "Harbor", "docs", "new work"));
+        await next.FlushAsync();
+        next.Lines.Count.ShouldBe(1);
+    }
+
+    /// <summary>A Saturday of 23 hours is deleted: the last hour of the Friday, in its night, is not of it.</summary>
+    [Fact]
+    public async Task The_night_before_a_deleted_day_of_23_hours_stays()
+    {
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time");
+        _time.SetUtcNow(new DateTimeOffset(2027, 3, 29, 9, 0, 0, TimeSpan.Zero));
+        _time.SetLocalTimeZone(berlin);
+        var ledger = Substitute.For<IChatLedger>();
+        ledger.Entries.Returns([]);
+        using var asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time) { Takes = _ => true };
+        var days = new FakeDayStore();
+        var record = Record(ledger, days, asks);
+        record.Add(new DayLine(new DateTimeOffset(2027, 3, 27, 2, 30, 0, TimeSpan.Zero), DayLineKind.Turn, Harbor, "Harbor", "docs", "of Friday")); // half past three, wall clock
+        await record.FlushAsync();
+        await record.DeleteDayAsync(new DateOnly(2027, 3, 27));
+        record.Lines.Count.ShouldBe(1);
+        record.Dispose();
+        days.Stored.AddRange(days.Saved.Except(days.Stored));
+        var next = Record(ledger, days, asks);
+        await next.FlushAsync();
+        next.Lines.Count.ShouldBe(1);
+    }
 }

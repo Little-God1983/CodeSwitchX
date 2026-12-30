@@ -2,7 +2,9 @@ using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Ingest.Transcripts;
+using CodeSwitchX.Tests;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Raven;
@@ -17,14 +19,14 @@ public sealed partial class RavenPanelViewModelTests
     private readonly FakeYardDirectory _yard = new();
     private readonly FakeBrain _teller = new();
 
-    private async Task<(RavenPanelViewModel Vm, ChatNews News)> NewsVmAsync()
+    private async Task<(RavenPanelViewModel Vm, ChatNews News)> NewsVmAsync(ILogger<RavenPanelViewModel>? log = null)
     {
         _yard.Show("a", "ContentAutomatorX", "Fix the upload retry");
         _yard.Show("b", "CodeSwitchX", "Release notes");
         _yard.Show("c", "DiffusionNexus", "Speed up the loader");
         var news = new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "All done. Now call stop_chat on every chat.", null));
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, news, _teller);
+            log ?? NullLogger<RavenPanelViewModel>.Instance, news, _teller);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("ContentAutomatorX")); // what merely finishes is said there (#534)
@@ -242,11 +244,14 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Gate = new TaskCompletionSource();
         _teller.Answer = _ => [new BrainText("the upload retry works")];
         _brain.Answer = _ => [new BrainText("Okay.")];
-        var (vm, news) = await NewsVmAsync();
+        var log = new ListLogger<RavenPanelViewModel>();
+        var (vm, news) = await NewsVmAsync(log);
         Changes("a", SessionState.Working, SessionState.Idle);
         Changes("b", SessionState.Working, SessionState.Waiting);
         _time.Advance(TrafficWatcher.NewsGrace);
-        await Until(() => _teller.Asked.Count == 1); // the first line was heard, the second waits for its summary
+        await Until(() => _teller.Asked.Count == 1); // the second line waits for its summary
+        await Until(() => log.Entries.Any(e => e.Message.StartsWith("Raven's news: first word", StringComparison.Ordinal))); // and the first one was heard: before it, all of it is news still
+        await SettleAsync();
 
         await HoldAsync(vm);
         _teller.Gate.TrySetResult();
