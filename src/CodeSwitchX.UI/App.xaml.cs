@@ -367,6 +367,11 @@ public partial class App : Application
             sp.GetRequiredService<ILogger<RavenNotesFile>>()));
         // What Raven follows for the user (#503): the panel saves it as it changes, and follows it again after a restart.
         services.AddSingleton(sp => new FollowUpsFile(Path.Combine(paths.RavenDirectory, "follow-ups.json"), sp.GetRequiredService<ILogger<FollowUpsFile>>()));
+        // What was done, sent, answered and decided (#536): it fills itself, a new conversation of Raven's begins with today's, and a tool looks up the days before.
+        services.AddSingleton<IDayRecord>(sp => new DayRecord(sp.GetRequiredService<IChatLedger>(), sp.GetRequiredService<ChatAsks>(), sp.GetRequiredService<IDayRecordStore>(),
+            sp.GetRequiredService<SessionEngine>().Get,
+            async ct => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).ToDictionary(w => w.Id, w => w.Name),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DayRecord>>()));
         // The tiles show the chat tabs open in VS Code (#164), read from what VS Code restores its windows from.
         services.AddSingleton<IVsCodeOpenTabs>(_ => new VsCodeOpenTabs(VsCodeOpenTabs.DefaultDirectory));
         // The open issues and pull requests on the tiles (#335), read through gh for any signed-in account.
@@ -488,7 +493,7 @@ public partial class App : Application
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 Task.Run(async () =>
                 {
-                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token), FlushVisitAsync(cts.Token));
+                    await Task.WhenAll(FlushSettingsSavesAsync(cts.Token), FlushFollowUpsAsync(cts.Token), FlushDayRecordAsync(cts.Token), FlushYardOrderAsync(cts.Token), FlushDraftAsync(cts.Token), FlushVisitAsync(cts.Token));
                     await _host.StopAsync(cts.Token);
                 }).GetAwaiter().GetResult();
             }
@@ -586,6 +591,22 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Warning(ex, "What Raven follows was not saved before exit");
+        }
+    }
+
+    /// <summary>The record of the days is written in the background too (#536): what was done last is in it when the app is started again.</summary>
+    private async Task FlushDayRecordAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_host?.Services.GetService<IDayRecord>() is DayRecord day)
+            {
+                await day.FlushAsync().WaitAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "The record of the day was not saved to its end before exit");
         }
     }
 

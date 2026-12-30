@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -42,6 +43,7 @@ public sealed class EventApiService : IHostedService
     private readonly AskedChats? _asked;
     private readonly IYardInsight? _insight;
     private readonly IRavenNotes? _notes;
+    private readonly IDayRecord? _day;
     private WebApplication? _app;
 
     /// <summary>What a relay that hands a stop on sends along (CodeSwitchX.Hook's <c>Relay.StopsHeader</c>).</summary>
@@ -57,12 +59,14 @@ public sealed class EventApiService : IHostedService
     /// </param>
     /// <param name="insight">What the Yard shows beyond the board (#488); null for no tools that read it.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null for no tools that keep it.</param>
+    /// <param name="day">The record of the days (#536); null for no tool that looks back in it.</param>
     public EventApiService(AppPaths paths, IEventBus bus, AccessTokenStore tokens, TimeProvider time,
         ILoggerFactory loggerFactory, EventApiOptions options, IYardDirectory? yard = null, IYardActions? actions = null, TurnStops? stops = null,
         ChatAsks? asks = null, IAppSettings? settings = null, RavenMessages? ravenMessages = null, AskedChats? asked = null, IYardInsight? insight = null,
-        IRavenNotes? notes = null)
+        IRavenNotes? notes = null, IDayRecord? day = null)
     {
         _notes = notes;
+        _day = day;
         _insight = insight;
         _asked = asked;
         _ravenMessages = ravenMessages;
@@ -147,7 +151,7 @@ public sealed class EventApiService : IHostedService
             if (_insight is not null)
             {
                 builder.Services.AddSingleton(_insight);
-                builder.Services.AddSingleton(_time); // its tools say how long ago something was
+                builder.Services.TryAddSingleton(_time); // its tools say how long ago something was
                 mcp.WithTools<YardInsightTools>();
             }
 
@@ -155,6 +159,13 @@ public sealed class EventApiService : IHostedService
             {
                 builder.Services.AddSingleton(_notes);
                 mcp.WithTools<NotesTools>();
+            }
+
+            if (_day is not null)
+            {
+                builder.Services.AddSingleton(_day);
+                builder.Services.TryAddSingleton(_time);
+                mcp.WithTools<MemoryTools>();
             }
 
             if (_asked is not null)

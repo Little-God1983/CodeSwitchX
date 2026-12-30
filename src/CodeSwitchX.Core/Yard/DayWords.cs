@@ -17,6 +17,9 @@ public static class DayWords
     /// <summary>The most of one text there; the record has all of it (recall).</summary>
     private const int MostOfALine = 300;
 
+    /// <summary>The most of one text where it is looked up.</summary>
+    private const int MostOfALineLookedUp = 1500;
+
     /// <summary>"09:14 In Atlas, the lamp that flickers: you sent "Take the old timer out."."</summary>
     /// <param name="most">The most characters of a text that is repeated.</param>
     public static string Line(DayLine line, TimeZoneInfo zone, int most)
@@ -49,6 +52,44 @@ public static class DayWords
 
         var head = $"[Today so far, {DayOf(day)}, as CodeSwitchX has written it down, oldest first. {WhatItIs}";
         return $"{head}\n{string.Join('\n', Newest(told, MostOfToday - head.Length - "\n]\n".Length))}]\n";
+    }
+
+    /// <summary>Lines of several days, each day under its name, the oldest first: what recall answers. Of too many the newest stay, and the others are counted.</summary>
+    /// <param name="lines">In the order of their times, and at least one.</param>
+    public static string Days(IReadOnlyList<DayLine> lines, TimeZoneInfo zone, int most)
+    {
+        const int Counted = 100; // the line that says how many have no room
+        List<string> told = [];
+        var left = most - WhatItIs.Length - Counted;
+        var first = lines.Count;
+        DateOnly? day = null;
+        for (; first > 0; first--)
+        {
+            var (line, its) = (Line(lines[first - 1], zone, MostOfALineLookedUp), WorkDay.Of(lines[first - 1].At, zone));
+            var needed = line.Length + 1 + (its == day ? 0 : DayOf(its).Length + 2);
+            if (needed > left && told.Count > 0)
+            {
+                break;
+            }
+
+            if (its != day && day is { } later)
+            {
+                told.Add($"{DayOf(later)}:"); // all of that day's lines are there
+            }
+
+            (day, left) = (its, left - needed);
+            told.Add(line);
+        }
+
+        told.Add($"{DayOf(day!.Value)}:");
+        if (first > 0)
+        {
+            told.Add($"{first} earlier {(first == 1 ? "one has" : "ones have")} no room here: ask for one day, or with more words.");
+        }
+
+        told.Add(WhatItIs);
+        told.Reverse();
+        return string.Join('\n', told);
     }
 
     /// <summary>"Wednesday 30 December".</summary>

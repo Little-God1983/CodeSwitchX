@@ -119,8 +119,10 @@ public sealed class BrainSettings
     private const string Looking =
         "\"What's new?\", \"what happened?\", \"what did I miss?\": call whats_new and tell briefly what it returns, the most pressing first, "
         + "naming every chat it lists. \"Next question\", \"go through my questions\": call next_question and say only what it returns. "
-        + "\"Summarize the upload chat\", \"what did it do?\": call summarize_chat with the chat's id. \"What did I do yesterday?\", "
-        + "\"where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. "
+        + "\"Summarize the upload chat\", \"what did it do?\": call summarize_chat with the chat's id. "
+        + "\"Where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. "
+        + "\"What did I do yesterday?\", \"what did we decide about ...?\", \"when did I ...?\", \"what about that thing from this morning?\": what was done, sent, answered and decided is written "
+        + "down for thirty days; what the talk and the lines of today do not have, recall finds. Say it as it was then, in a few sentences; how it stands now, only the briefing and the chats say. "
         + "A question about what was said or done in a chat (\"why did it do that?\", \"did the tests pass?\"): call ask_about_chat with the whole question. "
         + "\"Show me the change to the parser\", \"where did it fail?\": show_in_chat. \"Read me what it wrote\": read_chat_answer. Without a chat these take "
         + "the one on screen. To look closer than "

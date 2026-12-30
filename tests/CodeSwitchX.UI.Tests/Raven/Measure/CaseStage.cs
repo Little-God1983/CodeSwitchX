@@ -25,6 +25,7 @@ internal sealed class CaseStage : IAsyncDisposable
     private readonly int _onScreen;
     private readonly ScenarioYard _yard;
     private readonly ChatAsks _asks;
+    private readonly FakeDayRecord _day = new();
     private readonly RavenNotesFile _notes;
     private readonly ActLog _acts = new();
     private readonly EventApiService _server;
@@ -41,10 +42,17 @@ internal sealed class CaseStage : IAsyncDisposable
         _asks = new ChatAsks(bus, time) { Takes = _ => true };
         _asks.Closed += closed => _yard.Work(closed.Ask.SessionId); // answered, the chat goes on
         _notes = new RavenNotesFile(Path.Combine(paths.RavenDirectory, "notes.json"), time);
+        var now = time.GetUtcNow();
+        for (var i = 0; i < scenario.Days.Count; i++)
+        {
+            var line = scenario.Days[i];
+            _day.Add(new DayLine(now.AddDays(-line.DaysAgo).AddMinutes(i - scenario.Days.Count), line.Kind, WorkspaceId: null, line.Window, SessionId: null, line.Text) { About = line.About, Asked = line.Asked });
+        }
+
         var asked = new AskedChats();
         _server = new EventApiService(paths, bus, new AccessTokenStore(paths), time, NullLoggerFactory.Instance,
             new EventApiOptions { EnableNamedPipe = false, LoopbackPort = 0 }, _yard, new ScenarioActions(_yard, scenario, _asks, _acts),
-            asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes);
+            asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes, day: _day);
         Brain = new BrainSetup(paths, BrainRole.Raven, new BrainChat(new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), new UnaskedTurns(), asked);
     }
 

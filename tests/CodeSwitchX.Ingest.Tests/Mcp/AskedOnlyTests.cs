@@ -37,7 +37,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         _notes = new RavenNotesFile(Path.Combine(_paths.RavenDirectory, "notes.json"), TimeProvider.System);
         _api = new EventApiService(_paths, new EventBus(NullLogger<EventBus>.Instance), tokens, TimeProvider.System, NullLoggerFactory.Instance,
             new EventApiOptions { PipeName = "csx-test-" + Guid.NewGuid().ToString("N"), LoopbackPort = 0 }, _yard, _actions,
-            settings: _settings, asked: _asked, insight: new FakeYardInsight(), notes: _notes);
+            settings: _settings, asked: _asked, insight: new FakeYardInsight(), notes: _notes, day: NSubstitute.Substitute.For<IDayRecord>());
         await _api.StartAsync(CancellationToken.None);
     }
 
@@ -92,7 +92,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         await using var client = await ConnectAsync(YardMcp.RavenChat);
 
         (await ToolsAsync(client, acting: false)).ShouldBe(["list_workspaces", "find_workspace", "list_chats", "get_chat", "get_repository", "get_commits", "get_github",
-            "get_pull_request", "get_usage", "list_notes", "list_settings", "get_setting"], ignoreOrder: true);
+            "get_pull_request", "get_usage", "list_notes", "recall", "list_settings", "get_setting"], ignoreOrder: true);
     }
 
     [Fact]
