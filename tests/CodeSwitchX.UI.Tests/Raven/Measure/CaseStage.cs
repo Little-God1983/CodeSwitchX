@@ -28,6 +28,7 @@ internal sealed class CaseStage : IAsyncDisposable
     private readonly ChatAsks _asks;
     private readonly FakeDayRecord _day = new();
     private readonly IDayReports _reports = Substitute.For<IDayReports>();
+    private readonly IReadOnlyList<string> _reminded;
     private readonly RavenNotesFile _notes;
     private readonly ActLog _acts = new();
     private readonly EventApiService _server;
@@ -39,6 +40,7 @@ internal sealed class CaseStage : IAsyncDisposable
     {
         _time = time;
         _onScreen = scenario.In;
+        _reminded = scenario.Reminded;
         _yard = new ScenarioYard(scenario, time);
         var bus = new EventBus(NullLogger<EventBus>.Instance);
         _asks = new ChatAsks(bus, time) { Takes = _ => true };
@@ -104,7 +106,7 @@ internal sealed class CaseStage : IAsyncDisposable
     {
         _notes.Refresh();
         _yard.Saying = turn is UserTurn { Words: var words } ? words : "";
-        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow()) { Days = _day.Lines, Reports = _reports.All };
+        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow()) { Days = _day.Lines, Reports = _reports.All, Reminded = _reminded };
         return turn switch
         {
             UserTurn said => QuestionText.Of(known, _onScreen, said.Words, said.Card),

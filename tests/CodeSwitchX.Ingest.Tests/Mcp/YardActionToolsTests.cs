@@ -185,6 +185,26 @@ public sealed partial class YardActionToolsTests
         _actions.MuteSet.ShouldBe((number, true));
     }
 
+    /// <summary>#538: the reminders are quieted for one chat or for everything, for a time, or until the chat has had another turn.</summary>
+    [Fact]
+    public async Task Snooze_reminders_takes_one_chat_or_everything()
+    {
+        await Tools.SnoozeReminders(cancellationToken: Ct);
+        _actions.SnoozedFor.ShouldBe((null, TimeSpan.FromHours(1)));
+
+        await Tools.SnoozeReminders("everything", 90, cancellationToken: Ct);
+        _actions.SnoozedFor.ShouldBe((null, TimeSpan.FromMinutes(90)));
+
+        await Tools.SnoozeReminders(on_it: true, cancellationToken: Ct);
+        _actions.SnoozedFor.ShouldBe((null, null));
+
+        await Tools.SnoozeReminders(minutes: 0, cancellationToken: Ct);
+        _actions.SnoozedFor.ShouldBe((null, TimeSpan.Zero));
+
+        (await Should.ThrowAsync<McpException>(() => Tools.SnoozeReminders(minutes: -5, cancellationToken: Ct))).Message.ShouldEndWith("Nothing was changed.");
+        (await Should.ThrowAsync<McpException>(() => Tools.SnoozeReminders("no such chat", cancellationToken: Ct))).Message.ShouldNotBeEmpty();
+    }
+
     /// <summary>#153: "mute this one" mutes the project on screen; with the Yard there, and none named, it asks which.</summary>
     [Fact]
     public async Task Mute_project_left_out_is_the_one_on_screen()

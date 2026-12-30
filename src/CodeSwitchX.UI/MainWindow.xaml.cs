@@ -231,6 +231,9 @@ public partial class MainWindow : Window, IShellWindow
             (_, _) => _host.PollLiveness(), Dispatcher);
         _livenessTimer.Start();
         Activated += OnActivated;
+        // Raven does not remind of the project in front of the user (#538).
+        Activated += (_, _) => _shell.Raven.IsWindowActive = true;
+        Deactivated += (_, _) => _shell.Raven.IsWindowActive = false;
         // The content's width, not the window's: what folds on a narrow window is reckoned from the room inside it (#162).
         if (Content is FrameworkElement content)
         {

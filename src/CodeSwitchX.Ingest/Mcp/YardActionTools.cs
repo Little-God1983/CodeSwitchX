@@ -156,6 +156,28 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         return await Act(() => actions.MuteChatAsync(number, muted, cancellationToken)).ConfigureAwait(false);
     }
 
+    /// <summary>The longest snooze.</summary>
+    private const int MostMinutes = 7 * 24 * 60;
+
+    [McpServerTool(Name = "snooze_reminders", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Quiets the reminders of what waits for the user (\"snooze that for an hour\", \"later\", \"not now\", \"I'm on it\", \"I'll do it myself\"), or lets them go on "
+        + "(\"remind me again\"). It answers no chat, and mutes nothing else. Returns what you say.")]
+    public async Task<string> SnoozeReminders(
+        [Description("The chat's id, when it is about one; its start is enough. Left out: everything that waits, or with on_it what the last reminder named.")] string? chat = null,
+        [Description("For how many minutes; an hour when the user says no time. 0: remind again.")] int minutes = 60,
+        [Description("True when the user has it in hand (\"I'm on it\"): no reminder of it until its chat has had another turn. minutes counts for nothing then.")] bool on_it = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (minutes is < 0 or > MostMinutes)
+        {
+            throw new McpException("Say from 0 minutes to seven days. Nothing was changed.");
+        }
+
+        var said = chat?.Trim() ?? "";
+        var one = said.Length == 0 || EveryChat(said) ? null : On(await OneChatAsync(said, "", cancellationToken).ConfigureAwait(false));
+        return await Act(() => actions.SnoozeAsync(one, on_it ? null : TimeSpan.FromMinutes(minutes), cancellationToken)).ConfigureAwait(false);
+    }
+
     // Not read-only, as summarize_chat: it writes in Raven's panel and gives out what the chats did.
     [McpServerTool(Name = "summarize_last_session", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Sums up the user's last working session, from what the chats did in it and the commits made then (\"where did I leave off?\", "

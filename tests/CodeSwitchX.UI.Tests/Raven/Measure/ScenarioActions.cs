@@ -189,6 +189,14 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Done("mute_project", [$"{number}", muted ? "muted" : "unmuted"], RavenPanelViewModel.MuteLine(chat));
     }
 
+    public Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time, CancellationToken ct) => Done("snooze_reminders", [chat?.Title ?? "all", time is { } span ? $"{span.TotalMinutes:0}" : "on it"],
+        time switch
+        {
+            null => "Fine, no more reminders of that until something new comes of it.",
+            { Ticks: 0 } => "You are reminded of what waits again.",
+            { } some => $"No reminders for {ReminderWords.Long(some)}.",
+        });
+
     public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) => Done("next_question", [],
         asks.Open() is [var oldest, ..] && ChatOf(oldest) is { } chat
             ? $"It is of {chat.Workspace}, chat \"{chat.Title}\". Its question is read out next."

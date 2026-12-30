@@ -153,6 +153,15 @@ internal sealed class FakeActions : IYardActions
         return Task.FromResult($"Chat {number} muted: {muted}.");
     }
 
+    public (string? Chat, TimeSpan? Time)? SnoozedFor { get; private set; }
+
+    public Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time, CancellationToken ct)
+    {
+        Act("snooze_reminders");
+        SnoozedFor = (chat?.Id, time);
+        return Task.FromResult("Snoozed.");
+    }
+
     public (YardChat Chat, string? AskedIn)? Summarized { get; private set; }
 
     public Task<string> SummarizeChatAsync(YardChat chat, string? askedIn, CancellationToken ct)

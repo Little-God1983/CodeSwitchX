@@ -200,12 +200,7 @@ public sealed partial class RavenPanelViewModel
             spoken.Add(text);
             reminders.Told(due);
             _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), floor));
-            Tell($"a reminder of what waits for them: {string.Join("; ", due.Select(d => $"{WithId(d.ProjectName, d.Work, d.SessionId)} {(d.For switch
-            {
-                WaitingFor.Failed => "failed",
-                WaitingFor.Permission => "waits for a permission",
-                _ => "waits for an answer",
-            })}"))}. \"I'm on it\", \"snooze that\" and \"later\" are for snooze_reminders");
+            Tell(ReminderWords.Fact(due));
             if (MicMode == MicMode.OpenMic)
             {
                 _followUpWaits.Add(OpenFollowUpOnceHeardAsync(spoken));

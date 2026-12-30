@@ -219,6 +219,6 @@ public sealed partial class RavenPanelViewModelTests
         Type(vm, "I'm on it");
         await WithinAsync(vm.PendingAnswers);
 
-        raven.Asked.ShouldHaveSingleItem().ShouldContain("a reminder of what waits for them: Harbor, chat \"Docs pass\" (chat id docs) waits for an answer");
+        raven.Asked.ShouldHaveSingleItem().ShouldContain("a reminder of what waits for them: Harbor, Docs pass (chat id docs) waits for an answer");
     }
 }

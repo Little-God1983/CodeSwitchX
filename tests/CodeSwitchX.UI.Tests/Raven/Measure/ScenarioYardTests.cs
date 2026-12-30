@@ -263,11 +263,12 @@ public sealed class ScenarioYardTests : IDisposable
         await tools.BackToYard(Ct);
         (await tools.SetWindow("get out of the way", Ct)).ShouldStartWith("CodeSwitchX is minimized.");
         (await tools.MuteProject("1", cancellationToken: Ct)).ShouldStartWith("Lighthouse is muted:");
+        (await tools.SnoozeReminders(Docs.Id, 30, cancellationToken: Ct)).ShouldBe("No reminders for 30 minutes.");
         (await tools.NextQuestion(Ct)).ShouldBe("No questions are waiting.");
 
         Acts.ShouldBe([
             "compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass",
-            "set_workspace_place: Harbor, CodeSwitchX", "back_to_yard", "set_window: Minimize", "mute_project: 1, muted", "next_question",
+            "set_workspace_place: Harbor, CodeSwitchX", "back_to_yard", "set_window: Minimize", "mute_project: 1, muted", "snooze_reminders: Docs pass, 30", "next_question",
         ]);
     }
 

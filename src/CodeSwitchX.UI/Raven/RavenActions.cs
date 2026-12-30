@@ -61,6 +61,9 @@ public interface IRavenShell
     /// <summary>Mutes or unmutes a project (#153); what Raven says of it, or null when none has the number.</summary>
     string? MuteChat(int number, bool muted);
 
+    /// <summary>Quiets the reminders of what waits, as <see cref="IYardActions.SnoozeAsync"/> has it. Reads the Yard, which takes a moment. Started on the UI thread.</summary>
+    Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time);
+
     /// <summary>
     /// Shows the card of the oldest question or permission prompt waiting in any project, which is read out once Raven's
     /// answer is over (#230); what Raven says of it. With none waiting, which chats asked something at the end of their turn, or
@@ -911,6 +914,12 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
         ?? throw new YardActionException(number == 0
             ? "The Yard has no mute of its own: Raven's mute button quiets everything. Nothing was changed."
             : $"No project has the number {number}: list_workspaces shows each one's number. Nothing was changed."), UiTimeout, ct);
+
+    public async Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time, CancellationToken ct)
+    {
+        var answer = await _ui.InvokeAsync(() => _shell().SnoozeAsync(chat, time), UiTimeout, ct).ConfigureAwait(false);
+        return await answer.WaitAsync(UiTimeout, _time, ct).ConfigureAwait(false);
+    }
 
     /// <summary>How the row's voice mark reads: "Fable 5.1 · high".</summary>
     internal static string Label(string? model, string? effort) =>

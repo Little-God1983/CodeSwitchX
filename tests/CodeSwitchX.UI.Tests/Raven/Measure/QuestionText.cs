@@ -19,6 +19,9 @@ internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList
 
     /// <summary>The reports (#537), of which it has the last seven days in front.</summary>
     public IReadOnlyList<DayReport> Reports { get; init; } = [];
+
+    /// <summary>What Raven has just reminded the user of (#538), by the chats' titles.</summary>
+    public IReadOnlyList<string> Reminded { get; init; } = [];
 }
 
 /// <summary>
@@ -39,7 +42,7 @@ internal static class QuestionText
     {
         if (card is null)
         {
-            return InFront(known, onScreen, NamedIn(known, words)) + words;
+            return InFront(known, onScreen, NamedIn(known, words)) + Reminder(known) + words;
         }
 
         var order = new MessageOrder(known.Chats.Single(c => c.Title == card.Chat), card.Message, []);
@@ -53,6 +56,11 @@ internal static class QuestionText
         };
         return InFront(known, onScreen, NamedIn(known, words), open) + before + words;
     }
+
+    /// <summary>The news the user was given, for which a case has the reminder alone.</summary>
+    private static string Reminder(Known known) => known.Reminded.Count == 0 ? ""
+        : "[News the user was given since their last question: " + ReminderWords.Fact([.. known.Reminded.Select(t => known.Chats.Single(c => c.Title == t))
+            .Select(c => new WaitingThing(c.Id, known.Now, c.WorkspaceId, c.Workspace, c.Title, WaitingFor.Answer))]) + ".]\n";
 
     /// <param name="onScreen">As for a question.</param>
     public static string Of(Known known, int onScreen, ReportTurn report)

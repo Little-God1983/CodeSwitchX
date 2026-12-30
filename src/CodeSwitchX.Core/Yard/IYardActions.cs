@@ -114,6 +114,13 @@ public interface IYardActions
     Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct);
 
     /// <summary>
+    /// Quiets the reminders of what waits for the user (#538), or lets them go on. Returns what Raven says of it.
+    /// </summary>
+    /// <param name="chat">The chat whose thing it is; null for everything, or, with <paramref name="time"/> null, for what the last reminder named.</param>
+    /// <param name="time">For how long; zero to go on again; null when the user is on it: until the chat has had another turn.</param>
+    Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time, CancellationToken ct);
+
+    /// <summary>
     /// Takes the user to the oldest question or permission prompt waiting in any project (#230): its card is
     /// shown, and read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
     /// chats asked something at the end of their turn, or that no questions are waiting (#499).

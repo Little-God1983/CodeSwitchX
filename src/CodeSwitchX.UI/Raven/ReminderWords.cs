@@ -12,6 +12,14 @@ internal static class ReminderWords
     /// <param name="step">How often they were reminded of, with this time (<see cref="Reminders.Step"/>); 0 for what waits as the user is back.</param>
     public static string Of(IReadOnlyList<WaitingThing> waiting, int step, DateTimeOffset now) => waiting is [var one] ? One(one, step, now) : Several(waiting, step, now);
 
+    /// <summary>What Raven's brain is told of a reminder with the user's next words, each chat by its id.</summary>
+    public static string Fact(IReadOnlyList<WaitingThing> named) => "a reminder of what waits for them: " + string.Join("; ", named.Select(n => $"{n.ProjectName}, {n.Work} (chat id {n.SessionId}) " + n.For switch
+    {
+        WaitingFor.Failed => "failed",
+        WaitingFor.Permission => "waits for a permission",
+        _ => "waits for an answer",
+    }));
+
     private static string One(WaitingThing one, int step, DateTimeOffset now)
     {
         var work = Named(one);

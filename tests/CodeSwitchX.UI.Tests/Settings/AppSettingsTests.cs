@@ -257,6 +257,9 @@ public sealed class AppSettingsTests
 
         _h.Shell.Settings.RavenSpeakNews.ShouldBeFalse();
         (await Should.ThrowAsync<YardActionException>(() => _settings.SetAsync("speak chat news", "maybe", Ct))).Message.ShouldContain("on or off");
+
+        await _settings.SetAsync("nagging", "off", Ct);
+        _h.Shell.Settings.RavenReminds.ShouldBeFalse();
     }
 
     [Fact]
