@@ -155,18 +155,58 @@ public sealed class MemoryToolsTests
     [Fact]
     public async Task Of_too_much_the_newest_stay_each_under_its_day_and_the_others_are_counted()
     {
-        for (var i = 0; i < 60; i++)
+        for (var i = 0; i < 400; i++)
         {
-            Was(-3, 10, Harbor, "Harbor", "the links", $"Link {i}: " + new string('x', 400));
+            Was(i < 300 ? -4 : -3, 10, Harbor, "Harbor", "the links", $"Link {i}: " + new string('x', 400));
         }
 
         var said = await RecallAsync(words: "x");
 
         said.Length.ShouldBeLessThanOrEqualTo(MemoryTools.Most);
-        said.ShouldContain("Link 59");
+        said.ShouldContain("Link 399");
         said.ShouldNotContain("Link 3:");
-        said.ShouldContain(" earlier ones have no room here: ask for one day, or with more words.\nSunday 27 December:\n");
+        said.ShouldContain(" earlier ones have no room here: ask for one day, or with more words.\nSaturday 26 December:\n");
+        said.ShouldContain("\nSunday 27 December:\n");
     }
+
+    /// <summary>A busy day has room for its morning too: each of its lines is told in fewer words then.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(100)]
+    public async Task In_the_evening_of_a_busy_day_its_morning_is_there(int turns)
+    {
+        _record.Clear();
+        for (var i = 0; i < turns; i++)
+        {
+            _record.Add(new DayLine(_time.GetUtcNow().AddMinutes(-7 * (turns - i)), DayLineKind.Turn, Harbor, "Harbor", "docs",
+                $"step {i} is done, the tests pass and the page about the upload is online; it asks whether to merge it")
+            {
+                About = "the pages about the upload", Asked = $"please do step {i}, run the tests after it and put the page online when they pass",
+            });
+        }
+
+        var said = await RecallAsync("today");
+
+        said.ShouldContain("step 0 is done");
+        said.ShouldContain($"step {turns - 1} is done");
+        said.ShouldNotContain("no room");
+        said.Length.ShouldBeLessThanOrEqualTo(MemoryTools.Most);
+    }
+
+    [Fact]
+    public async Task Of_one_day_that_has_more_yet_a_project_or_words_are_to_be_asked_for()
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            Was(-3, 10, Harbor, "Harbor", "the links", $"Link {i} is checked and works.");
+        }
+
+        (await RecallAsync("Sunday")).ShouldContain(" earlier ones have no room here: ask for one project, or with words.\nSunday 27 December:\n");
+    }
+
+    [Fact]
+    public async Task Nothing_found_of_a_project_says_that_it_may_stand_there_by_another_name() =>
+        (await RecallAsync(words: "submarine", project: "Harbor")).ShouldEndWith(" A project that was removed and added again with another name stands there by the one it had.");
 
     /// <summary>What chats wrote is in it.</summary>
     [Fact]

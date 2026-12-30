@@ -614,6 +614,11 @@ public partial class App : Application
 
             if (_host?.Services.GetService<IDayRecord>() is DayRecord day)
             {
+                if (_host.Services.GetService<IChatLedger>() is ChatLedger ledger)
+                {
+                    await ledger.TellOpenAsync().WaitAsync(ct);
+                }
+
                 await day.FlushAsync().WaitAsync(ct);
             }
         }

@@ -85,7 +85,7 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
         async Task AfterAsync(Task before)
         {
-            await before.ConfigureAwait(false);
+            await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // SQLite answers on its caller's thread, and this may be the UI's
             await KeepAsync(line).ConfigureAwait(false);
         }
     }

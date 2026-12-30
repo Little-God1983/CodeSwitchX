@@ -169,6 +169,26 @@ public sealed class DayRecordTests : IDisposable
         (line.Asked, line.Text).ShouldBe(("publish them", ""));
     }
 
+    /// <summary>The panel adds what was sent on the UI thread, and SQLite answers on its caller's.</summary>
+    [Fact]
+    public async Task Whoever_adds_a_line_does_not_wait_for_the_database()
+    {
+        var record = Record();
+        await record.FlushAsync();
+        using var writes = new ManualResetEventSlim();
+        _store.OnAdd = () => writes.Wait(Patience.Gate);
+
+        var adding = Task.Run(() => record.Add(new DayLine(_time.GetUtcNow(), DayLineKind.Sent, null, "Harbor", "docs", "Go.")), TestContext.Current.CancellationToken);
+        await Patience.Shared.WithinAsync(adding);
+        record.Lines.Count.ShouldBeLessThanOrEqualTo(1); // read without a wait too
+        var isSaved = _store.Saved.Count > 0;
+        writes.Set();
+        await record.FlushAsync();
+
+        isSaved.ShouldBeFalse();
+        _store.Saved.Count.ShouldBe(1);
+    }
+
     [Fact]
     public async Task A_turn_that_failed_or_was_stopped_says_so()
     {
@@ -293,6 +313,9 @@ internal sealed class FakeDayStore : IDayRecordStore
 
     public Exception? LoadFailure { get; set; }
 
+    /// <summary>What happens as a line is written, on the thread that writes it.</summary>
+    public Action? OnAdd { get; set; }
+
     public Exception? PruneFailure { get; set; }
 
     public Task<IReadOnlyList<DayLine>> LoadAsync(CancellationToken ct = default) => (Failure ?? LoadFailure) is { } ex ? Task.FromException<IReadOnlyList<DayLine>>(ex) : Task.FromResult<IReadOnlyList<DayLine>>([.. Stored]);
@@ -304,6 +327,7 @@ internal sealed class FakeDayStore : IDayRecordStore
             return Task.FromException(ex);
         }
 
+        OnAdd?.Invoke();
         Stored.Add(line);
         Saved.Add(line);
         return Task.CompletedTask;

@@ -404,6 +404,18 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         }
     }
 
+    /// <summary>The app closes: tells of the turns that are in the making still, as nothing makes their entries after this. Completes once they are told; never faults.</summary>
+    public Task TellOpenAsync()
+    {
+        List<Job> open;
+        lock (_lock)
+        {
+            open = [.. _pending.Values.Where(j => _entries.GetValueOrDefault(j.Chat.SessionId)?.At != j.At)];
+        }
+
+        return Task.WhenAll(open.Select(PassAsync));
+    }
+
     /// <summary>Tells of a turn that gets no entry with what it was asked (#536). Never faults.</summary>
     private async Task PassAsync(Job job)
     {

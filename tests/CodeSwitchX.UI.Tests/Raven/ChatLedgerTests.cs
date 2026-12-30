@@ -1355,6 +1355,24 @@ public sealed class ChatLedgerTests : IDisposable
         (passed[0].SessionId, passed[0].At, passed[0].Asked, passed[0].Said).ShouldBe(("a", first, "publish them", null));
     }
 
+    /// <summary>The app is closed while the teller still words a turn: no start after it makes up for that, so it is told with what it was asked (#536).</summary>
+    [Fact]
+    public async Task What_is_in_the_making_as_the_app_closes_is_told_with_what_it_was_asked()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        List<ChatLedgerEntry> passed = [];
+        ledger.Passed += passed.Add;
+        Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        await Patience.Shared.WithinAsync(ledger.TellOpenAsync());
+
+        passed.ShouldHaveSingleItem().Asked.ShouldBe("do a");
+        _teller.Gate.SetResult();
+    }
+
     [Fact]
     public async Task A_late_answer_for_a_chat_s_first_turn_never_stands_for_its_second()
     {
