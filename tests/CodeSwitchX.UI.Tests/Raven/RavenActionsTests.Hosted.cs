@@ -28,14 +28,14 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         _shell.Here.Add(Diffusion.Id);
 
-        var started = await StartAsync("Fable", "high", askedIn: "overview");
+        var started = await StartAsync("Fable", "high", askedIn: YardMcp.RavenChat);
 
         _hosted.Asked.ShouldBe([@"new E:\Repos\DiffusionNexus []", $"wake {_hosted.LastNew}"]);
         _vsCode.Requests.ShouldBeEmpty();
         started.ShouldBe(new VoiceChatView(_hosted.LastNew!, Diffusion.Id, "Diffusion-Full", @"E:\Repos\DiffusionNexus", "claude-fable-5-1", "high", null));
         _actions.StartedByRaven(started.Id).ShouldBeTrue();
         _shell.Marks.ShouldBe([(started.Id, "Fable 5.1 · high")]);
-        _shell.Followed.ShouldBe([("overview", Diffusion.Id, "start_chat")]);
+        _shell.About.ShouldBe([(Diffusion.Id, started.Id)]);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         var said = await _actions.CloseChatAsync(Hosted(), Ct);
 
-        said.ShouldBe("The Docs chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        said.ShouldBe("In Diffusion-Full, Docs is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
         _hosted.Asked.ShouldBe(["close here"]);
         _sequence.ShouldBeEmpty("VS Code has nothing to do with it");
         _shell.Forgotten.ShouldBe(["here"]);
@@ -78,11 +78,11 @@ public sealed partial class RavenActionsTests : IDisposable
         var chat = Hosted();
         _hosted.Put(_hosted.Get("here")! with { BeganHere = true });
         _hosted.Used.Add("here");
-        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("The Docs chat is closed. Only a terminal can open it again.");
+        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is closed. Only a terminal can open it again.");
 
         _hosted.Put(new HostedChat("here", Diffusion.Id, @"E:\Repos\App", _time.GetUtcNow(), null, BeganHere: true));
         _hosted.Used.Clear();
-        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("The Docs chat is closed.", "nothing was said in it");
+        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is closed.", "nothing was said in it");
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed partial class RavenActionsTests : IDisposable
             return Task.CompletedTask;
         };
 
-        (await _actions.StopChatAsync(chat, Ct)).ShouldBe("The Docs chat is stopped. It keeps all it did; telling it to continue carries on.");
+        (await _actions.StopChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is stopped. It keeps all it did; telling it to continue carries on.");
 
         _hosted.Asked.ShouldBe(["stop here"]);
         noNews.ShouldBeTrue();
@@ -111,7 +111,7 @@ public sealed partial class RavenActionsTests : IDisposable
         await Patience.Shared.UntilAsync(() => _hosted.Asked.Count == 1);
         await AdvanceUntilDoneAsync(stop, RavenActions.StopWait);
 
-        (await stop).ShouldBe("The Docs chat was told to stop, and is still at it.");
+        (await stop).ShouldBe("In Diffusion-Full, Docs was told to stop, and is still at it.");
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         var chat = Hosted() with { State = SessionState.Working }; // the Yard is a moment behind
 
-        (await _actions.StopChatAsync(chat, Ct)).ShouldBe("The Docs chat finished its turn before the stop came.");
+        (await _actions.StopChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs finished its turn before the stop came.");
 
         _hosted.Asked.ShouldBeEmpty();
     }
@@ -137,7 +137,7 @@ public sealed partial class RavenActionsTests : IDisposable
             return Task.CompletedTask;
         };
 
-        (await _actions.CompactChatAsync(chat, keep, Ct)).ShouldBe("The Docs chat is compacted.");
+        (await _actions.CompactChatAsync(chat, keep, Ct)).ShouldBe("In Diffusion-Full, Docs is compacted.");
 
         _hosted.Asked.ShouldBe([$"send here: {sent}"]);
         _sequence.ShouldBeEmpty("no tab closes for it");
@@ -163,7 +163,7 @@ public sealed partial class RavenActionsTests : IDisposable
         await File.AppendAllLinesAsync(_conversation, [Lines.Compacted(180_000, 9_000)], Ct);
         _hosted.Show(FakeHostedChats.Status("here"));
 
-        (await Patience.Shared.WithinAsync(compact)).ShouldBe("The Docs chat is compacted.");
+        (await Patience.Shared.WithinAsync(compact)).ShouldBe("In Diffusion-Full, Docs is compacted.");
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed partial class RavenActionsTests : IDisposable
         var compact = _actions.CompactChatNowAsync(chat, Ct);
         await AdvanceUntilDoneAsync(compact, HostedChatWork.WrittenWait);
 
-        (await Should.ThrowAsync<YardActionException>(() => compact)).Message.ShouldBe("The Docs chat was not compacted. The chat itself says why.");
+        (await Should.ThrowAsync<YardActionException>(() => compact)).Message.ShouldBe("In Diffusion-Full, Docs was not compacted. What it wrote there says why.");
         _actions.IsCompacting("here").ShouldBeFalse();
     }
 
@@ -198,7 +198,7 @@ public sealed partial class RavenActionsTests : IDisposable
             return Task.CompletedTask;
         };
 
-        (await _actions.CompactChatNowAsync(chat, Ct)).ShouldBe("The Docs chat is compacted.");
+        (await _actions.CompactChatNowAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is compacted.");
 
         _hosted.Asked.ShouldBe(["stop here", "send here: /compact"]);
     }
@@ -227,7 +227,7 @@ public sealed partial class RavenActionsTests : IDisposable
     [Fact]
     public async Task What_Raven_tells_a_chat_that_runs_here_is_marked_as_Ravens()
     {
-        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", asked: true, Ct)).ShouldBe("The Docs chat has it.");
+        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", asked: true, Ct)).ShouldBe("In Diffusion-Full, Docs has it.");
         await _actions.TellChatAsync(Hosted(), "Publish it", asked: false, Ct);
 
         _hosted.Asked.ShouldBe([$"send here: {CrossSessionMessage.OfRaven("Fix the lamp")}", $"send here: {CrossSessionMessage.OfRaven("Publish it", asked: false)}"]);

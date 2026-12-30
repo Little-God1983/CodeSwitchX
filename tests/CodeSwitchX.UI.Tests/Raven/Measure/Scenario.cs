@@ -12,7 +12,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// </summary>
 internal sealed record Scenario
 {
-    /// <summary>The Raven chat the user is in: 0 for the Yard, else a window's number.</summary>
+    /// <summary>What the user has on screen: 0 for the Yard, else a project's number.</summary>
     public int In { get; init; }
 
     /// <summary>The windows by name, numbered from 1 in this order.</summary>
@@ -40,10 +40,9 @@ internal sealed record Scenario
 /// <param name="Chat">Its title.</param>
 /// <param name="Said">What the user said for it, in order.</param>
 /// <param name="Task">What the chat was told; null for one that is only watched for them.</param>
-/// <param name="AskedIn">The number of the Raven chat they said it in.</param>
 /// <param name="Ago">How many minutes ago that was.</param>
 /// <param name="Ended">The chat's turn is over since, and its report is the next thing. Where the chat stands otherwise is where the Yard has it.</param>
-internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, int AskedIn, double Ago = 6, bool Ended = false)
+internal sealed record ScenarioFollowUp(string Chat, IReadOnlyList<string> Said, string? Task, double Ago = 6, bool Ended = false)
 {
     /// <summary>As <see cref="ReportTurn.Answers"/>.</summary>
     public IReadOnlyList<string?> Answers { get; init; } = [];

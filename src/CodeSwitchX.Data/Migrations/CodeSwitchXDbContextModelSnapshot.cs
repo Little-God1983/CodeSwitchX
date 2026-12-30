@@ -82,6 +82,10 @@ namespace CodeSwitchX.Data.Migrations
                         .HasMaxLength(400)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Subject")
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("TEXT");
 

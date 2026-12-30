@@ -47,8 +47,9 @@ public sealed partial class ChatAskCard : ObservableObject
     private string WhoWants(string ofAgent, string ofChat) =>
         (Permission!.Agent is { } agent ? $"{ofAgent}{agent} sub-agent wants to " : ofChat) + Permission.Wants;
 
-    /// <summary>Who asks, as Raven says it: the chat (<see cref="Called"/>), or "…'s Explore sub-agent".</summary>
-    public string Asker => Permission?.Agent is { } agent ? $"{Called}'s {agent} sub-agent" : Called;
+    /// <summary>What it wants, as Raven says it: "In Harbor, Docs pass wants to …", with its sub-agent named that asks.</summary>
+    /// <param name="what">What follows, with the end of the sentence.</param>
+    internal string Asks(string what) => Work.Does(what, Permission?.Agent);
 
     /// <summary>"Risky: deletes files and pushes to a remote", on the card; null when nothing in it is risky.</summary>
     public string? RiskLine => Permission?.Risks is { Count: > 0 } risks ? "Risky: " + PermissionRisks.Phrase(risks) : null;
@@ -72,11 +73,14 @@ public sealed partial class ChatAskCard : ObservableObject
     /// <summary>The chat as Raven's brain is told it: "ContentAutomatorX, chat "Fix the upload retry"".</summary>
     public string Said { get; set; } = "A chat";
 
-    /// <summary>
-    /// The chat as Raven says it aloud (#301): "Chat ContentAutomatorX". Its title, often a long sentence of its own, made
-    /// every line slow to get to the point; it stays on the card.
-    /// </summary>
-    public string Called => Workspace is { Length: > 0 } workspace ? $"Chat {workspace}" : "A chat";
+    /// <summary>The chat's title; null until named.</summary>
+    public string? Title { get; set; }
+
+    /// <summary>When the chat was last asked something (<see cref="YardChat.AskedAt"/>); null when that is not known.</summary>
+    public DateTimeOffset? AskedAt { get; set; }
+
+    /// <summary>The work as the line that reads the card out begins with it (<see cref="WorkNames"/>, #534): set as it is read, by how long ago the user was on it.</summary>
+    internal WorkName Work { get => field ?? WorkNames.Of(Workspace ?? "", null, Title ?? "some work", null, default, false, null); set; }
 
     /// <summary>The Yard naming the chat; read out only once it is done.</summary>
     public Task Naming { get; set; } = Task.CompletedTask;

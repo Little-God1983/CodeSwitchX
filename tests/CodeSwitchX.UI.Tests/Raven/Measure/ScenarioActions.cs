@@ -98,15 +98,15 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
 
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
     {
-        yard.Watch(chat.Id, scenario.In);
-        return Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+        yard.Watch(chat.Id);
+        return Done("watch_chat", [chat.Title], $"You are told when the turn of \"{chat.Title}\" ends.");
     }
 
     /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>
     public Task<string> ChangeFollowUpAsync(string? chat, bool drop, string? askedIn, CancellationToken ct)
     {
         bool IsMeant(string id) => chat is null || id.StartsWith(chat, StringComparison.OrdinalIgnoreCase);
-        var followed = yard.FollowedIn(scenario.In).Select(f => (Title: Briefing.TitleOf(f.Title), f.SessionId)).Distinct().ToList();
+        var followed = yard.Followed().Select(f => (Title: Briefing.TitleOf(f.Title), f.SessionId)).Distinct().ToList();
         if (followed.Where(f => IsMeant(f.SessionId)).ToList() is [var (title, id)])
         {
             yard.Follow(id, drop);
@@ -148,27 +148,21 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         _ => "CodeSwitchX is back.",
     });
 
-    public Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct)
-    {
-        var shown = target.Activity ? RavenChat.Activity() : ChatNumbered(target.Number ?? 0);
-        return Done("switch_chat", [target.Activity ? shown.Name : $"{shown.Number}"], RavenPanelViewModel.SwitchLine(shown));
-    }
-
     public Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct)
     {
         if (number == 0)
         {
-            throw new YardActionException("Chat 0 has no mute of its own: Raven's mute button quiets everything. Nothing was changed.");
+            throw new YardActionException("The Yard has no mute of its own: Raven's mute button quiets everything. Nothing was changed.");
         }
 
         var chat = ChatNumbered(number);
         chat.IsMuted = muted;
-        return Done("mute_chat", [$"{number}", muted ? "muted" : "unmuted"], RavenPanelViewModel.MuteLine(chat));
+        return Done("mute_project", [$"{number}", muted ? "muted" : "unmuted"], RavenPanelViewModel.MuteLine(chat));
     }
 
     public Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct) => Done("next_question", [],
         asks.Open() is [var oldest, ..] && ChatOf(oldest) is { } chat
-            ? $"{RavenPanelViewModel.SwitchLine(ChatNumbered(chat.WorkspaceNumber))} Its question is read out next."
+            ? $"It is of {chat.Workspace}, chat \"{chat.Title}\". Its question is read out next."
             : RavenPanelViewModel.AskedLine([.. Briefing.AskedAtTurnsEnd(yard.Chats, yard.Entries).Where(a => a.Chat.SendName is { Length: > 0 })]));
 
     /// <summary>
@@ -181,12 +175,12 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         List<string> lines = [];
         HashSet<string> told = [];
         var entries = yard.Entries.ToDictionary(e => e.SessionId);
-        foreach (var window in yard.Windows.Where(w => IsAsked(w.Number)).OrderBy(w => w.Number == scenario.In ? 0 : 1).ThenBy(w => w.Number))
+        foreach (var window in yard.Windows.Where(w => IsAsked(w.Number)).OrderBy(w => w.Number))
         {
             var news = scenario.Chats.Where(c => c.IsNews && c.Window == window.Name && entries.ContainsKey(c.Id)).ToList();
             if (news.Count > 0)
             {
-                lines.Add($"New in chat {window.Number}, {window.Name}{(window.Number == scenario.In ? " (the chat the user is in)" : "")}:");
+                lines.Add($"New in {window.Name}:");
                 foreach (var chat in news)
                 {
                     var what = entries[chat.Id].Kind switch { LedgerKind.Failed => "failed", LedgerKind.Unseen => ChatNewsLine.NotSeenToEnd, _ => "finished" };
@@ -201,7 +195,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                       let chat = ChatOf(ask)
                       where chat is not null && IsAsked(chat.WorkspaceNumber)
                       let what = ask.Kind == ChatAskKind.Permission ? "asks for a permission" : "asks a question"
-                      select $"- chat {chat.WorkspaceNumber}: {chat.Workspace}, chat \"{chat.Title}\" {what}";
+                      select $"- {chat.Workspace}, chat \"{chat.Title}\" {what}";
         if (waiting.ToList() is { Count: > 0 } cards)
         {
             lines.AddRange(["Waiting for the user (\"next question\" goes through them, oldest first):", .. cards]);
@@ -209,8 +203,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
 
         if (lines.Count == 0)
         {
-            lines.Add(number is null ? RavenPanelViewModel.NothingNewLine
-                : $"Nothing new in chat {number}: no news there the user has not read, and no card waits there.");
+            lines.Add(number is { } only ? $"Nothing new in {ChatNumbered(only).Name}: no news there the user has not heard, and no card waits there."
+                : RavenPanelViewModel.NothingNewLine);
         }
 
         var asking = Briefing.AskedAtTurnsEnd(yard.Chats, yard.Entries).Where(a => IsAsked(a.Chat.WorkspaceNumber) && !told.Contains(a.Chat.Id)).ToList();
@@ -279,8 +273,8 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
 
     public bool StartedByRaven(string chatId) => yard.Chats.Any(c => c.Id == chatId && c.Voice);
 
-    /// <summary>The panel follows the talk to another window's chat (#289). Here there is no panel, and every turn of a case is said in the same chat.</summary>
-    public void ActedOn(string? askedIn, Guid? workspaceId, string tool)
+    /// <summary>The panel notes what the talk is about (#534). Here there is no panel.</summary>
+    public void ActedOn(string? askedIn, Guid? workspaceId, string? sessionId = null)
     {
     }
 
@@ -294,5 +288,5 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
 
     private RavenChat ChatNumbered(int number) => number == 0 ? RavenChat.Yard()
         : yard.Windows.FirstOrDefault(w => w.Number == number) is { } window ? RavenChat.Of(window.Id, window.Number, window.Name)
-        : throw new YardActionException($"No window has the number {number}: list_workspaces shows each one's number.");
+        : throw new YardActionException($"No project has the number {number}: list_workspaces shows each one's number. Nothing was changed.");
 }

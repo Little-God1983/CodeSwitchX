@@ -195,8 +195,8 @@
     </Style>
 
     <!--
-      A window chat's speaker (#153): dim while it speaks, crossed out and lit while muted; a click toggles it. Chat 0 and
-      Activity have none: the panel's own mute quiets everything.
+      A project's speaker (#153): dim while Raven speaks of it, crossed out and lit while muted; a click toggles it. The Yard
+      has none: the panel's own mute quiets everything.
     -->
     <Style x:Key="ChatMuteButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
       <Setter Property="Width" Value="22" />
@@ -205,14 +205,14 @@
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="Foreground" Value="#4B5563" />
       <Setter Property="Content" Value="&#xE767;" />
-      <Setter Property="ToolTip" Value="Raven speaks this chat's news. Click to mute it; its questions are still read out." />
+      <Setter Property="ToolTip" Value="Raven tells you what needs you here. Click to mute this project: nothing of it is said that you did not ask for." />
       <Setter Property="AutomationProperties.Name" Value="{Binding MuteText}" />
       <Setter Property="Command" Value="{Binding ToggleMuteCommand}" />
       <Style.Triggers>
         <DataTrigger Binding="{Binding IsMuted}" Value="True">
           <Setter Property="Content" Value="&#xE74F;" />
           <Setter Property="Foreground" Value="#F59E0B" />
-          <Setter Property="ToolTip" Value="Muted: this chat's news and catch-up are only written, with no sound; its questions are still read out. Click to hear it again." />
+          <Setter Property="ToolTip" Value="Muted: news and questions of this project are only written, with no sound. Click to hear them again." />
         </DataTrigger>
         <DataTrigger Binding="{Binding CanMute}" Value="False">
           <Setter Property="Visibility" Value="Collapsed" />
@@ -221,7 +221,7 @@
     </Style>
 
     <!--
-      Every window chat's speaker at once (#493), over the list: the same glyphs as a row's own. It mutes them all while one
+      Every project's speaker at once (#493), over the list: the same glyphs as a row's own. It mutes them all while one
       still speaks, and unmutes them all when all are muted. Not Raven's own mute, which quiets Raven itself too.
     -->
     <Style x:Key="AllChatsMuteButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
@@ -231,20 +231,33 @@
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="Foreground" Value="#9CA3AF" />
       <Setter Property="Content" Value="&#xE767;" />
-      <Setter Property="ToolTip" Value="Mute all chats: their news and catch-ups are only written, with no sound. Questions are still read out, and Raven still answers you." />
+      <Setter Property="ToolTip" Value="Mute all projects: their news and questions are only written, with no sound. Raven still answers you." />
       <Setter Property="AutomationProperties.Name" Value="{Binding MuteAllText}" />
       <Setter Property="Command" Value="{Binding ToggleAllChatsMutedCommand}" />
       <Style.Triggers>
         <DataTrigger Binding="{Binding AllChatsMuted}" Value="True">
           <Setter Property="Content" Value="&#xE74F;" />
           <Setter Property="Foreground" Value="#F59E0B" />
-          <Setter Property="ToolTip" Value="All chats are muted: their news and catch-ups are only written, with no sound. Click to hear them all again." />
+          <Setter Property="ToolTip" Value="All projects are muted: their news and questions are only written, with no sound. Click to hear them all again." />
         </DataTrigger>
       </Style.Triggers>
     </Style>
 
     <!-- Log entries: my words in a box, Raven's replies in a box of its colour, a card per tool it looked at, notes dim,
          warnings amber with a glyph. -->
+    <!-- Above what is about one project: which one. -->
+    <Style x:Key="ProjectLabel" TargetType="TextBlock">
+      <Setter Property="Text" Value="{Binding ProjectLabel}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="#9CA3AF" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding ProjectLabel}" Value="{x:Null}">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <DataTemplate x:Key="YouEntry" DataType="{x:Type raven:RavenLogEntry}">
       <Border Background="#1F2937" CornerRadius="8,8,8,2" Padding="10,7,10,8">
         <StackPanel>
@@ -256,7 +269,10 @@
     <DataTemplate x:Key="RavenEntry" DataType="{x:Type raven:RavenLogEntry}">
       <Border Background="#1A62D0E8" BorderBrush="#3362D0E8" BorderThickness="1" CornerRadius="8,8,2,8" Padding="10,7,10,8">
         <StackPanel>
-          <TextBlock FontSize="11" Foreground="#62D0E8" Text="{Binding At.LocalDateTime, StringFormat='Raven · {0:HH:mm}'}" />
+          <DockPanel>
+            <TextBlock FontSize="11" Foreground="#62D0E8" Text="{Binding At.LocalDateTime, StringFormat='Raven · {0:HH:mm}'}" />
+            <TextBlock Style="{StaticResource ProjectLabel}" Margin="8,0,0,0" />
+          </DockPanel>
           <TextBlock FontSize="13" Foreground="#E5E7EB" TextWrapping="Wrap" Margin="0,3,0,0" Text="{Binding Text}" />
         </StackPanel>
       </Border>
@@ -545,18 +561,17 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
-    <!-- An entry of the chat list: the selected one lit, Activity set apart at the bottom. -->
-    <Style x:Key="ChatListItem" TargetType="ListBoxItem">
+    <!-- A project in the list: the one on screen lit. A click opens it (#311); the mute button handles its own. -->
+    <Style x:Key="ProjectRow" TargetType="Button">
       <Setter Property="Margin" Value="0,0,0,2" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
       <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Status}" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-      <!-- A click opens the chat's window too (#311); the mute button handles its own. -->
-      <EventSetter Event="MouseLeftButtonUp" Handler="OnChatClick" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="ListBoxItem">
+          <ControlTemplate TargetType="Button">
             <Border x:Name="Back" Background="Transparent" CornerRadius="7" Padding="7,6">
               <ContentPresenter />
             </Border>
@@ -564,52 +579,20 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Back" Property="Background" Value="#111A2B" />
               </Trigger>
-              <Trigger Property="IsSelected" Value="True">
+              <DataTrigger Binding="{Binding IsOnScreen}" Value="True">
                 <Setter TargetName="Back" Property="Background" Value="#16213A" />
-              </Trigger>
+              </DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding IsActivity}" Value="True">
-          <Setter Property="Margin" Value="0,14,0,0" />
-        </DataTrigger>
-      </Style.Triggers>
     </Style>
 
-    <!-- Activity: one line per entry of any chat, tagged with the chat's number, a card's outcome below it; no buttons. -->
-    <DataTemplate x:Key="ActivityEntry" DataType="{x:Type raven:RavenLogEntry}">
-      <Grid Margin="2,0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <Border Width="20" Height="20" CornerRadius="10" BorderThickness="1" BorderBrush="#374151" VerticalAlignment="Top" Margin="0,0,8,0"
-                ToolTip="{Binding Chat.Label}">
-          <TextBlock Text="{Binding Chat.Tag}" FontSize="11" Foreground="#9CA3AF" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
-        <StackPanel Grid.Column="1">
-          <TextBlock FontSize="12.5" Foreground="#D1D5DB" TextWrapping="Wrap">
-            <Run Text="{Binding At.LocalDateTime, StringFormat='HH:mm', Mode=OneWay}" Foreground="#6B7280" />
-            <Run Text="{Binding ActivityLine, Mode=OneWay}" />
-          </TextBlock>
-          <TextBlock Text="{Binding Ask.Outcome}" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap">
-            <TextBlock.Style>
-              <Style TargetType="TextBlock">
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding Ask.Outcome}" Value="{x:Null}">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
-        </StackPanel>
-      </Grid>
-    </DataTemplate>
     <DataTemplate x:Key="NoteEntry" DataType="{x:Type raven:RavenLogEntry}">
-      <TextBlock FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="2,0" Text="{Binding Text}" />
+      <StackPanel Margin="2,0">
+        <TextBlock Style="{StaticResource ProjectLabel}" />
+        <TextBlock FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap" Text="{Binding Text}" />
+      </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="WarningEntry" DataType="{x:Type raven:RavenLogEntry}">
       <Grid Margin="2,0">
@@ -618,25 +601,22 @@
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#F59E0B" Text="&#xE7BA;" Margin="0,2,8,0" VerticalAlignment="Top" />
-        <TextBlock Grid.Column="1" FontSize="13" Foreground="#F59E0B" TextWrapping="Wrap" Text="{Binding Text}" />
+        <StackPanel Grid.Column="1">
+          <TextBlock Style="{StaticResource ProjectLabel}" />
+          <TextBlock FontSize="13" Foreground="#F59E0B" TextWrapping="Wrap" Text="{Binding Text}" />
+        </StackPanel>
       </Grid>
     </DataTemplate>
 
-    <!-- A chat's number on its dot, with its marks: the chat list's rows and the collapsed strip's numbers. -->
+    <!-- A project's number on its dot, with its marks: the list's rows and the collapsed strip's numbers. -->
     <DataTemplate x:Key="ChatNumber" DataType="{x:Type raven:RavenChat}">
       <Grid VerticalAlignment="Center">
         <Border x:Name="Dot" Width="24" Height="24" CornerRadius="12" BorderThickness="1" BorderBrush="#4B5563">
-          <Grid>
-            <TextBlock Text="{Binding Tag}" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <!-- Activity has no number: a list of everything. -->
-            <TextBlock Text="&#xE81C;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#9CA3AF"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Visibility="{Binding IsActivity, Converter={StaticResource BoolVisible}}" />
-          </Grid>
+          <TextBlock Text="{Binding Tag}" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Border>
         <!--
-          A card waits for the user: an amber ring until it is answered, blinking gently until the chat is opened.
+          A card waits for the user: an amber ring until it is answered, blinking gently until the panel was open with it.
           With Windows' "Show animations" off it stays steady (SystemParameters tells its bindings when it changes).
         -->
         <Border Margin="-3" CornerRadius="15" BorderThickness="2" BorderBrush="#F59E0B" IsHitTestVisible="False"
@@ -664,7 +644,7 @@
             </Style>
           </Border.Style>
         </Border>
-        <!-- The chat failed: a red mark at the lower left until it is opened. -->
+        <!-- A chat of it failed: a red mark at the lower left until the project is opened or the failure was heard. -->
         <Ellipse Width="9" Height="9" Fill="#EF4444" Stroke="#0B1220" StrokeThickness="1.5" IsHitTestVisible="False"
                  HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-3,0,0,-3"
                  Visibility="{Binding HasFailed, Converter={StaticResource BoolVisible}}" />
@@ -703,26 +683,8 @@
             </Style>
           </Ellipse.Style>
         </Ellipse>
-        <!-- Lines that came while the user was elsewhere: their count at the upper right. -->
-        <Border x:Name="News" MinWidth="15" Height="15" CornerRadius="7.5" Background="#3B82F6" Padding="3,0" IsHitTestVisible="False"
-                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-7,0" RenderTransformOrigin="0.5,0.5">
-          <Border.RenderTransform>
-            <ScaleTransform />
-          </Border.RenderTransform>
-          <Border.Style>
-            <Style TargetType="Border">
-              <Style.Triggers>
-                <DataTrigger Binding="{Binding Unread}" Value="0">
-                  <Setter Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-              </Style.Triggers>
-            </Style>
-          </Border.Style>
-          <TextBlock Text="{Binding UnreadText}" FontSize="9.5" FontWeight="Bold" Foreground="White"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
         <!--
-          The chat is muted (#281): its crossed-out speaker at the upper left, amber as its mute button. Only where that
+          The project is muted (#281): its crossed-out speaker at the upper left, amber as its mute button. Only where that
           button is not shown: the folded list and the collapsed strip; the full list's row says "MuteShown". No disc of its
           own: a dark one showed as a blot on the selected row's and the hovered number's lighter fill.
         -->
@@ -747,31 +709,10 @@
         </Border>
       </Grid>
       <DataTemplate.Triggers>
-        <!-- A window's chat wears its tile's colour. -->
+        <!-- A project wears its tile's colour. -->
         <DataTrigger Binding="{Binding Tile, Converter={StaticResource IsNull}}" Value="False">
           <Setter TargetName="Dot" Property="BorderBrush" Value="{Binding Tile.AccentColor, Converter={StaticResource HexBrush}}" />
         </DataTrigger>
-        <!-- A line just came (#173): three beats, then steady. Steady with Windows' "Show animations" off. The template's, not
-             the count's own style's: that begins it while the number is still being made, which throws (#532). -->
-        <MultiDataTrigger>
-          <MultiDataTrigger.Conditions>
-            <Condition Binding="{Binding IsNewsPulsing}" Value="True" />
-            <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True" />
-          </MultiDataTrigger.Conditions>
-          <MultiDataTrigger.EnterActions>
-            <BeginStoryboard x:Name="Pulse">
-              <Storyboard RepeatBehavior="3x">
-                <DoubleAnimation Storyboard.TargetName="News" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                 From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
-                <DoubleAnimation Storyboard.TargetName="News" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                 From="1" To="1.45" Duration="0:0:0.4" AutoReverse="True" />
-              </Storyboard>
-            </BeginStoryboard>
-          </MultiDataTrigger.EnterActions>
-          <MultiDataTrigger.ExitActions>
-            <StopStoryboard BeginStoryboardName="Pulse" />
-          </MultiDataTrigger.ExitActions>
-        </MultiDataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
 
@@ -800,8 +741,8 @@
 
   <Border Background="#111827" BorderBrush="#1F2937" BorderThickness="0,0,1,0">
     <Grid>
-      <!-- Open: Raven and the chat list on the left, the chosen chat on the right at 320 px. In the Cab on a narrow window the left side folds
-           to a rail of the orb, the mic and the chats' numbers, so VS Code keeps its width. -->
+      <!-- Open: Raven and the projects on the left, the talk on the right at 320 px. In the Cab on a narrow window the left side folds
+           to a rail of the orb, the mic and the projects' numbers, so VS Code keeps its width. -->
       <Grid Visibility="{Binding IsOpen, Converter={StaticResource BoolVisible}}">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
@@ -826,7 +767,7 @@
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Raven itself, the same whichever chat is chosen. -->
+            <!-- Raven itself. -->
             <StackPanel Grid.Row="0" Margin="14,12,14,12" Visibility="{Binding IsListFolded, Converter={StaticResource BoolCollapsed}}">
               <Grid>
                 <Grid.ColumnDefinitions>
@@ -940,7 +881,7 @@
                       PreviewKeyDown="OnMicKey" />
             </StackPanel>
 
-            <!-- Over the chats: all of them muted or unmuted at once (#493). Not while the list is folded, nor with no window's chat. -->
+            <!-- Over the projects: all of them muted or unmuted at once (#493). Not while the list is folded, nor with none. -->
             <Border x:Name="ChatsStrip" Grid.Row="1" Padding="14,4,13,4">
               <Border.Style>
                 <Style TargetType="Border">
@@ -955,52 +896,55 @@
                 </Style>
               </Border.Style>
               <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="Chats" FontSize="11" Foreground="#9CA3AF" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Left" Text="Projects" FontSize="11" Foreground="#9CA3AF" VerticalAlignment="Center" />
                 <Button x:Name="AllChatsMute" DockPanel.Dock="Right" Style="{StaticResource AllChatsMuteButton}" VerticalAlignment="Center" />
               </DockPanel>
             </Border>
 
-            <!-- The chats: a click shows one and opens its window (#311); keys only show it. -->
-            <ListBox x:Name="ChatList" Grid.Row="2" ItemsSource="{Binding Chats}" SelectedItem="{Binding SelectedChat, Mode=TwoWay}"
-                     PreviewMouseLeftButtonDown="OnChatListPress"
-                     Background="Transparent" BorderBrush="#1F2937" BorderThickness="0,1,0,0" Padding="6,10,6,10"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     AutomationProperties.Name="Raven chats" ItemContainerStyle="{StaticResource ChatListItem}">
-              <ListBox.ItemTemplate>
-                <DataTemplate DataType="{x:Type raven:RavenChat}">
-                  <Grid x:Name="Row" ToolTip="{Binding Tip}" Background="Transparent">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <!-- A window chat's menu: mute or unmute it (#153). -->
-                    <Grid.ContextMenu>
-                      <ContextMenu>
-                        <MenuItem Header="{Binding MuteText}" Command="{Binding ToggleMuteCommand}" />
-                      </ContextMenu>
-                    </Grid.ContextMenu>
-                    <!-- The number's dot and its marks: they show on the folded list too, and on the collapsed strip. -->
-                    <ContentPresenter x:Name="Number" Content="{Binding}" ContentTemplate="{StaticResource ChatNumber}" VerticalAlignment="Center"
-                                      Tag="MuteShown" />
-                    <TextBlock x:Name="ChatName" Grid.Column="1" Text="{Binding Name}" FontSize="13" Foreground="#E5E7EB" Margin="10,0,0,0"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <Button x:Name="ChatMute" Grid.Column="2" Style="{StaticResource ChatMuteButton}" Margin="4,0,0,0" VerticalAlignment="Center" />
-                  </Grid>
-                  <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding DataContext.IsListFolded, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                      <Setter TargetName="ChatName" Property="Visibility" Value="Collapsed" />
-                      <Setter TargetName="ChatMute" Property="Visibility" Value="Collapsed" />
-                      <Setter TargetName="Number" Property="Tag" Value="{x:Null}" />
-                    </DataTrigger>
-                    <!-- Chat 0 and Activity have no mute of their own: no menu. -->
-                    <DataTrigger Binding="{Binding CanMute}" Value="False">
-                      <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
-                    </DataTrigger>
-                  </DataTemplate.Triggers>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
+            <!-- The projects: a click opens one (#311), and 0 goes back to the Yard. -->
+            <Border Grid.Row="2" BorderBrush="#1F2937" BorderThickness="0,1,0,0">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="6,10,6,10">
+                <ItemsControl x:Name="ChatList" ItemsSource="{Binding Chats}" Focusable="False" AutomationProperties.Name="Raven's projects">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type raven:RavenChat}">
+                      <Button Style="{StaticResource ProjectRow}" CommandParameter="{Binding}"
+                              Command="{Binding DataContext.OpenChatCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                        <Grid x:Name="Row" ToolTip="{Binding Tip}" Background="Transparent">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <!-- The project's menu: mute or unmute it (#153). -->
+                          <Grid.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="{Binding MuteText}" Command="{Binding ToggleMuteCommand}" />
+                            </ContextMenu>
+                          </Grid.ContextMenu>
+                          <!-- The number's dot and its marks: they show on the folded list too, and on the collapsed strip. -->
+                          <ContentPresenter x:Name="Number" Content="{Binding}" ContentTemplate="{StaticResource ChatNumber}" VerticalAlignment="Center"
+                                            Tag="MuteShown" />
+                          <TextBlock x:Name="ChatName" Grid.Column="1" Text="{Binding Name}" FontSize="13" Foreground="#E5E7EB" Margin="10,0,0,0"
+                                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                          <Button x:Name="ChatMute" Grid.Column="2" Style="{StaticResource ChatMuteButton}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                        </Grid>
+                      </Button>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding DataContext.IsListFolded, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                          <Setter TargetName="ChatName" Property="Visibility" Value="Collapsed" />
+                          <Setter TargetName="ChatMute" Property="Visibility" Value="Collapsed" />
+                          <Setter TargetName="Number" Property="Tag" Value="{x:Null}" />
+                        </DataTrigger>
+                        <!-- The Yard has no mute of its own: no menu. -->
+                        <DataTrigger Binding="{Binding CanMute}" Value="False">
+                          <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
           </Grid>
         </Border>
 
@@ -1009,45 +953,18 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- The chosen chat: its window by number and name, and where that window's repositories stand, as its tile shows them. -->
+        <!-- One talk about every project (#534). -->
         <Border Grid.Row="0" BorderBrush="#1F2937" BorderThickness="0,0,0,1" Padding="14,12,14,10">
-          <StackPanel>
-            <StackPanel Orientation="Horizontal">
-              <Border Width="24" Height="24" CornerRadius="12" BorderThickness="1" VerticalAlignment="Center">
-                <Border.Style>
-                  <Style TargetType="Border">
-                    <Setter Property="BorderBrush" Value="{Binding SelectedChat.Tile.AccentColor, Converter={StaticResource HexBrush}}" />
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding SelectedChat.Tile}" Value="{x:Null}">
-                        <Setter Property="BorderBrush" Value="#4B5563" />
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </Border.Style>
-                <Grid>
-                  <TextBlock Text="{Binding SelectedChat.Tag}" FontSize="12" FontWeight="SemiBold" Foreground="#E5E7EB"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <TextBlock Text="&#xE81C;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#9CA3AF"
-                             HorizontalAlignment="Center" VerticalAlignment="Center"
-                             Visibility="{Binding SelectedChat.IsActivity, Converter={StaticResource BoolVisible}}" />
-                </Grid>
-              </Border>
-              <TextBlock Text="{Binding SelectedChat.Name}" FontSize="16" FontWeight="SemiBold" Foreground="White" Margin="10,0,0,0"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="250" />
-            </StackPanel>
-            <ItemsControl ItemsSource="{Binding SelectedChat.Tile.GitLines}" ItemTemplate="{StaticResource GitLineTemplate}"
-                          Margin="0,8,0,0" Foreground="#D1D5DB" FontSize="12" Focusable="False" />
-            <TextBlock Text="{Binding SelectedChat.Subtitle}" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,6,0,0"
-                       Visibility="{Binding SelectedChat.Subtitle, Converter={StaticResource NullToCollapsed}}" />
-          </StackPanel>
+          <TextBlock Text="Talk" FontSize="16" FontWeight="SemiBold" Foreground="White" />
         </Border>
 
         <Grid Grid.Row="1">
           <ScrollViewer x:Name="LogScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                         ScrollChanged="OnLogScrolled">
-            <ItemsControl ItemsSource="{Binding Shown}" Margin="14,12,14,4" Focusable="False">
+            <ItemsControl x:Name="LogList" ItemsSource="{Binding Log}" Margin="14,12,14,4" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type raven:RavenLogEntry}">
                   <ContentControl Content="{Binding}" Focusable="False" Margin="0,0,0,10">
@@ -1076,10 +993,6 @@
                           <DataTrigger Binding="{Binding Kind}" Value="Permission">
                             <Setter Property="ContentTemplate" Value="{StaticResource PermissionEntry}" />
                           </DataTrigger>
-                          <!-- Last, so it wins: Activity shows every entry as a line, without buttons. -->
-                          <DataTrigger Binding="{Binding DataContext.SelectedChat.IsActivity, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
-                            <Setter Property="ContentTemplate" Value="{StaticResource ActivityEntry}" />
-                          </DataTrigger>
                         </Style.Triggers>
                       </Style>
                     </ContentControl.Style>
@@ -1095,7 +1008,7 @@
               <Style TargetType="TextBlock">
                 <Setter Property="Visibility" Value="Collapsed" />
                 <Style.Triggers>
-                  <DataTrigger Binding="{Binding Shown.Count}" Value="0">
+                  <DataTrigger Binding="{Binding Log.Count}" Value="0">
                     <Setter Property="Visibility" Value="Visible" />
                   </DataTrigger>
                 </Style.Triggers>
@@ -1104,7 +1017,46 @@
           </TextBlock>
         </Grid>
 
-        <Border Grid.Row="2" BorderBrush="#1F2937" BorderThickness="0,1,0,0" Padding="14,10,14,12">
+        <!-- The cards that wait, held here as the talk goes on above them: a click goes to the card. -->
+        <Border x:Name="Waiting" Grid.Row="2" Background="#1AF59E0B" BorderBrush="#4DF59E0B" BorderThickness="0,1,0,0" Padding="8,6,8,6">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding WaitingCards.Count}" Value="0">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <StackPanel>
+            <TextBlock Text="Waiting for you" FontSize="11" Foreground="#F59E0B" Margin="6,0,0,2" />
+            <ItemsControl ItemsSource="{Binding WaitingCards}" Focusable="False" AutomationProperties.Name="Cards waiting for you">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type raven:ChatAskCard}">
+                  <Button Command="{Binding DataContext.ShowCardCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                          Cursor="Hand" FocusVisualStyle="{StaticResource FocusRing}" ToolTip="Show the card" AutomationProperties.Name="{Binding Chat, StringFormat='Show the card of {0}'}">
+                    <Button.Template>
+                      <ControlTemplate TargetType="Button">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="5" Padding="6,3">
+                          <TextBlock Text="{Binding Chat}" FontSize="12.5" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="#33F59E0B" />
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Button.Template>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding MoreWaiting}" FontSize="11.5" Foreground="#9CA3AF" Margin="6,2,0,0"
+                       Visibility="{Binding MoreWaiting, Converter={StaticResource NullToCollapsed}}" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="3" BorderBrush="#1F2937" BorderThickness="0,1,0,0" Padding="14,10,14,12">
           <Grid>
             <TextBox x:Name="TypeBox" Text="{Binding TypedText, UpdateSourceTrigger=PropertyChanged}" FontSize="13"
                      AutomationProperties.Name="Type instead of talking">
@@ -1112,7 +1064,7 @@
                 <KeyBinding Key="Return" Command="{Binding SubmitTypedCommand}" />
               </TextBox.InputBindings>
             </TextBox>
-            <TextBlock Text="{Binding TypePrompt}" FontSize="13" Foreground="#6B7280" IsHitTestVisible="False"
+            <TextBlock Text="Type to Raven…" FontSize="13" Foreground="#6B7280" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="12,0,12,0">
               <TextBlock.Style>
                 <Style TargetType="TextBlock">
@@ -1130,7 +1082,7 @@
         </Grid>
       </Grid>
 
-      <!-- Collapsed: a 58 px rail that keeps the orb, the mic and the chats' numbers (#173). -->
+      <!-- Collapsed: a 58 px rail that keeps the orb, the mic and the projects' numbers (#173). -->
       <Grid Visibility="{Binding IsOpen, Converter={StaticResource BoolCollapsed}}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -1161,16 +1113,16 @@
                   PreviewKeyDown="OnMicKey" />
         </StackPanel>
 
-        <!-- Each chat's number with its marks; a click opens Raven on that chat and the Cab on its window, 0 on the Yard (#311).
+        <!-- Each project's number with its marks; a click opens the project, 0 the Yard (#311).
              More than fit scroll under the mic. -->
         <ScrollViewer Grid.Row="1" Margin="0,14,0,10" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False">
-          <ItemsControl ItemsSource="{Binding Chats}" Focusable="False" AutomationProperties.Name="Raven chats, collapsed">
+          <ItemsControl ItemsSource="{Binding Chats}" Focusable="False" AutomationProperties.Name="Raven's projects, collapsed">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="{x:Type raven:RavenChat}">
                 <Button Command="{Binding DataContext.OpenChatCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                         CommandParameter="{Binding}" Cursor="Hand" HorizontalAlignment="Center" Margin="0,3"
-                        ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip, StringFormat='Open Raven chat {0}'}"
+                        ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip, StringFormat='Open {0}'}"
                         FocusVisualStyle="{StaticResource RoundFocusRing}">
                   <Button.Template>
                     <ControlTemplate TargetType="Button">

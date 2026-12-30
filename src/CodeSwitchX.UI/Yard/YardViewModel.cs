@@ -826,6 +826,12 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The project the user has on screen, in its VS Code or on the app's own page (#534); null for the Yard and Settings. UI thread.</summary>
+    internal Guid? ShownProject { get; private set; }
+
+    /// <summary>The app shows this project now, or none. UI thread.</summary>
+    public void ProjectShows(Guid? workspaceId) => ShownProject = workspaceId;
+
     /// <summary>The chat the project view shows the user (#516), null while it shows none. UI thread.</summary>
     private (Guid Workspace, string Chat)? _chatShowing;
 

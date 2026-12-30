@@ -111,7 +111,6 @@ public sealed partial class RavenPanelViewModelTests
             vm.GoToNextQuestionByKey();
         }
 
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         if (aloud)
         {
             await Until(() => SpokenSince(before).EndsWith("Banana.", StringComparison.Ordinal));
@@ -139,7 +138,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingHeardCheck);
 
         await SettleAsync();
-        vm.CurrentChat.Unread.ShouldBe(0);
+        vm.Log.Last(e => e.Kind == RavenLogKind.Raven).Said.ShouldBeTrue();
     }
 
     // Review of #242: muted midway through an answer, what it writes after a tool is only written, and new to the user
@@ -161,7 +160,6 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
         var rest = vm.Log.Single(e => e.Text.StartsWith("There are two chats.", StringComparison.Ordinal));
         rest.Said.ShouldBeFalse("the voice was muted: it only wrote it");
-        rest.IsUnread.ShouldBeTrue();
     }
 
     // Review of #242: a card asked for aloud and not read yet is only shown once the user mutes: muted is quiet now.
@@ -174,11 +172,10 @@ public sealed partial class RavenPanelViewModelTests
         vm.MicMode = MicMode.OpenMic;
         await WithinAsync(vm.PendingOpenMic);
         _ = await AsksFruitAsync(vm, asks, "c");
-        await GraceAsync(vm);
+        await CardsReadAsync(vm);
         _openMic.Speak();
         _openMic.EndTurn();
         await WithinAsync(vm.PendingTranscriptions); // said aloud: the card waits the grace
-        vm.SelectedChat.ShouldBe(ChatNumbered(vm, 2));
         _voice.IsBusy.ShouldBeFalse("the card has not begun to be read");
         var before = _speech.Spoken.Count;
 
@@ -193,7 +190,7 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>The brain's turn calls next_question as chat 1's brain, then holds its answer until the test lets it go.</summary>
     private static IEnumerable<BrainEvent> AsksForTheNextCard(RavenPanelViewModel vm)
     {
-        _ = vm.NextQuestionForBrainAsync(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), overview: false));
+        _ = vm.NextQuestionForBrainAsync(YardMcp.RavenChat);
         yield return new BrainText("Here is the next one.");
         yield return new BrainText("It is read after this.");
     }
@@ -207,8 +204,10 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         _brain.Answer = _ => AsksForTheNextCard(vm);
         _brain.Pause = new TaskCompletionSource(); // the answer's second part waits
+        RavenLogEntry? shown = null;
+        vm.CardRequested += entry => shown = entry;
         await SayAloudAsync(vm, "next one", waitForAnswer: false);
-        await Until(() => vm.SelectedChat == ChatNumbered(vm, 2));
+        await Until(() => shown?.Chat == ChatNumbered(vm, 2));
         var before = _speech.Spoken.Count;
 
         vm.IsMuted = true;
@@ -246,6 +245,5 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
         var rest = vm.Log.Single(e => e.Text.StartsWith("There are two chats.", StringComparison.Ordinal));
         rest.Said.ShouldBeFalse("the answer was hushed by muting: it only wrote it");
-        rest.IsUnread.ShouldBeTrue();
     }
 }

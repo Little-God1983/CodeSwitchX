@@ -73,7 +73,7 @@ internal static class ToolActs
         // not exist is the server's to say so; a call whose services are missing is from no chat this can tell.
         if (request.MatchedPrimitive is McpServerTool tool && tool.ProtocolTool.Annotations?.ReadOnlyHint != true)
         {
-            AskedOnly(request.Services is null ? new ChatScope(null, Unknown: true) : request.Services.GetService<ChatScope>(), asked, tool.ProtocolTool.Name);
+            AskedOnly(request.Services is null ? new ChatScope(false, Unknown: true) : request.Services.GetService<ChatScope>(), asked, tool.ProtocolTool.Name);
         }
 
         return next(request, ct);

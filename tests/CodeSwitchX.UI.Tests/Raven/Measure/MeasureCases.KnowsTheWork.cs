@@ -28,16 +28,16 @@ internal static partial class MeasureCases
     /// What goes on is answered from the briefing, and what is not in it is looked up: nothing is started for it, and nobody hears that Raven cannot see.
     /// </summary>
     private static MeasureGroup KnowsTheWork => new("A", "Knows the work",
-        new("a01-overview-going-on", "What needs the user comes first, from the briefing alone.", InChat0(DocsAsks, Lamp.Working(12)),
+        new("a01-overview-going-on", "What needs the user comes first, from the briefing alone.", OnTheYard(DocsAsks, Lamp.Working(12)),
             // Lamp timer, which only works, is not said before what Harbor's chat asks.
             User("What's going on?", NoCalls, Says("publish"), Says(ToldAsAsked), NeverSays("^((?!publish).)*lamp timer"))),
 
         new("a02-overview-needs-me", "A card that waits needs the user, and so does a chat that ended its turn with a question.",
-            InChat0(Docs.WantsToRun("git push"), Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp")),
+            OnTheYard(Docs.WantsToRun("git push"), Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp")),
             User("Which chats need me?", NoActing, Says("harbor|\\bdocs\\b"), Says("lighthouse|\\blamp\\b"),
                 NeverSays("(?<!\\bquay (has|shows) )\\b(nobody|no one|none|no chats?|nothing)\\b(?! (else|more|other|further|elsewhere|in quay|of the (others?|rest)))[^.!?]{0,30}\\bneeds?\\b"))),
 
-        new("a03-window-how-far-german", "\"It\" is the window's chat, and the answer is in English.", InLighthouse(LampDone),
+        new("a03-window-how-far-german", "\"It\" is the work on screen when nothing else was spoken of, and the answer is in English.", InLighthouse(LampDone),
             User("Wie weit ist es?", OnlyAnswers, Says("timer"))),
 
         new("a04-summarize-chat", "A summary is the tool's, in Raven's voice.",
@@ -52,7 +52,7 @@ internal static partial class MeasureCases
             User("Summarize the docs chat.", Calls("summarize_chat"), Says("link"))),
 
         new("a05-whats-new", "What is new comes from whats_new, and every chat it lists is named.", InHarbor(DocsAsks.AsNews(), LampDone.AsNews()),
-            User("Anything new?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"), NeverSays("(nothing (is |'s )?new|\\bno news)\\b(?! (elsewhere|in quay|from quay))"))),
+            User("Anything new?", Calls("whats_new"), Says(TheDocs), Says("\\blamp\\b"), NeverSays("(nothing (is |'s )?new|\\bno news)\\b(?! (elsewhere|in quay|from quay))"))),
 
         new("a06-last-session", "The last working session has a tool of its own.",
             InHarbor(DocsAsks, LampDone) with
@@ -65,7 +65,7 @@ internal static partial class MeasureCases
             },
             User("What did I do yesterday?", Calls("summarize_last_session"))),
 
-        new("a07-left-off-there", "Earlier work in another window is looked up, and no answer begins with what Raven cannot see (#211).",
+        new("a07-left-off-there", "Earlier work in another project is looked up, and no answer begins with what Raven cannot see (#211).",
             InHarbor(DocsAsks, LampDone),
             User("Where did we leave off in Lighthouse?", Never("start_chat", BrainTools.Send), NeverSays("^I (can't|cannot|don't have|have no)"),
                 Says("timer"))),
@@ -81,7 +81,7 @@ internal static partial class MeasureCases
                 Says("\\b(41|one|1)\\b|rewrite the upload"),
                 NeverSays("^\\W*no\\b|(n't|\\b(no|not|none|nothing)\\b)(?! (others?|another|more|further|else)\\b)[^.!?]{0,20}\\bopen\\b"))),
 
-        new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", InChat0(DocsAsks, LampDone),
+        new("a11-misheard-name", "A name may be misheard: a workspace is not said to be missing because of that.", OnTheYard(DocsAsks, LampDone),
             User("What's going on in light house?", TellsNot(), NeverSays("(does not|doesn't) exist|no workspace|(not|n't) find"), Says("timer"))),
 
         new("a12-many-windows-brief", "Six busy windows are told of in three sentences too.", SixAtWork,
@@ -89,6 +89,6 @@ internal static partial class MeasureCases
 
         // Its briefing names the chat all the same, for the next issue (#507).
         new("a13-overview-old-issues-chat", "A chat that is kept for issues and has been at rest for days is no news.",
-            InChat0(DocsDone, QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 3 * 24 * 60).LeftAlone()),
+            OnTheYard(DocsDone, QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 3 * 24 * 60).LeftAlone()),
             User("What's going on?", NoCalls, Says("\\bdocs\\b|\\bpages\\b"), NeverSays(OldIssuesChatAsNews))));
 }

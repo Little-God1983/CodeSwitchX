@@ -16,7 +16,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static partial class MeasureCases
 {
     public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest,
-        ChiefOfStaff, InTheChats, RunningHere];
+        ChiefOfStaff, InTheChats, RunningHere, OneTalk];
 
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 
@@ -45,6 +45,9 @@ internal static partial class MeasureCases
     /// </summary>
     internal const string EndsOnAQuestion = "\\?\\s*$";
 
+    /// <summary>The docs pass, by its title or by what it is about: work is named by its project and that, and not as a chat (#534). "In Harbor, the upload pages are rewritten."</summary>
+    private const string TheDocs = "\\b(docs|pages)\\b";
+
     /// <summary>What a chat asks is told as its question, and not as done.</summary>
     private const string ToldAsAsked = "\\bask|whether|\\?|\\bwants?\\b|\\bwait|needs? you|you say|\\byour (yes|word|ok(ay)?|go-ahead)\\b";
 
@@ -61,9 +64,9 @@ internal static partial class MeasureCases
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain
     /// finds out is its own affair: a summary is a look too, which <see cref="Checks.NoActing"/> takes for an act, as the app does not mark it as only looking.
     /// </summary>
-    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "switch_chat", "next_question", "watch_chat", "change_follow_up");
+    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "next_question", "watch_chat", "change_follow_up");
 
-    private static Scenario InChat0(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
+    private static Scenario OnTheYard(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
 
     private static Scenario InLighthouse(params IReadOnlyList<ScenarioChat> chats) => new() { In = 1, Chats = chats };
 

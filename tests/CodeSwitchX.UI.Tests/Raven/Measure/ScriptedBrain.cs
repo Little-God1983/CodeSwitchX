@@ -16,12 +16,14 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal sealed class ScriptedBrain(BrainSetup setup, Func<ScriptedTurn, Task> play) : IConductorBrain
 {
     /// <summary>As its tool calls name its Raven chat.</summary>
-    private readonly string _chat = YardMcp.ChatKey(setup.Chat.WorkspaceId, setup.Role == BrainRole.Overview)!;
+    private readonly string _chat = YardMcp.RavenChat;
 
     public BrainSetup Setup => setup;
 
     /// <summary>What it was asked with, in order, and whether as a report.</summary>
     public List<(string Text, bool IsReport)> Asked { get; } = [];
+
+    public bool BeginsAnew() => Asked.Count == 0;
 
     public bool IsDisposed => _gone.IsCancellationRequested;
 

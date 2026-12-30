@@ -113,7 +113,7 @@ internal sealed class MeasureRig
 
     private async Task<RecordedTurn> TakeAsync(IConductorBrain brain, CaseStage stage, MeasureTurn turn, CancellationToken ct)
     {
-        var given = stage.TextOf(turn, brain);
+        var given = stage.TextOf(turn);
         var before = stage.Acts.Count;
         var began = _time.GetTimestamp();
         var listener = new Listener();

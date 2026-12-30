@@ -128,9 +128,8 @@ public sealed record ChatAskClosed(ChatAsk Ask, ChatAskOutcome Outcome, IReadOnl
 /// An allow Raven's brain proposed for a held permission prompt (<see cref="ChatAsks.Propose"/>). Nothing runs on it: the
 /// prompt is allowed only when the app finds a yes in the user's next words (<see cref="ChatAsks.Confirm"/>).
 /// </summary>
-/// <param name="Window">The workspace of the Raven chat whose brain proposed it, which is told what came of it; null for a caller
-/// that is no Raven chat, as chat 0 proposes nothing (#265).</param>
-public sealed record ChatAllowProposal(ChatAsk Ask, DateTimeOffset At, Guid? Window = null);
+/// <param name="ByRaven">Raven proposed it, and is told what came of it; false for another caller (#265).</param>
+public sealed record ChatAllowProposal(ChatAsk Ask, DateTimeOffset At, bool ByRaven = false);
 
 /// <summary>How a proposed allow ended.</summary>
 public enum ChatProposalEnd
@@ -500,9 +499,9 @@ public sealed class ChatAsks : IDisposable
     /// proposal end it, and the card stays open for a click. The app, not the brain, reads the prompt back and asks for
     /// the yes (on <see cref="ProposedAllow"/>), so the yes answers what the app said.
     /// </summary>
-    /// <param name="window">The workspace of the Raven chat whose brain proposes it; null for a caller that is no Raven chat.</param>
+    /// <param name="byRaven">As <see cref="ChatAllowProposal.ByRaven"/>.</param>
     /// <exception cref="ArgumentException">The ask is not held, or is a question.</exception>
-    public ChatAllowProposal Propose(string askId, Guid? window = null)
+    public ChatAllowProposal Propose(string askId, bool byRaven = false)
     {
         ChatAllowProposal proposal;
         ChatAllowProposal? replaced;
@@ -518,7 +517,7 @@ public sealed class ChatAsks : IDisposable
             replaced = _proposed;
             _lapsed = null;
             (_proposedHeard, _lapsedHeard) = (null, null);
-            proposal = _proposed = new ChatAllowProposal(ask, _time.GetUtcNow(), window);
+            proposal = _proposed = new ChatAllowProposal(ask, _time.GetUtcNow(), byRaven);
             _proposalExpiry.Change(ReadBackLifetime, Timeout.InfiniteTimeSpan); // the user's 30 s start once it is heard
         }
 

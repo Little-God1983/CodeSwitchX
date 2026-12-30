@@ -12,7 +12,7 @@ public sealed class CloseIdleChatsTests
     private readonly FakeActions _actions = new();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private YardActionTools Tools(ChatScope? scope = null) => new(_yard, _actions, scope: scope);
+    private YardActionTools Tools() => new(_yard, _actions, scope: ChatScope.Raven);
 
     private void Chat(string id, string title, SessionState state, bool hasTab = true, bool needsYou = false) =>
         _yard.Chats.Add(_yard.Chats[2] with { Id = id, Title = title, State = state, NeedsYou = needsYou, HasTab = hasTab });
@@ -67,25 +67,6 @@ public sealed class CloseIdleChatsTests
         (await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct)).ShouldContain("Package update (still working)");
 
         _actions.ClosedAll.Select(c => c.Title).ShouldNotContain("Package update");
-    }
-
-    [Fact]
-    public async Task Asked_in_a_window_s_chat_with_no_workspace_it_closes_that_window_s_idle_chats()
-    {
-        await Tools(new ChatScope(FakeYard.DiffusionId)).CloseIdleChats(cancellationToken: Ct);
-
-        _actions.ClosedAll.Count.ShouldBe(4);
-        _actions.ClosedAll.ShouldAllBe(c => c.WorkspaceId == FakeYard.DiffusionId);
-        _actions.Acted.ShouldContain((new ChatScope(FakeYard.DiffusionId).Key, FakeYard.DiffusionId, "close_idle_chats"));
-    }
-
-    [Fact]
-    public async Task Asked_in_the_Yard_s_chat_with_no_workspace_it_closes_nothing_and_asks_which()
-    {
-        var error = await Should.ThrowAsync<McpException>(() => Tools(ChatScope.Yard).CloseIdleChats(cancellationToken: Ct));
-
-        error.Message.ShouldContain("Say which window");
-        _actions.ClosedAll.ShouldBeEmpty();
     }
 
     [Fact]

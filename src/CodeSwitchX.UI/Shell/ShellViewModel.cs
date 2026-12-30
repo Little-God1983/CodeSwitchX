@@ -103,8 +103,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Project.VsCodeRequested += (id, chat) => _ = EnterCabAsync(id, chat);
         Project.AnswerRequested += id =>
         {
-            Raven.ShowChatOf(id); // the card stands in the window's chat
             Raven.IsOpen = true;
+            Raven.ShowCardOf(id);
         };
         Project.PropertyChanged += (_, e) =>
         {
@@ -187,17 +187,16 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.SpeakNews = Settings.RavenSpeakNews;
         Raven.BargeIn = Settings.RavenBargeIn;
         Raven.FollowUpSeconds = Settings.RavenFollowUpSeconds;
-        Raven.CatchUp = Settings.RavenCatchUp;
         Raven.SetMutedWindows(Settings.RavenMutedWindows);
         Raven.MutedWindowsChanged += (_, _) => Settings.RavenMutedWindows = Raven.MutedWindows;
         ShowTraffic();
         // The mode is stored as the user chose it: a fall back to push to talk after a failure is not their choice.
         Raven.PreferredMicMode = Enum.TryParse<MicMode>(Settings.RavenMicMode, out var mode) && Enum.IsDefined(mode) ? mode : MicMode.PushToTalk;
-        // Now that the tiles have given each window its Raven chat, and Raven is as muted as the user left it: what it followed before the app was closed (#503).
+        // Now that the tiles are in Raven's list, and Raven is as muted as the user left it: what it followed before the app was closed (#503).
         await Raven.RestoreFollowUpsAsync();
         Raven.ChatRequested += (_, line) => OpenNewsChat(line);
-        // As the brain opens a workspace: the window comes forward, from behind VS Code or minimised. A click on a window's
-        // chat in Raven's list or on the strip comes here too (#311), and a click on chat 0 goes back to the Yard.
+        // As the brain opens a workspace: the window comes forward, from behind VS Code or minimised. A click on a
+        // project in Raven's list or on the strip comes here too (#311), and a click on 0 goes back to the Yard.
         Raven.CabRequested += (_, workspaceId) => _ = ((IRavenShell)this).OpenProjectAsync(workspaceId, null);
         Raven.YardRequested += (_, _) => BackToYard();
         Raven.AskingChatRequested += (workspace, chat) => _ = OpenProjectAsync(workspace, chat);
@@ -264,10 +263,6 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             else if (e.PropertyName == nameof(SettingsViewModel.RavenPauseSeconds))
             {
                 ShowTraffic();
-            }
-            else if (e.PropertyName == nameof(SettingsViewModel.RavenCatchUp))
-            {
-                Raven.CatchUp = Settings.RavenCatchUp;
             }
         };
         if (Settings.StableBuilds is { } stableBuilds)
@@ -407,7 +402,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Project.Show(tile, chat);
         Mode = ShellMode.Project; // before the workspace: the Cab is not to wait for its VS Code
         ActiveWorkspaceId = workspaceId;
-        Raven.ShowChatOf(workspaceId); // the project opened is the one the user talks about
+        Raven.Shows(workspaceId); // the project opened is the one the user talks about
     }
 
     /// <summary>The chat in front of the user is seen, and no other of its project (#516).</summary>
@@ -456,7 +451,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         LeaveChatShow();
         var showing = chat is null ? null : _chatShow = new CancellationTokenSource();
         ActiveWorkspaceId = workspaceId;
-        Raven.ShowChatOf(workspaceId); // the window opened is the one the user talks about
+        Raven.Shows(workspaceId); // the window opened is the one the user talks about
         Cab.SetActive(tile, Yard.Tiles.OrderBy(t => t.Number)); // by number: the Yard's order changes as windows come into use (#276)
         Mode = ShellMode.Cab;
         StatusMessage = null;
@@ -639,6 +634,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Project.IsOnScreen = value == ShellMode.Project;
         TellHostWhereTheCabWaits();
         TellYardWhichChatShows();
+        Yard.ProjectShows(ShowsProject ? ActiveWorkspaceId : null);
         Fold();
     }
 
@@ -696,7 +692,11 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         }
     }
 
-    partial void OnActiveWorkspaceIdChanged(Guid? value) => TellHostWhereTheCabWaits();
+    partial void OnActiveWorkspaceIdChanged(Guid? value)
+    {
+        TellHostWhereTheCabWaits();
+        Yard.ProjectShows(ShowsProject ? value : null);
+    }
 
     private void LeaveChatShow()
     {
@@ -738,7 +738,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         var name = Yard.FindTile(workspaceId)?.Name ?? "This workspace";
         if (AskBeforeRemove is not { } ask)
         {
-            _logger.LogWarning("Not removing {Workspace}: {Cards} card(s) wait in its Raven chat and there is no window to ask in", name, cards);
+            _logger.LogWarning("Not removing {Workspace}: {Cards} card(s) of it wait on Raven's panel and there is no window to ask in", name, cards);
             return false;
         }
 
@@ -746,8 +746,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         switch (choice)
         {
             case RemoveChoice.AnswerFirst:
-                Raven.ShowChatOf(workspaceId); // chosen first: opening must not count the chat shown before as seen
                 Raven.IsOpen = true; // a folded panel shows no cards
+                Raven.ShowCardOf(workspaceId);
                 return false;
             case RemoveChoice.LeaveToVsCode:
                 // Once removed, the window's open cards go to VS Code (Raven.SetWorkspaces); a removal that fails keeps them.
@@ -989,8 +989,6 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         {
             LeaveCab();
         }
-
-        Raven.SelectedChat = Raven.YardChat; // "back to the Yard" said in a window's chat goes on in chat 0 (#289)
     }
 
     Task<string> IRavenShell.NextQuestionAsync(string? askedIn) => Raven.NextQuestionForBrainAsync(askedIn);
@@ -1006,9 +1004,6 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     string? IRavenShell.MuteChat(int number, bool muted) =>
         Raven.MuteChat(number, muted) is { } chat ? RavenPanelViewModel.MuteLine(chat, Raven.IsMuted) : null;
 
-    (string Said, Guid? WorkspaceId)? IRavenShell.SwitchChat(ChatSwitch target) =>
-        Raven.SwitchChat(target) is { } chat ? (RavenPanelViewModel.SwitchLine(chat), chat.WorkspaceId) : null;
-
     void IRavenShell.SetChatDefaults(ChatDefaults defaults) => Settings.SetChatDefaults(defaults);
 
     void IRavenShell.MarkVoice(string sessionId, string? label) => Yard.MarkVoice(sessionId, label);
@@ -1017,25 +1012,24 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     void IRavenShell.Tell(Guid workspaceId, string text, bool failed) => Raven.Tell(workspaceId, text, failed);
 
-    void IRavenShell.FollowWork(string askedIn, Guid? workspaceId, string tool) => Raven.FollowWork(askedIn, workspaceId, tool);
+    void IRavenShell.TalkedAbout(Guid? workspaceId, string? sessionId) => Raven.TalkedAbout(workspaceId, sessionId);
 
     /// <summary>
-    /// The user goes back to the Yard (Back, its key or mouse button, the tray, a click on chat 0): the Yard is shown, and Raven's panel shows
-    /// chat 0, as opening a window shows that window's chat (#289).
+    /// The user goes back to the Yard (Back, its key or mouse button, the tray, a click on 0 in Raven's list).
     /// </summary>
     [RelayCommand]
     public void BackToYard()
     {
         LeaveCab();
-        Raven.SelectedChat = Raven.YardChat;
     }
 
-    /// <summary>Shows the Yard instead of the project; Raven's panel stays on its chat. Also when the window shown went away.</summary>
+    /// <summary>Shows the Yard instead of the project. Also when the window shown went away.</summary>
     private void LeaveCab()
     {
         LeaveChatShow();
         _host.HideAll();
         Mode = ShellMode.Yard;
+        Raven.Shows(null);
     }
 
     [RelayCommand]

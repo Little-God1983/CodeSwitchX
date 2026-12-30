@@ -27,6 +27,7 @@ public sealed partial class RavenPanelViewModelTests
             NullLogger<RavenPanelViewModel>.Instance, news, _teller);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
+        vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("ContentAutomatorX")); // what merely finishes is said there (#534)
         return (vm, news);
     }
 
@@ -54,13 +55,13 @@ public sealed partial class RavenPanelViewModelTests
     public async Task Three_chats_that_finish_while_the_user_talks_are_told_in_one_digest_after_the_answer()
     {
         _brain.Answer = _ => [new BrainText("Sure.")];
-        _teller.Answer = _ => [new BrainText("the upload retry works\nthe loader is faster")];
+        _teller.Answer = _ => [new BrainText("the loader broke\nthe upload retry works")];
         var (vm, _) = await NewsVmAsync();
 
         vm.PressMic(TalkInput.MicButton);
         Changes("a", SessionState.Working, SessionState.Idle);
         Changes("b", SessionState.Working, SessionState.Waiting, "Pick a branch");
-        Changes("c", SessionState.Working, SessionState.Idle);
+        Changes("c", SessionState.Working, SessionState.Errored);
         Speak();
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.MicButton);
@@ -73,18 +74,18 @@ public sealed partial class RavenPanelViewModelTests
 
         var digest = _teller.Asked.ShouldHaveSingleItem();
         digest.ShouldContain("exactly 2 lines", customMessage: "what needs the user has nothing to sum up");
-        digest.ShouldContain("\n1. finished. Its whole reply: \"All done.");
+        digest.ShouldContain("\n1. failed. Its whole reply: \"All done.");
         digest.ShouldNotContain("Fix the upload retry");
         var card = vm.Log.Single(e => e.Kind == RavenLogKind.News);
         card.Lines!.Select(l => l.Text).ShouldBe([
             "ContentAutomatorX · Fix the upload retry: finished",
             "CodeSwitchX · Release notes: needs you",
-            "DiffusionNexus · Speed up the loader: finished",
+            "DiffusionNexus · Speed up the loader: failed",
         ]);
         _speech.Spoken.ShouldBe([
             "Sure.",
-            "Chat CodeSwitchX needs you: Pick a branch.", // said at once: it waits for no summary
-            "Chat ContentAutomatorX finished: the upload retry works. Chat DiffusionNexus finished: the loader is faster.",
+            "In CodeSwitchX, Release notes needs you: Pick a branch.", // said at once: it waits for no summary
+            "In DiffusionNexus, Speed up the loader failed: the loader broke. In ContentAutomatorX, Fix the upload retry: the upload retry works.",
         ]);
         _teller.WarmUps.ShouldBeGreaterThan(0, "the teller starts while the news waits for the floor");
     }
@@ -105,13 +106,13 @@ public sealed partial class RavenPanelViewModelTests
 
         await SettleAsync();
         _brain.Asked.ShouldBe([
-            Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nOpen it",
-            "Thanks",
+            OnTheYard + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nOpen it",
+            OnTheYard + "Thanks",
         ]);
         _brain.Asked.ShouldAllBe(q => !q.Contains("stop_chat"));
     }
 
-    private const string Told = "[Chat news the user was given since their last question: ";
+    private const string Told = "[News the user was given since their last question: ";
 
     [WpfFact]
     public async Task A_digest_stopped_by_a_press_still_tells_the_brain_what_the_user_saw()
@@ -128,7 +129,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Sent.ShouldBe([Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nopen it"]);
+        _brain.Sent.ShouldBe([OnTheYard + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): finished.]\nopen it"]);
     }
 
     [WpfFact]
@@ -151,8 +152,8 @@ public sealed partial class RavenPanelViewModelTests
 
         await SettleAsync();
         _brain.Sent.ShouldBe([
-            Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you.]\nopen the one that needs me\nin the Cab",
-            "thanks",
+            OnTheYard + Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you.]\nopen the one that needs me\nin the Cab",
+            OnTheYard + "thanks",
         ]);
     }
 
@@ -175,7 +176,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await SettleAsync();
         _brain.Sent.ShouldBe([
-            Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you; DiffusionNexus, chat \"Speed up the loader\" (chat id c): finished.]\nwhat now?",
+            OnTheYard + Told + "CodeSwitchX, chat \"Release notes\" (chat id b): needs you; DiffusionNexus, chat \"Speed up the loader\" (chat id c): finished.]\nwhat now?",
         ]);
     }
 
@@ -217,9 +218,6 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await NewsVmAsync();
         vm.IsMuted = true;
         Changes("a", SessionState.Working, SessionState.Idle);
-        vm.IsMuted = false;
-        vm.SpeakNews = false;
-        Changes("b", SessionState.Working, SessionState.Idle);
 
         await SettleAsync();
         _teller.WarmUps.ShouldBe(0);
@@ -235,28 +233,31 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.Warning);
-        vm.Log[^1].Text.ShouldBe("Chat ContentAutomatorX finished.");
+        vm.Log[^1].Text.ShouldBe("In ContentAutomatorX, Fix the upload retry is finished.");
     }
 
     [WpfFact]
     public async Task Talking_during_the_digest_drops_the_rest_of_it()
     {
-        _speech.Gate = new TaskCompletionSource();
+        _teller.Gate = new TaskCompletionSource();
         _teller.Answer = _ => [new BrainText("the upload retry works")];
         _brain.Answer = _ => [new BrainText("Okay.")];
         var (vm, news) = await NewsVmAsync();
         Changes("a", SessionState.Working, SessionState.Idle);
         Changes("b", SessionState.Working, SessionState.Waiting);
         _time.Advance(TrafficWatcher.NewsGrace);
-        await Until(() => _speech.Spoken.Count == 1);
+        await Until(() => _teller.Asked.Count == 1); // the first line was heard, the second waits for its summary
 
         await HoldAsync(vm);
-        _speech.Gate.TrySetResult();
+        _teller.Gate.TrySetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
         await GraceAsync(vm);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await SettleVoiceAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
 
-        _speech.Spoken.ShouldBe(["Chat CodeSwitchX needs you.", "Okay."]); // cut off as it plays; the summary after it is dropped
+        _speech.Spoken.ShouldBe(["In CodeSwitchX, Release notes needs you.", "Okay."]); // one reply, begun to be heard: the summary after its first line is dropped
         _teller.Asked.Count.ShouldBe(1, "the dropped news is not told again");
         news.HasNews.ShouldBeFalse();
     }
@@ -328,9 +329,9 @@ public sealed partial class RavenPanelViewModelTests
         Changes("b", SessionState.Working, SessionState.Waiting);
 
         await GraceAsync(vm);
-        await Until(() => string.Join(" ", _speech.Spoken) == "Chat CodeSwitchX needs you. Chat ContentAutomatorX finished.");
+        await Until(() => string.Join(" ", _speech.Spoken) == "In CodeSwitchX, Release notes needs you. In ContentAutomatorX, Fix the upload retry is finished.");
 
-        vm.Log[^1].Text.ShouldBe("Chat CodeSwitchX needs you. Chat ContentAutomatorX finished.");
+        vm.Log[^1].Text.ShouldBe("In CodeSwitchX, Release notes needs you. In ContentAutomatorX, Fix the upload retry is finished.");
     }
 
     [WpfFact]
@@ -365,28 +366,6 @@ public sealed partial class RavenPanelViewModelTests
 
         _teller.Asked.ShouldBeEmpty();
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines!.ShouldHaveSingleItem().Stale.ShouldBeTrue();
-    }
-
-    /// <summary>#275: the chat's id is for the brain that acts; the window's summarizer, told to use no ids, reads none.</summary>
-    [WpfFact]
-    public async Task The_window_summarizer_reads_the_news_without_chat_ids()
-    {
-        _yard.Show("b", "CodeSwitchX", "Release notes");
-        var summarizer = new FakeBrain { Answer = _ => [new BrainText("Release notes done.")] };
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, _brain, _voice, _speech, new PanelThreadDispatcher(), _time,
-            NullLogger<RavenPanelViewModel>.Instance, new ChatNews(_bus, _yard, _time, _ => null), _teller, yard: _yard,
-            brains: new FakeChatBrains(_brain), summarizer: summarizer);
-        await WithinAsync(vm.RefreshMicrophonesAsync());
-        vm.SetWorkspaces([(FakeYardDirectory.WorkspaceOf("CodeSwitchX"), 1, "CodeSwitchX")]);
-        vm.SpeakNews = false;
-        _time.Advance(TimeSpan.FromSeconds(1));
-
-        Changes("b", SessionState.Working, SessionState.Idle);
-        await GraceAsync(vm);
-        await WithinAsync(vm.PendingSummaries);
-
-        summarizer.Asked.ShouldContain(q => q.Contains("News: CodeSwitchX, chat \"Release notes\": finished"));
-        summarizer.Asked.ShouldAllBe(q => !q.Contains("chat id"));
     }
 
     /// <summary>#275: the line leads to the chat it tells of, not to its window's tile on the Yard.</summary>

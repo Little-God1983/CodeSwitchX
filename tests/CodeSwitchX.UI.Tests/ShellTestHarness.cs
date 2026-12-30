@@ -129,7 +129,7 @@ public sealed class ShellTestHarness
         var raven = new RavenPanelViewModel(Microphones, Recorder, Dictation, Models,
             Substitute.For<IDictationVocabularyProvider>(), new Raven.FakeBrain(), Voice.NewVoice(), Voice, dispatcher, Time, NullLogger<RavenPanelViewModel>.Instance, openMic: OpenMic,
             asks: Asks = new CodeSwitchX.Core.Sessions.ChatAsks(Bus, Time) { Takes = _ => true }, yard: YardDirectory,
-            speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance), brains: ledger is null ? null : ABrainForEveryChat(),
+            speakers: new SpeakerChoice(Speakers, AudioOutput, dispatcher, Time, NullLogger<SpeakerChoice>.Instance),
             ledger: ledger, followUps: followUps);
         IssueChats = new IssueChats(Bus, Settings, NullLogger<IssueChats>.Instance);
         Shell = new ShellViewModel(yard, cab, new ProjectViewModel(OpenChat, Asks, dispatcher, Hosted), settings, bar, raven, Chats, IssueChats, Host, NullLogger<ShellViewModel>.Instance, VsCode,
@@ -140,13 +140,6 @@ public sealed class ShellTestHarness
     public Func<string, string?> TranscriptOf { get; set; } = _ => null;
 
     private ChatViewModel OpenChat(string id) => new(id, new ConversationFile(() => TranscriptOf(id)), _ => false, new OneAtATimeDispatcher(), Time, NullLogger<ChatViewModel>.Instance);
-
-    private static IChatBrains ABrainForEveryChat()
-    {
-        var brains = Substitute.For<IChatBrains>();
-        brains.For(Arg.Any<Guid?>()).Returns(new Raven.FakeBrain());
-        return brains;
-    }
 
     private int _gitRuns;
 

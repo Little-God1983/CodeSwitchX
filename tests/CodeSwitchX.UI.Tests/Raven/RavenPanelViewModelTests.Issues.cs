@@ -29,9 +29,9 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(2, "\n run GH issue close 12 here and confirm in one sentence.")]
     public async Task A_chat_Raven_started_is_kept_for_GitHub_issues_once_a_job_for_one_has_gone_to_it(int askedIn, string job)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
-        ((FakeBrain)brains.For(askedIn == 0 ? null : Harbor)).Answer = Answers(Gives("docs", job));
+        raven.Answer = Answers(Gives("docs", job));
 
         await AsksInAsync(vm, askedIn, "What is issue 12 about?");
 
@@ -47,9 +47,9 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(true)]
     public async Task A_chat_that_read_an_issue_and_is_told_to_fix_it_is_kept_for_issues_no_more(bool refused)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
-        ((FakeBrain)brains.For(Harbor)).Answer = AnswersEach(Gives("docs", IssueJob), Gives("docs", "Fix that, and run the tests.", failed: refused));
+        raven.Answer = AnswersEach(Gives("docs", IssueJob), Gives("docs", "Fix that, and run the tests.", failed: refused));
 
         await AsksInAsync(vm, 2, "What is issue 12 about?");
         KeptForIssues().ShouldBe(["docs"]);
@@ -71,8 +71,8 @@ public sealed partial class RavenPanelViewModelTests
         RavenPanelViewModel vm;
         if (followed)
         {
-            (vm, var brains, _) = await MissionsVmAsync(muted: true);
-            brain = (FakeBrain)brains.For(Harbor);
+            (vm, var raven, _) = await MissionsVmAsync(muted: true);
+            brain = raven;
         }
         else
         {
@@ -105,13 +105,13 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("a message that was refused", IssueJob, true, true)]
     public async Task No_other_chat_is_kept_for_them(string why, string message, bool startedByRaven, bool failed)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         if (startedByRaven)
         {
             _yard.StartedByRaven("docs");
         }
 
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", message, failed: failed));
+        raven.Answer = Answers(Gives("docs", message, failed: failed));
 
         await AsksInAsync(vm, 2, "What is issue 12 about?");
         await PassesAsync(RavenPanelViewModel.StartedWait);
@@ -128,12 +128,12 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(true)]
     public async Task A_chat_is_kept_for_issues_only_once_the_job_has_gone_out(bool cutOff)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
-        var harbor = (FakeBrain)brains.For(Harbor);
-        harbor.Answer = Answers(Gives("docs", IssueJob));
+        var harbor = raven;
+        harbor.Answer = AnswersEach(Gives("docs", IssueJob), Says("All right."));
         var pause = harbor.Pause = new TaskCompletionSource(); // the call has come, its result has not
-        vm.SelectedChat = ChatNumbered(vm, 2);
+        vm.Shows(ChatNumbered(vm, 2).WorkspaceId);
         Type(vm, "What is issue 12 about?");
         await Until(() => vm.Log.Any(e => e.Kind == RavenLogKind.Action));
         await SettleAsync();
@@ -141,8 +141,7 @@ public sealed partial class RavenPanelViewModelTests
 
         if (cutOff)
         {
-            vm.SelectedChat = ChatNumbered(vm, 3);
-            Type(vm, "never mind that"); // chat 3's brain is asked
+            Type(vm, "never mind that");
         }
 
         pause.SetResult();
@@ -156,9 +155,9 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task A_job_sent_again_with_the_ref_Claude_Code_asked_for_marks_its_chat()
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers([
+        raven.Answer = Answers([
             .. Gives("docs", IssueJob, failed: true),
             new BrainToolCall("s2", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a [3fa9c1]", message = IssueJob })),
             new BrainToolResult("s2", Failed: false),
@@ -178,14 +177,14 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(true)]
     public async Task A_job_told_by_a_name_two_chats_have_keeps_neither_for_issues(bool oneIsAlready)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
         TwoChatsCalledDocs();
         if (oneIsAlready)
         {
             _issueChats.Told("pier", issueJob: true, startedByRaven: true);
         }
 
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", IssueJob));
+        raven.Answer = Answers(Gives("docs", IssueJob));
 
         await AsksInAsync(vm, 2, "What is issue 12 about?");
 
@@ -204,9 +203,9 @@ public sealed partial class RavenPanelViewModelTests
         _issueChats.Told("pier", issueJob: true, startedByRaven: true);
         if (asked)
         {
-            var (vm, brains, _) = await MissionsVmAsync(muted: true);
+            var (vm, raven, _) = await MissionsVmAsync(muted: true);
             TwoChatsCalledDocs();
-            ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", work));
+            raven.Answer = Answers(Gives("docs", work));
             await AsksInAsync(vm, 2, "Have it fix that.");
         }
         else
@@ -246,7 +245,7 @@ public sealed partial class RavenPanelViewModelTests
         }
         else
         {
-            unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, Failed: false)], null));
+            unasked.Report(new UnaskedTurn("", [new UnaskedCall(call, Failed: false)], null));
             await SettleAsync();
         }
 
@@ -265,9 +264,9 @@ public sealed partial class RavenPanelViewModelTests
     {
         var first = await StartsAsync();
         _yard.StartedByRaven("docs");
-        ((FakeBrain)first.Brains.For(Harbor)).Answer = AnswersEach(Gives("docs", IssueJob));
+        first.Raven.Answer = AnswersEach(Gives("docs", IssueJob));
         await AsksInAsync(first.Vm, 2, "What is issue 12 about?");
-        var (vm, brains, ledger) = await RestartsAsync(first);
+        var (vm, raven, ledger) = await RestartsAsync(first);
         KeptForIssues().ShouldBe(["docs"]);
 
         SaidLast("docs", 5, asked, "it is about the footer");
@@ -275,7 +274,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         KeptForIssues().ShouldBe(kept ? ["docs"] : []);
-        Reports((FakeBrain)brains.For(Harbor)).ShouldHaveSingleItem().ShouldContain("it is about the footer");
+        Reports(raven).ShouldHaveSingleItem().ShouldContain("it is about the footer");
     }
 
     /// <summary>Raven has started the docs chat, and another that is called as it is.</summary>
@@ -295,8 +294,8 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData(3000)]
     public async Task A_chat_just_started_for_an_issue_is_kept_though_the_Yard_shows_it_only_later(int after)
     {
-        var (vm, brains, _) = await MissionsVmAsync(muted: true);
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(StartsAChatFor(IssueJob));
+        var (vm, raven, _) = await MissionsVmAsync(muted: true);
+        raven.Answer = Answers(StartsAChatFor(IssueJob));
         await AsksInAsync(vm, 2, "What is issue 12 about?");
 
         await PassesAsync(TimeSpan.FromMilliseconds(after));
@@ -323,13 +322,13 @@ public sealed partial class RavenPanelViewModelTests
             _yard.StartedByRaven("pier");
         }
 
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
         if (!justStarted)
         {
             ShowTheNewChat();
         }
 
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "publish the pages"), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"),
+        raven.Answer = Answers(Gives("docs", "publish the pages"), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"),
             StartsAChatFor(IssueJob));
         await AsksInAsync(vm, 2, "have the docs published, the cranes logged, the lamp lit, and then tell me what issue 12 is about");
         foreach (var (id, task) in new[] { ("docs", "publish the pages"), ("crane", "log the cranes"), ("lamp", "light the lamp") })
@@ -354,9 +353,9 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task Work_that_is_not_followed_up_on_takes_the_mark_away_too()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", IssueJob), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"), Gives("docs", "Fix it."));
+        raven.Answer = Answers(Gives("docs", IssueJob), Gives("crane", "log the cranes"), Gives("lamp", "light the lamp"), Gives("docs", "Fix it."));
         await AsksInAsync(vm, 2, "tell me what issue 12 is about, have the cranes logged, the lamp lit, and then the issue fixed");
         foreach (var (id, task) in new[] { ("docs", IssueJob), ("crane", "log the cranes"), ("lamp", "light the lamp") })
         {
@@ -414,7 +413,7 @@ public sealed partial class RavenPanelViewModelTests
     private static async Task TellsUnaskedAsync(UnaskedTurns unasked, string message, bool failed = false)
     {
         var call = new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message }));
-        unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(call, failed)], null));
+        unasked.Report(new UnaskedTurn("", [new UnaskedCall(call, failed)], null));
         await SettleAsync();
     }
 
@@ -458,11 +457,11 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task A_chat_the_user_has_typed_work_into_is_not_kept_for_issues_by_a_job_for_one()
     {
-        var (vm, brains, ledger) = await MissionsVmAsync(muted: true);
+        var (vm, raven, ledger) = await MissionsVmAsync(muted: true);
         _yard.StartedByRaven("docs");
         await EndsAskedAsync(ledger, "docs", "Mend the footer.", "the footer is mended");
         await SettleAsync();
-        ((FakeBrain)brains.For(Harbor)).Answer = Answers(Gives("docs", "Run gh issue comment 12 here."));
+        raven.Answer = Answers(Gives("docs", "Run gh issue comment 12 here."));
 
         await AsksInAsync(vm, 2, "Have it comment on issue 12 that it is mended.");
 
@@ -502,7 +501,7 @@ public sealed partial class RavenPanelViewModelTests
         await FollowsNothingVmAsync(unasked);
         _issueChats.Told("docs", issueJob: true, startedByRaven: true);
 
-        unasked.Report(new UnaskedTurn(null, "", [new UnaskedCall(new BrainToolCall("t1", "tell_chat", """{"chat":"docs","message":"Fix it"}"""), false)], null));
+        unasked.Report(new UnaskedTurn("", [new UnaskedCall(new BrainToolCall("t1", "tell_chat", """{"chat":"docs","message":"Fix it"}"""), false)], null));
         await SettleAsync();
 
         KeptForIssues().ShouldBeEmpty();

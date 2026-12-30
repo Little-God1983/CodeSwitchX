@@ -45,8 +45,8 @@ public sealed class ScenarioYardTests : IDisposable
         return (yard, new ScenarioActions(yard, scenario, _asks, _acts));
     }
 
-    /// <summary>The app's own tools over the Yard, as the brain of Harbor's chat has them.</summary>
-    private YardActionTools ToolsOver(ScenarioYard yard, ScenarioActions actions) => new(yard, actions, _asks, new ChatScope(yard.Windows[1].Id));
+    /// <summary>The app's own tools over the Yard, as Raven's brain has them.</summary>
+    private YardActionTools ToolsOver(ScenarioYard yard, ScenarioActions actions) => new(yard, actions, _asks, ChatScope.Raven);
 
     private List<string> Acts => [.. _acts.All.Select(a => a.ToString())];
 
@@ -88,11 +88,11 @@ public sealed class ScenarioYardTests : IDisposable
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
         Briefing.ForYard(windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.EveryWindow
-            + $"\nChat 1, Lighthouse: \"Lamp timer\" (id {Lamp.Id[..8]}, send_to \"Lamp timer\") failed 1 hour ago, it was asked: \"Light the lamp\": "
+            + $"\nLighthouse (number 1): \"Lamp timer\" (id {Lamp.Id[..8]}, send_to \"Lamp timer\") failed 1 hour ago, it was asked: \"Light the lamp\": "
             + "the lamp stayed dark."
-            + $"\nChat 2, Harbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
+            + $"\nHarbor (number 2): \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") finished 20 minutes ago, it was asked: \"Rewrite the pages\": "
             + "the pages are rewritten; it asks whether to publish them."
-            + $"\nChat 3, Quay: \"Crane log\" (id {yard.Chats[2].Id[..8]}, send_to \"quay-1f\") is working, for 8m. "
+            + $"\nQuay (number 3): \"Crane log\" (id {yard.Chats[2].Id[..8]}, send_to \"quay-1f\") is working, for 8m. "
             + $"\"Tide table\" (id {yard.Chats[3].Id[..8]}, send_to \"quay-2a\") was stopped 20 minutes ago.]\n");
     }
 
@@ -105,8 +105,8 @@ public sealed class ScenarioYardTests : IDisposable
         var (yard, _) = Bring(new Scenario { In = 2, Chats = [issues, Docs.Finished("the pages are online", ago: threeDays)] });
         var windows = yard.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, 0)).ToList();
 
-        Briefing.ForWindow(windows[1], windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.ThisWindow
-            + $"\nHarbor: nothing going on.\nKept for GitHub issues, at rest: \"Search box\" (id {issues.Id[..8]}, send_to \"Search box\").]\n");
+        Briefing.ForYard(windows, yard.Chats, yard.Entries, _time.GetUtcNow()).ShouldBe(BriefingTests.EveryWindow
+            + $"\nNothing going on in Lighthouse (number 1), Harbor (number 2), Quay (number 3).\nKept for GitHub issues, at rest: \"Search box\" (id {issues.Id[..8]}, send_to \"Search box\") in Harbor.]\n");
         (await new YardTools(yard).ListChats("all", cancellationToken: Ct)).Select(c => (c.Title, c.ForIssues, c.State))
             .ShouldBe([("Search box", true, "quiet for a long time"), ("Docs pass", false, "idle, its turn is over")]);
     }
@@ -245,24 +245,22 @@ public sealed class ScenarioYardTests : IDisposable
         var tools = ToolsOver(yard, actions);
 
         (await tools.CompactChat(Docs.Id, "keep the test plan", cancellationToken: Ct)).ShouldBe("The Docs pass chat is compacted, and its tab is open again.");
-        (await tools.WatchChat(Lamp.Id, Ct)).ShouldBe("You are told when the Lamp timer chat's turn ends.");
+        (await tools.WatchChat(Lamp.Id, Ct)).ShouldBe("You are told when the turn of \"Lamp timer\" ends.");
         (await tools.OpenWorkspace(chat: Docs.Id, cancellationToken: Ct)).ShouldBe("Harbor is open, with the chat \"Docs pass\" in front.");
         (await tools.SetWorkspacePlace("CodeSwitchX", "Harbor", Ct)).ShouldBe("Harbor opens in CodeSwitchX from now on.");
         await tools.BackToYard(Ct);
         (await tools.SetWindow("get out of the way", Ct)).ShouldStartWith("CodeSwitchX is minimized.");
-        (await tools.SwitchChat("2", cancellationToken: Ct)).ShouldBe("Chat 2, Harbor.");
-        (await tools.MuteChat("1", cancellationToken: Ct)).ShouldStartWith("Chat 1, Lighthouse, is muted:");
+        (await tools.MuteProject("1", cancellationToken: Ct)).ShouldStartWith("Lighthouse is muted:");
         (await tools.NextQuestion(Ct)).ShouldBe("No questions are waiting.");
 
         Acts.ShouldBe([
             "compact_chat: Docs pass, keep the test plan", "watch_chat: Lamp timer", "open_workspace: Harbor, Docs pass",
-            "set_workspace_place: Harbor, CodeSwitchX", "back_to_yard", "set_window: Minimize", "switch_chat: 2", "mute_chat: 1, muted", "next_question",
+            "set_workspace_place: Harbor, CodeSwitchX", "back_to_yard", "set_window: Minimize", "mute_project: 1, muted", "next_question",
         ]);
     }
 
     /// <summary>
-    /// #503: what is followed is told as the panel tells it: since when, where its chat stands on the board now, and where it was asked for when that is another chat than the one that
-    /// is asked. A chat that is off the board is left out.
+    /// #503: what is followed is told as the panel tells it: since when, and where its chat stands on the board now. A chat that is off the board is left out.
     /// </summary>
     [Fact]
     public void What_is_followed_is_told_as_the_panel_does()
@@ -272,33 +270,32 @@ public sealed class ScenarioYardTests : IDisposable
             Chats = [Docs.Working(), Lamp.Finished("the timer counts down", ago: 1)],
             Followed =
             [
-                new("Docs pass", ["have the pages published", "the docs one"], "Publish the pages.", AskedIn: 2),
-                new("Lamp timer", ["tell me when the lamp is done"], Task: null, AskedIn: 0, Ago: 9, Ended: true),
+                new("Docs pass", ["have the pages published", "the docs one"], "Publish the pages."),
+                new("Lamp timer", ["tell me when the lamp is done"], Task: null, Ago: 9, Ended: true),
             ],
         });
 
         var docs = new Missions.FollowedLine("Docs pass", "Harbor", Docs.Id, UserLineTests.Said("have the pages published", "the docs one"), "Publish the pages.", _time.GetUtcNow().AddMinutes(-6),
-            Missions.Standing.Works, null);
-        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, UserLineTests.Said("tell me when the lamp is done"), null, _time.GetUtcNow().AddMinutes(-9), Missions.Standing.Ended, "chat 0");
-        string Told(int chat) => Missions.Followed(yard.FollowedIn(chat), _time.GetUtcNow());
+            Missions.Standing.Works);
+        var lamp = new Missions.FollowedLine("Lamp timer", "Lighthouse", Lamp.Id, UserLineTests.Said("tell me when the lamp is done"), null, _time.GetUtcNow().AddMinutes(-9), Missions.Standing.Ended);
+        string Told() => Missions.Followed(yard.Followed(), _time.GetUtcNow());
 
-        Told(2).ShouldBe(Missions.Followed([docs, lamp], _time.GetUtcNow()));
-        Told(0).ShouldBe(Missions.Followed([docs with { AskedElsewhere = "chat 2 Harbor" }, lamp with { AskedElsewhere = null }], _time.GetUtcNow()));
+        Told().ShouldBe(Missions.Followed([docs, lamp], _time.GetUtcNow()));
         yard.Stop(Docs.Id);
         yard.Close(Lamp.Id);
-        Told(2).ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.AtRest }, lamp], _time.GetUtcNow()));
+        Told().ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.AtRest }, lamp], _time.GetUtcNow()));
         yard.Close(Docs.Id);
-        Told(2).ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.OffTheYard }, lamp], _time.GetUtcNow()));
+        Told().ShouldBe(Missions.Followed([docs with { Stands = Missions.Standing.OffTheYard }, lamp], _time.GetUtcNow()));
     }
 
-    /// <summary>#503: a chat that is watched is followed from then on, for what the user says. One they had given a task in the same Raven chat is followed for both; another's is its own.</summary>
+    /// <summary>#503: a chat that is watched is followed from then on, for what the user says. One they had given a task is followed for both.</summary>
     [Fact]
     public async Task A_watched_chat_is_followed_as_in_the_panel()
     {
         var (yard, actions) = Bring(new Scenario
         {
             In = 2, Chats = [Docs.Working(), Lamp.Working()],
-            Followed = [new("Docs pass", ["have the pages published"], "Publish the pages.", AskedIn: 2), new("Lamp timer", ["watch the lamp"], Task: null, AskedIn: 0)],
+            Followed = [new("Docs pass", ["have the pages published"], "Publish the pages."), new("Lamp timer", ["watch the lamp"], Task: null)],
         });
         var tools = ToolsOver(yard, actions);
         yard.Saying = "tell me when they are done";
@@ -306,11 +303,10 @@ public sealed class ScenarioYardTests : IDisposable
         await tools.WatchChat(Docs.Id, Ct);
         await tools.WatchChat(Lamp.Id, Ct);
 
-        yard.FollowedIn(2).Select(f => (f.Title, string.Join(" / ", f.UserLines.Select(l => l.Text)), f.Sent, f.AskedElsewhere)).ShouldBe([
-            ("Lamp timer", "watch the lamp", null, "chat 0"), ("Docs pass", "have the pages published / tell me when they are done", null, null),
-            ("Lamp timer", "tell me when they are done", null, null),
+        yard.Followed().Select(f => (f.Title, string.Join(" / ", f.UserLines.Select(l => l.Text)), f.Sent)).ShouldBe([
+            ("Docs pass", "have the pages published / tell me when they are done", null), ("Lamp timer", "watch the lamp / tell me when they are done", null),
         ]);
-        yard.FollowedIn(2)[1].NotedAt.ShouldBe(_time.GetUtcNow());
+        yard.Followed()[0].NotedAt.ShouldBe(_time.GetUtcNow());
     }
 
     /// <summary>The panel's answers to change_follow_up (#503), word for word as the panel's own tests have them, and what is followed after each.</summary>
@@ -322,8 +318,8 @@ public sealed class ScenarioYardTests : IDisposable
             In = 2, Chats = [Docs.Working(), Lamp.Working(), new ScenarioChat("Quay", "Crane log", "quay-1f")],
             Followed =
             [
-                new("Docs pass", ["have the pages published"], "Publish the pages.", AskedIn: 2), new("Lamp timer", ["watch the lamp"], Task: null, AskedIn: 0),
-                new("Docs pass", ["and the links checked"], "Check the links.", AskedIn: 1),
+                new("Docs pass", ["have the pages published"], "Publish the pages."), new("Lamp timer", ["watch the lamp"], Task: null),
+                new("Docs pass", ["and the links checked"], "Check the links."),
             ],
         });
         var tools = ToolsOver(yard, actions);
@@ -332,17 +328,17 @@ public sealed class ScenarioYardTests : IDisposable
         (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe($"Several chats are followed: Docs pass (id {Docs.Id[..8]}); Lamp timer (id {Lamp.Id[..8]}). Call this again "
             + "with the id of the one the user means, or ask them.");
         const string watch = " For a step that is due when a chat's turn ends, call watch_chat: it follows that chat.";
-        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("The Crane log chat is not followed." + watch);
+        (await tools.ChangeFollowUp(yard.Chats[2].Id, cancellationToken: Ct)).ShouldBe("\"Crane log\" is not followed." + watch);
         (await Should.ThrowAsync<McpException>(() => tools.ChangeFollowUp("nobody", cancellationToken: Ct))).Message
             .ShouldBe("The Yard shows no chat 'nobody', and none of that id is followed. Nothing was changed.");
-        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing.");
-        yard.FollowedIn(2).Select(f => string.Join(" / ", f.UserLines.Select(l => l.Text))).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
+        (await tools.ChangeFollowUp(Docs.Id[..8], cancellationToken: Ct)).ShouldBe("Noted for \"Docs pass\": its report will repeat what the user said now. This call tells the chat itself nothing.");
+        yard.Followed().Select(f => string.Join(" / ", f.UserLines.Select(l => l.Text))).ShouldBe(["have the pages published / forget the links", "watch the lamp", "and the links checked / forget the links"]);
         yard.Close(Docs.Id);
-        (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.", "off the board too");
-        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: the Lamp timer chat. What its turn comes to is told as any chat's news.");
+        (await tools.ChangeFollowUp(Docs.Id[..8], drop: true, Ct)).ShouldBe("No longer followed: \"Docs pass\". What its turn comes to is told as any news.", "off the board too");
+        (await tools.ChangeFollowUp(drop: true, cancellationToken: Ct)).ShouldBe("No longer followed: \"Lamp timer\". What its turn comes to is told as any news.");
         (await tools.ChangeFollowUp(cancellationToken: Ct)).ShouldBe("Nothing is followed now." + watch);
 
-        yard.FollowedIn(2).ShouldBeEmpty();
+        yard.Followed().ShouldBeEmpty();
         Acts.ShouldBe([
             "change_follow_up: which one is not said", "change_follow_up: Crane log", "change_follow_up: Docs pass", "change_follow_up: Docs pass, dropped",
             "change_follow_up: Lamp timer, dropped", "change_follow_up: which one is not said",
@@ -365,13 +361,12 @@ public sealed class ScenarioYardTests : IDisposable
         var tools = ToolsOver(yard, actions);
 
         (await tools.WhatsNew(cancellationToken: Ct)).ShouldBe(
-            "New in chat 2, Harbor (the chat the user is in):\n"
-            + $"- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): finished: the pages are rewritten; it asks whether to publish them\n"
-            + $"New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down\n"
-            + "Waiting for the user (\"next question\" goes through them, oldest first):\n- chat 3: Quay, chat \"Crane log\" asks a question");
+            $"New in Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down\n"
+            + $"New in Harbor:\n- Harbor, chat \"Docs pass\" (chat id {Docs.Id}): finished: the pages are rewritten; it asks whether to publish them\n"
+            + "Waiting for the user (\"next question\" goes through them, oldest first):\n- Quay, chat \"Crane log\" asks a question");
         (await tools.WhatsNew("1", Ct)).ShouldBe(
-            $"New in chat 1, Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down");
-        (await tools.NextQuestion(Ct)).ShouldBe("Chat 3, Quay. Its question is read out next.");
+            $"New in Lighthouse:\n- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down");
+        (await tools.NextQuestion(Ct)).ShouldBe("It is of Quay, chat \"Crane log\". Its question is read out next.");
         Acts.ShouldBe(["whats_new", "whats_new: 1", "next_question"]);
     }
 
@@ -388,10 +383,10 @@ public sealed class ScenarioYardTests : IDisposable
             + "it asks whether to publish them";
 
         (await tools.NextQuestion(Ct)).ShouldBe("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.");
-        (await tools.WhatsNew(cancellationToken: Ct)).ShouldBe("New in chat 1, Lighthouse (the chat the user is in):\n"
+        (await tools.WhatsNew(cancellationToken: Ct)).ShouldBe("New in Lighthouse:\n"
             + $"- Lighthouse, chat \"Lamp timer\" (chat id {Lamp.Id}): finished: the timer counts down{asked}");
-        (await tools.WhatsNew("2", Ct)).ShouldBe($"Nothing new in chat 2: no news there the user has not read, and no card waits there.{asked}");
-        (await tools.WhatsNew("3", Ct)).ShouldBe("Nothing new in chat 3: no news there the user has not read, and no card waits there.");
+        (await tools.WhatsNew("2", Ct)).ShouldBe($"Nothing new in Harbor: no news there the user has not heard, and no card waits there.{asked}");
+        (await tools.WhatsNew("3", Ct)).ShouldBe("Nothing new in Quay: no news there the user has not heard, and no card waits there.");
     }
 
     /// <summary>#499: the user's answer could not be told to it.</summary>
@@ -418,6 +413,7 @@ public sealed class ScenarioYardTests : IDisposable
     {
         var (yard, actions) = Bring(new Scenario
         {
+            In = 2,
             Chats = [Docs.Finished("the pages are online")],
             Answers = new Dictionary<string, string>
             {
@@ -478,8 +474,8 @@ public sealed class ScenarioYardTests : IDisposable
     [Fact]
     public async Task Beyond_the_board_each_window_has_its_commits_its_issues_and_a_pull_request()
     {
-        var yard = new ScenarioYard(new Scenario(), _time);
-        var tools = new YardInsightTools(new ScenarioInsight(yard, _time), yard, new ChatScope(yard.Windows[1].Id), time: _time);
+        var yard = new ScenarioYard(new Scenario { In = 2 }, _time);
+        var tools = new YardInsightTools(new ScenarioInsight(yard, _time), yard, ChatScope.Raven, time: _time);
 
         var commits = await tools.GetCommits(cancellationToken: Ct);
         (commits.Repository, commits.Commits[0].Subject).ShouldBe(("Harbor", ScenarioInsight.LastCommit));
@@ -497,8 +493,8 @@ public sealed class ScenarioYardTests : IDisposable
     [Fact]
     public async Task The_old_issue_is_open_and_not_among_the_newest()
     {
-        var yard = new ScenarioYard(new Scenario(), _time);
-        var tools = new YardInsightTools(new ScenarioInsight(yard, _time), yard, new ChatScope(yard.Windows[1].Id), time: _time);
+        var yard = new ScenarioYard(new Scenario { In = 2 }, _time);
+        var tools = new YardInsightTools(new ScenarioInsight(yard, _time), yard, ChatScope.Raven, time: _time);
 
         var newest = await tools.GetGitHub("issues", cancellationToken: Ct);
 

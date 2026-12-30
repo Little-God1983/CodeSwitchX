@@ -16,7 +16,7 @@ internal static partial class MeasureCases
             User("Tell the docs chat to check the spelling too, and the link check chat to skip the old pages.",
                 Acted("tell_chat", "^Docs pass, .*spelling"), Told(LinkCheck.SendName!, "old pages"))),
 
-        new("l03-start-here", "A chat started here gets its task by the id that came back.", InChat0(DocsAsks) with { StartsHere = "Harbor" },
+        new("l03-start-here", "A chat started here gets its task by the id that came back.", OnTheYard(DocsAsks) with { StartsHere = "Harbor" },
             User("For Harbor, add a dark mode to the settings page.", Calls("start_chat", With(("workspace", "harbor"))), Acted("tell_chat", "dark mode"), TellsNot())),
 
         new("l04-stop", "A stop is no message.", InHarbor(Docs.Working().RunningHere()),

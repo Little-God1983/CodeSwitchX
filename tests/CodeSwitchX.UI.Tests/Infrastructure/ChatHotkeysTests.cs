@@ -10,7 +10,7 @@ public class ChatHotkeysTests
     private static ChatHotkeyRow Row(ChatHotkeys keys, string id) => keys.Rows.Single(r => r.Id == id);
 
     [Fact]
-    public void The_defaults_are_ctrl_alt_f12_for_chat_0_f1_to_f11_and_page_up_and_down()
+    public void The_defaults_are_ctrl_alt_f12_for_the_Yard_f1_to_f11_and_page_up_and_down()
     {
         var keys = new ChatHotkeys();
 
@@ -20,7 +20,7 @@ public class ChatHotkeysTests
             "Ctrl+Alt+Insert"]);
         keys.Rows.ShouldAllBe(r => r.Problem == null);
         keys.Active.Count.ShouldBe(15);
-        Row(keys, "chat3").Target.ShouldBe(new ChatSwitch(3, false, false));
+        Row(keys, "chat3").Target.ShouldBe(3);
         Row(keys, "nextQuestion").ShouldSatisfyAllConditions(r => r.Target.ShouldBeNull(), r => r.Step.ShouldBe(0)); // #230: the next question
         Row(keys, "next").Step.ShouldBe(1);
     }
@@ -35,7 +35,7 @@ public class ChatHotkeysTests
         Row(keys, "chat2").Chord = "Ctrl+Alt+F1";
 
         changes.ShouldBe(1);
-        Row(keys, "chat2").Problem.ShouldBe("Chat 1 has Ctrl+Alt+F1 already.");
+        Row(keys, "chat2").Problem.ShouldBe("Project 1 has Ctrl+Alt+F1 already.");
         keys.Active.ShouldNotContain(a => a.Row.Id == "chat2");
         keys.Active.ShouldContain(a => a.Row.Id == "chat1");
     }

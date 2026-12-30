@@ -19,9 +19,7 @@ public interface IYardActions
     /// <param name="model">A name the alias table knows, or a full id; null for the default.</param>
     /// <param name="effort">An effort level, or how it is said; null for the default.</param>
     /// <param name="askedIn">
-    /// The Raven chat the request came from, as its brain names it (<see cref="YardMcp.ChatKey"/>); null for a caller
-    /// that is no Raven chat. Asked in another window's chat, or chat 0, the user is moved to the workspace's chat, where
-    /// the new chat's news comes (#180).
+    /// Raven's key (<see cref="YardMcp.RavenChat"/>); null for a caller that is not Raven.
     /// </param>
     Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct);
 
@@ -102,20 +100,14 @@ public interface IYardActions
     Task<string> SetWindowAsync(WindowRequest request, CancellationToken ct);
 
     /// <summary>
-    /// Shows another chat in Raven's panel (and its window in the Cab when it says open); returns what Raven says of it,
-    /// "Chat 3, ContentAutomatorX.". Throws when no chat has the number.
-    /// </summary>
-    Task<string> SwitchChatAsync(ChatSwitch target, CancellationToken ct);
-
-    /// <summary>
-    /// Mutes or unmutes a window's Raven chat (#153): its news and its catch-up only written, with no sound; its questions still
-    /// read out. Returns what Raven says of it; throws for chat 0 and a number no window has.
+    /// Mutes or unmutes a project (#153, #534): nothing unasked is said of it, and it makes no sound; its cards and news are written.
+    /// Returns what Raven says of it; throws for a number no project has.
     /// </summary>
     Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct);
 
     /// <summary>
-    /// Takes the user to the oldest question or permission prompt waiting in any window (#230): its window's Raven chat is
-    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
+    /// Takes the user to the oldest question or permission prompt waiting in any project (#230): its card is
+    /// shown, and read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
     /// chats asked something at the end of their turn, or that no questions are waiting (#499).
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that is
@@ -123,8 +115,8 @@ public interface IYardActions
     Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct);
 
     /// <summary>
-    /// What is new for the user (#243): the news not read yet in every window's Raven chat, muted ones too, the chat
-    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; the cards that
+    /// What is new for the user (#243): the news not read yet of every project, muted ones too, or only of
+    /// project <paramref name="number"/>; the cards that
     /// wait for the user; and what chats asked at the end of their turns and nobody has answered since (#499). The facts, and
     /// what came of a turn that ended, as the chat ledger's teller worded it (#487); never what
     /// a chat said. The news it gives counts as read once the answer of the brain that asked is heard, or at once when that is only
@@ -177,14 +169,12 @@ public interface IYardActions
     bool StartedByRaven(string chatId);
 
     /// <summary>
-    /// A tool of the turn of the Raven chat <paramref name="askedIn"/> names acted on one window, or looked at it (#289): the
-    /// user follows the talk to that window's Raven chat with their question, as for a chat started there (#180). Never throws.
+    /// A tool of Raven's turn acted on a project, or looked at it: the talk is about it from here on (#534). Nothing is shown and nobody is moved by it. Never throws.
     /// </summary>
-    /// <param name="askedIn">The key of the Raven chat whose brain called it, as its chat header names it; null for a caller
-    /// that is no Raven chat, which moves nothing.</param>
-    /// <param name="workspaceId">The window; null for chat 0, the Yard, which only a switch goes to.</param>
-    /// <param name="tool">The tool: one that shows the chat (switch_chat, back_to_yard, open_workspace) takes the user there in any case.</param>
-    void ActedOn(string? askedIn, Guid? workspaceId, string tool);
+    /// <param name="askedIn">Raven's key (<see cref="YardMcp.RavenChat"/>); null for a caller that is not Raven, which changes nothing.</param>
+    /// <param name="workspaceId">The project; null for the Yard.</param>
+    /// <param name="sessionId">The chat it was about; null for none in particular.</param>
+    void ActedOn(string? askedIn, Guid? workspaceId, string? sessionId = null);
 }
 
 /// <summary>A place in a chat's conversation as the user names it (#517).</summary>

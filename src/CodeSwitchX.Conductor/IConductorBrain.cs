@@ -22,6 +22,12 @@ public interface IConductorBrain : IAsyncDisposable
     /// <remarks>A method of its own, not a mark on a question: a brain wrapped in another cannot lose it on the way, and be let act as if asked.</remarks>
     IAsyncEnumerable<BrainEvent> ReportAsync(string report, CancellationToken ct);
 
+    /// <summary>
+    /// Whether the next question begins a new conversation, so that the caller can put in front of it what was said before. One that has grown past what is kept is given up by this
+    /// call. Never throws.
+    /// </summary>
+    bool BeginsAnew();
+
     /// <summary>Gets ready for a turn that is about to come (the user started talking), so its answer does not wait for a start. Never throws.</summary>
     void WarmUp();
 

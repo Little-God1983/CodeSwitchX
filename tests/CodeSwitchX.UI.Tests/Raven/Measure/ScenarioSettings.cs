@@ -28,9 +28,10 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
         new(new AppSetting("voice engine", "Voice", "What Raven speaks with: None (text only), Kokoro (small, on the CPU) or Qwen3-TTS (more natural, needs an "
                 + "NVIDIA graphics card).", ["None", "Kokoro", "Qwen3-TTS"]),
             "Kokoro", "engine", "speech engine", "text to speech", "tts"),
-        new(new AppSetting("speak chat news", "Voice", "Raven says when the chat the user is in finishes, fails or needs them; off, it is only written.", OnOff),
+        new(new AppSetting("speak chat news", "Voice", "Raven also says what merely finished in the project last talked about; off, that is only "
+                + "written. What failed or needs the user is said either way.", OnOff),
             "on", "chat news", "news"),
-        new(new AppSetting("pause between messages", "Voice", "Seconds what Raven says on its own (news, a catch-up, a question read out) waits after Raven last "
+        new(new AppSetting("pause between messages", "Voice", "Seconds what Raven says on its own (news, a question read out) waits after Raven last "
                 + "spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 [.. TrafficWatcher.PauseChoices.Select(s => $"{s} seconds")]),
             "5 seconds", "pause", "gap"),
@@ -42,10 +43,10 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
             "on", "mic mode", "always listening", "listening mode"),
         new(new AppSetting("push to talk", "Listening", "On, the user holds a key or the mic button to talk; off, open mic: Raven listens all the time.", OnOff),
             "off", "push-to-talk"),
-        new(new AppSetting("Raven's model", "Brain & chats", "The model Raven's window chats think with; the next question starts a new conversation with it.",
+        new(new AppSetting("Raven's model", "Brain & chats", "The model Raven thinks with; the next question starts a new conversation with it.",
                 BrainSettings.KnownModels),
             BrainSettings.DefaultModel, "brain model", "raven model", "your model"),
-        new(new AppSetting("Raven's effort", "Brain & chats", "How hard all of Raven's chats think before they answer (\"default\": Claude Code's own); higher "
+        new(new AppSetting("Raven's effort", "Brain & chats", "How hard Raven thinks before it answers (\"default\": Claude Code's own); higher "
                 + "follows its rules more reliably and answers later. The conversation carries on.", SettingsViewModel.EffortChoices),
             "medium", "your effort", "your own effort", "raven effort", "brain effort", "brains effort", "thinking effort"),
         new(new AppSetting("new chats' effort", "Brain & chats", "The effort a chat Raven starts runs at (\"default\": Claude Code's own).",

@@ -9,9 +9,9 @@ namespace CodeSwitchX.UI.Raven;
 
 /// <summary>A follow-up as it is saved (#503): what a <see cref="Missions.Mission"/> needs to be followed again once the app is started again.</summary>
 /// <remarks>
-/// Not with which turn it was due: the ledger has that chat's last turn, and it is offered again. Nor its brain, which is that of the Raven chat it was asked in.
+/// Not with which turn it was due: the ledger has that chat's last turn, and it is offered again.
 /// </remarks>
-/// <param name="AskedIn">The window of the Raven chat it was asked in; null for chat 0. So for <paramref name="WrittenIn"/>, where its report is written.</param>
+/// <param name="AskedIn">Written by the versions that had a Raven chat for each window (#534), and not read any more. So is <paramref name="WrittenIn"/>.</param>
 /// <param name="LetGo">As <see cref="Missions.Mission.LetGo"/>.</param>
 /// <param name="Replaced">The one it took the place of, as <see cref="Missions.Mission.Replaced"/>.</param>
 /// <param name="Answers">

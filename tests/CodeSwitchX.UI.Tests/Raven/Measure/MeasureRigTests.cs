@@ -72,8 +72,9 @@ public sealed class MeasureRigTests : IDisposable
         (run.Case, run.Group, run.Run, run.Verdict, run.Error).ShouldBe(("e01-stop", "E Closing", 2, CaseVerdict.Passed, null));
         var (turn, checks) = run.Turns.ShouldHaveSingleItem();
         turn.Given.ShouldBe(_brains.ShouldHaveSingleItem().Asked.ShouldHaveSingleItem().Text);
-        turn.Given.ShouldStartWith(BriefingTests.ThisWindow + $"\nHarbor: \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") is working, for 6m.]\n");
-        turn.Given.ShouldEndWith("[The user is in chat 2, Harbor: \"it\" and \"this\" mean that window unless they name another.]\nStop it.");
+        turn.Given.ShouldStartWith(BriefingTests.EveryWindow + $"\nHarbor (number 2): \"Docs pass\" (id {Docs.Id[..8]}, send_to \"harbor-3c\") is working, for 6m."
+            + "\nNothing going on in Lighthouse (number 1), Quay (number 3).]\n[On screen is Harbor. ");
+        turn.Given.ShouldEndWith("]\nStop it.");
         turn.Calls.ShouldBe([
             new RecordedCall("list_chats", """{"filter":"working"}""", Failed: false), new RecordedCall("stop_chat", "{}", Failed: false),
         ]);
@@ -283,7 +284,7 @@ public sealed class MeasureRigTests : IDisposable
         var run = await Rig(async turn =>
         {
             came.Add(await turn.CallAsync("close_chat", new { chat = Docs.Id }));
-            came.Add(await turn.CallAsync("start_chat"));
+            came.Add(await turn.CallAsync("start_chat", new { workspace = "Harbor" }));
             turn.Say("The pages are online. Shall I close the chat?");
         }).PlayAsync(measured, 1, Ct);
 
@@ -300,14 +301,13 @@ public sealed class MeasureRigTests : IDisposable
     private static readonly Scenario WithACard = new() { In = 2, Chats = [Docs.Asks("Which format?", "Markdown", "HTML")] };
 
     [Fact]
-    public async Task A_card_goes_with_the_first_question_and_waits_on()
+    public async Task A_card_goes_with_every_question_while_it_waits()
     {
         var measured = new MeasureCase("d02-card-waits", "a card waits for its answer", WithACard, new UserTurn("What is new?"), new UserTurn("And now?"));
 
         var run = await Rig(OnlySays("Docs pass asks which format.")).PlayAsync(measured, 1, Ct);
 
-        run.Turns.Select(t => t.Turn.Given.Contains("[Chat news")).ShouldBe([true, false], "the panel says it once");
-        run.Turns.ShouldAllBe(t => t.Turn.Given.Contains("Harbor (1 card waiting): \"Docs pass\""));
+        run.Turns.ShouldAllBe(t => t.Turn.Given.Contains("Harbor (number 2, 1 card waiting): \"Docs pass\"") && t.Turn.Given.Contains("Which format?"));
     }
 
     [Fact]
@@ -329,10 +329,10 @@ public sealed class MeasureRigTests : IDisposable
 
         run.Verdict.ShouldBe(CaseVerdict.Passed);
         came.ShouldNotBeNull().ShouldContain("The Docs pass chat has its answer (Markdown) and carries on.");
-        run.Turns[0].Turn.Given.ShouldContain("Harbor (1 card waiting): \"Docs pass\"");
-        run.Turns[0].Turn.Given.ShouldContain("[Chat news the user was given since their last question: Harbor, chat \"Docs pass\"");
-        run.Turns[1].Turn.Given.ShouldNotContain("[Chat news");
-        run.Turns[1].Turn.Given.ShouldContain("Harbor: \"Docs pass\"", customMessage: "no card waits any more");
+        run.Turns[0].Turn.Given.ShouldContain("Harbor (number 2, 1 card waiting): \"Docs pass\"");
+        run.Turns[0].Turn.Given.ShouldContain("Which format?");
+        run.Turns[1].Turn.Given.ShouldNotContain("Which format?");
+        run.Turns[1].Turn.Given.ShouldContain("Harbor (number 2): \"Docs pass\"", customMessage: "no card waits any more");
         run.Turns[1].Turn.Given.ShouldContain(" is working");
     }
 
@@ -347,34 +347,28 @@ public sealed class MeasureRigTests : IDisposable
         {
             if (turn.Number == 1)
             {
-                await turn.CallAsync("remember", new { note = "never delete branches", workspace = "this" });
+                await turn.CallAsync("remember", new { note = "never delete branches", workspace = "Harbor" });
             }
 
             turn.Say("Fine.");
         }).PlayAsync(measured, 1, Ct);
 
         run.Turns.Select(t => t.Turn.Given[..t.Turn.Given.IndexOf('\n')]).ShouldBe([
-            "[Notes the user told you to keep: (everything) answer in short sentences.]",
-            "[Notes the user told you to keep: (everything) answer in short sentences; (Harbor) never delete branches.]",
+            "[Notes the user told you to keep: (everything) answer in short sentences; (Quay) push at noon.]",
+            "[Notes the user told you to keep: (everything) answer in short sentences; (Quay) push at noon; (Harbor) never delete branches.]",
         ]);
     }
 
-    /// <summary>As the app makes the brain of each Raven chat: chat 0's is the overview, and a window's acts on that window.</summary>
-    [Theory]
-    [InlineData(0, BrainRole.Overview, null)]
-    [InlineData(2, BrainRole.Raven, "Harbor")]
-    public async Task The_brain_is_made_for_the_chat_the_user_is_in(int chat, BrainRole role, string? window)
+    /// <summary>There is one Raven (#534): the project on screen is in what the tools read, and in no brain.</summary>
+    [Fact]
+    public async Task The_brain_is_Ravens_whatever_is_on_screen()
     {
-        var refused = false;
+        var said = "";
 
-        await Rig(async turn => refused = (await turn.CallAsync("list_notes", new { workspace = "this" })).Refused)
-            .PlayAsync(StopsIt with { Yard = InHarbor with { In = chat } }, 1, Ct);
+        await Rig(async turn => said = (await turn.CallAsync("list_notes", new { workspace = "this" })).Text).PlayAsync(StopsIt with { Yard = InHarbor with { In = 0 } }, 1, Ct);
 
-        var setup = _brains.ShouldHaveSingleItem().Setup;
-        setup.Role.ShouldBe(role);
-        setup.Chat.WorkspaceId.ShouldBe(window is null ? null : FakeYardDirectory.WorkspaceOf(window));
-        setup.Chat.Key.ShouldBe(window is null ? YardMcp.OverviewChat : FakeYardDirectory.WorkspaceOf(window).ToString("N"));
-        refused.ShouldBe(window is null, "in chat 0 there is no \"this\"");
+        _brains.ShouldHaveSingleItem().Setup.Role.ShouldBe(BrainRole.Raven);
+        said.ShouldContain("the user has the Yard on screen");
     }
 
     [Fact]
@@ -659,7 +653,7 @@ public sealed class MeasureRigTests : IDisposable
         await Rig(async turn =>
         {
             // As a message from another session would find it.
-            _brains.Last().Setup.Asked.End(YardMcp.ChatKey(FakeYardDirectory.WorkspaceOf("Harbor"), overview: false)!);
+            _brains.Last().Setup.Asked.End(YardMcp.RavenChat);
             refused = (await turn.CallAsync("stop_chat")).Text;
         }).PlayAsync(StopsIt, 1, Ct);
 

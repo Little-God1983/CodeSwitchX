@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Yard;
 
 namespace CodeSwitchX.Conductor;
 
@@ -17,7 +18,7 @@ public interface IBrainSessionStore
     void Save(string chat, BrainSession? session);
 }
 
-/// <summary>The conversations in a small JSON file in Raven's folder: a chat key to its session.</summary>
+/// <summary>Raven's conversation in a small JSON file in its folder, under its key (<see cref="YardMcp.RavenChat"/>). What is there of the chats a window had before (#534) is dropped.</summary>
 public sealed class BrainSessionFile(string file) : IBrainSessionStore
 {
     private readonly Lock _gate = new();
@@ -70,7 +71,7 @@ public sealed class BrainSessionFile(string file) : IBrainSessionStore
                 _sessions = null; // unreadable: every chat starts a new conversation
             }
 
-            _sessions ??= [];
+            _sessions = _sessions?.Where(s => s.Key == YardMcp.RavenChat).ToDictionary() ?? [];
         }
 
         return _sessions;

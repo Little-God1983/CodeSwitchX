@@ -310,18 +310,20 @@ public sealed class HotkeyService
         }
         else if (_chatIds.TryGetValue(id, out var chat))
         {
-            // Like push to talk: the shell stays where it is, and VS Code keeps the focus. Switching never opens a window.
-            if (chat.Target is null && chat.Step == 0)
+            if (chat.Target is { } number)
+            {
+                if (_shell.Raven.OpenNumbered(number) is null)
+                {
+                    _shell.Raven.Note($"There is no project {number}."); // a number none has: said, not nothing
+                }
+            }
+            else if (chat.Step == 0)
             {
                 _shell.Raven.GoToNextQuestionByKey();
             }
-            else if (chat.Target is null)
+            else
             {
                 _shell.Raven.StepChat(chat.Step);
-            }
-            else if (_shell.Raven.SwitchChat(chat.Target) is null)
-            {
-                _shell.Raven.Note($"There is no chat {chat.Target.Number}."); // a number no window has: said, not nothing
             }
 
             handled = true;

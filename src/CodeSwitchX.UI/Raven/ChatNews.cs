@@ -23,6 +23,9 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>When the chat's turn ended, or it began to wait: by it the chat ledger finds the turn's entry (#486).</summary>
     public DateTimeOffset At { get; init; }
 
+    /// <summary>When the chat was last asked something (<see cref="YardChat.AskedAt"/>): by it the line says more or less of what the work is (<see cref="WorkNames"/>, #534).</summary>
+    public DateTimeOffset? AskedAt { get; init; }
+
     /// <summary>Nobody saw the turn end (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
     public bool Unseen { get; init; }
 
@@ -36,9 +39,6 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
         ChatNewsKind.NeedsYou => "needs you",
         _ => "failed",
     };
-
-    /// <summary>The chat as Raven says it aloud (#301): "Chat ContentAutomatorX"; the card shows its title.</summary>
-    public string Called => Workspace.Length > 0 ? $"Chat {Workspace}" : "A chat";
 
     /// <summary>The card's line: "ContentAutomatorX · Fix the upload retry: finished".</summary>
     public string Text => $"{Workspace} · {Title}: {What}" + (Stale ? $" (older than {Span(ChatNews.MaximumAge)})" : "");
@@ -227,18 +227,15 @@ public sealed class ChatNews : IDisposable
 
         var chats = (await _yard.ChatsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Id, StringComparer.Ordinal);
         var now = _time.GetUtcNow();
-        // A permission prompt's own PermissionRequest can land before its hook holds it here: held by now, it is told on its
-        // card, not twice. What a chat that runs here asks stands in front of the user while that chat is on screen (#531).
         var still = taken.OrderBy(t => t.Value.At)
-            .Where(t => chats.TryGetValue(t.Key, out var chat) && StillHolds(t.Value.Kind, chat)
-                && !(t.Value.Kind == ChatNewsKind.NeedsYou && (_askedHere(t.Key, t.Value.At) || chat is { RunsHere: true, OnScreen: true })))
+            .Where(t => chats.TryGetValue(t.Key, out var chat) && StillHolds(t.Value.Kind, t.Value.At, chat))
             .Select(t => (Id: t.Key, Slot: t.Value, Chat: chats[t.Key]))
             .ToList();
         var lastTurns = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou
             ? Task.FromResult<LastTurn?>(null)
             : Task.Run(() => WordsOf(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
         return still.Select((t, i) => new ChatNewsLine(t.Id, t.Chat.WorkspaceId, t.Chat.Workspace, t.Chat.Title, t.Slot.Kind, t.Slot.Detail,
-            lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At }).ToList();
+            lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At, AskedAt = t.Chat.AskedAt }).ToList();
     }
 
     /// <summary>What the chat said last, for the line on it; null when that has no words, or cannot be read now: the line goes without.</summary>
@@ -253,6 +250,16 @@ public sealed class ChatNews : IDisposable
             return null;
         }
     }
+
+    /// <summary>The line, taken before and not said, is still news.</summary>
+    internal bool StillHolds(ChatNewsLine line, YardChat chat) => StillHolds(line.Kind, line.At, chat);
+
+    /// <summary>
+    /// The news still holds, and is told nowhere else: a permission prompt's own PermissionRequest can land before its hook holds it here, and held by now, it is told on its
+    /// card, not twice. What a chat that runs here asks stands in front of the user while that chat is on screen (#531).
+    /// </summary>
+    private bool StillHolds(ChatNewsKind kind, DateTimeOffset at, YardChat chat) =>
+        StillHolds(kind, chat) && !(kind == ChatNewsKind.NeedsYou && (_askedHere(chat.Id, at) || chat is { RunsHere: true, OnScreen: true }));
 
     /// <summary>
     /// Whether the chat, as the Yard shows it now, is still where its news left it. A keep-alive ping (#386) working for a

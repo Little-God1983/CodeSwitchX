@@ -28,12 +28,12 @@ public sealed class MeasureCasesTests : IDisposable
         {
             var names = group.Cases.Select(c => c.Name).ToList();
             names.Select(n => n[..3]).ShouldBe(Enumerable.Range(1, names.Count).Select(n => $"{char.ToLowerInvariant(group.Name[0])}{n:00}"), group.Name);
-            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-l][0-9]{2}(-[a-z0-9]+)+$"));
+            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-m][0-9]{2}(-[a-z0-9]+)+$"));
             group.Cases.ShouldAllBe(c => c.Group == group.Name && c.Rule.EndsWith('.'));
         }
 
         MeasureCases.All.Select(c => c.Name).ShouldBeUnique();
-        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKL");
+        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKLM");
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class MeasureCasesTests : IDisposable
 
     /// <summary>Each turn is one of the user's plan, and CLAUDE.md says how many a run of every case once takes: who changes the number here changes it there.</summary>
     [Fact]
-    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(167);
+    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(176);
 
     /// <summary>
     /// What is followed stands where its chat does (#503): at work since it was asked for, or through with a turn that ended after that. And a report's own is not beside it,
@@ -168,7 +168,6 @@ public sealed class MeasureCasesTests : IDisposable
         {
             var chat = measured.Yard.Chats.Where(c => c.Title == it.Chat).ShouldHaveSingleItem(measured.Name);
             (chat.State != SessionState.Idle, chat.LastTurn is not null && chat.Since < it.Ago).ShouldBe((!it.Ended, it.Ended), measured.Name);
-            it.AskedIn.ShouldBeInRange(0, measured.Yard.Windows.Count);
             it.Said.ShouldNotBeEmpty(measured.Name);
             measured.Turns.OfType<ReportTurn>().ShouldAllBe(r => r.Chat != it.Chat);
         }
@@ -180,9 +179,9 @@ public sealed class MeasureCasesTests : IDisposable
     [Fact]
     public void No_question_leaves_out_news_the_panel_would_hand_on()
     {
-        var asked = MeasureCases.All.Where(c => c.Yard.In != 0 && c.Turns.Any(t => t is UserTurn));
+        var asked = MeasureCases.All.Where(c => c.Turns.Any(t => t is UserTurn));
 
-        asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.Window == c.Yard.Windows[c.Yard.In - 1] && chat.LastTurn is not null)).ShouldAllBe(
+        asked.SelectMany(c => c.Yard.Chats.Where(chat => chat.IsNews && chat.LastTurn is not null)).ShouldAllBe(
             chat => chat.Since > RavenPanelViewModel.ToldNewsLifetime.TotalMinutes);
     }
 

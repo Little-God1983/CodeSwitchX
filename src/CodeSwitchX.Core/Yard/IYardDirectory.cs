@@ -19,8 +19,9 @@ public interface IYardDirectory
 /// <param name="Git">One line per repository, as the tile shows them; the root's first.</param>
 /// <param name="Number">The workspace's number, shown on its tile (<see cref="Workspaces.Workspace.Number"/>).</param>
 /// <param name="OpensIn">Where it opens, "VS Code" or "CodeSwitchX", when the user gave it a place of its own (#520); null when it opens as Settings say.</param>
+/// <param name="OnScreen">The user has it in front of them now (#534), in its VS Code or on the app's own page. At most one is.</param>
 public sealed record YardWorkspace(Guid Id, string Name, string Track, string RootPath, IReadOnlyList<YardFolder> Folders,
-    IReadOnlyList<YardGitLine> Git, int Number = 0, string? OpensIn = null);
+    IReadOnlyList<YardGitLine> Git, int Number = 0, string? OpensIn = null, bool OnScreen = false);
 
 /// <param name="Name">What the workspace file calls the folder, else its own name.</param>
 public sealed record YardFolder(string Name, string Path);
@@ -62,8 +63,9 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// It runs in CodeSwitchX, and has something at work or a message on its way, whatever its state on the Yard: that is told by its hooks, which come later, and
 /// knows a command left running as idle.
 /// </param>
+/// <param name="AskedAt">When it was last asked something, by its hooks (#534): the work was in the user's hands then, however long the turn has run since. Null when that is not known.</param>
 public sealed record YardChat(string Id, string Title, Guid WorkspaceId, string Workspace, SessionState State, bool NeedsYou, DateTimeOffset StateSince,
     string StateFor, string? Model, string? LastTool, double ContextFill, string? LastNotification, string? Cwd, bool Voice = false,
     string? SendName = null, int WorkspaceNumber = 0, bool HasTab = false, bool WaitsOnJobs = false, bool KeepAliveTurn = false,
     DateTimeOffset? LastUsedAt = null, bool TurnFailed = false, bool ForIssues = false, bool OnScreen = false, bool RunsHere = false,
-    string? ClosingCosts = null, bool IsBusyHere = false);
+    string? ClosingCosts = null, bool IsBusyHere = false, DateTimeOffset? AskedAt = null);

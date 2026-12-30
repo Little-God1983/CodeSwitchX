@@ -15,6 +15,8 @@ public sealed class YardActionToolsTests
     private YardActionTools Tools => new(_yard, _actions);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private void DiffusionIsOnScreen() => _yard.Workspaces[1] = _yard.Workspaces[1] with { OnScreen = true };
+
     [Fact]
     public async Task A_chat_for_Diffusion_Nexus_asks_for_Diffusion_Full_s_DiffusionNexus_folder()
     {
@@ -50,11 +52,10 @@ public sealed class YardActionToolsTests
     /// they were all the same.
     /// </summary>
     [Fact]
-    public void Start_chat_has_the_brain_say_that_the_user_is_moved_but_not_in_a_report_s_turn() =>
+    public void Start_chat_has_the_brain_ask_for_the_project_when_the_talk_does_not_name_it() =>
         typeof(YardActionTools).GetMethod(nameof(YardActionTools.StartChat))!.GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>()
-            .ShouldHaveSingleItem().Description.ShouldEndWith("A chat started in another window than the chat the user is in moves the user to that window's Raven chat, "
-                + "where the new chat's news comes, unless your answer is about other windows too: say so in a few words. In a turn a report from CodeSwitchX started, the "
-                + "user is not moved: do not say so.");
+            .ShouldHaveSingleItem().Description.ShouldEndWith("The project always has to be named: what is on screen is not enough. "
+                + "When the talk does not make it clear, ask.");
 
     [Fact]
     public async Task A_folder_named_apart_is_passed_on()
@@ -171,60 +172,50 @@ public sealed class YardActionToolsTests
         _actions.OpenedChat.ShouldBeNull("a workspace opened by name shows as VS Code left it");
     }
 
-    [Theory]
-    [InlineData("4", 4, false)]
-    [InlineData("four", 4, false)]
-    [InlineData("code switch ex", 1, false)]
-    [InlineData("Yard", 0, false)]
-    [InlineData("the Yard", 0, false)]
-    [InlineData("chat 0, the Yard", 0, false)]
-    public async Task Switch_chat_takes_a_number_a_window_s_name_or_the_yard(string chat, int number, bool activity)
-    {
-        await Tools.SwitchChat(chat, cancellationToken: Ct);
-
-        _actions.Switched.ShouldBe(new ChatSwitch(number, activity, Open: false));
-    }
-
-    /// <summary>#153: a chat is muted by its number or its window's name, as switch_chat finds it.</summary>
+    /// <summary>#153: a project is muted by its number or its name, as the user said it.</summary>
     [Theory]
     [InlineData("4", 4)]
     [InlineData("four", 4)]
     [InlineData("chat 4", 4)]
     [InlineData("code switch ex", 1)]
-    public async Task Mute_chat_takes_a_number_or_a_window_s_name(string chat, int number)
+    public async Task Mute_project_takes_a_number_or_a_name(string project, int number)
     {
-        await Tools.MuteChat(chat, cancellationToken: Ct);
+        await Tools.MuteProject(project, cancellationToken: Ct);
 
         _actions.MuteSet.ShouldBe((number, true));
     }
 
-    /// <summary>#153: "mute this chat" in a window's chat mutes that one; in chat 0, with none named, it asks which.</summary>
+    /// <summary>#153: "mute this one" mutes the project on screen; with the Yard there, and none named, it asks which.</summary>
     [Fact]
-    public async Task Mute_chat_left_out_is_the_chat_the_user_is_in()
+    public async Task Mute_project_left_out_is_the_one_on_screen()
     {
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).MuteChat(muted: false, cancellationToken: Ct);
-        _actions.MuteSet.ShouldBe((4, false));
+        var error = await Should.ThrowAsync<McpException>(() => Tools.MuteProject(cancellationToken: Ct));
+        error.Message.ShouldContain("the user has the Yard on screen");
 
-        var error = await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).MuteChat(cancellationToken: Ct));
-        error.Message.ShouldContain("chat 0");
+        DiffusionIsOnScreen();
+        await Tools.MuteProject(muted: false, cancellationToken: Ct);
+        _actions.MuteSet.ShouldBe((4, false));
     }
 
-    /// <summary>#153: "this chat" is the chat the user is in, "the Yard" chat 0 (which the app refuses), never a window with a like name.</summary>
+    /// <summary>#153: "this one" is the project on screen, "the Yard" number 0 (which the app refuses), never a project with a like name.</summary>
     [Theory]
     [InlineData("this chat", 4)]
     [InlineData("This one.", 4)]
     [InlineData("this chat?", 4)]
-    [InlineData("the chat I'm in", 4)]
+    [InlineData("the project I'm in", 4)]
+    [InlineData("this project", 4)]
     [InlineData("this window", 4)]
     [InlineData("the Yard", 0)]
-    public async Task Mute_chat_reads_this_chat_and_the_yard_before_any_window_name(string said, int number)
+    public async Task Mute_project_reads_this_one_and_the_yard_before_any_name(string said, int number)
     {
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).MuteChat(said, cancellationToken: Ct);
+        DiffusionIsOnScreen();
+
+        await Tools.MuteProject(said, cancellationToken: Ct);
 
         _actions.MuteSet.ShouldBe((number, true));
     }
 
-    /// <summary>#243: what's new covers every window, from the chat it is asked in; a chat named narrows it.</summary>
+    /// <summary>#243: what's new covers every project; one named narrows it.</summary>
     [Theory]
     [InlineData(null, null)]
     [InlineData("all", null)]
@@ -234,25 +225,24 @@ public sealed class YardActionToolsTests
     [InlineData("code switch ex", 1)]
     [InlineData("this chat", 4)]
     [InlineData("the Yard", 0)]
-    public async Task Whats_new_covers_every_window_from_the_chat_it_is_asked_in_or_the_chat_named(string? chat, int? number)
+    public async Task Whats_new_covers_every_project_or_the_one_named(string? project, int? number)
     {
-        (await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).WhatsNew(chat, Ct)).ShouldBe("New in chat 2: a chat finished.");
+        DiffusionIsOnScreen();
 
-        _actions.WhatsNewFor.ShouldBe((new ChatScope(FakeYard.DiffusionId).Key, number));
+        (await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).WhatsNew(project, Ct)).ShouldBe("New in chat 2: a chat finished.");
+
+        _actions.WhatsNewFor.ShouldBe((YardMcp.RavenChat, number));
     }
 
     /// <summary>#254: the brain that asks for the next question is known, so muted only its own turn's spoken words read the card.</summary>
     [Fact]
-    public async Task Next_question_names_the_chat_it_is_asked_in_and_none_for_a_caller_that_is_no_Raven_chat()
+    public async Task Next_question_says_whether_Raven_asks_for_it()
     {
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).NextQuestion(Ct);
-        _actions.NextQuestionFrom.ShouldBe(new ChatScope(FakeYard.DiffusionId).Key);
-
-        await new YardActionTools(_yard, _actions, scope: ChatScope.Yard).NextQuestion(Ct);
-        _actions.NextQuestionFrom.ShouldBe(YardMcp.OverviewChat);
+        await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).NextQuestion(Ct);
+        _actions.NextQuestionFrom.ShouldBe(YardMcp.RavenChat);
 
         await new YardActionTools(_yard, _actions, scope: ChatScope.None).NextQuestion(Ct);
-        _actions.NextQuestionFrom.ShouldBeNull("not chat 0: no brain of the user's");
+        _actions.NextQuestionFrom.ShouldBeNull("no brain of the user's");
     }
 
     private static string DescriptionOf(string tool) =>
@@ -264,14 +254,14 @@ public sealed class YardActionToolsTests
     /// </summary>
     [Fact]
     public void Next_question_tells_the_brain_what_it_says_with_no_card_waiting() =>
-        DescriptionOf(nameof(YardActionTools.NextQuestion)).ShouldEndWith("its window's Raven chat is shown, and its card is read out there once you are done. With no card waiting, it "
+        DescriptionOf(nameof(YardActionTools.NextQuestion)).ShouldEndWith("its card is shown in your panel and read out once you are done. With no card waiting, it "
             + "says which chats asked something at the end of their turn: their answer is told to the chat. Returns what you say: say only that.");
 
     /// <summary>#499: they are no news and have no card, and are in what it returns.</summary>
     [Fact]
     public void Whats_new_tells_the_brain_that_it_lists_what_chats_asked() =>
         DescriptionOf(nameof(YardActionTools.WhatsNew)).ShouldContain("and the questions and prompts waiting for them, and what chats asked at the end of their turns and nobody has "
-            + "answered. Name a chat or window for its news only.");
+            + "answered. Name a project for its news only.");
 
     /// <summary>
     /// #507: as the prompts have it (<c>BrainSettings</c>), which a brain reads beside this. "Without asking first" stood against their "when two chats fit, ask which".
@@ -280,16 +270,6 @@ public sealed class YardActionToolsTests
     public void Stop_chat_is_called_without_asking_whether_to_and_only_between_two_chats_that_fit_is_it_asked_which() =>
         DescriptionOf(nameof(YardActionTools.StopChat)).ShouldContain("Call it at once, without asking whether to; only when two chats fit, ask which first. The stop lands at the "
             + "chat's next tool step");
-
-    [Fact]
-    public async Task Switch_chat_opens_the_window_only_when_asked_and_activity_never()
-    {
-        await Tools.SwitchChat("code switch ex", open: true, cancellationToken: Ct);
-        _actions.Switched.ShouldBe(new ChatSwitch(1, false, Open: true));
-
-        await Tools.SwitchChat("Activity", open: true, cancellationToken: Ct);
-        _actions.Switched.ShouldBe(new ChatSwitch(null, true, Open: false));
-    }
 
     [Fact]
     public async Task Opening_needs_a_workspace_or_a_chat_it_can_find()
@@ -401,28 +381,28 @@ public sealed class YardActionToolsTests
         _actions.Calls.ShouldBeEmpty();
     }
 
-    /// <summary>#234: a chat named by its id, or the one chat of the window the user is in; the summary goes where they asked.</summary>
+    /// <summary>#234: a chat named by its id, or the one on screen.</summary>
     [Fact]
-    public async Task A_chat_is_summed_up_by_its_id_or_as_the_one_of_the_window()
+    public async Task A_chat_is_summed_up_by_its_id_or_as_the_one_on_screen()
     {
         (await Tools.SummarizeChat("aaaa", Ct)).ShouldBe("Speech gate is summed up.");
         _actions.Summarized.ShouldNotBeNull().Chat.Title.ShouldBe("Speech gate");
 
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).SummarizeChat(cancellationToken: Ct);
-        _actions.Summarized.ShouldNotBeNull().Chat.Title.ShouldBe("Installer icons");
-        _actions.Summarized!.Value.AskedIn.ShouldBe(FakeYard.DiffusionId.ToString());
+        (await Should.ThrowAsync<McpException>(() => Tools.SummarizeChat(cancellationToken: Ct))).Message.ShouldContain("ask them which");
 
-        (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).SummarizeChat(cancellationToken: Ct)))
-            .Message.ShouldContain("Say which chat to sum up");
+        _yard.Chats[2] = _yard.Chats[2] with { OnScreen = true };
+        await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).SummarizeChat(cancellationToken: Ct);
+        _actions.Summarized.ShouldNotBeNull().Chat.Title.ShouldBe("Installer icons");
+        _actions.Summarized!.Value.AskedIn.ShouldBe(YardMcp.RavenChat);
     }
 
-    /// <summary>#237: the summary of the last working session goes to the Raven chat it was asked in.</summary>
+    /// <summary>#237: the summary of the last working session.</summary>
     [Fact]
-    public async Task The_last_session_is_summed_up_for_the_chat_that_asked()
+    public async Task The_last_session_is_summed_up_for_Raven()
     {
-        (await new YardActionTools(_yard, _actions, scope: ChatScope.Yard).SummarizeLastSession(Ct)).ShouldBe("Yesterday it got done.");
+        (await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).SummarizeLastSession(Ct)).ShouldBe("Yesterday it got done.");
 
-        _actions.RecappedFor.ShouldBe("overview");
+        _actions.RecappedFor.ShouldBe(YardMcp.RavenChat);
     }
 
     [Fact]
@@ -458,13 +438,13 @@ public sealed class YardActionToolsTests
     [Theory]
     [InlineData("AAAAAAAA", "Speech gate")]
     [InlineData("bbbbbbbb", "Raven brain")]
-    public async Task A_chat_whose_turn_is_not_over_is_watched_for_the_Raven_chat_that_asks(string chat, string title)
+    public async Task A_chat_whose_turn_is_not_over_is_watched(string chat, string title)
     {
-        var said = await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).WatchChat(chat, Ct);
+        var said = await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).WatchChat(chat, Ct);
 
         said.ShouldBe($"{title} is watched.");
         var watched = _actions.Watched.ShouldNotBeNull();
-        (watched.Chat.Title, watched.AskedIn).ShouldBe((title, FakeYard.DiffusionId.ToString("D")));
+        (watched.Chat.Title, watched.AskedIn).ShouldBe((title, YardMcp.RavenChat));
         _actions.Calls.ShouldBe(["watch_chat"]);
     }
 
@@ -509,12 +489,12 @@ public sealed class YardActionToolsTests
     [InlineData("  ", false, null)]
     public async Task A_follow_up_is_changed_for_the_Raven_chat_that_asks(string? chat, bool drop, string? title)
     {
-        var said = await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).ChangeFollowUp(chat, drop, Ct);
+        var said = await new YardActionTools(_yard, _actions, scope: ChatScope.Raven).ChangeFollowUp(chat, drop, Ct);
 
         said.ShouldBe(drop ? "It is followed no longer." : "It is noted.", "what the app says of it");
         var changed = _actions.FollowUpChanged.ShouldNotBeNull();
         var given = string.IsNullOrWhiteSpace(chat) ? null : chat.Trim();
-        (changed.Chat, changed.Drop, changed.AskedIn).ShouldBe((title is null ? given : _yard.Chats.Single(c => c.Title == title).Id, drop, FakeYard.DiffusionId.ToString("D")));
+        (changed.Chat, changed.Drop, changed.AskedIn).ShouldBe((title is null ? given : _yard.Chats.Single(c => c.Title == title).Id, drop, YardMcp.RavenChat));
     }
 
     /// <summary>
@@ -674,18 +654,18 @@ public sealed class YardActionToolsTests
         held.IsCompleted.ShouldBeFalse("nor does asking twice");
     }
 
-    // #265: an allow proposed by a caller that is no Raven chat (no chat header) names no window, so no brain is told of it
+    // #265: an allow proposed by a caller that is not Raven (no chat header): no brain is told of it
     [Fact]
-    public async Task An_allow_proposed_from_no_Raven_chat_names_no_window_and_one_from_a_window_s_chat_names_it()
+    public async Task An_allow_says_whether_Raven_proposed_it()
     {
         var (asks, _) = Permitting();
         await new YardActionTools(_yard, _actions, asks).AnswerPermission("allow", "bbbbbbbb", cancellationToken: Ct);
-        asks.Proposed.ShouldNotBeNull().Window.ShouldBeNull();
+        asks.Proposed.ShouldNotBeNull().ByRaven.ShouldBeFalse();
 
-        var (inWindow, _) = Permitting(id: "p2");
-        await new YardActionTools(_yard, _actions, inWindow, scope: new ChatScope(FakeYard.DiffusionId)).AnswerPermission("allow", "bbbbbbbb",
+        var (byRaven, _) = Permitting(id: "p2");
+        await new YardActionTools(_yard, _actions, byRaven, scope: ChatScope.Raven).AnswerPermission("allow", "bbbbbbbb",
             cancellationToken: Ct);
-        inWindow.Proposed.ShouldNotBeNull().Window.ShouldBe(FakeYard.DiffusionId);
+        byRaven.Proposed.ShouldNotBeNull().ByRaven.ShouldBeTrue();
     }
 
     [Fact]
@@ -742,31 +722,21 @@ public sealed class YardActionToolsTests
         held.IsCompleted.ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData("Aktivitat")]
-    [InlineData("activity")]
-    public async Task Switch_chat_reads_activity_as_the_app_does(string said)
-    {
-        await Tools.SwitchChat(said, cancellationToken: Ct);
-
-        _actions.Switched.ShouldBe(new ChatSwitch(null, true, Open: false));
-    }
-
-    /// <summary>#520: one workspace is moved over by its name, or the one of the window the user is in; chat 0 is in none, so it asks which.</summary>
+    /// <summary>#520: one workspace is moved over by its name, or the one on screen; with the Yard there it asks which.</summary>
     [Fact]
-    public async Task A_workspace_s_place_is_set_by_name_or_for_the_window_the_user_is_in()
+    public async Task A_workspace_s_place_is_set_by_name_or_for_the_one_on_screen()
     {
         (await Tools.SetWorkspacePlace("CodeSwitchX", "code switch ex", Ct)).ShouldBe("CodeSwitchX opens in CodeSwitchX.");
         _actions.PlaceSet.ShouldBe(("CodeSwitchX", "CodeSwitchX"));
 
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).SetWorkspacePlace("settings", cancellationToken: Ct);
-        _actions.PlaceSet.ShouldBe(("Diffusion-Full", "settings"));
+        (await Should.ThrowAsync<McpException>(() => Tools.SetWorkspacePlace("VS Code", cancellationToken: Ct))).Message.ShouldContain("which workspace");
 
-        (await Should.ThrowAsync<McpException>(() => new YardActionTools(_yard, _actions, scope: ChatScope.Yard).SetWorkspacePlace("VS Code", cancellationToken: Ct)))
-            .Message.ShouldContain("which workspace");
+        DiffusionIsOnScreen();
+        await Tools.SetWorkspacePlace("settings", cancellationToken: Ct);
+        _actions.PlaceSet.ShouldBe(("Diffusion-Full", "settings"));
     }
 
-    /// <summary>#520: "open it in VS Code", however the workspace is meant: by name, by its chat, or as the window the user is in.</summary>
+    /// <summary>#520: "open it in VS Code", however the workspace is meant: by name, by its chat, or as the one on screen.</summary>
     [Fact]
     public async Task A_workspace_is_opened_in_VS_Code_when_asked_for_once()
     {
@@ -784,7 +754,8 @@ public sealed class YardActionToolsTests
         _actions.OpenedInVsCode.ShouldBeTrue();
         await Tools.OpenWorkspace("code switch ex", cancellationToken: Ct);
 
-        await new YardActionTools(_yard, _actions, scope: new ChatScope(FakeYard.DiffusionId)).OpenWorkspace(vscode: true, cancellationToken: Ct);
+        DiffusionIsOnScreen();
+        await Tools.OpenWorkspace(vscode: true, cancellationToken: Ct);
         _actions.OpenedInVsCode.ShouldBeTrue();
     }
 
@@ -819,7 +790,7 @@ public sealed class YardActionToolsTests
     {
         RunsHere();
         var asked = new AskedChats();
-        var scope = new ChatScope(FakeYard.CodeSwitchXId);
+        var scope = ChatScope.Raven;
         asked.BeginReport(scope.Key!);
         var yard = Substitute.For<IYardDirectory>();
         yard.ChatsAsync(Arg.Any<CancellationToken>()).Returns(_ =>

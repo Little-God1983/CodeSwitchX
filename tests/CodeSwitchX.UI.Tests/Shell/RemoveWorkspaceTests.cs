@@ -79,7 +79,6 @@ public sealed class RemoveWorkspaceTests
         await _h.Shell.Yard.UnregisterAsync(_h.App.Id);
 
         (await WasRemovedAsync()).ShouldBeFalse();
-        _h.Shell.Raven.SelectedChat.WorkspaceId.ShouldBe(_h.App.Id);
         _h.Shell.Raven.IsOpen.ShouldBeTrue("a folded panel shows no cards");
         held.IsCompleted.ShouldBeFalse("the card still waits for the user");
     }

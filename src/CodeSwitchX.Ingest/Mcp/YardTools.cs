@@ -10,14 +10,13 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// <summary>
 /// The Yard, as MCP tools for Raven's brain. They only look: nothing here changes a workspace or a chat. What they return
 /// is written for a language model to read and repeat: names and states in words, not ids and enum numbers (a chat's id
-/// is there only to ask <c>get_chat</c> about it). Asked from a window's Raven chat (<see cref="ChatScope"/>), list_chats
-/// lists that window's chats unless another, or all, is named. Looking at one window's chats is talk of that window: the
-/// user follows it to that window's Raven chat (<see cref="IYardActions.ActedOn"/>, #289).
+/// is there only to ask <c>get_chat</c> about it). Looking at one project's chats, or at one chat, makes
+/// it what the talk is about (<see cref="IYardActions.ActedOn"/>, #534).
 /// </summary>
 [McpServerToolType]
 public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatScope? scope = null, IYardActions? actions = null)
 {
-    /// <summary>What list_chats takes for every window's chats, in a window's chat.</summary>
+    /// <summary>What list_chats takes for every project's chats, as when none is named.</summary>
     public const string AllWorkspaces = "all";
 
     /// <summary>The filters <see cref="ListChats"/> takes.</summary>
@@ -55,12 +54,11 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
         + "workspace. asks is the question the chat waits on in Raven's panel, with its "
         + "options: answer_question answers it; or the permission it asks there (\"permission to run a command: …\", with its ask "
         + "id): answer_permission denies it on the user's word, or proposes an allow that only the user's next yes, checked by the "
-        + "app, makes real. on_screen marks the chat the user has in front of them now. In a window's chat it lists that window's chats unless you name another workspace, or \"all\".")]
+        + "app, makes real. on_screen marks the chat the user has in front of them now.")]
     public async Task<IReadOnlyList<ChatView>> ListChats(
         [Description("needs_me: waiting for the user. working: busy right now. live: every chat that has not ended. all: every chat shown.")]
         string filter = "all",
-        [Description("Only the chats of the workspace this name finds best, matched like find_workspace; \"all\" for every workspace. "
-            + "Left out: the window of the chat the user is in, or every workspace in chat 0, the Yard.")]
+        [Description("Only the chats of the workspace this name finds best, matched like find_workspace; \"all\", or left out, for every workspace.")]
         string? workspace = null,
         CancellationToken cancellationToken = default)
     {
@@ -68,16 +66,9 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
         filter ??= "all";
         var everywhere = string.Equals(workspace?.Trim(), AllWorkspaces, StringComparison.OrdinalIgnoreCase);
         var byName = !everywhere && !string.IsNullOrWhiteSpace(workspace);
-        var window = byName || everywhere ? null : scope?.WorkspaceId;
-        var (workspaces, chats) = byName || window is not null
+        var (workspaces, chats) = byName
             ? await ReadAsync(cancellationToken).ConfigureAwait(false)
             : ([], await yard.ChatsAsync(cancellationToken).ConfigureAwait(false));
-        if (window is { } gone && workspaces.All(w => w.Id != gone))
-        {
-            // Its chats would be none, and "nothing needs you" a wrong answer.
-            throw new McpException("The window of the chat the user is in is not on the Yard any more. Give list_chats the workspace \"all\", or one by name.");
-        }
-
         IEnumerable<YardChat> shown = filter.Trim().ToLowerInvariant() switch
         {
             "needs_me" => chats.Where(c => c.NeedsYou),
@@ -100,16 +91,12 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
             shown = shown.Where(c => ids.Contains(c.WorkspaceId));
             if (ids.Count == 1)
             {
-                actions?.ActedOn(scope?.Key, ids.Single(), "list_chats");
+                actions?.ActedOn(scope?.Key, ids.Single());
             }
-        }
-        else if (window is { } own)
-        {
-            shown = shown.Where(c => c.WorkspaceId == own);
         }
 
         var asked = asks?.Open().ToLookup(a => a.SessionId);
-        return shown.Select(c => ChatView.Of(c, AsksOf(asked, c.Id, scope?.Overview == true))).ToList();
+        return shown.Select(c => ChatView.Of(c, AsksOf(asked, c.Id))).ToList();
     }
 
     [McpServerTool(Name = "get_chat", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -120,32 +107,30 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
         var key = (id ?? "").Trim();
         var chats = await yard.ChatsAsync(cancellationToken).ConfigureAwait(false);
         var found = chats.Where(c => c.Id.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToList();
-        var overview = scope?.Overview == true;
         return found switch
         {
             _ when key.Length == 0 => throw new McpException("Give a chat id from list_chats."),
-            [var chat] => ChatDetailView.Of(On(chat), AsksOf(asks?.Open().ToLookup(a => a.SessionId), chat.Id, overview), overview),
+            [var chat] => ChatDetailView.Of(On(chat), AsksOf(asks?.Open().ToLookup(a => a.SessionId), chat.Id)),
             [] => throw new McpException($"The Yard shows no chat '{id}'. list_chats lists them."),
             _ => throw new McpException($"'{id}' fits {found.Count} chats. Give more of the id."),
         };
     }
 
-    /// <summary>The turn looks at <paramref name="chat"/>: talk of its window, which the user follows (#289).</summary>
+    /// <summary>The turn looks at <paramref name="chat"/>: the talk is about it.</summary>
     private YardChat On(YardChat chat)
     {
-        actions?.ActedOn(scope?.Key, chat.WorkspaceId, "get_chat");
+        actions?.ActedOn(scope?.Key, chat.WorkspaceId, chat.Id);
         return chat;
     }
 
     /// <summary>
     /// What the chat asks in Raven's panel, as the brain reads it; null when it asks nothing there. Two held asks (agents
     /// asking side by side) read apart from one ask of two questions, whose questions "; " joins. A permission prompt
-    /// carries its ask id, which answer_permission names it by. To chat 0, the overview, only what kind of card waits, and where.
+    /// carries its ask id, which answer_permission names it by.
     /// </summary>
-    private static string? AsksOf(ILookup<string, ChatAsk>? asked, string chatId, bool overview = false) =>
-        asked?[chatId].Select(a => overview ? (a.Kind == ChatAskKind.Permission ? "a permission prompt" : "a question")
-                : a.Kind == ChatAskKind.Permission ? $"{a.Describe()} (ask id {a.Id})" : a.Describe()).ToList() is { Count: > 0 } said
-            ? overview ? $"{string.Join(" and ", said)}, answered in its window's Raven chat" : string.Join(AlsoAsks, said)
+    private static string? AsksOf(ILookup<string, ChatAsk>? asked, string chatId) =>
+        asked?[chatId].Select(a => a.Kind == ChatAskKind.Permission ? $"{a.Describe()} (ask id {a.Id})" : a.Describe()).ToList() is { Count: > 0 } said
+            ? string.Join(AlsoAsks, said)
             : null;
 
     /// <summary>Between two asks of one chat.</summary>
@@ -237,8 +222,7 @@ public sealed record ChatDetailView(string Id, string Title, string Workspace, i
     string? LastTool, string Context, string? LastNotification, string? Folder, bool StartedByRaven, bool ForIssues, string? SendTo, string? Asks = null, bool OnScreen = false,
     bool RunsHere = false)
 {
-    /// <param name="overview">For chat 0: without the last notification, which can tell what a card asks: chat 0 is shown no card's text.</param>
     internal static ChatDetailView Of(YardChat chat, string? asks = null, bool overview = false) => new(
         chat.Id, chat.Title, chat.Workspace, chat.WorkspaceNumber, YardTools.StateText(chat), chat.StateFor, chat.StateSince, chat.Model, chat.LastTool,
-        YardTools.Percent(chat.ContextFill), overview ? null : chat.LastNotification, chat.Cwd, chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen, chat.RunsHere);
+        YardTools.Percent(chat.ContextFill), chat.LastNotification, chat.Cwd, chat.Voice, chat.ForIssues, chat.SendName, asks, chat.OnScreen, chat.RunsHere);
 }

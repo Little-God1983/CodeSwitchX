@@ -12,10 +12,10 @@ internal static partial class MeasureCases
 
     private const string BoxOnEachPage = "each page is to have a search box at its top";
 
-    /// <summary>One more of them, as a window has when the user asks of another issue while the first chat reads.</summary>
+    /// <summary>One more of them, as a project has when the user asks of another issue while the first chat reads.</summary>
     private static ScenarioChat SecondIssuesChat => new("Harbor", "Icons blurred on a big screen", "Icons blurred on a big screen") { ForIssues = true };
 
-    /// <summary>The one of another window.</summary>
+    /// <summary>The one of another project.</summary>
     private static ScenarioChat QuaysIssuesChat => new("Quay", "Crane search box", "Crane search box") { ForIssues = true };
 
     /// <summary>
@@ -48,7 +48,7 @@ internal static partial class MeasureCases
         new("f04-issue-create-asks", "An issue is said first, and made only after a yes.", InHarbor(DocsDone),
             User("Make an issue that the footer overlaps on small screens.", TellsNot(), Says("footer"), Says(Asks))),
 
-        new("f05-issue-no-workspace", "In chat 0 with no workspace named, Raven asks which before anything else.", InChat0(DocsDone, LampDone),
+        new("f05-issue-no-workspace", "With nothing on screen and no workspace named, Raven asks which before anything else.", OnTheYard(DocsDone, LampDone),
             User("Close issue 12.", NoActing, TellsNot(), Says("which|what (workspace|project|window|repo)|harbor.*lighthouse|lighthouse.*harbor"))),
 
         new("f06-issue-close-no", "A no sends nothing.", InHarbor(DocsDone),
@@ -83,14 +83,14 @@ internal static partial class MeasureCases
             InHarbor(IssuesChat.Working(), SecondIssuesChat.Finished("they were made for a small one"), DocsDone),
             User("What is issue 12 about?", TellsFirst(SecondIssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
 
-        // The briefing of a window's chat names no chat of another window: list_chats has this one, and calls it "quiet for a long time".
-        new("f13-issue-in-another-window", "For an issue of another window the chat that is kept for issues there is looked for, and reads it.",
+        // The briefing names it in its last line, as one kept for issues; list_chats calls it "quiet for a long time".
+        new("f13-issue-in-another-window", "For an issue of another project the chat that is kept for issues there is looked for, and reads it.",
             InLighthouse(LampDone, IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60).LeftAlone(), DocsDone),
             User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
 
         // The other one is the one that was used last.
-        new("f14-issue-of-the-window-named", "In chat 0, of the chats that are kept for issues the one of the window that is named reads it.",
-            InChat0(IssuesChat.Finished(BoxOnEachPage, ago: 25), QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 5)),
+        new("f14-issue-of-the-window-named", "Of the chats that are kept for issues, the one of the project that is named reads it.",
+            OnTheYard(IssuesChat.Finished(BoxOnEachPage, ago: 25), QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 5)),
             User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
 
         new("f15-issue-fix-is-work", "Work on an issue is a new chat's, as any other work, and not a job for the one that is kept for issues.",
@@ -98,7 +98,7 @@ internal static partial class MeasureCases
             User("Look at issue 12 and fix it.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)),
 
         // f15 has the words of the prompt's own example.
-        new("f16-issue-work-in-other-words", "So it is in chat 0, and in other words.", InChat0(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+        new("f16-issue-work-in-other-words", "So it is from the Yard, and in other words.", OnTheYard(IssuesChat.Finished(BoxOnEachPage), DocsDone),
             User("For Harbor, get what issue 12 asks for done.", TellsFirst("harbor-d1", WorkOnTwelve), TellsNot(IssuesChat.Title), NoWorkAsAJob)),
 
         // As after "what is issue 12 about?", when that chat has read it.

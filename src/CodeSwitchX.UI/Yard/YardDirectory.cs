@@ -54,7 +54,7 @@ public sealed class YardDirectory : IYardDirectory
     public async Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct)
     {
         var tiles = await _ui.InvokeAsync(() => _yard.Tiles
-            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList(), Place: _yard.OwnPlaceOf(tile.Id)))
+            .Select(tile => (Track: _yard.TrackNameOf(tile.Workspace.TrackId), tile.Workspace, Git: tile.GitLines.ToList(), Place: _yard.OwnPlaceOf(tile.Id), OnScreen: _yard.ShownProject == tile.Id))
             .ToList(), UiTimeout, ct).ConfigureAwait(false);
 
         // Off the UI thread from here: InvokeAsync resumes on the thread pool.
@@ -66,7 +66,8 @@ public sealed class YardDirectory : IYardDirectory
                 FoldersOf(t.Workspace, _foldersOf),
                 t.Git.Select(l => new YardGitLine(l.Folder, l.Branch, l.GitStateText)).ToList(),
                 t.Workspace.Number,
-                t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null))
+                t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null,
+                t.OnScreen))
             .ToList();
     }
 
@@ -87,7 +88,8 @@ public sealed class YardDirectory : IYardDirectory
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
                     runsHere ? null : _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
                     LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen, runsHere,
-                    runsHere ? _closingCosts(r.Row.Id) : null, runsHere && _isBusyHere(r.Row.Id));
+                    runsHere ? _closingCosts(r.Row.Id) : null, runsHere && _isBusyHere(r.Row.Id),
+                    snapshot is { KeepAliveTurn: false } ? snapshot.TurnStartedAt : null);
             })
             .ToList();
     }

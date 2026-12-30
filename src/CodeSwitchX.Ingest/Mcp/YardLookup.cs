@@ -4,7 +4,7 @@ using ModelContextProtocol;
 namespace CodeSwitchX.Ingest.Mcp;
 
 /// <summary>
-/// How a tool finds what it is about: the workspace, by the name the user gave it or as the window of the Raven chat it is called from, and for one
+/// How a tool finds what it is about: the workspace, by the name the user gave it or as the project on screen, and for one
 /// that looks at a repository also the folder in it. What is not found is an error in words the brain can repeat.
 /// </summary>
 internal static class YardLookup
@@ -12,11 +12,9 @@ internal static class YardLookup
     /// <summary>What stands between a folder and its workspace, in the tools' answers too: "docs in Harbor".</summary>
     private const string PlainIn = " in ";
 
-    /// <summary>The window of the Raven chat the call comes from; null in chat 0, the Yard. One gone from the Yard is an error that says so.</summary>
-    public static async Task<YardWorkspace?> WindowAsync(IYardDirectory yard, ChatScope? scope, CancellationToken ct) => scope?.WorkspaceId is { } id
-        ? (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id)
-            ?? throw new McpException("The window of the chat the user is in is not on the Yard any more. Ask which workspace they mean.")
-        : null;
+    /// <summary>The project the user has on screen (<see cref="YardWorkspace.OnScreen"/>); null for the Yard.</summary>
+    public static async Task<YardWorkspace?> OnScreenAsync(IYardDirectory yard, CancellationToken ct) =>
+        (await yard.WorkspacesAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.OnScreen);
 
     /// <summary>The one workspace a name means; more than one equally good is a question back, none an error.</summary>
     public static async Task<WorkspaceMatch> OneWorkspaceAsync(IYardDirectory yard, string? name, CancellationToken ct)

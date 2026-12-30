@@ -46,7 +46,7 @@ public static class VoiceServiceCollectionExtensions
         services.AddSpeechEngines();
         services.AddSingleton<SpeechSettings>();
 
-        // The speakers and the reply voice: Raven says three sentences at most, the panel shows the rest.
+        // The speakers and the reply voice: Raven says six sentences at most, the panel shows the rest.
         services.AddSpeaking(o => o.MaximumSentences = SpeechSettings.MaximumSentences);
 
         services.AddSingleton<SoundPicks>();

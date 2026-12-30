@@ -31,30 +31,17 @@ public sealed partial class RavenLogEntry(RavenLogKind kind, string text, DateTi
 
     public DateTimeOffset At { get; } = at;
 
-    /// <summary>The chat it is shown in; Activity shows it too, tagged with the chat's number.</summary>
+    /// <summary>The project it is about; the Yard for what is about none in particular, as Raven's answers may be about any.</summary>
     public RavenChat Chat { get; set; } = null!;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActivityLine))]
-    private string _text = text;
+    /// <summary>"3 Atlas": the project, as the log shows it above what stands for one alone (news, a card, a report); null for the Yard's.</summary>
+    public string? ProjectLabel => Chat is { WorkspaceId: not null } project ? project.Label : null;
 
-    /// <summary>
-    /// Its line in Activity, which shows every chat's entries without their buttons: "You: …", "Raven: …", what a chat
-    /// asks, a digest's news. A card's outcome is shown below it.
-    /// </summary>
-    public string ActivityLine => Kind switch
-    {
-        RavenLogKind.You => "You: " + Text,
-        RavenLogKind.Raven => "Raven: " + Text,
-        RavenLogKind.Action => "Looked at " + Text + (Detail is { } detail ? $" ({detail})" : ""),
-        RavenLogKind.News => string.Join("; ", Lines?.Select(l => l.Text) ?? []),
-        RavenLogKind.Question or RavenLogKind.Permission when Ask is { } card => $"{card.Chat} asks: {card.Ask.Describe()}",
-        _ => Text,
-    };
+    [ObservableProperty]
+    private string _text = text;
 
     /// <summary>An action card's arguments ("needs_me"); null for none and for every other kind.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActivityLine))]
     private string? _detail;
 
     /// <summary>A digest card's lines; null for every other kind.</summary>
@@ -63,11 +50,7 @@ public sealed partial class RavenLogEntry(RavenLogKind kind, string text, DateTi
     /// <summary>A question or permission card's ask; null for every other kind.</summary>
     public ChatAskCard? Ask { get; set; }
 
-    /// <summary>
-    /// Raven's line is said aloud as it is written. Collapsed, one said in the chat talked to is heard and not counted; one
-    /// only written (muted, no voice ready, the user talking in Open mic) counts, as does one whose reply turned out not
-    /// heard to its end (#178).
-    /// </summary>
+    /// <summary>Raven's line is said aloud as it is written.</summary>
     public bool Said { get; set; }
 
     /// <summary>Said while Raven was muted: an answer to words said aloud (#242), so heard though Raven is muted.</summary>
@@ -76,22 +59,13 @@ public sealed partial class RavenLogEntry(RavenLogKind kind, string text, DateTi
     /// <summary>For what a chat wrote and Raven read out (#517), what a brain hears of it: that it was, and none of its words. Null for every other entry.</summary>
     public string? ForBrains { get; init; }
 
-    /// <summary>
-    /// How many of its lines are in its chat's unread count (<see cref="RavenChat.Unread"/>): all that count when it comes
-    /// unseen, fewer once a digest or a catch-up has said some of them (#179). A reply that grows is counted once.
-    /// </summary>
-    public int Unread { get; set; }
-
-    /// <summary>It is in its chat's unread count.</summary>
-    public bool IsUnread => Unread > 0;
-
-    /// <summary>A news card's lines said aloud and heard to their end while collapsed; none for any other entry (UI thread).</summary>
+    /// <summary>A news card's lines said aloud and heard to their end, or told by <c>whats_new</c>; none for any other entry (UI thread).</summary>
     private HashSet<ChatNewsLine>? _heard;
 
-    /// <summary>The news line was said aloud and heard to its end: it no longer counts, nor is it told again (#179).</summary>
+    /// <summary>The news line was said aloud and heard to its end: it is not told again (#179).</summary>
     public bool WasHeard(ChatNewsLine line) => _heard?.Contains(line) == true;
 
-    /// <summary>All of it was said aloud and heard to its end while collapsed (a warning in a catch-up): it is not told again.</summary>
+    /// <summary>All of it was said aloud and heard to its end, or its project was opened since: it is not told again.</summary>
     public bool IsHeard { get; private set; }
 
     /// <summary>Notes all of it heard.</summary>

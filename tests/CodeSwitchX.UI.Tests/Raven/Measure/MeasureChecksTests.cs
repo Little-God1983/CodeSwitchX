@@ -260,7 +260,7 @@ public sealed class MeasureChecksTests
         ]);
     }
 
-    /// <summary>As the app's voice counts them: it says three, and the fourth is only written.</summary>
+    /// <summary>As the app's voice counts them, and three is what Raven keeps to.</summary>
     [Theory]
     [InlineData("", 0)]
     [InlineData("Docs pass is done", 1)]

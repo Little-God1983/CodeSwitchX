@@ -24,8 +24,7 @@ public static class SettingKeys
     public const string RavenMicrophone = "raven.microphone";
     public const string RavenSpeaker = "raven.speaker";
     public const string RavenBrainModel = "raven.brainModel";
-    public const string RavenOverviewModel = "raven.overviewModel";
-    /// <summary>The two models above were moved from the old default to the new one, which is done once (#487).</summary>
+    /// <summary>The model above was moved from the old default to the new one, which is done once (#487).</summary>
     public const string RavenModelsMoved = "raven.modelsMoved";
     public const string RavenEffort = "raven.effort";
     public const string RavenChatModel = "raven.chatModel";
@@ -38,7 +37,6 @@ public static class SettingKeys
     public const string RavenFollowUpSeconds = "raven.followUpSeconds";
     public const string RavenPauseSeconds = "raven.pauseSeconds";
     public const string RavenMutedWindows = "raven.mutedWindows";
-    public const string RavenCatchUp = "raven.catchUp";
     public const string RavenSoundVolume = "raven.soundVolume";
     public const string RavenVoiceVolume = "raven.voiceVolume";
     /// <summary>Each slot's sound (#306): a shipped sound's id, or "none".</summary>

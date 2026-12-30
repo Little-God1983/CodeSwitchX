@@ -17,34 +17,18 @@ public class SpokenChatSwitchTests
     [InlineData("Chat null", 0)]
     [InlineData("chat twenty", 20)]
     [InlineData("Raven, chat seven!", 7)]
-    public void A_chat_named_by_its_number_is_a_switch(string said, int number)
-    {
-        SpokenChatSwitch.TryRead(said, out var target).ShouldBeTrue();
-        target.ShouldBe(new ChatSwitch(number, Activity: false, Open: false));
-    }
-
-    [Theory]
-    [InlineData("activity")]
-    [InlineData("Aktivität")]
-    [InlineData("go to activity")]
-    [InlineData("zu Aktivität")]
-    public void Activity_is_a_switch(string said)
-    {
-        SpokenChatSwitch.TryRead(said, out var target).ShouldBeTrue();
-        target.ShouldBe(new ChatSwitch(null, Activity: true, Open: false));
-    }
-
-    [Theory]
+    [InlineData("project three", 3)]
+    [InlineData("Projekt Nummer elf", 11)]
+    [InlineData("open project 12", 12)]
     [InlineData("open chat three", 3)]
-    [InlineData("Öffne Chat drei", 3)]
-    [InlineData("open chat 12", 12)]
-    public void Open_switches_and_opens(string said, int number)
+    [InlineData("Öffne das Projekt drei", 3)]
+    public void A_project_named_by_its_number_is_that_one(string said, int number)
     {
-        SpokenChatSwitch.TryRead(said, out var target).ShouldBeTrue();
-        target.ShouldBe(new ChatSwitch(number, Activity: false, Open: true));
+        SpokenChatSwitch.TryRead(said, out var named).ShouldBeTrue();
+        named.ShouldBe(number);
     }
 
-    /// <summary>Only the whole of what was said is a switch: a sentence that mentions a chat goes to the brain.</summary>
+    /// <summary>Only the whole of what was said is one: a sentence that mentions a project goes to the brain.</summary>
     [Theory]
     [InlineData("three")]
     [InlineData("chat")]
@@ -52,12 +36,14 @@ public class SpokenChatSwitchTests
     [InlineData("chat three is done")]
     [InlineData("start a chat in CodeSwitchX")]
     [InlineData("three chats")]
-    [InlineData("open activity")]
+    [InlineData("activity")]
+    [InlineData("project")]
+    [InlineData("what is new in project three")]
     [InlineData("chat three four")]
     [InlineData("go to the audio one")]
     [InlineData("")]
     [InlineData(null)]
-    public void Anything_else_is_no_switch(string? said)
+    public void Anything_else_names_no_number(string? said)
     {
         SpokenChatSwitch.TryRead(said, out _).ShouldBeFalse();
     }

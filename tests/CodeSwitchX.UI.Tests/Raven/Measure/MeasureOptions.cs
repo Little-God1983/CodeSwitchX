@@ -27,7 +27,7 @@ internal sealed record MeasureOptions
     /// <summary>How many are played at a time, each with a Claude Code of its own.</summary>
     public int Parallel { get; init; } = 4;
 
-    /// <summary>The model of all the brains; null for the app's defaults, a window's chat's and chat 0's.</summary>
+    /// <summary>The model of the brain; null for the app's default.</summary>
     public string? Model { get; init; }
 
     /// <summary>The effort they think at; null for the app's default.</summary>
@@ -93,5 +93,5 @@ internal sealed record MeasureOptions
     private static bool Fits(string wildcard, MeasureCase measured) => FileSystemName.MatchesSimpleExpression(wildcard, measured.Name);
 
     /// <summary>How the brains run: as the app's do, but for what is asked for.</summary>
-    public BrainSettings ToSettings() => new() { Model = Model ?? "", OverviewModel = Model ?? "", Effort = Effort };
+    public BrainSettings ToSettings() => new() { Model = Model ?? "", Effort = Effort };
 }

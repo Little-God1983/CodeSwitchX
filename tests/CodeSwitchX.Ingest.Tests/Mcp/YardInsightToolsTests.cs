@@ -44,18 +44,18 @@ public sealed class YardInsightToolsTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// The tools as the brain of a window's Raven chat has them; of chat 0 with <see cref="ChatScope.Yard"/>. The board has the lines the tiles
+    /// The tools as Raven's brain has them, with the project on screen, if any. The board has the lines the tiles
     /// have, as in the app, where both are read off the same tile.
     /// </summary>
-    private YardInsightTools Tools(ChatScope? scope = null)
+    private YardInsightTools Tools(Guid? onScreen = null)
     {
         for (var i = 0; i < _yard.Workspaces.Count; i++)
         {
             var workspace = _yard.Workspaces[i];
-            _yard.Workspaces[i] = workspace with { Git = [.. _insight.Repositories.GetValueOrDefault(workspace.Id, []).Select(l => new YardGitLine(l.Folder, l.Branch, l.State))] };
+            _yard.Workspaces[i] = workspace with { OnScreen = workspace.Id == onScreen, Git = [.. _insight.Repositories.GetValueOrDefault(workspace.Id, []).Select(l => new YardGitLine(l.Folder, l.Branch, l.State))] };
         }
 
-        return new YardInsightTools(_insight, _yard, scope ?? ChatScope.Yard, _actions, _time);
+        return new YardInsightTools(_insight, _yard, ChatScope.Raven, _actions, _time);
     }
 
     private static YardRepository Repository(string path = HarborPath, string? folder = null) => new(folder, path, true, "main", "clean", [], Activity(), null);
@@ -67,8 +67,8 @@ public sealed class YardInsightToolsTests
     private static RepoActivity Activity(int issues = 0, int pullRequests = 0) => new(new GitHubRepo("acme", "harbor"), "amy", issues, pullRequests,
         [.. Enumerable.Range(1, Math.Min(issues, 5)).Select(n => Item(n))], [.. Enumerable.Range(1, Math.Min(pullRequests, 5)).Select(n => Item(n, "feature/retry", "bob"))]);
 
-    private async Task<string> RefusedAsync(Func<YardInsightTools, Task> call, ChatScope? scope = null) =>
-        (await Should.ThrowAsync<McpException>(() => call(Tools(scope)))).Message;
+    private async Task<string> RefusedAsync(Func<YardInsightTools, Task> call) =>
+        (await Should.ThrowAsync<McpException>(() => call(Tools()))).Message;
 
     /// <summary>What each tool about a workspace says of one it cannot look at.</summary>
     private async Task<string> RefusedByEachAsync(string? workspace, string? folder = null)
@@ -517,17 +517,16 @@ public sealed class YardInsightToolsTests
     }
 
     [Fact]
-    public async Task Without_a_workspace_the_window_of_the_chat_is_meant()
+    public async Task Without_a_workspace_the_one_on_screen_is_meant()
     {
-        (await Tools(new ChatScope(Harbor)).GetRepository(cancellationToken: Ct)).ShouldHaveSingleItem().Workspace.ShouldBe("Harbor");
-        (await Tools(new ChatScope(Harbor)).GetRepository("marina", cancellationToken: Ct)).Count.ShouldBe(2, "another one that is named");
+        (await Tools(Harbor).GetRepository(cancellationToken: Ct)).ShouldHaveSingleItem().Workspace.ShouldBe("Harbor");
+        (await Tools(Harbor).GetRepository("marina", cancellationToken: Ct)).Count.ShouldBe(2, "another one that is named");
 
-        const string Which = "Say which workspace: the user is in chat 0, the Yard, no window in particular.";
+        const string Which = "Say which workspace: the user has the Yard on screen, no project in particular.";
         (await RefusedAsync(t => t.GetRepository(cancellationToken: Ct))).ShouldBe(Which);
         (await RefusedAsync(t => t.GetCommits(cancellationToken: Ct))).ShouldBe(Which);
         (await RefusedAsync(t => t.GetGitHub("issues", cancellationToken: Ct))).ShouldBe(Which);
         (await RefusedAsync(t => t.GetPullRequest(72, cancellationToken: Ct))).ShouldBe(Which);
-        (await RefusedAsync(t => t.GetRepository(cancellationToken: Ct), new ChatScope(Guid.NewGuid()))).ShouldContain("not on the Yard any more");
         (await RefusedAsync(t => t.GetRepository("Submarine", cancellationToken: Ct))).ShouldBe("No workspace matches 'Submarine'. list_workspaces lists them all.");
     }
 
@@ -546,11 +545,11 @@ public sealed class YardInsightToolsTests
     }
 
     [Fact]
-    public async Task Each_look_at_a_window_is_one_the_user_follows_and_the_usage_is_of_none()
+    public async Task Each_look_at_a_project_makes_it_what_the_talk_is_about_and_the_usage_is_of_none()
     {
         _insight.Commits = [];
         _insight.PullRequest = PullRequest();
-        var tools = Tools(new ChatScope(Marina));
+        var tools = Tools(Marina);
 
         await tools.GetRepository("Harbor", cancellationToken: Ct);
         await tools.GetCommits("Harbor", cancellationToken: Ct);
@@ -558,8 +557,7 @@ public sealed class YardInsightToolsTests
         await tools.GetPullRequest(72, "Harbor", cancellationToken: Ct);
         await tools.GetUsage(Ct);
 
-        var key = Marina.ToString("D");
-        _actions.Acted.ShouldBe([(key, Harbor, "get_repository"), (key, Harbor, "get_commits"), (key, Harbor, "get_github"), (key, Harbor, "get_pull_request")]);
+        _actions.Acted.ShouldBe(Enumerable.Repeat(((string?)YardMcp.RavenChat, (Guid?)Harbor, (string?)null), 4));
     }
 
     [Fact]

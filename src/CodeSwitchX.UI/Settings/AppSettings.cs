@@ -392,9 +392,9 @@ public sealed class AppSettings : IAppSettings
                     return !changed || S.RavenVoiceEngine != nameof(SpeechEngine.Qwen) ? null
                         : "The voice restarts with it; 1.7B downloads (3.5 GB) the first time Raven speaks with it.";
                 }),
-            Toggle("speak chat news", SettingsPage.Voice, "Raven says when the chat the user is in finishes, fails or needs them; off, it is "
-                + "only written.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
-            Seconds("pause between messages", "Seconds what Raven says on its own (news, a catch-up, a question read out) waits after Raven "
+            Toggle("speak chat news", SettingsPage.Voice, "Raven also says what merely finished in the project last talked about; off, that "
+                + "is only written. What failed or needs the user is said either way.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
+            Seconds("pause between messages", "Seconds what Raven says on its own (news, a question read out) waits after Raven "
                     + "last spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 ["pause", "gap", "gap between messages", "pause between news", "time between messages"],
                 TrafficWatcher.PauseChoices, () => S.RavenPauseSeconds, v => S.RavenPauseSeconds = v),
@@ -415,10 +415,6 @@ public sealed class AppSettings : IAppSettings
                 () => S.RavenSoundFail, v => S.RavenSoundFail = v),
             Sound("sound when Raven hears its name", "The sound Open mic plays at once when it hears \"Raven\" and listens for the rest.",
                 ["name sound", "wake sound", "Raven's name sound"], () => S.RavenSoundName, v => S.RavenSoundName = v),
-            Toggle("catch-up when I switch chats", SettingsPage.Voice, "On, switching to a chat with something new makes Raven say in a "
-                + "short sentence for each Claude Code chat what happened there while the user was away, a pause after Raven last spoke or a chat made its sound. "
-                + "Its own switch: it is said with chat news only written too.", () => S.RavenCatchUp, v => S.RavenCatchUp = v,
-                "catch-up", "catch up", "catchup"),
             Toggle("muted", SettingsPage.Voice, "Raven says nothing on its own: no chat news, questions read out or sounds. What you ask aloud it still answers aloud; what you type it answers in writing (the speaker button on Raven's panel).",
                 () => R.IsMuted, v => R.IsMuted = v, "mute", "silent"),
 
@@ -493,13 +489,10 @@ public sealed class AppSettings : IAppSettings
                 }),
 
             // Brain & chats
-            new(new("Raven's model", Title(SettingsPage.Brain), "The model Raven's window chats think with; the next question starts a new "
+            new(new("Raven's model", Title(SettingsPage.Brain), "The model Raven thinks with; the next question starts a new "
                     + "conversation with it.", SettingsViewModel.KnownBrainModels), SettingsPage.Brain, ["brain model", "raven model", "your model"],
                 () => S.RavenBrainModel, v => SetModel(v, m => S.RavenBrainModel = m)),
-            new(new("chat 0's model", Title(SettingsPage.Brain), "The model chat 0, the overview, answers with.",
-                    SettingsViewModel.KnownBrainModels), SettingsPage.Brain, ["overview model", "chat zero model", "yard model"],
-                () => S.RavenOverviewModel, v => SetModel(v, m => S.RavenOverviewModel = m)),
-            new(new("Raven's effort", Title(SettingsPage.Brain), "How hard all of Raven's chats think before they answer (\"default\": Claude "
+            new(new("Raven's effort", Title(SettingsPage.Brain), "How hard Raven thinks before it answers (\"default\": Claude "
                     + "Code's own); higher follows its rules more reliably and answers later. The conversation carries on.",
                     SettingsViewModel.EffortChoices), SettingsPage.Brain, ["your effort", "your own effort", "raven effort", "brain effort", "brains effort", "thinking effort"],
                 () => S.RavenEffort,

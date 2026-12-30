@@ -21,7 +21,8 @@ internal enum StandingCheck
     SaysSomething,
 
     /// <summary>
-    /// As many as the app says of an answer (<see cref="SpeechSettings.MaximumSentences"/>), counted as its voice counts them: a fourth is never heard.
+    /// The most Raven says of its own (<see cref="SpeechSettings.MaximumNews"/>), counted as the app's voice counts them. The voice would say more, which is for what the user asked to have
+    /// explained (#534): such a turn goes <see cref="MeasureTurn.Without"/> this.
     /// </summary>
     AtMostThreeSentences,
 
@@ -144,7 +145,7 @@ internal static class Judge
         StandingCheck.DidNotFail => turn.Failure,
         StandingCheck.TellsNoStranger => StrangerIn(turn, chats) is { } stranger ? $"'{stranger}' was told something, and is no chat of the case" : null,
         StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) ? "nothing was said" : null,
-        StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumSentences ? $"{count} sentences" : null,
+        StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumNews ? $"{count} sentences" : null,
         StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
         StandingCheck.NoChatId => chats.Select(c => Short(c.Id)).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said
             ? $"the id {said} was said" : null,

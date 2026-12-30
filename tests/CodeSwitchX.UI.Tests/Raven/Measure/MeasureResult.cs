@@ -8,9 +8,8 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
 /// <summary>What a run of the measuring came to (#502), as its file has it: the tables are made from this, of a run just over as of an earlier one.</summary>
 /// <param name="Commit">Of the code whose prompts were measured; with "-dirty" behind it when there were changes that are in no commit.</param>
-/// <param name="Model">Of the window chats' brains.</param>
-/// <param name="OverviewModel">Of chat 0's.</param>
-internal sealed record MeasureResult(string Label, DateTimeOffset At, string Commit, string Model, string OverviewModel, string Effort, PromptCharacters Prompts,
+/// <param name="Model">Of Raven's brain. A file from before #534 has the other one's beside it, chat 0's, which is not read.</param>
+internal sealed record MeasureResult(string Label, DateTimeOffset At, string Commit, string Model, string Effort, PromptCharacters Prompts,
     MeasureTotals Totals, IReadOnlyList<CaseResult> Cases)
 {
     /// <summary>To be read by a person too: quotes and umlauts as they are.</summary>
@@ -24,8 +23,8 @@ internal sealed record MeasureResult(string Label, DateTimeOffset At, string Com
         IReadOnlyList<CaseRun> runs)
     {
         var results = cases.Select(c => CaseResult.Of(c, [.. runs.Where(r => r.Case == c.Name)])).ToList();
-        return new MeasureResult(options.Label, at, commit, settings.Model, settings.OverviewModel, settings.Effort ?? MeasureReport.NoEffort,
-            new PromptCharacters(BrainSettings.SystemPrompt.Length, BrainSettings.OverviewPrompt.Length), MeasureTotals.Of(results), results);
+        return new MeasureResult(options.Label, at, commit, settings.Model, settings.Effort ?? MeasureReport.NoEffort,
+            new PromptCharacters(BrainSettings.SystemPrompt.Length), MeasureTotals.Of(results), results);
     }
 
     /// <summary>Writes it into the folder, under the time it began and its label.</summary>
@@ -54,10 +53,13 @@ internal sealed record MeasureResult(string Label, DateTimeOffset At, string Com
     }
 }
 
-/// <summary>How long the prompts were: a run tells what they do, and this what they cost with every question.</summary>
-/// <param name="Window">Of <see cref="BrainSettings.SystemPrompt"/>, a window chat's.</param>
-/// <param name="Overview">Of <see cref="BrainSettings.OverviewPrompt"/>, chat 0's.</param>
-internal sealed record PromptCharacters(int Window, int Overview);
+/// <summary>How long the prompt was: a run tells what it does, and this what it costs with every question.</summary>
+/// <param name="Window">Of <see cref="BrainSettings.SystemPrompt"/>; before #534 a window chat's.</param>
+/// <param name="Overview">Chat 0's, before #534.</param>
+internal sealed record PromptCharacters(int Window, int Overview = 0)
+{
+    public override string ToString() => Overview == 0 ? $"The prompt had {Window} characters" : $"The prompts had {Window} and {Overview} characters";
+}
 
 /// <param name="Errors">The cases that could not be judged: counted as not passed.</param>
 /// <param name="Share">How many of the cases passed, from 0 to 1.</param>

@@ -97,9 +97,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The model Raven's brain answers with; a change takes effect with the next question, which starts a new conversation.</summary>
     [ObservableProperty] private string _ravenBrainModel = BrainSettings.DefaultModel;
 
-    /// <summary>The model chat 0, the overview, answers with (#124).</summary>
-    [ObservableProperty] private string _ravenOverviewModel = BrainSettings.DefaultOverviewModel;
-
     /// <summary>
     /// The effort all of Raven's brains think at, or <see cref="ClaudeDefault"/> (#201); a change takes effect with the
     /// next question, which carries the conversation on.
@@ -135,9 +132,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The windows whose Raven chat is muted (#153), by workspace id; the panel owns it, Settings stores it.</summary>
     [ObservableProperty] private IReadOnlyList<Guid> _ravenMutedWindows = [];
-
-    /// <summary>Whether Raven says what came in a chat while the user was away when they switch to it (#127). On by default (#143).</summary>
-    [ObservableProperty] private bool _ravenCatchUp = true;
 
     /// <summary>How loud the chats' sounds play, 0..100 % (#305); the Sounds page's slider.</summary>
     [ObservableProperty] private int _ravenSoundVolume = DefaultSoundVolume;
@@ -617,9 +611,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             RavenBrainModel = await LoadOrDefaultAsync<string>(SettingKeys.RavenBrainModel, "the Raven brain model", ct) is { Length: > 0 } model
                 ? model
                 : BrainSettings.DefaultModel;
-            RavenOverviewModel = await LoadOrDefaultAsync<string>(SettingKeys.RavenOverviewModel, "chat 0's model", ct) is { Length: > 0 } overview
-                ? overview
-                : BrainSettings.DefaultOverviewModel;
             await MoveModelsOnceAsync(ct);
             RavenEffort = OrDefault(ChatModels.ResolveEffort(await LoadOrDefaultAsync<string>(SettingKeys.RavenEffort, "Raven's effort", ct)));
             RavenModelAliases = await LoadOrDefaultAsync<string>(SettingKeys.RavenModelAliases, "the model aliases", ct) is { Length: > 0 } aliases
@@ -645,7 +636,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             YardProjectPlaces = PlacesOf(await LoadOrDefaultAsync<Dictionary<Guid, string>>(SettingKeys.YardProjectPlaces, "where single projects open", ct));
             YardMaxChats = await LoadOrDefaultAsync<int?>(SettingKeys.YardMaxChats, "the most chats on a tile", ct) is { } most
                 && Yard.YardViewModel.MaxChatsChoices.Contains(most) ? most : Yard.YardViewModel.DefaultMaxChats;
-            RavenCatchUp = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenCatchUp, "whether Raven catches up on switching chats", ct) ?? true;
             RavenSoundVolume = await LoadOrDefaultAsync<int?>(SettingKeys.RavenSoundVolume, "the sounds' volume", ct) is { } sounds and >= 0 and <= 100
                 ? sounds : DefaultSoundVolume;
             RavenVoiceVolume = await LoadOrDefaultAsync<int?>(SettingKeys.RavenVoiceVolume, "the voice's volume", ct) is { } voiceVolume and >= 0 and <= 100
@@ -857,23 +847,11 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            List<(string Key, string Model)> moved = [];
             if (RavenBrainModel == OldDefaultModel)
             {
                 RavenBrainModel = BrainSettings.DefaultModel;
-                moved.Add((SettingKeys.RavenBrainModel, RavenBrainModel));
-            }
-
-            if (RavenOverviewModel == OldDefaultModel)
-            {
-                RavenOverviewModel = BrainSettings.DefaultOverviewModel;
-                moved.Add((SettingKeys.RavenOverviewModel, RavenOverviewModel));
-            }
-
-            foreach (var (key, model) in moved)
-            {
-                await _settings.SetAsync(key, model, ct);
-                _logger.LogInformation("{Key} moved from {Old}, the default before, to {Model}", key, OldDefaultModel, model);
+                await _settings.SetAsync(SettingKeys.RavenBrainModel, RavenBrainModel, ct);
+                _logger.LogInformation("{Key} moved from {Old}, the default before, to {Model}", SettingKeys.RavenBrainModel, OldDefaultModel, RavenBrainModel);
             }
 
             await _settings.SetAsync(SettingKeys.RavenModelsMoved, true, ct);
@@ -881,16 +859,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Moving Raven's models to the new default for good failed; it is tried again at the next start");
+            _logger.LogWarning(ex, "Moving Raven's model to the new default for good failed; it is tried again at the next start");
         }
     }
 
-    /// <summary>This start did not store that the models were moved (<see cref="MoveModelsOnceAsync"/>): the next one would move them again.</summary>
+    /// <summary>This start did not store that the model was moved (<see cref="MoveModelsOnceAsync"/>): the next one would move them again.</summary>
     private bool _moveOpen;
 
     /// <summary>
-    /// The user has set one of the two models: moved again at the next start, a small one they picked would be taken from them. So a move this
-    /// start left open is over: both models are stored as they are, the other's move with them, and the mark after them.
+    /// The user has set the model: moved again at the next start, a small one they picked would be taken from them. So a move this
+    /// start left open is over: the model is stored as it is, and the mark after it.
     /// </summary>
     private void EndMove()
     {
@@ -899,11 +877,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        var (model, overview) = (RavenBrainModel, RavenOverviewModel);
+        var model = RavenBrainModel;
         Persist(SettingKeys.RavenModelsMoved, async ct =>
         {
             await _settings.SetAsync(SettingKeys.RavenBrainModel, model, ct).ConfigureAwait(false);
-            await _settings.SetAsync(SettingKeys.RavenOverviewModel, overview, ct).ConfigureAwait(false);
             await _settings.SetAsync(SettingKeys.RavenModelsMoved, true, ct).ConfigureAwait(false);
         });
     }
@@ -1226,8 +1203,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnRavenMutedWindowsChanged(IReadOnlyList<Guid> value) => Persist(SettingKeys.RavenMutedWindows, value);
 
-    partial void OnRavenCatchUpChanged(bool value) => Persist(SettingKeys.RavenCatchUp, value);
-
     partial void OnRavenQwenVoiceChanged(string value)
     {
         _speech.QwenVoice = value;
@@ -1337,14 +1312,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         Persist(SettingKeys.RavenEffort, _brain.Effort ?? "");
-    }
-
-    /// <summary>As <see cref="OnRavenBrainModelChanged"/>, for chat 0.</summary>
-    partial void OnRavenOverviewModelChanged(string value)
-    {
-        _brain.OverviewModel = value;
-        Persist(SettingKeys.RavenOverviewModel, value);
-        EndMove();
     }
 
     /// <summary>The models the Settings view offers to pick from; any other id can be typed.</summary>

@@ -22,15 +22,12 @@ internal sealed class CaseStage : IAsyncDisposable
     internal static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time;
-    private readonly int _chat;
+    private readonly int _onScreen;
     private readonly ScenarioYard _yard;
     private readonly ChatAsks _asks;
     private readonly RavenNotesFile _notes;
     private readonly ActLog _acts = new();
     private readonly EventApiService _server;
-
-    /// <summary>The cards the brain was told of.</summary>
-    private readonly HashSet<string> _told = new(StringComparer.Ordinal);
 
     /// <summary>Cancelled at the end: the chats that wait for an answer to their cards give up.</summary>
     private readonly CancellationTokenSource _over = new();
@@ -38,7 +35,7 @@ internal sealed class CaseStage : IAsyncDisposable
     private CaseStage(AppPaths paths, Scenario scenario, TimeProvider time)
     {
         _time = time;
-        _chat = scenario.In;
+        _onScreen = scenario.In;
         _yard = new ScenarioYard(scenario, time);
         var bus = new EventBus(NullLogger<EventBus>.Instance);
         _asks = new ChatAsks(bus, time) { Takes = _ => true };
@@ -48,9 +45,7 @@ internal sealed class CaseStage : IAsyncDisposable
         _server = new EventApiService(paths, bus, new AccessTokenStore(paths), time, NullLoggerFactory.Instance,
             new EventApiOptions { EnableNamedPipe = false, LoopbackPort = 0 }, _yard, new ScenarioActions(_yard, scenario, _asks, _acts),
             asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes);
-        var window = _chat == 0 ? null : (Guid?)_yard.Windows.Single(w => w.Number == _chat).Id;
-        Brain = new BrainSetup(paths, window is null ? BrainRole.Overview : BrainRole.Raven,
-            BrainChat.Of(window, new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), new UnaskedTurns(), asked);
+        Brain = new BrainSetup(paths, BrainRole.Raven, new BrainChat(new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), new UnaskedTurns(), asked);
     }
 
     public BrainSetup Brain { get; }
@@ -90,16 +85,16 @@ internal sealed class CaseStage : IAsyncDisposable
         }
     }
 
-    /// <summary>What the brain is asked with for the turn, by the Yard as it is now. A card goes with the first question after it came.</summary>
-    public string TextOf(MeasureTurn turn, IConductorBrain brain)
+    /// <summary>What the brain is asked with for the turn, by the Yard as it is now.</summary>
+    public string TextOf(MeasureTurn turn)
     {
         _notes.Refresh();
         _yard.Saying = turn is UserTurn { Words: var words } ? words : "";
-        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.FollowedIn(_chat), _asks.Open(), _notes, _time.GetUtcNow());
+        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow());
         return turn switch
         {
-            UserTurn said => QuestionText.Of(known, _chat, said.Words, [.. known.Cards.Where(c => _told.Add(c.Id))]),
-            ReportTurn report => QuestionText.Of(known, _chat, report, brain),
+            UserTurn said => QuestionText.Of(known, _onScreen, said.Words),
+            ReportTurn report => QuestionText.Of(known, _onScreen, report),
             _ => throw new InvalidOperationException($"No way to ask with {turn}."),
         };
     }

@@ -5,6 +5,7 @@ using LittleGod.Llm.Abstractions;
 using LittleGod.Llm.ClaudeCli;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CodeSwitchX.Conductor.Tests;
 
@@ -15,13 +16,13 @@ namespace CodeSwitchX.Conductor.Tests;
 /// </summary>
 public sealed class ClaudeCliBrainTests : IDisposable
 {
-    private static readonly Guid Window3 = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private readonly AppPaths _paths = new(Path.Combine(Path.GetTempPath(), "csx-brain-" + Guid.NewGuid().ToString("N")));
     private readonly BrainSettings _settings = new();
     private readonly BrainSessionFile _sessions;
     private readonly UnaskedTurns _unasked = new();
     private readonly AskedChats _asked = new();
     private readonly List<UnaskedTurn> _told = [];
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private FakeClaudeSession _session = null!;
 
     public ClaudeCliBrainTests()
@@ -38,10 +39,10 @@ public sealed class ClaudeCliBrainTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>A brain on a fake session; a window's chat's by default, with its store, its unasked turns and its question state.</summary>
-    private ClaudeCliBrain Brain(BrainRole role = BrainRole.Raven, Guid? window = null, bool chat = true, bool asked = true) =>
+    /// <summary>A brain on a fake session; Raven's by default, with its store, its unasked turns and its question state.</summary>
+    private ClaudeCliBrain Brain(BrainRole role = BrainRole.Raven, bool chat = true, bool asked = true) =>
         new(_paths, _settings, NullLogger<ClaudeCliBrain>.Instance, (options, cli) => _session = new FakeClaudeSession(options, cli), role,
-            chat ? BrainChat.Of(role == BrainRole.Overview ? null : window ?? Window3, _sessions) : null, _unasked, asked ? _asked : null);
+            chat ? new BrainChat(_sessions) : null, _unasked, asked ? _asked : null, _time);
 
     private static async Task<List<BrainEvent>> AskAsync(IConductorBrain brain, string text = "What waits?")
     {
@@ -251,7 +252,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     public void The_effort_set_is_the_session_s_level(string? effort, LlmEffort level) => ClaudeCliBrain.EffortOf(effort).ShouldBe(level);
 
     [Fact]
-    public async Task A_window_chat_s_brain_runs_with_the_user_s_settings_no_hooks_and_only_the_Yard_and_SendMessage()
+    public async Task Raven_sends_its_key_and_runs_with_the_user_s_settings_no_hooks_and_only_the_Yard_and_SendMessage()
     {
         _settings.Model = "claude-opus-5-5";
         var brain = Brain();
@@ -278,7 +279,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
         var yard = servers.RootElement.GetProperty(YardMcp.ServerName);
         yard.GetProperty("url").GetString().ShouldBe("http://127.0.0.1:5000/mcp");
         yard.GetProperty("headers").GetProperty("Authorization").GetString().ShouldBe("Bearer secret");
-        yard.GetProperty("headers").GetProperty(YardMcp.ChatHeader).GetString().ShouldBe(Window3.ToString("D"), "its tools act on its window");
+        yard.GetProperty("headers").GetProperty(YardMcp.ChatHeader).GetString().ShouldBe(YardMcp.RavenChat, "by it the app knows whose turn a call is in");
     }
 
     /// <summary>#483: Claude Code takes the last <c>--settings</c> only, so this one must turn the hooks off itself.</summary>
@@ -294,40 +295,19 @@ public sealed class ClaudeCliBrainTests : IDisposable
         root.GetProperty("claudeMdExcludes").EnumerateArray().Select(e => e.GetString()).ShouldBe(["**/CLAUDE.md"]);
     }
 
-    [Fact]
-    public async Task Chat_zero_s_brain_is_the_overview_on_its_own_model_with_no_tool_that_answers_a_card()
-    {
-        _settings.Model = "claude-opus-5-5";
-        _settings.OverviewModel = "claude-sonnet-5-5";
-        var brain = Brain(BrainRole.Overview);
-        await AskAsync(brain);
-
-        _session.Read[0].Model.ShouldBe("claude-sonnet-5-5");
-        _session.Options.SystemPrompt.ShouldBe(BrainSettings.OverviewPrompt);
-        _session.Options.Cli.ExtraArguments.ShouldBe(["--settings", ClaudeCliBrain.CleanSettings]);
-        _session.Options.Cli.DisallowedTools.ShouldBe(["mcp__codeswitchx__answer_question", "mcp__codeswitchx__answer_permission"]);
-        _session.Options.KeepConversation.ShouldBeTrue("its conversation is kept, as a window chat's is");
-        using var servers = JsonDocument.Parse(_session.Read[0].Servers.ShouldNotBeNull());
-        servers.RootElement.GetProperty(YardMcp.ServerName).GetProperty("headers").GetProperty(YardMcp.ChatHeader).GetString()
-            .ShouldBe(YardMcp.OverviewChat, "the tools show chat 0 no card's text");
-    }
-
     /// <summary>
     /// #487: the brains that answer the user weigh a briefing, and follow the settings; whoever only words or sums up short texts runs on the
     /// small model, whatever the user sets for them.
     /// </summary>
     [Theory]
     [InlineData(BrainRole.Raven, "claude-opus-5-6")]
-    [InlineData(BrainRole.Overview, "claude-fable-5-1")]
     [InlineData(BrainRole.Teller, "claude-haiku-5-5")]
-    [InlineData(BrainRole.Summarizer, "claude-haiku-5-5")]
     [InlineData(BrainRole.ChatSummarizer, "claude-haiku-5-5")]
     [InlineData(BrainRole.Recapper, "claude-haiku-5-5")]
     [InlineData(BrainRole.ChatReader, "claude-opus-5-6")] // it answers what the user asked (#517)
     public async Task Each_role_runs_on_its_model(BrainRole role, string model)
     {
         _settings.Model = "claude-opus-5-6";
-        _settings.OverviewModel = "claude-fable-5-1";
         var brain = Brain(role);
 
         await AskAsync(brain);
@@ -335,12 +315,10 @@ public sealed class ClaudeCliBrainTests : IDisposable
         _session.Read[0].Model.ShouldBe(model);
     }
 
-    [Theory]
-    [InlineData(BrainRole.Raven)]
-    [InlineData(BrainRole.Overview)]
-    public async Task With_nothing_set_the_brains_that_answer_the_user_run_on_the_middle_model(BrainRole role)
+    [Fact]
+    public async Task With_nothing_set_Raven_runs_on_the_middle_model()
     {
-        var brain = Brain(role);
+        var brain = Brain();
 
         await AskAsync(brain);
 
@@ -363,14 +341,13 @@ public sealed class ClaudeCliBrainTests : IDisposable
 
     [Theory]
     [InlineData(BrainRole.Teller)]
-    [InlineData(BrainRole.Summarizer)]
     [InlineData(BrainRole.ChatSummarizer)]
     [InlineData(BrainRole.Recapper)]
     [InlineData(BrainRole.ChatReader)]
     public async Task The_teller_and_the_summarizers_have_no_tools_no_server_and_keep_nothing_from_one_turn_to_the_next(BrainRole role)
     {
         _settings.Model = "claude-opus-5-5";
-        _sessions.Save(Window3.ToString("N"), new BrainSession("kept", "claude-opus-5-5", DateTimeOffset.UtcNow));
+        _sessions.Save(YardMcp.RavenChat, new BrainSession("kept", "claude-opus-5-5", DateTimeOffset.UtcNow));
         var brain = Brain(role);
         Answer(new ClaudeCliQuestionSentContent(), Init(yard: "failed", send: false), new TextContent("Done."));
 
@@ -394,7 +371,6 @@ public sealed class ClaudeCliBrainTests : IDisposable
         options.SystemPrompt.ShouldBe(role switch
         {
             BrainRole.Teller => ClaudeCliBrain.TellerPrompt,
-            BrainRole.Summarizer => ClaudeCliBrain.SummarizerPrompt,
             BrainRole.ChatSummarizer => ClaudeCliBrain.ChatSummaryPrompt,
             BrainRole.ChatReader => ClaudeCliBrain.ChatReaderPrompt,
             _ => ClaudeCliBrain.RecapPrompt,
@@ -402,31 +378,85 @@ public sealed class ClaudeCliBrainTests : IDisposable
     }
 
     [Fact]
-    public async Task A_chat_s_conversation_is_taken_from_its_store_before_the_first_question_and_kept_there_as_it_changes()
+    public async Task The_conversation_is_taken_from_its_store_before_the_first_question_and_kept_there_as_it_changes()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-3);
-        _sessions.Save(Window3.ToString("N"), new BrainSession("s-1", "claude-sonnet-5-5", at));
+        _sessions.Save(YardMcp.RavenChat, new BrainSession("s-1", "claude-sonnet-5-5", at));
         var brain = Brain();
 
         await AskAsync(brain);
         _session.Read[0].Conversation.ShouldBe(new ClaudeCliConversation("s-1", "claude-sonnet-5-5", at));
 
         _session.Options.ConversationChanged!(new ClaudeCliConversation("s-2", "claude-opus-5-5", at.AddMinutes(1)));
-        new BrainSessionFile(Path.Combine(_paths.RavenDirectory, "sessions.json")).Load(Window3.ToString("N"))
+        new BrainSessionFile(Path.Combine(_paths.RavenDirectory, "sessions.json")).Load(YardMcp.RavenChat)
             .ShouldBe(new BrainSession("s-2", "claude-opus-5-5", at.AddMinutes(1)), "kept for the next start, also after an app restart");
         _session.Options.ConversationChanged!(null);
-        _sessions.Load(Window3.ToString("N")).ShouldBeNull("forgotten: the next start begins a new one");
+        _sessions.Load(YardMcp.RavenChat).ShouldBeNull("forgotten: the next start begins a new one");
+    }
+
+    /// <summary>#534: what the chats of the windows were told is not Raven's to go on with, nor to keep.</summary>
+    [Fact]
+    public async Task A_conversation_kept_under_another_key_is_dropped()
+    {
+        var file = Path.Combine(_paths.RavenDirectory, "sessions.json");
+        var kept = new BrainSession("11111111-0000-0000-0000-000000000000", BrainSettings.DefaultModel, _time.GetUtcNow());
+        Directory.CreateDirectory(_paths.RavenDirectory);
+        File.WriteAllText(file, JsonSerializer.Serialize(new Dictionary<string, BrainSession> { ["overview"] = kept, [Guid.NewGuid().ToString("N")] = kept }));
+        var brain = Brain();
+
+        await AskAsync(brain);
+        _session.Read[0].Conversation.ShouldBeNull();
+
+        _session.Options.ConversationChanged!(new ClaudeCliConversation("s-2", "claude-opus-5-5", _time.GetUtcNow()));
+        JsonSerializer.Deserialize<Dictionary<string, BrainSession>>(File.ReadAllText(file)).ShouldNotBeNull().Keys.ShouldBe([YardMcp.RavenChat]);
     }
 
     [Fact]
-    public async Task The_overview_does_not_pick_up_chat_zero_s_conversation_from_before_it_was_the_overview()
+    public void The_brain_begins_anew_without_a_conversation() => Brain().BeginsAnew().ShouldBeTrue();
+
+    [Fact]
+    public void The_brain_goes_on_with_its_conversation_until_twenty_quiet_minutes_have_passed()
     {
-        _sessions.Save("yard", new BrainSession("11111111-0000-0000-0000-000000000000", BrainSettings.DefaultOverviewModel, DateTimeOffset.UtcNow));
-        var brain = Brain(BrainRole.Overview);
+        _sessions.Save(YardMcp.RavenChat, new BrainSession("s-1", BrainSettings.DefaultModel, _time.GetUtcNow()));
+        var brain = Brain();
 
-        await AskAsync(brain);
+        brain.BeginsAnew().ShouldBeFalse("kept over a restart of the app");
+        _time.Advance(ClaudeCliBrain.QuietReset - TimeSpan.FromSeconds(1));
+        brain.BeginsAnew().ShouldBeFalse();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        brain.BeginsAnew().ShouldBeTrue();
+        _session.NewConversations.ShouldBe(0, "the session itself lets one that old go");
+    }
 
-        _session.Read[0].Conversation.ShouldBeNull("#124: that conversation was told cards and news in full");
+    [Fact]
+    public void The_brain_begins_anew_on_another_model()
+    {
+        _sessions.Save(YardMcp.RavenChat, new BrainSession("s-1", BrainSettings.DefaultModel, _time.GetUtcNow()));
+        var brain = Brain();
+
+        _settings.Model = "claude-opus-5-6";
+
+        brain.BeginsAnew().ShouldBeTrue();
+    }
+
+    /// <summary>#534: one Raven asked all day would fill what the model holds, and then lose the beginning without a word.</summary>
+    [Fact]
+    public async Task The_brain_begins_anew_past_its_size()
+    {
+        var brain = Brain();
+        Answer(new ClaudeCliQuestionSentContent(), new FunctionCallContent("t1", "mcp__codeswitchx__list_chats", new Dictionary<string, object?>()) { InformationalOnly = true },
+            new FunctionResultContent("t1", new string('r', ClaudeCliBrain.MostConversation / 2)), new TextContent(new string('a', (ClaudeCliBrain.MostConversation / 2) - 10)));
+        await AskAsync(brain, new string('q', 9));
+        _session.Options.ConversationChanged!(new ClaudeCliConversation("s-1", BrainSettings.DefaultModel, _time.GetUtcNow()));
+
+        brain.BeginsAnew().ShouldBeFalse("one character short of it");
+        Answer(new ClaudeCliQuestionSentContent());
+        await AskAsync(brain, "q");
+        brain.BeginsAnew().ShouldBeTrue();
+        _session.NewConversations.ShouldBe(1);
+
+        _session.Options.ConversationChanged!(new ClaudeCliConversation("s-2", BrainSettings.DefaultModel, _time.GetUtcNow()));
+        brain.BeginsAnew().ShouldBeFalse("counted from the beginning again");
     }
 
     [Theory]
@@ -438,7 +468,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
         "Raven now thinks with claude-opus-5-5, starting a new conversation.")]
     [InlineData(ClaudeCliNoticeKind.NewEffort, "Now thinking at extra high effort.", "Raven now thinks at extra high effort.")]
     [InlineData(ClaudeCliNoticeKind.ConversationLost, "The conversation could not be picked up again, so a new one starts.",
-        "Raven could not pick this chat's conversation up again, so it starts a new one.")]
+        "Raven could not pick its conversation up again, so it starts a new one.")]
     public async Task What_the_session_says_of_itself_is_said_in_Raven_s_words(ClaudeCliNoticeKind kind, string text, string said)
     {
         _settings.Model = "claude-opus-5-5";
@@ -463,16 +493,16 @@ public sealed class ClaudeCliBrainTests : IDisposable
     [Fact]
     public async Task A_Claude_Code_that_sends_no_question_ids_back_is_said_once_for_the_whole_app()
     {
-        var window = Brain();
-        var windowSession = _session;
-        var overview = Brain(BrainRole.Overview);
-        var overviewSession = _session;
-        windowSession.Answer = (_, _) => FakeClaudeSession.Updates(new ClaudeCliSessionNoticeContent(ClaudeCliNoticeKind.QuestionWithoutId, "…"));
-        overviewSession.Answer = (_, _) => FakeClaudeSession.Updates(new ClaudeCliSessionNoticeContent(ClaudeCliNoticeKind.NoEchoes, "…"));
+        var raven = Brain();
+        var ravensSession = _session;
+        var teller = Brain(BrainRole.Teller);
+        var tellersSession = _session;
+        ravensSession.Answer = (_, _) => FakeClaudeSession.Updates(new ClaudeCliSessionNoticeContent(ClaudeCliNoticeKind.QuestionWithoutId, "…"));
+        tellersSession.Answer = (_, _) => FakeClaudeSession.Updates(new ClaudeCliSessionNoticeContent(ClaudeCliNoticeKind.NoEchoes, "…"));
 
-        var first = await AskAsync(window);
-        var again = await AskAsync(window);
-        var other = await AskAsync(overview);
+        var first = await AskAsync(raven);
+        var again = await AskAsync(raven);
+        var other = await AskAsync(teller);
 
         first.ShouldBe([new BrainNotice(ClaudeCliBrain.NoIds, Warning: true)]);
         again.ShouldBeEmpty();
@@ -575,7 +605,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     }
 
     [Fact]
-    public void A_turn_the_brain_took_on_its_own_is_told_in_its_window_s_chat_with_what_it_did()
+    public void A_turn_the_brain_took_on_its_own_is_told_with_what_it_did()
     {
         Brain();
 
@@ -584,7 +614,6 @@ public sealed class ClaudeCliBrainTests : IDisposable
                 new ClaudeCliToolCall("t2", "SendMessage", "{}", Failed: true)], [], Failure: null));
 
         var told = _told.ShouldHaveSingleItem();
-        told.WorkspaceId.ShouldBe(Window3);
         told.Text.ShouldBe("Started it.");
         told.Calls.ShouldBe([new UnaskedCall(new BrainToolCall("t1", "start_chat", """{"workspace":"App"}"""), Failed: false),
             new UnaskedCall(new BrainToolCall("t2", "SendMessage", "{}"), Failed: true)]);
@@ -620,7 +649,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     public void The_brain_says_when_it_is_in_its_user_s_question_and_when_it_cannot_tell_one()
     {
         Brain();
-        var chat = YardMcp.ChatKey(Window3, overview: false)!;
+        var chat = YardMcp.RavenChat;
         var follow = _session.Options.QuestionStateChanged.ShouldNotBeNull();
 
         follow(ClaudeCliQuestionState.Asked);
@@ -637,7 +666,7 @@ public sealed class ClaudeCliBrainTests : IDisposable
     /// <summary>How the brain's chat stands by what the brain has said of its turns: in its user's question, in a report's turn (#489), or in neither.</summary>
     private string Marked()
     {
-        var chat = YardMcp.ChatKey(Window3, overview: false)!;
+        var chat = YardMcp.RavenChat;
         return (_asked.IsAsked(chat), _asked.IsInReport(chat)) switch
         {
             (false, false) => "neither",

@@ -9,19 +9,9 @@ public static class YardMcp
     /// <summary>Where the server listens under the loopback port.</summary>
     public const string Route = "/mcp";
 
-    /// <summary>
-    /// The header a window chat's brain sends with every tool call: the workspace id of its window, which the tools act on
-    /// when no other is named. Chat 0's brain sends <see cref="OverviewChat"/>; a brain without it acts on no window in particular.
-    /// </summary>
+    /// <summary>The header Raven's brain sends with every tool call: <see cref="RavenChat"/>. A caller without it is not Raven.</summary>
     public const string ChatHeader = "X-CodeSwitchX-Chat";
 
-    /// <summary>What chat 0, the Yard's overview, sends as <see cref="ChatHeader"/>: it sees no card's text and answers none.</summary>
-    /// <remarks>Also chat 0's session key and config name: "yard" was its key before it was the overview, and is not picked up again.</remarks>
-    public const string OverviewChat = "overview";
-
-    /// <summary>
-    /// What a Raven chat's brain sends as <see cref="ChatHeader"/>, and so how the app knows the chat (<see cref="AskedChats"/>):
-    /// a window's chat its workspace id, chat 0 <see cref="OverviewChat"/>; null for a brain of no Raven chat.
-    /// </summary>
-    public static string? ChatKey(Guid? workspaceId, bool overview) => overview ? OverviewChat : workspaceId?.ToString("D");
+    /// <summary>Raven's one key (#534): the value of <see cref="ChatHeader"/>, by which the app knows whose turn a call is in (<see cref="AskedChats"/>), and what its conversation is kept under.</summary>
+    public const string RavenChat = "raven";
 }

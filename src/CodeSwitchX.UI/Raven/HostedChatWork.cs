@@ -69,9 +69,9 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
 
     public async Task<string> StopAsync(YardChat chat, CancellationToken ct) => await StopTurnAsync(chat.Id, ct).ConfigureAwait(false) switch
     {
-        Stop.Stopped => $"The {chat.Title} chat is stopped. It keeps all it did; telling it to continue carries on.",
-        Stop.StillAtIt => $"The {chat.Title} chat was told to stop, and is still at it.",
-        _ => $"The {chat.Title} chat finished its turn before the stop came.",
+        Stop.Stopped => $"{WorkNames.Of(chat)} is stopped. It keeps all it did; telling it to continue carries on.",
+        Stop.StillAtIt => $"{WorkNames.Of(chat)} was told to stop, and is still at it.",
+        _ => $"{WorkNames.Of(chat)} finished its turn before the stop came.",
     };
 
     /// <summary>A turn is cut off for it, as the user was asked.</summary>
@@ -80,7 +80,7 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
     {
         if (await StopTurnAsync(chat.Id, ct).ConfigureAwait(false) == Stop.StillAtIt)
         {
-            throw new YardActionException($"The {chat.Title} chat was told to stop, and is still at it. It was not compacted.");
+            throw new YardActionException($"{WorkNames.Of(chat)} was told to stop, and is still at it. It was not compacted.");
         }
 
         var before = LastCompaction(chat.Id);
@@ -93,13 +93,13 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
         {
             if (time.GetUtcNow() - over >= WrittenWait)
             {
-                throw new YardActionException($"The {chat.Title} chat was not compacted. The chat itself says why.");
+                throw new YardActionException($"{WorkNames.Of(chat)} was not compacted. What it wrote there says why.");
             }
 
             await Task.Delay(BetweenLooks, time, ct).ConfigureAwait(false);
         }
 
-        return $"The {chat.Title} chat is compacted.";
+        return $"{WorkNames.Of(chat)} is compacted.";
     }
 
     private async Task<Stop> StopTurnAsync(string id, CancellationToken ct)

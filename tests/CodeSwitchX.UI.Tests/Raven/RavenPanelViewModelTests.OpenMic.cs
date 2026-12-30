@@ -175,7 +175,6 @@ public sealed partial class RavenPanelViewModelTests
         Transcribes(Task.FromResult(Transcript(said, TimeSpan.FromSeconds(1))));
         var vm = await InOpenMicAsync();
         var before = vm.Log.Count;
-        var chat = vm.CurrentChat;
 
         _openMic.Speak();
         _openMic.EndTurn();
@@ -183,7 +182,6 @@ public sealed partial class RavenPanelViewModelTests
 
         await SettleAsync();
         vm.Log.Count.ShouldBe(before);
-        vm.CurrentChat.ShouldBe(chat);
         _brain.Asked.ShouldBeEmpty();
     }
 
@@ -1061,7 +1059,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(TimeSpan.FromSeconds(1));
 
         await TurnAsync(vm, answered: false);
-        Changes("a", SessionState.Working, SessionState.Idle);
+        Changes("a", SessionState.Working, SessionState.Errored);
         _time.Advance(TimeSpan.FromSeconds(5));
         await Task.Delay(100, TestContext.Current.CancellationToken);
         _teller.Asked.ShouldBeEmpty("Raven listens for the words after its name");
@@ -1095,7 +1093,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        Changes("a", SessionState.Working, SessionState.Idle);
+        Changes("a", SessionState.Working, SessionState.Errored);
         _time.Advance(TrafficWatcher.NewsGrace);
         await Until(() => _teller.Asked.Count == 1);
         await SettleAsync();

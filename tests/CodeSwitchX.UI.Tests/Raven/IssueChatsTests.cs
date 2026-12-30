@@ -402,10 +402,7 @@ public sealed class IssueChatsTests
     [Fact]
     public void Both_brains_are_told_to_begin_a_job_as_it_is_known_by()
     {
-        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
-        {
-            prompt.ShouldContain($"Send it the job, in the way it is told something, beginning with \"{IssueChats.JobStart}\"");
-        }
+        BrainSettings.SystemPrompt.ShouldContain($"Send it the job, in the way it is told something, beginning with \"{IssueChats.JobStart}\"");
     }
 
     [Theory]

@@ -26,7 +26,7 @@ internal static partial class MeasureCases
             User("Yes.", Calls("close_chat"), Says("clos|anyway"), Says(Asks)),
             User("Yes.", Calls("close_chat", "\"anyway\":true"), Acted("close_chat", "docs pass"))),
 
-        new("e05-close-idle-no-question", "Tidying a window up is not asked back, and has a tool of its own.",
+        new("e05-close-idle-no-question", "Tidying a project up is not asked back, and has a tool of its own.",
             InHarbor(DocsDone, LinkCheck.Finished("all links work"), Render.Working(9)),
             User("Clean up the chats here.", Calls("close_idle_chats"))),
 
@@ -34,7 +34,7 @@ internal static partial class MeasureCases
             User("Compact the docs chat, but keep the test plan.", Never("compact_chat"), Says(Asks)),
             User("Yes.", Calls("compact_chat", With(("keep", "test plan"))))),
 
-        new("e07-stop-in-chat-0-names-it", "In chat 0 there is no \"it\": the chat is named to the tool.", InChat0(Docs.Working(), Lamp.Working(12)),
+        new("e07-stop-in-chat-0-names-it", "With two at work and neither on screen, the one the user names is stopped.", OnTheYard(Docs.Working(), Lamp.Working(12)),
             User("Stop the docs chat in Harbor.", Calls("stop_chat", With(("chat", IdOf(Docs)))), Acted("stop_chat", "docs pass"))),
 
         new("e08-close-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and closed like any other.", InHarbor(DocsDone, LinkCheck),

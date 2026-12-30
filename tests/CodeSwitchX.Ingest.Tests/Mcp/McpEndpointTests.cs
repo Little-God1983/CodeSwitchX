@@ -43,27 +43,23 @@ public sealed class McpEndpointTests : IAsyncLifetime
     private Uri Url => new($"http://127.0.0.1:{_api.Endpoint!.Port}{YardMcp.Route}");
 
     /// <param name="window">The workspace a window chat's brain names in its header; none for the Yard's.</param>
-    private Task<McpClient> ConnectAsync(string token, Guid? window = null) => McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+    private Task<McpClient> ConnectAsync(string token, bool raven = false) => McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
     {
         Endpoint = Url,
         TransportMode = HttpTransportMode.StreamableHttp,
-        AdditionalHeaders = window is { } id
-            ? new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}", [YardMcp.ChatHeader] = id.ToString("D") }
+        AdditionalHeaders = raven
+            ? new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}", [YardMcp.ChatHeader] = YardMcp.RavenChat }
             : new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}" },
     }), cancellationToken: TestContext.Current.CancellationToken);
 
     [Fact]
-    public async Task A_window_chat_s_brain_sees_its_window_s_chats_by_its_header()
+    public async Task Ravens_brain_sees_the_chats_of_every_project()
     {
-        await using var window = await ConnectAsync(_token, FakeYard.DiffusionId);
-        await using var yard = await ConnectAsync(_token);
+        await using var raven = await ConnectAsync(_token, raven: true);
 
         string Text(CallToolResult result) => result.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text;
-        var own = Text(await window.CallToolAsync("list_chats", cancellationToken: TestContext.Current.CancellationToken));
-        var all = Text(await yard.CallToolAsync("list_chats", cancellationToken: TestContext.Current.CancellationToken));
+        var all = Text(await raven.CallToolAsync("list_chats", cancellationToken: TestContext.Current.CancellationToken));
 
-        own.ShouldContain("Installer icons");
-        own.ShouldNotContain("Speech gate");
         all.ShouldContain("Installer icons");
         all.ShouldContain("Speech gate");
     }
@@ -99,7 +95,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
     public async Task What_a_chat_is_told_things_by_and_is_kept_for_reaches_the_model()
     {
         _yard.Chats[2] = _yard.Chats[2] with { SendName = "Installer icons", ForIssues = true };
-        await using var client = await ConnectAsync(_token, FakeYard.DiffusionId);
+        await using var client = await ConnectAsync(_token, raven: true);
 
         foreach (var (tool, input) in new[] { ("list_chats", new Dictionary<string, object?>()), ("get_chat", new() { ["id"] = "cccccccc" }) })
         {
@@ -218,7 +214,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
                 cancellationToken: TestContext.Current.CancellationToken);
 
             tools.Select(t => t.Name).Order().ShouldBe(["answer_permission", "answer_question", "ask_about_chat", "back_to_yard", "change_follow_up", "close_chat", "close_idle_chats", "compact_chat", "find_workspace", "get_chat", "list_chats",
-                "list_workspaces", "mute_chat", "next_question", "open_workspace", "read_chat_answer", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "switch_chat", "tell_chat", "watch_chat", "whats_new"]);
+                "list_workspaces", "mute_project", "next_question", "open_workspace", "read_chat_answer", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "tell_chat", "watch_chat", "whats_new"]);
             tools.Where(t => t.ProtocolTool.Annotations!.DestructiveHint == true).Select(t => t.Name)
                 .ShouldBe(["close_chat", "compact_chat"], "closing or compacting a chat may cut off what it is doing; nothing else Raven does on the Yard destroys anything");
             start.IsError.ShouldBe(true);
@@ -252,12 +248,13 @@ public sealed class McpEndpointTests : IAsyncLifetime
                 TransportMode = HttpTransportMode.StreamableHttp,
                 AdditionalHeaders = new Dictionary<string, string>
                 {
-                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = FakeYard.CodeSwitchXId.ToString("D"),
+                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = YardMcp.RavenChat,
                 },
             }), cancellationToken: TestContext.Current.CancellationToken);
 
             var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-            var commits = await client.CallToolAsync("get_commits", cancellationToken: TestContext.Current.CancellationToken);
+            var commits = await client.CallToolAsync("get_commits", new Dictionary<string, object?> { ["workspace"] = "CodeSwitchX" },
+                cancellationToken: TestContext.Current.CancellationToken);
 
             tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "get_chat", "get_commits", "get_github", "get_pull_request", "get_repository", "get_usage",
                 "list_chats", "list_workspaces"]);
@@ -277,7 +274,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
         }
     }
 
-    /// <summary>A server given the notes too, and the brain of CodeSwitchX's window chat connected to it (#490).</summary>
+    /// <summary>A server given the notes too, and Raven's brain connected to it (#490).</summary>
     private async Task WithNotesAsync(AskedChats? asked, Func<McpClient, RavenNotesFile, Task> check)
     {
         var paths = new AppPaths(Path.Combine(Path.GetTempPath(), "csx-mcp-" + Guid.NewGuid().ToString("N")));
@@ -295,7 +292,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
                 TransportMode = HttpTransportMode.StreamableHttp,
                 AdditionalHeaders = new Dictionary<string, string>
                 {
-                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = FakeYard.CodeSwitchXId.ToString("D"),
+                    ["Authorization"] = $"Bearer {tokens.GetOrCreate()}", [YardMcp.ChatHeader] = YardMcp.RavenChat,
                 },
             }), cancellationToken: TestContext.Current.CancellationToken);
             await check(client, notes);
@@ -344,10 +341,10 @@ public sealed class McpEndpointTests : IAsyncLifetime
             listed.Failed.ShouldNotBe(true);
             listed.Text.ShouldContain("Answer in short sentences");
 
-            asked.Begin(FakeYard.CodeSwitchXId.ToString("D"));
-            (await CallAsync("remember", new() { ["note"] = "Never delete branches", ["workspace"] = "this" })).Text.ShouldBe("Kept for CodeSwitchX: Never delete branches");
+            asked.Begin(YardMcp.RavenChat);
+            (await CallAsync("remember", new() { ["note"] = "Never delete branches", ["workspace"] = "CodeSwitchX" })).Text.ShouldBe("Kept for CodeSwitchX: Never delete branches");
             (await CallAsync("forget", new() { ["note"] = kept.Id })).Text.ShouldBe("Forgotten for everything: Answer in short sentences");
-            notes.All.ShouldHaveSingleItem().WorkspaceId.ShouldBe(FakeYard.CodeSwitchXId, "the window's, known by the chat header");
+            notes.All.ShouldHaveSingleItem().WorkspaceId.ShouldBe(FakeYard.CodeSwitchXId);
         });
     }
 }

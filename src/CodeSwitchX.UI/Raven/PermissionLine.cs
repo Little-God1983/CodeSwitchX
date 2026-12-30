@@ -29,7 +29,7 @@ internal static class PermissionLine
     public static bool NeedsTeller(ChatAskCard card) => card.Permission is { } permission && IsCommand(permission) && !IsShort(permission.Subject);
 
     /// <summary>
-    /// The whole line where the app words it: "Chat CodeSwitchX wants to run npm test.", "… wants to edit
+    /// The whole line where the app words it: "In CodeSwitchX, Release notes wants to run npm test.", "… wants to edit
     /// App.xaml.cs. It writes outside its folder."; for a long command, the fallback: "… wants to run a long command that
     /// deletes files. It's on the card."
     /// </summary>
@@ -39,10 +39,10 @@ internal static class PermissionLine
         if (NeedsTeller(card))
         {
             var risky = Risks(permission) is { Count: > 0 } risks ? " that " + PermissionRisks.Phrase(risks) : "";
-            return $"{card.Asker} wants to run a long command{risky}. {OnTheCard}";
+            return card.Asks($"wants to run a long command{risky}. {OnTheCard}");
         }
 
-        return $"{card.Asker} wants to {Action(permission)}.{Afterwards(permission, onTheCard: permission.Wants == ChatPermission.GoesOnWithPlan)}";
+        return card.Asks($"wants to {Action(permission)}.{Afterwards(permission, onTheCard: permission.Wants == ChatPermission.GoesOnWithPlan)}");
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ internal static class PermissionLine
     public static string? WithTellersWords(ChatAskCard card, string words)
     {
         var text = TextCut.OneLine(words.Replace("`", "").Replace("*", ""));
-        // "Chat CodeSwitchX wants to run a script …": what follows is its part.
+        // "In CodeSwitchX, Release notes wants to run a script …": what follows is its part.
         const string wantsToRun = "wants to run ";
         if (text.LastIndexOf(wantsToRun, StringComparison.OrdinalIgnoreCase) is var at and >= 0)
         {
@@ -92,8 +92,8 @@ internal static class PermissionLine
         }
 
         var line = char.IsLower(text[0]) || char.IsDigit(text[0])
-            ? $"{card.Asker} wants to run {text}."
-            : $"{card.Asker} wants to run a long command. {text}.";
+            ? card.Asks($"wants to run {text}.")
+            : card.Asks($"wants to run a long command. {text}.");
         return line + Afterwards(card.Permission!, onTheCard: true);
     }
 

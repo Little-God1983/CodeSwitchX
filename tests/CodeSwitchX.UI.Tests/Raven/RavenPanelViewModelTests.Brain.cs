@@ -31,7 +31,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var vm = await AskedAsync("What's waiting on me?");
 
-        _brain.Asked.ShouldBe(["What's waiting on me?"]);
+        _brain.Words.ShouldBe(["What's waiting on me?"]);
         Lines(vm).ShouldBe([(RavenLogKind.You, "What's waiting on me?"), (RavenLogKind.Raven, "You have one chat waiting.")]);
     }
 
@@ -45,7 +45,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldBe(["Hallo Raven, open Diffusion Nexus"]);
+        _brain.Words.ShouldBe(["Hallo Raven, open Diffusion Nexus"]);
     }
 
     [WpfFact]
@@ -173,7 +173,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldBe(["one", "two"]);
+        _brain.Words.ShouldBe(["one", "two"]);
         Lines(vm).ShouldBe([
             (RavenLogKind.You, "one"),
             (RavenLogKind.You, "two"),
@@ -196,7 +196,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldBe(["zero", "start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
+        _brain.Words.ShouldBe(["zero", "start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
         await SettleAsync();
         Lines(vm).ShouldNotContain(l => l.Kind == RavenLogKind.Note);
     }
@@ -215,7 +215,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Sent.ShouldBe(["start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
+        _brain.Sent.ShouldBe([OnTheYard + "start a chat in CodeSwitchX to fix the tests\nand use Opus"]);
     }
 
     [WpfFact]
@@ -231,7 +231,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Sent.ShouldBe(["what's running?"]);
+        _brain.Sent.ShouldBe([OnTheYard + "what's running?"]);
     }
 
     [WpfFact]

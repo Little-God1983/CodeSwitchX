@@ -28,11 +28,18 @@ public sealed partial class RavenPanelViewModelTests
     private static void InContentAutomatorX(RavenPanelViewModel vm)
     {
         vm.SetWorkspaces([(FakeYardDirectory.WorkspaceOf("ContentAutomatorX"), 1, "ContentAutomatorX")]);
-        vm.SelectedChat = vm.Chats.Single(c => c.Number == 1);
+        vm.Shows(vm.Chats.Single(c => c.Number == 1).WorkspaceId);
     }
 
-    /// <summary>What the brain of chat 1, where the user is, is told before their words.</summary>
-    private const string InChatOne = "[The user is in chat 1, ContentAutomatorX: \"it\" and \"this\" mean that window unless they name another.]\n";
+    /// <summary>What Raven is told of what is on screen (#534), with ContentAutomatorX open, where "a" runs.</summary>
+    private static readonly string InChatOne = ScreenIs("ContentAutomatorX");
+
+    /// <summary>What Raven is told with a project on screen, and maybe a chat of it, as in <c>, with its Claude Code chat "…" (id …)</c>.</summary>
+    private static string ScreenIs(string project, string chat = "") => $"[On screen is {project}{chat}. \"Here\" and \"this chat\" mean that; \"it\" means "
+        + "what you were last talking about. For anything that sends, closes or answers, what is on screen is never enough.]\n";
+
+    /// <summary>What Raven is told with the Yard on screen.</summary>
+    private const string OnTheYard = "[On screen is the Yard, and no project in particular.]\n";
 
     private ChatAsk Asking(params ChatQuestion[] questions) => new("toolu_1",
         new HookEvent { SessionId = "a", EventName = "PreToolUse", At = _time.GetUtcNow(), ToolName = "AskUserQuestion", ToolUseId = "toolu_1" },
@@ -57,7 +64,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Banana.", StringComparison.Ordinal));
 
         card.Chat.ShouldBe("ContentAutomatorX · Fix the upload retry");
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to know: Which fruit? Apple or Banana.");
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to know: Which fruit? Apple or Banana.");
         card.NeedsSend.ShouldBeFalse();
 
         vm.ChooseOptionCommand.Execute(card.Questions[0].Options[1]);
@@ -207,13 +214,14 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Asking(), CancellationToken.None);
         await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         Type(vm, "the first one");
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
-            + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\n" + InChatOne + "the first one");
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "read out to them: ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
+            + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\nthe first one");
     }
 
     [WpfFact]
@@ -273,7 +281,7 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
-    public async Task With_news_not_to_be_spoken_the_question_is_only_shown()
+    public async Task With_chat_news_off_a_question_is_still_read_out()
     {
         var (vm, asks) = await QuestionsVmAsync();
         vm.SpeakNews = false;
@@ -282,7 +290,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         await SettleVoiceAsync();
-        _speech.Spoken.ShouldBeEmpty();
+        string.Join(" ", _speech.Spoken).ShouldContain("Which fruit?", customMessage: "the setting is about what merely finished; the mutes are for cards (#534)");
         Card(vm).IsOpen.ShouldBeTrue();
     }
 
@@ -295,6 +303,7 @@ public sealed partial class RavenPanelViewModelTests
         var news = new ChatNews(_bus, _yard, _time, _ => null, askedHere: asks.Explains);
         _time.Advance(TimeSpan.FromSeconds(1));
         var (vm, _) = await QuestionsVmAsyncWith(asks, news);
+        vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("ContentAutomatorX")); // what merely finishes is said there
 
         Changes("b", SessionState.Working, SessionState.Idle);
         _ = asks.HoldAsync(Asking(), CancellationToken.None);
@@ -302,10 +311,10 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await GraceAsync(vm);
         // The question is read in two pieces: wait for the news itself. It has no last words: the app says it, no teller.
-        await Until(() => _speech.Spoken.Contains("Chat ContentAutomatorX finished."));
+        await Until(() => _speech.Spoken.Contains("In ContentAutomatorX, Release notes is finished."));
 
-        string.Join(" ", _speech.Spoken).ShouldStartWith("Chat ContentAutomatorX wants to know: Which fruit?");
-        _speech.Spoken[^1].ShouldBe("Chat ContentAutomatorX finished.");
+        string.Join(" ", _speech.Spoken).ShouldStartWith("In ContentAutomatorX, Fix the upload retry wants to know: Which fruit?");
+        _speech.Spoken[^1].ShouldBe("In ContentAutomatorX, Release notes is finished.");
         await SettleAsync();
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines!.Select(l => l.SessionId).ShouldBe(["b"], "the card tells that the chat needs the user");
     }
@@ -323,9 +332,9 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public void What_Raven_says_of_several_questions_names_each_and_its_options()
     {
-        var card = new ChatAskCard(Asking(Fruit, Colours)) { Said = "CodeSwitchX, chat \"Release notes\"", Workspace = "CodeSwitchX" };
+        var card = new ChatAskCard(Asking(Fruit, Colours)) { Said = "CodeSwitchX, chat \"Release notes\"", Work = NotesWork };
 
         RavenPanelViewModel.QuestionSentence([card]).ShouldBe(
-            "Chat CodeSwitchX wants to know 2 things. Which fruit? Apple or Banana. Which colours? Any of Red or Blue.");
+            "In CodeSwitchX, Release notes wants to know 2 things. Which fruit? Apple or Banana. Which colours? Any of Red or Blue.");
     }
 }

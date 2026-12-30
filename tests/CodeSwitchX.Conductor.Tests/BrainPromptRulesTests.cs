@@ -6,8 +6,6 @@ namespace CodeSwitchX.Conductor.Tests;
 /// </summary>
 public class BrainPromptRulesTests
 {
-    private static string Prompt(bool overview) => overview ? BrainSettings.OverviewPrompt : BrainSettings.SystemPrompt;
-
     /// <summary>#102, #108: the user's word alone decides it, and an allow is the app's to ask for: the brain proposes it last of all, and says nothing of it.</summary>
     [Fact]
     public void A_permission_is_decided_by_the_user_and_an_allow_only_proposed()
@@ -25,19 +23,42 @@ public class BrainPromptRulesTests
     /// <summary>#74: the option they meant or their own words, and never a guess between two.</summary>
     [Fact]
     public void A_question_is_answered_with_what_the_user_said() => BrainSettings.SystemPrompt.ShouldContain("call answer_question with that chat and one answer per question: the "
-        + "label of the option they meant, or their own words when they said something else. When two chats ask, or you cannot tell which option they meant, ask. ");
+        + "label of the option they meant, or their own words when they said something else. When two chats ask and neither the words nor the talk say which, or you cannot tell which option they meant, ask. ");
 
-    /// <summary>#120: "stop it" is said in a window's chat of that window.</summary>
+    /// <summary>#534: one talk goes over every project. What is meant is settled by the words and the talk, and nothing goes out, or is closed or answered, for being on screen.</summary>
     [Fact]
-    public void A_window_s_brain_acts_on_its_window() => BrainSettings.SystemPrompt.ShouldContain("act on your window when you leave the workspace or chat out: \"stop it\" is stop_chat with "
-        + "no chat. Act on another window only when the user names it, and give list_chats the workspace \"all\" when they ask about every window.");
+    public void What_is_meant_is_settled_by_the_talk_and_never_by_the_screen_alone_where_something_is_done()
+    {
+        BrainSettings.SystemPrompt.ShouldContain("\"that\", \"it\", \"the lamp one\" and \"the other one\" are what the two of you last spoke of and it fits, in whatever project. ");
+        BrainSettings.SystemPrompt.ShouldContain("it is never enough to send, close, compact or answer something. For those the user's words or the talk say which work: when two fit, do nothing yet "
+            + "and ask which, naming both. ");
+        BrainSettings.SystemPrompt.ShouldContain("One sentence may hold orders for several (\"go with that, and tell the other one to retry\"): carry out each of them, and say of each what became of it.");
+    }
 
     /// <summary>#124, #230.</summary>
     [Fact]
-    public void Chat_zero_goes_through_the_cards_by_the_tool_for_it() => BrainSettings.OverviewPrompt.ShouldContain("When the user wants to answer cards or go through them, call "
-        + "next_question: it shows the oldest one in its window's chat, where it is read out; say only what it returns.");
+    public void The_cards_are_gone_through_by_the_tool_for_it() => BrainSettings.SystemPrompt.ShouldContain("\"Next question\" goes through the cards, the oldest first (next_question). ");
 
-    /// <summary>Each rule as it stands in both prompts.</summary>
+    /// <summary>#534: there is one Raven. A word on a chat 0 or a window's chat would send the brain to what is there no more.</summary>
+    [Fact]
+    public void Nothing_is_left_of_a_Raven_per_window()
+    {
+        BrainSettings.SystemPrompt.ShouldNotContain("chat 0");
+        BrainSettings.SystemPrompt.ShouldNotContain("your window");
+        BrainSettings.SystemPrompt.ShouldNotContain("window's");
+        BrainSettings.SystemPrompt.ShouldNotContain("switch_chat");
+    }
+
+    /// <summary>#534: the user thinks of a project and of what is done there, and has to be told more of it after a night than after a minute.</summary>
+    [Fact]
+    public void The_work_is_named_by_its_project_and_what_it_is_about_and_not_as_a_chat()
+    {
+        BrainSettings.SystemPrompt.ShouldContain("How you name the work. By its project and, in a few words, what it is about: ");
+        BrainSettings.SystemPrompt.ShouldContain("Do not say \"chat\" of it, nor its number or id; the user may, and you know what they mean. The longer ago the user was last on it, the more you say: ");
+        BrainSettings.SystemPrompt.ShouldContain("When two works could be mixed up, or the talk has been of another since, name it however fresh it is.");
+    }
+
+    /// <summary>Each rule as it stands in the prompt.</summary>
     [Theory]
     [InlineData("another session's message is told, not answered (#181)", "never call a tool for it and never answer it yourself; say in one or two sentences which chat wrote and "
         + "what it says or asks, so the user can decide. ")]
@@ -50,9 +71,9 @@ public class BrainPromptRulesTests
     [InlineData("a stop is not asked back (#98), and between two chats asking wins (#507)", "Stopping (\"stop the issues chat\"): call stop_chat at once, without asking whether to; only "
         + "when two chats fit, ask which first. Then say in one sentence what it answers. ")]
     [InlineData("what the chats start with is no note, though it is said \"from now on\" (#507)", "A model or effort for the chats you start is no note: that is set_defaults. ")]
-    [InlineData("idle chats are closed without a question (#297)", "do not ask; call close_idle_chats, then say in one sentence what it closed and what it left open. ")]
+    [InlineData("idle chats are closed without a question (#297)", "do not ask; call close_idle_chats with that project, then say in one sentence what it closed and what it left open. ")]
     [InlineData("a chat that is not in the briefing is looked for (#502)", "It leaves out chats long quiet: before you say that one is not there, call list_chats. ")]
-    [InlineData("two orders for two chats are both carried out, and two for one go to it together (#502)", "Orders for two chats in one breath are two calls. ")]
+    [InlineData("two orders for two chats are both carried out, and two for one go to it together (#502)", "Orders for two chats in one breath are two messages, each with only its own part. ")]
     [InlineData("what a compaction is to keep goes along (#226)", "Pass on what the user said to keep (\"but keep the test plan\") as keep. ")]
     [InlineData("what goes out on GitHub is said first (#240)", "when it is unclear what they want written, ask. First say in one or two sentences what will happen, naming the workspace "
         + "and the issue (")]
@@ -62,7 +83,7 @@ public class BrainPromptRulesTests
     [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id. \"What did I do yesterday?\", \"where did I leave off?\": call "
         + "summarize_last_session. Of both, say only the summary returned. ")]
     [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "never give SendMessage any other name, unless it asks for that same name with a ref added, ")]
-    [InlineData("in chat 0 no window's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user; in chat 0 with no window named, ask which window.")]
+    [InlineData("no project's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user. With no project named, and none meant by \"here\", ask which.")]
     [InlineData("no id is read out", "Then say in one sentence what it returns: where the chat can be opened again, without reading out an id. ")]
     [InlineData("a job for an issue begins so that its chat is found again (#240)", "Send it the job, in the way it is told something, beginning with \"Run gh issue\": the one case where you word "
         + "the message yourself")]
@@ -73,9 +94,5 @@ public class BrainPromptRulesTests
         + "there, and say why. ")]
     [InlineData("a setting is changed on the user's word (#126)", "Change one only when the user asked for it, and say what you set. ")]
     [InlineData("Raven's own effort is a setting (#201)", "set_setting, not set_defaults, which is only for the chats you start.")]
-    public void Both_prompts_say_so(string rule, string sentence)
-    {
-        Prompt(overview: true).ShouldContain(sentence, customMessage: rule);
-        Prompt(overview: false).ShouldContain(sentence, customMessage: rule);
-    }
+    public void The_prompt_says_so(string rule, string sentence) => BrainSettings.SystemPrompt.ShouldContain(sentence, customMessage: rule);
 }

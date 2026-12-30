@@ -34,9 +34,13 @@ public sealed class SpeechSettings
 {
     /// <summary>
     /// How many sentences of a reply Raven says; the panel shows the rest ("And 2 more."). The reply voice is given it
-    /// (<c>AddSpeaking</c>), and the panel counts against it.
+    /// (<c>AddSpeaking</c>). Raven keeps to three by itself; twice that is for what the user asks to have explained, with the offer at its end (#534), and for a line that begins
+    /// with what they were at.
     /// </summary>
-    public const int MaximumSentences = 3;
+    public const int MaximumSentences = 6;
+
+    /// <summary>How many lines of news are said in one go; what is left is counted. Nobody asked for them, so there are fewer than an answer may have.</summary>
+    public const int MaximumNews = 3;
 
     /// <summary>No engine: -1.</summary>
     private volatile int _engine = -1;

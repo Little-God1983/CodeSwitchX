@@ -9,13 +9,23 @@ internal sealed class FakeBrain : IConductorBrain
     /// <summary>What it was asked, with a question or with a report (<see cref="Reported"/>), in order.</summary>
     public List<string> Asked { get; } = [];
 
+    /// <summary>Of each question what the user said, without what the panel puts in front of it (what is on screen, the briefing, news).</summary>
+    public IReadOnlyList<string> Words => [.. Asked.Select(WordsOf)];
+
+    private static string WordsOf(string question) => question[(question.LastIndexOf("]\n", StringComparison.Ordinal) is var end and >= 0 ? end + 2 : 0)..];
+
     /// <summary>Those of <see cref="Asked"/> it was asked with a report of the app's, no word of the user's (#489).</summary>
     public List<string> Reported { get; } = [];
 
     public int WarmUps => Volatile.Read(ref _warmUps);
 
-    /// <summary>What it says to a question; nothing by default.</summary>
+    /// <summary>What it says to a question, by the user's words of it (<see cref="Words"/>); nothing by default.</summary>
     public Func<string, IEnumerable<BrainEvent>> Answer { get; set; } = _ => [];
+
+    /// <summary>What it says to <see cref="BeginsAnew"/>: no, by default, for the tests that ask what a question looks like.</summary>
+    public bool Anew { get; set; }
+
+    public bool BeginsAnew() => Anew;
 
     /// <summary>While set and not completed, every answer waits for it.</summary>
     public TaskCompletionSource? Gate { get; set; }
@@ -42,7 +52,7 @@ internal sealed class FakeBrain : IConductorBrain
         }
 
         var given = 0;
-        foreach (var e in Answer(text))
+        foreach (var e in Answer(WordsOf(text)))
         {
             ct.ThrowIfCancellationRequested();
             if (given >= PauseAfter && Pause is { } pause)

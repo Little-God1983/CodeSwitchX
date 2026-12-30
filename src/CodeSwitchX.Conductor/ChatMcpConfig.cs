@@ -6,15 +6,14 @@ using CodeSwitchX.Core.Yard;
 namespace CodeSwitchX.Conductor;
 
 /// <summary>
-/// The MCP servers of a Raven chat's brain: the app's <c>mcp.json</c> with a header that names the chat: a window's, whose
-/// tools act on it by default, or chat 0, the overview (<see cref="YardMcp.OverviewChat"/>). They carry the access token:
+/// The MCP servers of Raven's brain: the app's <c>mcp.json</c> with the header that says it is Raven (<see cref="YardMcp.RavenChat"/>). They carry the access token:
 /// the brain's session writes them into a file of its process's own (a token on the command line would end up in process
 /// listings and their logs), which goes with the process.
 /// </summary>
 public static class ChatMcpConfig
 {
     /// <summary>The servers of <paramref name="source"/>, as the JSON object of servers by name, with the chat's header; throws as file and JSON reading do.</summary>
-    /// <param name="chat">The header's value: the window's workspace id, or <see cref="YardMcp.OverviewChat"/>; null for no header.</param>
+    /// <param name="chat">The header's value, <see cref="YardMcp.RavenChat"/>; null for no header.</param>
     public static string Servers(string source, string? chat)
     {
         var config = JsonNode.Parse(File.ReadAllText(source))?.AsObject() ?? throw new JsonException($"{source} is empty.");
