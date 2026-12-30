@@ -384,7 +384,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
-        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null)
+        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null,
+        RemindersFile? reminders = null, IPcLock? pcLock = null)
     {
         Speakers = speakers;
         _ledger = ledger;
@@ -503,12 +504,25 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 OnLedgerChanged(entry);
             }
         }
+
+        if (reminders is not null)
+        {
+            _reminders = new Reminders(time, reminders);
+            _remindersLook = time.CreateTimer(_ => _dispatcher.Post(() => _ = LookWhatWaitsAsync()), null, RemindersLookEvery, RemindersLookEvery);
+        }
+
+        if (pcLock is not null)
+        {
+            pcLock.Changed += locked => _dispatcher.Post(() => SetLocked(locked));
+        }
     }
 
     /// <summary>The app closes: no turn's end is followed up on any more (#489).</summary>
     public void Dispose()
     {
         _closing.Cancel();
+        _remindersLook?.Dispose();
+        _backTimer?.Dispose();
         if (_ledger is not null)
         {
             _ledger.Changed -= OnLedgerChanged;
@@ -3610,8 +3624,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The floor is free, and no question of Raven's waits for its answer: only what the user asked to hear goes before that (<see cref="_questionStands"/>).</summary>
-    private bool MayTell => FloorIsFree && (_questionStands is null || WaitedForNow);
+    /// <summary>
+    /// The floor is free, no question of Raven's waits for its answer (<see cref="_questionStands"/>), and the PC is not locked (#538): only what the user asked to hear goes before that.
+    /// </summary>
+    private bool MayTell => FloorIsFree && ((_questionStands is null && !_isAway) || WaitedForNow);
 
     /// <summary>
     /// Raven has something of its own to tell once the floor is free: news, cards, the offer, what the user asked for, or what came of
@@ -3619,7 +3635,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool HasSomethingToTell =>
         _news is { HasNews: true } || _untold.Count > 0 || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
-        || Unsaid.Any();
+        || HasReminder || Unsaid.Any();
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
@@ -3664,7 +3680,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private void Queue(SoundCue cue)
     {
         var chat = ChatOf(cue.WorkspaceId);
-        if (_soundQueue is not null && !IsMuted && !chat.IsMuted && (cue.Line == SoundLine.Card || cue.WorkspaceId is not null))
+        if (_soundQueue is not null && !IsMuted && !_isAway && !chat.IsMuted && (cue.Line == SoundLine.Card || cue.WorkspaceId is not null))
         {
             _soundQueue.Add(cue);
         }
@@ -3675,7 +3691,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// of its own to tell, so that goes before other chats' sounds, and a chat's card is in
     /// the log before its sound.
     /// </summary>
-    private bool MaySound() => FloorIsFree && CallListening() <= TimeSpan.Zero && !_telling && !(HasSomethingToTell && MayTell);
+    private bool MaySound() => !_isAway && FloorIsFree && CallListening() <= TimeSpan.Zero && !_telling && !(HasSomethingToTell && MayTell);
 
     /// <summary>
     /// Raven has something of its own to say aloud once the floor is free: the cards, the offer, what was
@@ -3683,7 +3699,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool HasSomethingToSay =>
         _untold.Count > 0 || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
-        || (!IsMuted && HasNewsToSay);
+        || HasReminder || (!IsMuted && HasNewsToSay);
 
     /// <summary>
     /// Whether a sound waits for the line Raven speaks for it, to play straight before it: with a voice there to say it, and the project not muted, while that line is still to
@@ -3794,13 +3810,21 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
         else
         {
-            if (_untold.Count > 0)
+            if (_backDue && HasReminder)
+            {
+                _conversation = TellReminderAsync(_conversation, _digest.Token); // the user is back: it names the cards that came meanwhile too
+            }
+            else if (_untold.Count > 0)
             {
                 _conversation = TellQuestionsAsync(_conversation, _digest.Token);
             }
             else if (_nextOfferDue)
             {
                 _conversation = OfferNextAsync(_conversation, _digest.Token); // before the news: it answers what the user just did
+            }
+            else if (_news is not { HasNews: true } && !Unsaid.Any())
+            {
+                _conversation = TellReminderAsync(_conversation, _digest.Token); // what is new goes first
             }
             else
             {
@@ -4573,7 +4597,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             var sure = fresh.Where(l => known.ContainsKey(l) || IsSaidAnyway(l)).ToList(); // what a report was to tell of was asked for
             (var room, asked) = await TellProjectsAsync(sure, SpeechSettings.MaximumNews, known, cardsOf, waiting, floor);
             var finished = fresh.Except(sure).Where(l => !ChatOf(l.WorkspaceId).IsMuted).ToList();
-            if (finished.Count > 0 && !IsMuted && !floor.IsCancellationRequested)
+            if (finished.Count > 0 && !IsMuted && _reminders is not { IsSnoozed: true } && !floor.IsCancellationRequested)
             {
                 var asking = await ThatAskAsync(finished, known, floor);
                 if (room > 0)

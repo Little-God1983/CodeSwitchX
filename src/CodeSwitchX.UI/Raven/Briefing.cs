@@ -379,7 +379,7 @@ internal static class Briefing
     /// The chat's claude went, or its turn has ended on an API error, which leaves it idle. Not when it was a keep-alive ping (#386) that did: no
     /// turn of the user's failed. A chat gone stale since is not meant: that is a state of its own, which began when nothing failed.
     /// </summary>
-    private static bool Failed(YardChat chat) =>
+    internal static bool Failed(YardChat chat) =>
         chat.State == SessionState.Errored || chat is { State: SessionState.Idle, TurnFailed: true, KeepAliveTurn: false };
 
     /// <summary>

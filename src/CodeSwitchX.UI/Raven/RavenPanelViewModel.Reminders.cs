@@ -1,0 +1,278 @@
+using CodeSwitchX.Core.Yard;
+using LittleGod.Speech.Speaking;
+using Microsoft.Extensions.Logging;
+
+namespace CodeSwitchX.UI.Raven;
+
+/// <summary>Raven comes back to what waits for the user (<see cref="Reminders"/>, #538), and is quiet while the PC is locked.</summary>
+public sealed partial class RavenPanelViewModel
+{
+    /// <summary>How often the panel looks what waits.</summary>
+    internal static readonly TimeSpan RemindersLookEvery = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long after the PC was unlocked Raven tells what waits.</summary>
+    internal static readonly TimeSpan BackAfter = TimeSpan.FromSeconds(10);
+
+    /// <summary>Null when nothing is reminded of: without a file for where the reminders stand.</summary>
+    private readonly Reminders? _reminders;
+
+    private readonly ITimer? _remindersLook;
+
+    /// <summary>What is due to be reminded of, as it was looked at last; looked at again as it is told.</summary>
+    private IReadOnlyList<WaitingThing> _remindOf = [];
+
+    /// <summary>The reminder in the talk: the next one takes its place.</summary>
+    private RavenLogEntry? _reminded;
+
+    /// <summary>The PC is locked, or was until a moment ago: nothing is said or sounded by itself.</summary>
+    private bool _isAway;
+
+    private bool _isLocked;
+    private DateTimeOffset _lockedAt;
+    private bool _isLooking;
+
+    /// <summary>What waits is told as the user is back: before the cards that came meanwhile, as it names them all.</summary>
+    private bool _backDue;
+
+    private ITimer? _backTimer;
+
+    /// <summary>Raven reminds the user of what waits ("Remind me of what waits" in Settings).</summary>
+    public bool Reminds { get; set; } = true;
+
+    /// <summary>The app's own window is the active one: the project it shows is in front of the user.</summary>
+    public bool IsWindowActive { get; set; }
+
+    private bool HasReminder => _remindOf.Count > 0 && Reminds && !IsMuted;
+
+    /// <summary>Windows was locked or unlocked (UI thread).</summary>
+    internal void SetLocked(bool locked)
+    {
+        if (_isLocked == locked)
+        {
+            return;
+        }
+
+        _isLocked = locked;
+        _backTimer?.Dispose();
+        _backTimer = null;
+        if (locked)
+        {
+            (_isAway, _lockedAt) = (true, _time.GetUtcNow());
+            return;
+        }
+
+        _backTimer = _time.CreateTimer(_ => _dispatcher.Post(() => _ = IsBackAsync()), null, BackAfter, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task IsBackAsync()
+    {
+        if (_isLocked)
+        {
+            return;
+        }
+
+        if (_reminders is not null && Reminds)
+        {
+            await LookWhatWaitsAsync(back: true);
+        }
+
+        if (!_isLocked)
+        {
+            _isAway = false;
+            ScheduleNews(); // what came while the PC was locked, too
+        }
+    }
+
+    /// <summary>Looks what waits, and whether to remind of it. Never faults.</summary>
+    private async Task LookWhatWaitsAsync(bool back = false)
+    {
+        if (_reminders is null || _isLooking || (_isAway && !back))
+        {
+            return;
+        }
+
+        _isLooking = true;
+        try
+        {
+            if (await WaitingNowAsync(back || _backDue) is { } waiting)
+            {
+                _reminders.See(waiting);
+                if (back)
+                {
+                    _reminders.Back();
+                    _backDue = true;
+                }
+
+                _remindOf = _reminders.Due(MayRemindOf);
+                if (HasReminder)
+                {
+                    ScheduleNews();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Looking what waits for the user failed: it is looked at again in a moment");
+        }
+        finally
+        {
+            _isLooking = false;
+        }
+    }
+
+    /// <summary>
+    /// What waits for the user now: the open cards, the chats that ended their turn on a question, and those that failed, one thing a chat. Null when the Yard cannot be read. A chat that waits
+    /// with no card here is VS Code's to show, and one Raven keeps for GitHub issues is its own.
+    /// </summary>
+    /// <param name="back">The user is back at the PC: also the chats that began to wait while it was locked, and whose card has gone to VS Code since. Nobody has heard of those.</param>
+    private async Task<List<WaitingThing>?> WaitingNowAsync(bool back = false)
+    {
+        if (_ledger is not { } ledger || await ChatsNowAsync() is not { } chats)
+        {
+            return null;
+        }
+
+        var known = chats.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        string WorkOf(string id) => ledger.Of(id)?.Subject is { Length: > 0 } subject ? subject : known.TryGetValue(id, out var chat) ? Briefing.TitleOf(chat) : "";
+        List<WaitingThing> waiting = [.. OpenCards().DistinctBy(c => c.Ask.SessionId).Select(c => new WaitingThing(c.Ask.SessionId, c.Ask.At, c.ShownIn?.WorkspaceId, c.ShownIn?.Name ?? "",
+            WorkOf(c.Ask.SessionId), c.Permission is null ? WaitingFor.Answer : WaitingFor.Permission, OnCard: true))];
+        var chatsLeft = chats.Where(c => !c.ForIssues && !waiting.Exists(w => w.SessionId == c.Id)).ToList();
+        waiting.AddRange(Briefing.AskedAtTurnsEnd(chatsLeft, EntriesNow(ledger))
+            .Select(a => new WaitingThing(a.Chat.Id, a.Entry.At, a.Chat.WorkspaceId, a.Chat.Workspace, WorkOf(a.Chat.Id), WaitingFor.Answer)));
+        waiting.AddRange(chatsLeft.Where(Briefing.Failed)
+            .Select(c => new WaitingThing(c.Id, c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Failed)));
+        if (back)
+        {
+            waiting.AddRange(chatsLeft.Where(c => c.NeedsYou && c.StateSince >= _lockedAt)
+                .Select(c => new WaitingThing(c.Id, c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Answer)));
+        }
+
+        return waiting;
+    }
+
+    /// <summary>Not of a muted project, and not of the one in front of the user.</summary>
+    private bool MayRemindOf(WaitingThing thing) => !ChatOf(thing.Project).IsMuted && !(IsWindowActive && thing.Project is not null && thing.Project == _onScreen);
+
+    /// <summary>Names what waits, in the place of the reminder before (<see cref="ReminderWords"/>). Never faults.</summary>
+    private async Task TellReminderAsync(Task previous, CancellationToken floor)
+    {
+        ISpokenReply? spoken = null;
+        try
+        {
+            await previous;
+            if (floor.IsCancellationRequested || _reminders is not { } reminders || await WaitingNowAsync(_backDue) is not { } waiting || floor.IsCancellationRequested)
+            {
+                return; // the user talks: it stays due
+            }
+
+            reminders.See(waiting); // answered meanwhile, it is not named
+            var due = reminders.Due(MayRemindOf);
+            _remindOf = [];
+            if (!Reminds || IsMuted || due.Count == 0)
+            {
+                _backDue = false;
+                return;
+            }
+
+            if (_backDue)
+            {
+                _backDue = false;
+                if (due is [{ OnCard: true } only] && _untold.Exists(c => c.Ask.SessionId == only.SessionId))
+                {
+                    reminders.BackIsTold(); // its card is read next, which says more
+                    return;
+                }
+
+                _untold.RemoveAll(c => due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
+            }
+
+            var text = ReminderWords.Of(due, reminders.Step(due), _time.GetUtcNow());
+            if (_reminded is { } before)
+            {
+                Drop(before);
+            }
+
+            NoLongerAsked();
+            _voice.Expect();
+            var sounded = false;
+            spoken = _voice.Begin(options: new ReplyOptions { OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+            _reminded = AddSaid(text, due is [var one] ? ChatOf(one.Project) : YardChat, spoken);
+            spoken.Add(text);
+            reminders.Told(due);
+            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), floor));
+            Tell($"a reminder of what waits for them: {string.Join("; ", due.Select(d => $"{WithId(d.ProjectName, d.Work, d.SessionId)} {(d.For switch
+            {
+                WaitingFor.Failed => "failed",
+                WaitingFor.Permission => "waits for a permission",
+                _ => "waits for an answer",
+            })}"))}. \"I'm on it\", \"snooze that\" and \"later\" are for snooze_reminders");
+            if (MicMode == MicMode.OpenMic)
+            {
+                _followUpWaits.Add(OpenFollowUpOnceHeardAsync(spoken));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reminding the user of what waits failed");
+        }
+        finally
+        {
+            spoken?.Complete();
+            _telling = false;
+            UpdateState();
+        }
+    }
+
+    /// <summary>A reminder the user talked over before a sound of it came was none: it is due again.</summary>
+    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, CancellationToken floor)
+    {
+        await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (floor.IsCancellationRequested && !hasSounded())
+            {
+                _reminders?.TakeBack();
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The user wants to hear no more of what waits for a while, of one chat or of everything, or has it in hand. What Raven says of it.
+    /// </summary>
+    /// <param name="chat">Null for everything; with <paramref name="time"/> null, for what the last reminder named.</param>
+    /// <param name="time">Null when the user is on it: until the chat has had another turn. Zero to be reminded again.</param>
+    internal async Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time)
+    {
+        if (_reminders is not { } reminders || !Reminds)
+        {
+            return "The reminders are turned off (\"remind me of what waits\" in Settings): there is nothing to snooze.";
+        }
+
+        if (await WaitingNowAsync() is { } waiting)
+        {
+            reminders.See(waiting);
+        }
+
+        _remindOf = [];
+        var of = chat is null ? "" : $" of {WorkNames.InSentence(Briefing.TitleOf(chat))} in {WorkNames.InSentence(chat.Workspace)}";
+        if (time is not { } span)
+        {
+            return reminders.OnIt(chat?.Id) switch
+            {
+                [] => $"Nothing{of} waits that you would be reminded of.",
+                [var one] => $"Fine, no more reminders of {WorkNames.InSentence(one.Work)} until something new comes of it.",
+                var several => $"Fine, no more reminders of those {several.Count} until something new comes of them.",
+            };
+        }
+
+        if (span <= TimeSpan.Zero)
+        {
+            reminders.Resume(chat?.Id);
+            return $"You are reminded{(of.Length > 0 ? of : " of what waits")} again.";
+        }
+
+        return reminders.Snooze(chat?.Id, span)
+            ? $"No reminders{of} for {ReminderWords.Long(span)}."
+            : $"Nothing{of} waits that you would be reminded of.";
+    }
+}
