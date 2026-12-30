@@ -2266,12 +2266,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             return true;
         }
 
-        // A word on its own counts only as a yes: a cough Whisper writes as "Thank you." must not be asked. Begun soon after
+        // A word on its own counts only as a yes, or as the no to a card that was read out (#535): a cough Whisper writes as "Thank you." must not be asked. Begun soon after
         // a turn with the name, a turn is the rest of that (#219); only a turn with the name, or the words right after the
         // name alone, start that window, so a TV line taken this way does not open it again.
         var called = Within(_calledAt, CallWindow, turn.Began);
         continues = !called && !turn.OverRaven && Within(_namedEndedAt, ContinueWindow, turn.Began);
-        if ((turn.FollowUp || called || continues) && (!turn.Short || SpokenYes.IsYes(text) || (SpokenStop.Is(text) && !continues)))
+        if ((turn.FollowUp || called || continues) && (!turn.Short || SpokenYes.IsYes(text) || (SpokenStop.Is(text) && !continues) || AnswersCardInShort(text, ended)))
         {
             if (WhisperNoise.Is(text))
             {
@@ -3296,6 +3296,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         async Task AskForYesAsync()
         {
+            ReplaceAnswered(turn);
             if (turn.AsksForYes && !floor.IsCancellationRequested)
             {
                 _turn = null;
@@ -4086,6 +4087,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         if (end is ChatProposalEnd.Cancelled or ChatProposalEnd.Expired)
         {
             _readAfterAllow = null; // it is not read behind another one: the card waits for a click, and the brain knows of it
+        }
+        else if (end == ChatProposalEnd.Closed && _readAfterAllow is { } next)
+        {
+            _readAfterAllow = null;
+            if (next.IsOpen)
+            {
+                _ = ReadNextCardAsync(next, next.Source.Aloud); // the allow was clicked, or its prompt is gone: the card has the next yes
+            }
         }
 
         ScheduleNews(); // what was held while it stood
@@ -5143,7 +5152,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var now = _time.GetUtcNow();
         return Notes() + (anew ? Today(now) + TalkSoFar() : "")
             + (_ledger is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now, _talkedAbout?.Project, BriefedCards(), _lastOn) : "")
-            + FollowUps(chats, reported, now) + OpenCardsForBrain() + Briefing.OnScreen(chats, _onScreen is { } shown ? ChatOf(shown).Name : null, _onScreen);
+            + FollowUps(chats, reported, now) + OpenCardsForBrain() + UnderWayForBrain() + Briefing.OnScreen(chats, _onScreen is { } shown ? ChatOf(shown).Name : null, _onScreen);
     }
 
     /// <summary>What every open card asks, the oldest first, for the briefing (#534).</summary>

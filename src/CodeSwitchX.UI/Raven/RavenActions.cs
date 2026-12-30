@@ -356,7 +356,7 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
                     {
                         await SendHereAsync(opened.Id, start.Message, ct).ConfigureAwait(false);
                     }
-                    catch (YardActionException)
+                    catch (Exception)
                     {
                         await _hosted.CloseUnusedAsync(opened.Id).ConfigureAwait(false); // nobody asked for an empty chat
                         throw;
