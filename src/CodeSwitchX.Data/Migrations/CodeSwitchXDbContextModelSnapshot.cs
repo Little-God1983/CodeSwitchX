@@ -61,6 +61,30 @@ namespace CodeSwitchX.Data.Migrations
                     b.ToTable("DayLines");
                 });
 
+            modelBuilder.Entity("CodeSwitchX.Core.Persistence.DayReportRecord", b =>
+                {
+                    b.Property<string>("Span")
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("First")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Lines")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Parts")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("WrittenAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Span", "First");
+
+                    b.ToTable("DayReports");
+                });
+
             modelBuilder.Entity("CodeSwitchX.Core.Persistence.HostedChatRecord", b =>
                 {
                     b.Property<string>("SessionId")

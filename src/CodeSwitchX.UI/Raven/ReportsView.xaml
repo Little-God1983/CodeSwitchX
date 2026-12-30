@@ -1,0 +1,113 @@
+<UserControl x:Class="CodeSwitchX.UI.Raven.ReportsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:raven="clr-namespace:CodeSwitchX.UI.Raven"
+             xmlns:core="clr-namespace:CodeSwitchX.Core.Yard;assembly=CodeSwitchX.Core"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance raven:ReportsViewModel}" d:DesignWidth="320" d:DesignHeight="600">
+  <!-- The buttons' styles are the panel's, which this stands in (RavenPanelView). -->
+  <Grid>
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" FontSize="12" Foreground="#FBBF24" TextWrapping="Wrap" Margin="14,12,14,0" Text="{Binding Notice}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Notice}" Value="{x:Null}">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <!-- Only the rows in view are made: a year of them took seconds. -->
+        <ItemsControl x:Name="Rows" ItemsSource="{Binding Items}" Focusable="False" AutomationProperties.Name="Reports" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+          <ItemsControl.Template>
+            <ControlTemplate TargetType="ItemsControl">
+              <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="14,12,14,4">
+                <ItemsPresenter />
+              </ScrollViewer>
+            </ControlTemplate>
+          </ItemsControl.Template>
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type raven:ReportItem}">
+              <Border x:Name="Card" Background="#0F172A" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="6" Padding="12,8,8,10" Margin="0,0,0,10">
+                <StackPanel>
+                  <DockPanel>
+                    <Button x:Name="Delete" IsVisibleChanged="OnButtonShown" DockPanel.Dock="Right" Style="{DynamicResource IconButton}" BorderThickness="0" Content="&#xE74D;"
+                            Command="{Binding AskCommand}" ToolTip="Delete" AutomationProperties.Name="{Binding Title, StringFormat='Delete {0}', Mode=OneTime}" VerticalAlignment="Top" />
+                    <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="#E5E7EB" TextWrapping="Wrap">
+                      <Run Text="{Binding Title, Mode=OneTime}" /><Run Text=" " /><Run Text="{Binding Year, Mode=OneTime}" Foreground="#6B7280" FontWeight="Normal" FontSize="12" />
+                    </TextBlock>
+                  </DockPanel>
+                  <StackPanel x:Name="Asks" Visibility="Collapsed" Margin="0,4,0,6">
+                    <TextBlock FontSize="13" Foreground="#FBBF24" TextWrapping="Wrap" Text="{Binding Question, Mode=OneTime}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                      <Button Style="{DynamicResource CardButton}" Content="Delete" Command="{Binding DeleteCommand}"
+                              AutomationProperties.Name="{Binding Title, StringFormat='Delete {0} for good', Mode=OneTime}" />
+                      <Button Style="{DynamicResource CardButton}" Content="Keep" IsVisibleChanged="OnButtonShown" Command="{Binding KeepCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{Binding Parts, Mode=OneTime}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type core:ReportPart}">
+                        <StackPanel Margin="0,6,4,0">
+                          <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#62D0E8" TextWrapping="Wrap" Text="{Binding Project, Mode=OneTime}" />
+                          <TextBlock x:Name="Done" FontSize="13" Foreground="#D1D5DB" TextWrapping="Wrap" Text="{Binding Done, Mode=OneTime}" Margin="0,1,0,0" />
+                          <TextBlock x:Name="Decided" FontSize="13" Foreground="#D1D5DB" TextWrapping="Wrap" Margin="0,3,0,0">
+                            <Run Text="Decided:" Foreground="#9CA3AF" /><Run Text=" " /><Run Text="{Binding Decided, Mode=OneTime}" />
+                          </TextBlock>
+                          <TextBlock x:Name="Open" FontSize="13" Foreground="#D1D5DB" TextWrapping="Wrap" Margin="0,3,0,0">
+                            <Run Text="Open then:" Foreground="#9CA3AF" /><Run Text=" " /><Run Text="{Binding Open, Mode=OneTime}" />
+                          </TextBlock>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                          <DataTrigger Binding="{Binding Done, Mode=OneTime}" Value="">
+                            <Setter TargetName="Done" Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Decided, Mode=OneTime}" Value="">
+                            <Setter TargetName="Decided" Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Open, Mode=OneTime}" Value="">
+                            <Setter TargetName="Open" Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsWeek, Mode=OneTime}" Value="True">
+                  <Setter TargetName="Card" Property="BorderBrush" Value="#3B4A5E" />
+                  <Setter TargetName="Card" Property="Background" Value="#131F35" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsAsking}" Value="True">
+                  <Setter TargetName="Asks" Property="Visibility" Value="Visible" />
+                  <Setter TargetName="Delete" Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </DockPanel>
+    <TextBlock Text="{Binding Empty}" FontSize="13" Foreground="#6B7280"
+               HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="24,0" IsHitTestVisible="False">
+      <TextBlock.Style>
+        <Style TargetType="TextBlock">
+          <Setter Property="Visibility" Value="Collapsed" />
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding Items.Count}" Value="0">
+              <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </TextBlock.Style>
+    </TextBlock>
+  </Grid>
+</UserControl>

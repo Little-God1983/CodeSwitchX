@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodeSwitchX.Core.Persistence;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -30,6 +31,9 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
     /// <summary>In the order of their times. Under the lock.</summary>
     private readonly List<DayLine> _lines = [];
+
+    /// <summary>The days the user deleted, from when to when they were where they were deleted: the PC may be in another time zone since. Under the lock.</summary>
+    private readonly List<(DateTimeOffset From, DateTimeOffset To)> _gone = [];
 
     /// <summary>What is done one after the other, the last of it. Under the lock.</summary>
     private Task _work;
@@ -86,6 +90,51 @@ public sealed class DayRecord : IDayRecord, IDisposable
             await KeepAsync(line).ConfigureAwait(false);
         }
     }
+
+    public Task<bool> DeleteDayAsync(DateOnly day)
+    {
+        var zone = _time.LocalTimeZone;
+        var (from, to) = (WorkDay.Start(day, zone).ToUniversalTime(), WorkDay.Start(day.AddDays(1), zone).ToUniversalTime());
+        lock (_lock)
+        {
+            _gone.Add((from, to));
+            _lines.RemoveAll(l => l.At >= from && l.At < to);
+            var deleting = DeleteAsync(_work);
+            _work = deleting;
+            return deleting;
+        }
+
+        async Task<bool> DeleteAsync(Task before)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            try
+            {
+                lock (_lock)
+                {
+                    _lines.RemoveAll(l => l.At >= from && l.At < to); // read from the database meanwhile
+                }
+
+                await _store.DeleteAsync(from, to, _stop.Token).ConfigureAwait(false);
+                // At its very end: kept for as long as the ledger may tell any turn of it. The day itself in words: the PC may be in another time zone when it is read.
+                await _store.AddAsync(new DayLine(to.AddTicks(-1), DayLineKind.Deleted, null, "", null, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                {
+                    Asked = from.ToString("O", CultureInfo.InvariantCulture), // a day has 23 or 25 hours twice a year
+                }, _stop.Token).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!_stop.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "The record of {Day} could not be deleted: it is back after a restart of the app", day);
+                }
+
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Completes once all that was added before is in the record, and saved or known to be unsaved. Never faults.</summary>
 
     public Task FlushAsync()
     {
@@ -149,8 +198,13 @@ public sealed class DayRecord : IDayRecord, IDisposable
             var worded = saved.Where(l => l.Kind == DayLineKind.Turn && l.Text.Length > 0).Select(l => (l.SessionId, l.At)).ToHashSet();
             lock (_lock)
             {
-                // A turn the ledger told in a run that could not read the record stands there twice.
-                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Turn || l.Text.Length > 0 || !worded.Contains((l.SessionId, l.At))).DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
+                _gone.AddRange(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l =>
+                    (DateTimeOffset.TryParseExact(l.Asked, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ? from : l.At.AddTicks(1).AddDays(-1), l.At.AddTicks(1))));
+                // A turn the ledger told in a run that could not read the record stands there twice, and one told as the app closed may stand there
+                // without what came of it and with it; one of a deleted day may have been told in such a run too.
+                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted && !IsDeleted(l.At))
+                    .Where(l => l.Kind != DayLineKind.Turn || l.Text.Length > 0 || !worded.Contains((l.SessionId, l.At)))
+                    .DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
             }
         }
         catch (Exception) when (_stop.IsCancellationRequested)
@@ -164,6 +218,9 @@ public sealed class DayRecord : IDayRecord, IDisposable
         }
     }
 
+    /// <summary>Under the lock.</summary>
+    private bool IsDeleted(DateTimeOffset at) => _gone.Exists(g => at >= g.From && at < g.To);
+
     /// <summary>Takes the line in and saves it. Never faults.</summary>
     private async Task KeepAsync(DayLine line)
     {
@@ -176,6 +233,11 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
             lock (_lock)
             {
+                if (IsDeleted(line.At))
+                {
+                    return;
+                }
+
                 // The ledger tells a turn it has saved again at every start of the app.
                 var known = line.Kind == DayLineKind.Turn ? _lines.FindIndex(l => l.Kind == DayLineKind.Turn && l.SessionId == line.SessionId && l.At == line.At) : -1;
                 if (known >= 0 && (_lines[known].Text.Length > 0 || line.Text.Length == 0))

@@ -123,6 +123,8 @@ public sealed class BrainSettings
         + "\"Where did I leave off?\": call summarize_last_session. Of both, say only the summary returned. "
         + "\"What did I do yesterday?\", \"what did we decide about ...?\", \"when did I ...?\", \"what about that thing from this morning?\": what was done, sent, answered and decided is written "
         + "down for thirty days; what the talk and the lines of today do not have, recall finds. Say it as it was then, in a few sentences; how it stands now, only the briefing and the chats say. "
+        + "\"How was my week?\", \"what did I do in November?\": tell it from the reports of the days in three or four sentences, the weightiest first; what those given to you do not have, "
+        + "read_reports has. "
         + "A question about what was said or done in a chat (\"why did it do that?\", \"did the tests pass?\"): call ask_about_chat with the whole question. "
         + "\"Show me the change to the parser\", \"where did it fail?\": show_in_chat. \"Read me what it wrote\": read_chat_answer. Without a chat these take "
         + "the one on screen. To look closer than "

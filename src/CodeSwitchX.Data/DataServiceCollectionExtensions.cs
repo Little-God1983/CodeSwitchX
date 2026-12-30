@@ -33,6 +33,7 @@ public static class DataServiceCollectionExtensions
         services.AddSingleton<ISettingsStore, SettingsStore>();
         services.AddSingleton<IChatLedgerStore, ChatLedgerStore>();
         services.AddSingleton<IDayRecordStore, DayRecordStore>();
+        services.AddSingleton<IDayReportStore, DayReportStore>();
         services.AddSingleton<IHostedChatStore, HostedChatStore>();
         services.AddSingleton<PersistenceWriterOptions>();
         services.AddSingleton<PersistenceWriter>();

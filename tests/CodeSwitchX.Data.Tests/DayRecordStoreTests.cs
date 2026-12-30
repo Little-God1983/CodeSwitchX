@@ -47,6 +47,33 @@ public sealed class DayRecordStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_day_is_deleted_from_its_beginning_to_the_next_one_s()
+    {
+        var line = new DayLine(At, DayLineKind.Sent, null, "Atlas", "a1", "Go.");
+        DayLine[] all = [line with { At = At.AddDays(-1).AddTicks(-1) }, line with { At = At.AddDays(-1) }, line with { At = At.AddTicks(-1) }, line];
+        foreach (var one in all)
+        {
+            await _store.AddAsync(one, Ct);
+        }
+
+        await _store.DeleteAsync(At.AddDays(-1), At, Ct);
+
+        (await _store.LoadAsync(Ct)).ShouldBe([all[0], all[3]]);
+    }
+
+    /// <summary>In another time zone the days overlap: the mark of the one before may stand in this one (#537).</summary>
+    [Fact]
+    public async Task The_mark_of_a_deleted_day_is_not_deleted_with_another()
+    {
+        var mark = new DayLine(At.AddHours(-3), DayLineKind.Deleted, null, "", null, "2026-12-28");
+        await _store.AddAsync(mark, Ct);
+
+        await _store.DeleteAsync(At.AddDays(-1), At, Ct);
+
+        (await _store.LoadAsync(Ct)).ShouldBe([mark]);
+    }
+
+    [Fact]
     public async Task A_kind_of_a_later_version_is_left_out()
     {
         await _store.AddAsync(new DayLine(At, DayLineKind.Sent, null, "Atlas", "a1", "Go."), Ct);

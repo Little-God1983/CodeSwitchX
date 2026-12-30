@@ -81,6 +81,43 @@ public sealed class DayRecordTests : IDisposable
         _store.Saved.Count.ShouldBe(1);
     }
 
+    /// <summary>#537. The ledger tells the chat's last turn again at the next start: it does not bring the day back.</summary>
+    [Fact]
+    public async Task A_day_the_user_deleted_is_gone_and_stays_gone()
+    {
+        var record = Record();
+        var entry = Entry();
+        Tells(entry);
+        _time.Advance(TimeSpan.FromDays(1));
+        Tells(Entry(outcome: "the next day's"));
+        await record.FlushAsync();
+
+        (await record.DeleteDayAsync(new DateOnly(2026, 12, 30))).ShouldBeTrue();
+        Tells(entry);
+        await record.FlushAsync();
+        record.Lines.ShouldHaveSingleItem().Text.ShouldBe("the next day's");
+
+        record.Dispose();
+        var next = Record();
+        Tells(entry);
+        await next.FlushAsync();
+        next.Lines.ShouldHaveSingleItem().Text.ShouldBe("the next day's");
+    }
+
+    [Fact]
+    public async Task One_that_could_not_be_deleted_from_the_database_says_so()
+    {
+        var record = Record();
+        Tells(Entry());
+        await record.FlushAsync();
+        _store.Failure = new IOException("locked");
+
+        (await record.DeleteDayAsync(new DateOnly(2026, 12, 30))).ShouldBeFalse();
+
+        record.Lines.ShouldBeEmpty();
+        _log.Entries.ShouldContain(e => e.Level == LogLevel.Warning);
+    }
+
     /// <summary>The ledger is made, and has told what it saved, before the record is: as at the first start with one.</summary>
     [Fact]
     public async Task What_the_ledger_has_already_is_taken_in_and_nothing_older_than_is_kept()
@@ -294,6 +331,12 @@ internal sealed class FakeDayStore : IDayRecordStore
         Stored.Add(line);
         Saved.Add(line);
         return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        Stored.RemoveAll(l => l.At >= from && l.At < to && l.Kind != DayLineKind.Deleted);
+        return Failure is { } ex ? Task.FromException(ex) : Task.CompletedTask;
     }
 
     public Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default)

@@ -44,6 +44,7 @@ public sealed class EventApiService : IHostedService
     private readonly IYardInsight? _insight;
     private readonly IRavenNotes? _notes;
     private readonly IDayRecord? _day;
+    private readonly IDayReports? _reports;
     private WebApplication? _app;
 
     /// <summary>What a relay that hands a stop on sends along (CodeSwitchX.Hook's <c>Relay.StopsHeader</c>).</summary>
@@ -60,13 +61,15 @@ public sealed class EventApiService : IHostedService
     /// <param name="insight">What the Yard shows beyond the board (#488); null for no tools that read it.</param>
     /// <param name="notes">What the user told Raven to remember (#490); null for no tools that keep it.</param>
     /// <param name="day">The record of the days (#536); null for no tool that looks back in it.</param>
+    /// <param name="reports">The reports of the days and weeks (#537); null for no tool that reads them.</param>
     public EventApiService(AppPaths paths, IEventBus bus, AccessTokenStore tokens, TimeProvider time,
         ILoggerFactory loggerFactory, EventApiOptions options, IYardDirectory? yard = null, IYardActions? actions = null, TurnStops? stops = null,
         ChatAsks? asks = null, IAppSettings? settings = null, RavenMessages? ravenMessages = null, AskedChats? asked = null, IYardInsight? insight = null,
-        IRavenNotes? notes = null, IDayRecord? day = null)
+        IRavenNotes? notes = null, IDayRecord? day = null, IDayReports? reports = null)
     {
         _notes = notes;
         _day = day;
+        _reports = reports;
         _insight = insight;
         _asked = asked;
         _ravenMessages = ravenMessages;
@@ -166,6 +169,13 @@ public sealed class EventApiService : IHostedService
                 builder.Services.AddSingleton(_day);
                 builder.Services.TryAddSingleton(_time);
                 mcp.WithTools<MemoryTools>();
+            }
+
+            if (_reports is not null)
+            {
+                builder.Services.AddSingleton(_reports);
+                builder.Services.TryAddSingleton(_time);
+                mcp.WithTools<ReportTools>();
             }
 
             if (_asked is not null)

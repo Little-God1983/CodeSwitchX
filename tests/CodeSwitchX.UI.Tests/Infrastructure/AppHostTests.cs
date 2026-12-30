@@ -378,6 +378,26 @@ public class AppHostTests
         given.ShouldBeTrue();
     }
 
+    /// <summary>#537: and so are the reports.</summary>
+    [Theory]
+    [InlineData(typeof(EventApiService))]
+    [InlineData(typeof(RavenPanelViewModel))]
+    public void The_Event_API_and_the_panel_are_given_the_reports(Type taker)
+    {
+        var given = false;
+        var builder = Builder();
+        builder.Services.Replace(ServiceDescriptor.Singleton(_ =>
+        {
+            given = true;
+            return Substitute.For<IDayReports>();
+        }));
+        using var host = builder.Build();
+
+        host.Services.GetRequiredService(taker);
+
+        given.ShouldBeTrue();
+    }
+
     /// <summary>
     /// #490: the Event API and the Raven panel take the notes as an optional parameter, so without their registration the tools that keep them
     /// would silently not be served, and no question would carry them.
@@ -736,6 +756,9 @@ public class AppHostTests
         var days = Substitute.For<IDayRecordStore>(); // the record of the days reads the database in the background too (#536)
         days.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
         builder.Services.Replace(ServiceDescriptor.Singleton(days));
+        var reports = Substitute.For<IDayReportStore>(); // and so do the reports (#537)
+        reports.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
+        builder.Services.Replace(ServiceDescriptor.Singleton(reports));
         return builder;
     }
 

@@ -143,6 +143,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>What was done and said, for the days after (#536).</summary>
     private readonly IDayRecord? _day;
+    private readonly IDayReports? _reports;
 
     /// <summary>
     /// What the last run left is followed again (<see cref="RestoreFollowUpsAsync"/>): what is followed is saved as it changes from then on. Before that a change would write
@@ -383,13 +384,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
-        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null)
+        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
         _followUps = followUps;
         _day = day;
+        _reports = reports;
+        Reports = reports is null ? null : new ReportsViewModel(reports, dispatcher);
         _talk = talk ?? new RavenTalk(file: null, noter: null, day: null, time, NullLogger<RavenTalk>.Instance);
         _issueChats = issueChats;
         _delivery = delivery;
@@ -1086,6 +1089,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void TogglePanel() => IsOpen = !IsOpen;
+
+    /// <summary>What is written in the talk can be read: the panel is open, and the reports are not in its place (#537).</summary>
+    private bool IsTalkShown => IsOpen && Reports is not { IsOpen: true };
 
     /// <summary>
     /// A project's number, or its row, was clicked (#534): the project opens, and 0 goes back to the Yard (#311). What came of it is seen then.
@@ -3065,7 +3071,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (question.ToRead.Count > 0 && whole.Value)
             {
                 // What whats_new told counts as read once the answer is heard to its end, or once it is written (#243).
-                _pendingReads.Add(ReadOnceAsync(spoken, question.ToRead, seen: () => IsOpen && question.Entries.Any(e => e.Kind == RavenLogKind.Raven && Log.Contains(e))));
+                _pendingReads.Add(ReadOnceAsync(spoken, question.ToRead, seen: () => IsTalkShown && question.Entries.Any(e => e.Kind == RavenLogKind.Raven && Log.Contains(e))));
             }
             _asking--;
             if (question.OpenMic && !floor.IsCancellationRequested)
@@ -5147,7 +5153,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What the brain is given before everything else, with a question as with the report of a mission (#489): the user's notes, which are their standing word (#490), what was done
-    /// today (#536) and the talk so far where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
+    /// on the last days (#537) and today (#536) and the talk so far where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
     /// </summary>
     /// <param name="chats">As for <see cref="WithToldNews"/>.</param>
     /// <param name="anew">As for <see cref="WithToldNews"/>.</param>
@@ -5155,7 +5161,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private string InFront(IReadOnlyList<YardChat>? chats, bool anew, Missions.Mission? reported = null)
     {
         var now = _time.GetUtcNow();
-        return Notes() + (anew ? Today(now) + TalkSoFar() : "")
+        return Notes() + (anew ? DaysBefore(now) + Today(now) + TalkSoFar() : "")
             + (_ledger is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now, _talkedAbout?.Project, BriefedCards(), _lastOn) : "")
             + FollowUps(chats, reported, now) + OpenCardsForBrain() + UnderWayForBrain() + Briefing.OnScreen(chats, _onScreen is { } shown ? ChatOf(shown).Name : null, _onScreen);
     }
@@ -5539,7 +5545,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         entry.Chat = chat ?? YardChat;
         TrimLog(1);
         Log.Add(entry);
-        if (entry.Kind == RavenLogKind.Warning && IsOpen)
+        if (entry.Kind is RavenLogKind.You or RavenLogKind.Question or RavenLogKind.Permission or RavenLogKind.Send && Reports is { IsOpen: true } page)
+        {
+            page.IsOpen = false; // the answer to it, or the card the user is to answer, stands in the talk (#537)
+        }
+
+        if (entry.Kind == RavenLogKind.Warning && IsTalkShown)
         {
             entry.MarkHeard(); // seen as it comes: "what's new" does not tell of it
         }
@@ -6421,7 +6432,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // What it asked the user, if it did: "shall I close it then?", and their yes is for what they asked at first. Not what the voice left out, past the sentences it speaks of
             // a reply or muted since: there nobody knows of a question, and "chat two", "next question" and "stop" are the app's.
             spoken.Complete(); // so it is known whether anything is left out
-            if (_orders.Standing is null && !floor.IsCancellationRequested && (IsOpen || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
+            if (_orders.Standing is null && !floor.IsCancellationRequested && (IsTalkShown || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
             {
                 StandsAsked(spoken, [.. mission.UserLines.Select(l => new ExchangeLine(l.Text, OfReport: true, l.Answers))], asks, isQuiet);
             }

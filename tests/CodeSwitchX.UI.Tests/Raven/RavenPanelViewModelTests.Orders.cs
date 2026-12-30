@@ -1,9 +1,10 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -911,6 +912,37 @@ public sealed partial class RavenPanelViewModelTests
         asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
     }
 
+    private readonly IDayReports _reports = Substitute.For<IDayReports>();
+
+    [WpfFact]
+    public async Task And_with_the_reports_of_the_days_before()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        var today = WorkDay.Of(_time.GetUtcNow(), _time.LocalTimeZone);
+        _reports.All.Returns([new DayReport(ReportSpan.Day, today.AddDays(-1), [new("Harbor", "The banner hangs.", "", "")], 1, default)]);
+        _day.Add(new DayLine(_time.GetUtcNow().AddMinutes(-20), DayLineKind.Decided, Harbor, "Harbor", null, "The banner stays."));
+        await TypesAsync(vm, "hello");
+        _brain.Asked[^1].ShouldNotContain("The banner");
+
+        _brain.Anew = true;
+        await TypesAsync(vm, "how was yesterday?");
+
+        _brain.Asked[^1].ShouldContain("Harbor: The banner hangs.]\n[Today so far");
+    }
+
+    /// <summary>The answer stands in the talk, which the page is in the place of.</summary>
+    [WpfFact]
+    public async Task A_question_brings_the_talk_back_from_the_reports()
+    {
+        _reports.All.Returns([]);
+        var (vm, _) = await OrdersVmAsync();
+        vm.Reports.ShouldNotBeNull().ToggleCommand.Execute(null);
+
+        await TypesAsync(vm, "how was my week?");
+
+        vm.Reports.IsOpen.ShouldBeFalse();
+    }
+
     /// <summary>The docs chat was asked one thing and had finished it, was asked another at night, and stops on a prompt in its VS Code tab in the morning.</summary>
     [WpfTheory]
     [InlineData(true)]
@@ -995,5 +1027,18 @@ public sealed partial class RavenPanelViewModelTests
         {
             said.ShouldNotContain("you had asked", Case.Insensitive);
         }
+    }
+
+    /// <summary>The page Reports is in the place of the talk as a warning comes: nobody has seen it.</summary>
+    [WpfFact]
+    public async Task A_warning_that_comes_behind_the_reports_is_still_news()
+    {
+        _reports.All.Returns([]);
+        var (vm, _) = await OrdersVmAsync();
+        vm.IsOpen = true;
+        vm.Reports.ShouldNotBeNull().ToggleCommand.Execute(null);
+        vm.Warn("Raven could not send it.");
+        vm.Reports.IsOpen.ShouldBeTrue();
+        vm.WhatsNewForBrain(null, null).ShouldContain("a warning, in the panel");
     }
 }

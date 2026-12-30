@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
@@ -37,8 +36,6 @@ public sealed class RavenTalk : IDisposable
 
     /// <summary>The most lines that are taken of one answer, and the most characters of one.</summary>
     private const int MostLines = 6, MostOfALine = 300;
-
-    private static readonly TimeSpan NoterLimit = TimeSpan.FromMinutes(2);
 
     private readonly string? _file;
     private readonly IConductorBrain? _noter;
@@ -96,6 +93,18 @@ public sealed class RavenTalk : IDisposable
         }
 
         Wait();
+    }
+
+    /// <summary>Nothing of the day is kept, noted or given to a new conversation any more (#537).</summary>
+    public void Forget(DateOnly day)
+    {
+        lock (_lock)
+        {
+            if (_exchanges.RemoveAll(e => WorkDay.Of(e.At, _time.LocalTimeZone) == day) > 0)
+            {
+                Changed();
+            }
+        }
     }
 
     /// <summary>Completes once what was said is in the file, or could not be written: the app waits for that as it closes, and not for the model. Never faults.</summary>
@@ -190,38 +199,8 @@ public sealed class RavenTalk : IDisposable
     private DateOnly DayOf(TalkExchange exchange) => WorkDay.Of(exchange.At, _time.LocalTimeZone);
 
     /// <summary>What the noter says of a part of the talk; null when it failed.</summary>
-    private async Task<string?> AskAsync(IConductorBrain noter, List<TalkExchange> part)
-    {
-        var answer = new StringBuilder();
-        using var limit = new CancellationTokenSource(NoterLimit, _time);
-        using var both = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, limit.Token);
-        try
-        {
-            await foreach (var e in noter.AskAsync($"The talk, oldest first:\n{string.Concat(part.Select(Said))}", both.Token).ConfigureAwait(false))
-            {
-                switch (e)
-                {
-                    case BrainText { Delta: var piece }:
-                        answer.Append(piece);
-                        break;
-                    case BrainFailed or BrainNotice { Warning: true }:
-                        _logger.LogWarning("The talk could not be noted: {What}", e);
-                        return null;
-                }
-            }
-
-            return answer.ToString();
-        }
-        catch (Exception) when (_stop.IsCancellationRequested)
-        {
-            return null; // the app closes: it is noted after the next start
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "The talk could not be noted");
-            return null;
-        }
-    }
+    private Task<string?> AskAsync(IConductorBrain noter, List<TalkExchange> part) =>
+        OneAnswer.OfAsync(noter, $"The talk, oldest first:\n{string.Concat(part.Select(Said))}", "The talk could not be noted", _time, _logger, _stop.Token);
 
     private static string Said(TalkExchange exchange) =>
         (exchange.User is { } user ? $"User: {Side(user)}\n" : "") + (exchange.Raven.Length > 0 ? $"Raven: {Side(exchange.Raven)}\n" : "");

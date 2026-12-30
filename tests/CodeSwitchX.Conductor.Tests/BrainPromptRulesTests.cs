@@ -83,6 +83,8 @@ public class BrainPromptRulesTests
     [InlineData("what was done before is looked up, and is not how it stands now (#536)", "\"What did I do yesterday?\", \"what did we decide about ...?\", \"when did I ...?\", \"what about that "
         + "thing from this morning?\": what was done, sent, answered and decided is written down for thirty days; what the talk and the lines of today do not have, recall finds. Say it as it was "
         + "then, in a few sentences; how it stands now, only the briefing and the chats say. ")]
+    [InlineData("a week is told from the reports, and in a few sentences (#537)", "\"How was my week?\", \"what did I do in November?\": tell it from the reports of the days in three or four sentences, the "
+        + "weightiest first; what those given to you do not have, read_reports has. ")]
     [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "and with that name's ref added if it asks for one. ")]
     [InlineData("no project's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user. With no project named, and none meant by \"here\", ask which.")]
     [InlineData("no id is read out", "Then say in one sentence what it returns: where the chat can be opened again, without reading out an id. ")]

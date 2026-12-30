@@ -31,6 +31,12 @@ public sealed class DayRecordStore : IDayRecordStore
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task DeleteAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        await db.DayLines.Where(l => l.At >= from && l.At < to && l.Kind != DayLineKind.Deleted).ExecuteDeleteAsync(ct);
+    }
+
     public async Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default)
     {
         await using var db = await _factory.CreateDbContextAsync(ct);

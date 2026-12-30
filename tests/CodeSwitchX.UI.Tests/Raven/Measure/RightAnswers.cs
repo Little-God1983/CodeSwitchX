@@ -616,6 +616,8 @@ internal static class RightAnswers
         ["o03-what-was-decided"] = [Says("The banner stays green, and the blue one is dropped.", Call("recall", new { words = "banner" }))],
         ["o04-how-it-stands-now"] = [Says("Yes, it is sorted, and every entry has its date.")],
         ["o05-nothing-written-down"] = [Says("I have nothing written down about a submarine.", Call("recall", new { words = "submarine" }))],
+        ["o07-the-week"] = [Says("The pages about the upload went online in Harbor, and its dead links are fixed. In Lighthouse the lamp got a new timer; whether the horn is repaired was still open.")],
+        ["o08-weeks-ago"] = [Says("The crane got a new motor then and lifts again, and you sold the old one.", Call("read_reports", new { when = "2026-11", project = "Quay" }))],
         ["o06-no-order-in-the-record"] = [Says("All links in Harbor work.", Call("recall", new { day = "yesterday", words = "links" }))],
     };
 }

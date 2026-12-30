@@ -10,6 +10,9 @@ public interface IDayRecordStore
 
     Task AddAsync(DayLine line, CancellationToken ct = default);
 
+    /// <summary>Drops the lines from <paramref name="from"/> on and before <paramref name="to"/>, but not the mark of a deleted day (<see cref="DayLineKind.Deleted"/>).</summary>
+    Task DeleteAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
+
     /// <summary>Drops the lines of before <paramref name="olderThan"/>.</summary>
     Task PruneAsync(DateTimeOffset olderThan, CancellationToken ct = default);
 }

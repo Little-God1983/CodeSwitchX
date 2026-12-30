@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodeSwitchX.Core.Yard;
 
 namespace CodeSwitchX.Core.Tests.Yard;
@@ -5,6 +6,27 @@ namespace CodeSwitchX.Core.Tests.Yard;
 /// <summary>The day of the user's work (#536): it ends at four in the morning.</summary>
 public sealed class WorkDayTests
 {
+    [Theory]
+    [InlineData("2026-12-29", "2026-12-29T03:00:00Z")]
+    [InlineData("2026-03-29", "2026-03-29T02:00:00Z")] // the clock is put forward that night
+    [InlineData("2026-10-25", "2026-10-25T03:00:00Z")] // and back
+    public void A_day_begins_at_four_by_the_clock_on_the_wall(string day, string at)
+    {
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var start = WorkDay.Start(DateOnly.Parse(day, CultureInfo.InvariantCulture), berlin);
+
+        start.ToUniversalTime().ShouldBe(DateTimeOffset.Parse(at, CultureInfo.InvariantCulture));
+        WorkDay.Of(start, berlin).ShouldBe(DateOnly.Parse(day, CultureInfo.InvariantCulture));
+        WorkDay.Of(start.AddTicks(-1), berlin).ShouldBe(DateOnly.Parse(day, CultureInfo.InvariantCulture).AddDays(-1));
+    }
+
+    [Theory]
+    [InlineData("2026-12-28", "2026-12-28")]
+    [InlineData("2027-01-03", "2026-12-28")]
+    [InlineData("2027-01-04", "2027-01-04")]
+    public void A_week_goes_from_Monday_to_Sunday_over_the_new_year_too(string day, string monday) =>
+        WorkDay.WeekOf(DateOnly.Parse(day, CultureInfo.InvariantCulture)).ShouldBe(DateOnly.Parse(monday, CultureInfo.InvariantCulture));
+
     private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
     private static DateTimeOffset At(int day, int hour, int minute = 0, int month = 12) =>

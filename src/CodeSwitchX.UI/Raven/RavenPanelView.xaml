@@ -1024,10 +1024,53 @@
 
         <!-- One talk about every project (#534). -->
         <Border Grid.Row="0" BorderBrush="#1F2937" BorderThickness="0,0,0,1" Padding="14,12,14,10">
-          <TextBlock Text="Talk" FontSize="16" FontWeight="SemiBold" Foreground="White" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Command="{Binding Reports.ToggleCommand}" VerticalAlignment="Center">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource CardButton}">
+                  <Setter Property="Margin" Value="0,-3" />
+                  <Setter Property="Content" Value="Reports" />
+                  <Setter Property="ToolTip" Value="What was done on the days and weeks before" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Reports}" Value="{x:Null}">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Reports.IsOpen}" Value="True">
+                      <Setter Property="Content" Value="Back to the talk" />
+                      <Setter Property="ToolTip" Value="{x:Null}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+            </Button>
+            <TextBlock FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Text" Value="Talk" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Reports.IsOpen}" Value="True">
+                      <Setter Property="Text" Value="Reports" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </DockPanel>
         </Border>
 
+        <!-- The reports of the days and weeks (#537), in the place of the talk. -->
+        <raven:ReportsView Grid.Row="1" DataContext="{Binding Reports}" Visibility="{Binding IsOpen, Converter={StaticResource BoolVisible}, FallbackValue=Collapsed}" />
+
         <Grid Grid.Row="1">
+          <Grid.Style>
+            <Style TargetType="Grid">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Reports.IsOpen}" Value="True">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Grid.Style>
           <ScrollViewer x:Name="LogScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                         ScrollChanged="OnLogScrolled">
             <ItemsControl x:Name="LogList" ItemsSource="{Binding Log}" Margin="14,12,14,4" Focusable="False">

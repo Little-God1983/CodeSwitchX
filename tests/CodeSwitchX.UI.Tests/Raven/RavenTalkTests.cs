@@ -83,6 +83,23 @@ public sealed class RavenTalkTests : IDisposable
     }
 
     [Fact]
+    public async Task Of_a_day_that_was_deleted_nothing_is_kept_or_noted()
+    {
+        Notes("decided | Harbor | The banner stays green.");
+        var talk = await TalkAsync();
+        talk.Add("yesterday's word", "Yes.");
+        _time.Advance(TimeSpan.FromDays(1));
+        await Patience.Shared.WithinAsync(talk.FlushAsync());
+        talk.Add("today's word", "Yes.");
+
+        talk.Forget(new DateOnly(2026, 12, 30));
+        talk.Dispose();
+        await Patience.Shared.WithinAsync(talk.FlushAsync());
+
+        (await TalkAsync()).Recent.ShouldHaveSingleItem().User.ShouldBe("today's word");
+    }
+
+    [Fact]
     public async Task A_word_said_meanwhile_begins_the_wait_anew()
     {
         var talk = await TalkAsync();
