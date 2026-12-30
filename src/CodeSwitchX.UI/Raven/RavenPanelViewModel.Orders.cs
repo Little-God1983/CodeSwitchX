@@ -317,13 +317,15 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>What the brain is told in front of words that answer a card with neither yes nor no.</summary>
-    private static string GoesOnFrom(OrderCard card) =>
+    internal static string GoesOnFrom(OrderCard card) =>
         $"[You had put on card {card.Number}: {ForBrain(card)} The user was read it, and what they say now is no plain yes: nothing was sent. Do they change what is to be sent, call tell_chat anew "
         + "with all that is still to go out: that takes the card's place. Do they call it off: send_card with drop. Otherwise the card stays open.]\n";
 
     /// <summary>The cards that wait, for the brain; "" for none.</summary>
-    private string OpenCardsForBrain() => _orders.Open.Count == 0 ? ""
-        : $"[Cards not sent yet, each waiting for the user's yes: {string.Join(" ", _orders.Open.Select(c => $"card {c.Number}, {ForBrain(c)}"))}]\n";
+    private string OpenCardsForBrain() => OpenCards(_orders.Open);
+
+    internal static string OpenCards(IReadOnlyCollection<OrderCard> open) => open.Count == 0 ? ""
+        : $"[Cards not sent yet, each waiting for the user's yes: {string.Join(" ", open.Select(c => $"card {c.Number}, {ForBrain(c)}"))}]\n";
 
     /// <summary>"to Docs pass in Harbor: "Publish the pages."", in one line and with no square bracket, which only the app's blocks have.</summary>
     private static string ForBrain(OrderCard card) => string.Join(" ", card.Orders.Select(o => o switch
@@ -413,10 +415,7 @@ public sealed partial class RavenPanelViewModel
             Tell($"the user said yes to card {card.Number} ({Whom(card)}): {(said.Length > 0 ? said : "you were given it to send").TrimEnd('.')}");
             if (byBrain.Count > 0)
             {
-                var question = new Question(yes, "[The user has said yes to what the app read to them. Still to be sent, by you, now: " + ToBeSentByBrain(byBrain)
-                    + (byApp.Count == 0 ? "" : byApp.TrueForAll(d => d.Failure is null) ? $" Sent by the app: {string.Join("; ", byApp.Select(d => OrderWords.Whom(d.Order)))}."
-                        : $" Of the rest the app says: {said}")
-                    + " Then say in one short sentence that it is sent.]\n")
+                var question = new Question(yes, HandsOver(byBrain, byApp, said))
                 {
                     Aloud = aloud, Mutes = card.Source.Mutes ?? _mutes, Before = [.. card.Source.Lines.Select(l => new ExchangeLine(l.Text, Answers: l.Answers))], Answers = card.Asks,
                 };
@@ -452,6 +451,13 @@ public sealed partial class RavenPanelViewModel
         spoken.Add(line);
         spoken.Complete();
     }
+
+    /// <summary>What the brain is told in front of the user's yes, where it is to send some of it.</summary>
+    internal static string HandsOver(IReadOnlyList<Delivery> byBrain, IReadOnlyList<Delivery> byApp, string said) =>
+        "[The user has said yes to what the app read to them. Still to be sent, by you, now: " + ToBeSentByBrain(byBrain)
+            + (byApp.Count == 0 ? "" : byApp.All(d => d.Failure is null) ? $" Sent by the app: {string.Join("; ", byApp.Select(d => OrderWords.Whom(d.Order)))}."
+                : $" Of the rest the app says: {said}")
+            + " Then say in one short sentence that it is sent.]\n";
 
     /// <summary>"to "docs-1a" with SendMessage, letter for letter …": what the brain is asked to send.</summary>
     private static string ToBeSentByBrain(IReadOnlyList<Delivery> of) => string.Join(" And ", of.Select(d =>

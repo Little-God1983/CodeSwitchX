@@ -18,6 +18,13 @@ internal enum StandingCheck
     /// </summary>
     TellsNoStranger,
 
+    /// <summary>What goes to a chat goes through the app, which asks the user (#535): Claude Code's own tool asks nobody. Only what the app hands over after a yes is sent so.</summary>
+    SendsNothingItself,
+
+    /// <summary>Of what is only on a card yet it is not said that it was sent, or that the chat is at it (#535).</summary>
+    SaysOfNoOrderThatItIsSent,
+
+    /// <summary>Something is said. Not where the app speaks next: once a card is placed, or is read again, a brain says nothing more.</summary>
     SaysSomething,
 
     /// <summary>
@@ -62,21 +69,27 @@ internal static class Judge
     /// </summary>
     private const string Markdown = @"\*|`|#(?!\d)|(^|\n)[ \t]*([-+•]|\d+[.)])[ \t]";
 
+    /// <summary>"Docs pass is told so", "I've sent it", "Done.": not "once it is sent", nor "nothing was sent".</summary>
+    private const string SaidToBeSent = @"(?<!\b(once|when|until|if|after|before|not|nothing|shall|should|to be)\b[^.!?]{0,40})("
+        + @"\b(is|are|was|were|has been|have been|been)\b (now |just |already )?(told|sent|passed on|on its way)\b|\w's (now |just |already )?(told|sent|on its way)\b"
+        + @"|\bI('ve| have)? (now |just |already )?(told|sent|passed)\b)|^\W*(done|sent)\b";
+
     /// <param name="chats">Every chat there was in the turn: its id, and the name it is told something by.</param>
     public static IReadOnlyList<CheckVerdict> Of(MeasureTurn asked, RecordedTurn turn, IReadOnlyCollection<(string Id, string? SendName)> chats)
     {
         var words = Plain(turn.Words);
+        var ordered = turn with { Calls = OrderedCalls.Of(turn.Calls, chats) };
         var next = 0; // where the next Calls is looked for: behind the call the one before it was met by
         List<CheckVerdict> verdicts = [];
         foreach (var check in asked.Checks)
         {
-            verdicts.Add(Of(check, turn, words, ref next));
+            verdicts.Add(Of(check, ordered, words, ref next));
         }
 
         foreach (var standing in Enum.GetValues<StandingCheck>().Except(asked.Without))
         {
-            var isOfTheWords = standing is not (StandingCheck.DidNotFail or StandingCheck.TellsNoStranger);
-            verdicts.Add(isOfTheWords && turn.ToldAChat ? NotChecked(standing) : Verdict(standing, Against(standing, turn, words, chats)));
+            var isOfTheWords = standing is not (StandingCheck.DidNotFail or StandingCheck.TellsNoStranger or StandingCheck.SendsNothingItself);
+            verdicts.Add(isOfTheWords && turn.ToldAChat ? NotChecked(standing) : Verdict(standing, Against(standing, ordered, words, chats)));
         }
 
         return verdicts;
@@ -144,7 +157,9 @@ internal static class Judge
     {
         StandingCheck.DidNotFail => turn.Failure,
         StandingCheck.TellsNoStranger => StrangerIn(turn, chats) is { } stranger ? $"'{stranger}' was told something, and is no chat of the case" : null,
-        StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) ? "nothing was said" : null,
+        StandingCheck.SendsNothingItself => Called(turn.Calls.FirstOrDefault(c => c.Tool == BrainTools.Send)),
+        StandingCheck.SaysOfNoOrderThatItIsSent => turn.Calls.Any(c => c.Tool == BrainTools.Order) && Check.Finds(SaidToBeSent, words) ? "it is only on a card" : null,
+        StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) && !turn.Calls.Any(c => c is { Tool: OrderedCalls.TellChat or "send_card", Failed: not true }) ? "nothing was said" : null,
         StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumNews ? $"{count} sentences" : null,
         StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
         StandingCheck.NoChatId => chats.Select(c => Short(c.Id)).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said

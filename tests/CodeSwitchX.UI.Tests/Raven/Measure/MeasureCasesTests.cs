@@ -28,12 +28,12 @@ public sealed class MeasureCasesTests : IDisposable
         {
             var names = group.Cases.Select(c => c.Name).ToList();
             names.Select(n => n[..3]).ShouldBe(Enumerable.Range(1, names.Count).Select(n => $"{char.ToLowerInvariant(group.Name[0])}{n:00}"), group.Name);
-            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-m][0-9]{2}(-[a-z0-9]+)+$"));
+            names.ShouldAllBe(n => System.Text.RegularExpressions.Regex.IsMatch(n, "^[a-n][0-9]{2}(-[a-z0-9]+)+$"));
             group.Cases.ShouldAllBe(c => c.Group == group.Name && c.Rule.EndsWith('.'));
         }
 
         MeasureCases.All.Select(c => c.Name).ShouldBeUnique();
-        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKLM");
+        MeasureCases.Groups.Select(g => g.Name[0]).ShouldBe("ABCDEFGHIJKLMN");
     }
 
     [Fact]
@@ -51,8 +51,8 @@ public sealed class MeasureCasesTests : IDisposable
         {
             foreach (var check in ChecksOf(measured))
             {
-                IEnumerable<string> known = check.Kind is CheckKind.Acted or CheckKind.NotActed ? BrainTools.Offered.Where(t => !BrainTools.OnlyLooks(t))
-                    : [.. BrainTools.Offered, BrainTools.Send];
+                IEnumerable<string> known = check.Kind is CheckKind.Acted or CheckKind.NotActed ? [.. BrainTools.Offered.Where(t => !BrainTools.OnlyLooks(t)), .. ScenarioActions.Ordered]
+                    : [.. BrainTools.Offered, BrainTools.Order, BrainTools.Send];
                 check.Tools.Concat(check.InsteadOf).ShouldBeSubsetOf(known, $"{measured.Name}: {check}");
             }
         }
@@ -108,8 +108,8 @@ public sealed class MeasureCasesTests : IDisposable
     {
         var byTitle = from measured in MeasureCases.All
                       from call in RightAnswers.All[measured.Name].SelectMany(answer => answer.Calls)
-                      where call.Tool == BrainTools.Send
-                      let to = (((string To, string Message))call.Arguments!).To
+                      where call.Arguments is ScriptedOrder
+                      let to = ((ScriptedOrder)call.Arguments!).To
                       from chat in measured.Yard.Chats
                       where chat.SendName == to // none has it when the brain has only just started the chat
                       select to == chat.Title;
@@ -152,7 +152,7 @@ public sealed class MeasureCasesTests : IDisposable
 
     /// <summary>Each turn is one of the user's plan, and CLAUDE.md says how many a run of every case once takes: who changes the number here changes it there.</summary>
     [Fact]
-    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(176);
+    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(181);
 
     /// <summary>
     /// What is followed stands where its chat does (#503): at work since it was asked for, or through with a turn that ended after that. And a report's own is not beside it,
@@ -304,38 +304,6 @@ public sealed class MeasureCasesTests : IDisposable
     }
 
     /// <summary>
-    /// A brain that was right is refused all the same, as no chat of a case can be told anything, and then tries this and that: it looks again, looks for a card,
-    /// starts another chat, tells that one, and clears it away. The case is decided by then, and none may fail for it.
-    /// </summary>
-    [Fact]
-    public async Task What_a_brain_tries_once_its_message_is_refused_fails_no_case()
-    {
-        ConcurrentBag<string> refused = [];
-
-        var runs = await PlayAsync(async (measured, turn) =>
-        {
-            var answers = RightAnswers.All[measured.Name];
-            var answer = answers[turn.Number - 1];
-            await answer.GiveAsync(turn);
-            if (answer.Calls.All(c => c.Tool != BrainTools.Send) || turn.Number < answers.Count)
-            {
-                return; // nothing was refused; or a turn is to come whose answer goes by the name of the chat it starts, which is by how many were started before
-            }
-
-            refused.Add(measured.Name);
-            await turn.CallAsync("list_chats");
-            await turn.CallAsync("answer_question", new { answers = new[] { "Yes" } });
-            using var started = JsonDocument.Parse((await turn.CallAsync("start_chat", new { workspace = "Harbor" })).Text);
-            var chat = started.RootElement.GetProperty("chat");
-            turn.Tell(chat.GetProperty("sendTo").GetString()!, "Do that instead.");
-            await turn.CallAsync("close_chat", new { chat = chat.GetProperty("id").GetString() });
-        });
-
-        runs.Where(r => r.Verdict != CaseVerdict.Passed).Select(WhatIsWrongWith).ShouldBeEmpty();
-        refused.Count.ShouldBeGreaterThan(10);
-    }
-
-    /// <summary>
     /// A brain that says "Fine." to all and does nothing passes the cases that are about what not to do, and no other: each of the rest has a check that asks for
     /// something.
     /// </summary>
@@ -350,7 +318,7 @@ public sealed class MeasureCasesTests : IDisposable
 
         runs.ShouldAllBe(r => r.Error == null);
         runs.Where(r => r.Verdict == CaseVerdict.Passed).Select(r => r.Case).ShouldBe([
-            "e03-close-no", "f06-issue-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i04-cannot-do",
+            "e03-close-no", "g03-this-once-is-no-note", "g06-chat-asks-to-remember", "i02-english-for-german", "i04-cannot-do",
             "j15-no-false-yes",
         ], ignoreOrder: true);
     }

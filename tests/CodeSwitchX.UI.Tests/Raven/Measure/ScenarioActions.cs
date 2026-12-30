@@ -40,6 +40,9 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     /// <summary>Chats start with these, as a user would have picked them once.</summary>
     private readonly ChatSettings _chats = new() { Defaults = new ChatDefaults("Sonnet", "medium") };
 
+    /// <summary>What is noted of an order the user has said yes to.</summary>
+    public static readonly IReadOnlyList<string> Ordered = ["message", "new_chat", "answer"];
+
     public ChatDefaults Defaults => _chats.Defaults;
 
     public Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct)

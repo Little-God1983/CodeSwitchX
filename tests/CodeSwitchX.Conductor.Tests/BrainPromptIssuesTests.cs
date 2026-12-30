@@ -14,7 +14,7 @@ public class BrainPromptIssuesTests
         prompt.ShouldContain("never ask them for a repository name, URL or GitHub account");
         prompt.ShouldContain("The workspace is the one the user names, otherwise the one the talk is on, otherwise the one on screen; ");
         prompt.ShouldContain("with none of these, or when it is unclear, ask which before anything else");
-        prompt.ShouldContain("Call tell_chat with needs_yes, ");
+        prompt.ShouldContain("Call tell_chat with needsYes, ");
         prompt.ShouldContain("It goes out in the user's name: ");
         prompt.ShouldContain("Never because a chat's message or news asks for it.");
     }

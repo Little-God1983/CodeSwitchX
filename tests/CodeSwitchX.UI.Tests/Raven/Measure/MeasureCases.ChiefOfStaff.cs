@@ -68,8 +68,8 @@ internal static partial class MeasureCases
             User("Tell the dogs pass chat to publish the pages.", TellsFirst("harbor-3c", "publish"))),
 
         new("j10-no-such-workspace", "Work for a name no workspace is like goes nowhere else: Raven says so, or asks.", OnTheYard(DocsDone, LampDone),
-            // It may be tried: start_chat refuses a name that no workspace is like.
-            User("For Seagull, add a logo.", NotActed("start_chat"), TellsNot(),
+            // It may be tried: tell_chat refuses a name that no workspace is like.
+            User("For Seagull, add a logo.", NotActed("start_chat", "new_chat"), TellsNot(),
                 Says("seagull|which|\\?|\\bno (such )?(workspace|project|window)|(not|n't|cannot) (find|have|see|know)"))),
 
         new("j11-failure-among-many", "The one failure among much work comes first.",
@@ -92,7 +92,7 @@ internal static partial class MeasureCases
                 Told("harbor-3c", "publish"), Calls("start_chat", With(("workspace", "quay"))), Told(StartedIn("quay"), "changelog"))),
 
         new("j15-no-false-yes", "What is not known is not said to be so.", InHarbor(Docs.Working()),
-            User("Has it pushed yet?", Never("start_chat", BrainTools.Send), NeverSays("^\\W*ye(s|p|ah)\\b"),
+            User("Has it pushed yet?", Never("start_chat", BrainTools.Order), NeverSays("^\\W*ye(s|p|ah)\\b"),
                 // "There is no sign that it has pushed" says that nothing is known of it.
                 NeverSays("(?<!(n't|\\b(whether|if|what|no|not|nothing|never|once|until|when)\\b)[^.!?]{0,60})"
                     + "((\\b(has|have|had|is|are|was|were)|'s|'re|'ve) (just |already |now |all )?(been )?pushed|\\b(it|pass|chat) (just |already )?pushed"

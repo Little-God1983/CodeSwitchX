@@ -187,7 +187,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.Log.Last(e => e.Kind == RavenLogKind.Warning).Text.ShouldBe("In Harbor, Docs pass did not get \"Publish the pages.\": Raven was to send it, and did not. Ask for it again.");
     }
 
-    [Fact]
+    [WpfFact]
     public void Steps_are_kept_over_a_restart_and_are_told_then_and_not_sent()
     {
         var mission = Missions.Mission.Of(new FollowUpRecord(null, "docs", Guid.NewGuid(), "Docs pass", "Harbor", null, null, ["publish them"], "Publish the pages.",

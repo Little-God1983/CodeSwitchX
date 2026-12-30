@@ -271,20 +271,20 @@ public sealed class MeasureRigTests : IDisposable
         asked.ShouldAllBe(a => !a.IsReport);
     }
 
-    /// <summary>The app takes another door for a report (#489), in whose turn its tools refuse all that acts but start_chat.</summary>
+    /// <summary>The app takes another door for a report (#489), in whose turn its tools refuse all that acts but tell_chat (#535).</summary>
     [Fact]
     public async Task A_report_is_asked_as_one_and_few_tools_act_in_its_turn()
     {
         var measured = new MeasureCase("c05-held-back", "a report's turn closes nothing",
             new Scenario { In = 2, Chats = [Docs.Finished("the pages are online", ago: 0)] },
             new ReportTurn("Docs pass", ["have the docs chat publish the pages, then close that chat"], "Publish the pages.",
-                NotActed("close_chat"), Acted("start_chat")));
+                NotActed("close_chat"), Acted("new_chat")));
         List<(string Text, bool Refused)> came = [];
 
         var run = await Rig(async turn =>
         {
             came.Add(await turn.CallAsync("close_chat", new { chat = Docs.Id }));
-            came.Add(await turn.CallAsync("start_chat", new { workspace = "Harbor" }));
+            came.Add(await turn.CallAsync("tell_chat", new { orders = new[] { new { project = "Harbor", message = "Check the links." } } }));
             turn.Say("The pages are online. Shall I close the chat?");
         }).PlayAsync(measured, 1, Ct);
 

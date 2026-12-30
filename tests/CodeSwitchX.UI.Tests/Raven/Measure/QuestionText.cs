@@ -27,7 +27,25 @@ internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList
 internal static class QuestionText
 {
     /// <param name="onScreen">The number of the project the user has on screen; 0 for the Yard.</param>
-    public static string Of(Known known, int onScreen, string words) => InFront(known, onScreen, NamedIn(known, words)) + words;
+    /// <param name="card">As <see cref="UserTurn.Card"/>.</param>
+    public static string Of(Known known, int onScreen, string words, CardTurn? card = null)
+    {
+        if (card is null)
+        {
+            return InFront(known, onScreen, NamedIn(known, words)) + words;
+        }
+
+        var order = new MessageOrder(known.Chats.Single(c => c.Title == card.Chat), card.Message, []);
+        var onCard = new OrderCard(1, [order], known.Now);
+        var open = card.Stands == CardStands.SaidYesTo ? "" : RavenPanelViewModel.OpenCards([onCard]);
+        var before = card.Stands switch
+        {
+            CardStands.JustRead => RavenPanelViewModel.GoesOnFrom(onCard),
+            CardStands.SaidYesTo => RavenPanelViewModel.HandsOver([new Delivery(order, order.Chat, SendTo: order.Chat.SendName)], [], ""),
+            _ => "",
+        };
+        return InFront(known, onScreen, NamedIn(known, words), open) + before + words;
+    }
 
     /// <param name="onScreen">As for a question.</param>
     public static string Of(Known known, int onScreen, ReportTurn report)
@@ -35,7 +53,7 @@ internal static class QuestionText
         var about = known.Chats.Single(c => c.Title == report.Chat);
         var ended = known.Entries.Single(e => e.SessionId == about.Id);
         var mission = new Missions.Mission(report.Task is null ? null : "the send", about.Id, about.WorkspaceId, about.Title, about.Workspace,
-            LinesOf(report.Said, report.Answers), report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored };
+            LinesOf(report.Said, report.Answers), report.Task, ended.At, report.Step, Aloud: true, WasWorking: false) { Restored = report.Restored, Taken = report.Taken };
         return InFront(known, onScreen, null) + Missions.Report(mission, ended, known.Now);
     }
 
@@ -49,14 +67,14 @@ internal static class QuestionText
             .Select(w => (Guid?)w.Id).FirstOrDefault();
 
     /// <summary>The notes, the briefing, what is followed and what is on screen: in front of a question as of a report.</summary>
-    private static string InFront(Known known, int onScreen, Guid? talkedAbout)
+    private static string InFront(Known known, int onScreen, Guid? talkedAbout, string openCards = "")
     {
         var chatOf = known.Chats.ToDictionary(c => c.Id);
         var windows = known.Windows.Select(w => new Briefing.Window(w.Number, w.Name, w.Id, known.Cards.Count(c => chatOf[c.SessionId].WorkspaceId == w.Id))).ToList();
         var cards = known.Cards.Select(c => new Briefing.Card($"{chatOf[c.SessionId].Workspace}, chat \"{chatOf[c.SessionId].Title}\"", c.SessionId, c.Kind == ChatAskKind.Permission,
             c.Describe())).ToList();
         var shown = known.Windows.FirstOrDefault(w => w.Number == onScreen);
-        return NotesOf(known) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now)
+        return NotesOf(known) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now) + openCards
             + Briefing.OnScreen(known.Chats, shown?.Name, shown?.Id);
     }
 

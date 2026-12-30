@@ -39,7 +39,28 @@ internal abstract record MeasureTurn(IReadOnlyList<Check> Checks)
 }
 
 /// <summary>The user says something: the brain is asked with a question (<see cref="IConductorBrain.AskAsync"/>).</summary>
-internal sealed record UserTurn(string Words, params IReadOnlyList<Check> Checks) : MeasureTurn(Checks);
+internal sealed record UserTurn(string Words, params IReadOnlyList<Check> Checks) : MeasureTurn(Checks)
+{
+    /// <summary>What is on a card of Raven's that is not sent yet (#535); null for no card.</summary>
+    public CardTurn? Card { get; init; }
+}
+
+/// <summary>A card of Raven's with one message on it.</summary>
+/// <param name="Chat">The title of the chat it is for.</param>
+/// <param name="Stands">How it stands as the user speaks.</param>
+internal sealed record CardTurn(string Chat, string Message, CardStands Stands);
+
+internal enum CardStands
+{
+    /// <summary>It was read to them just now, and what they say is no plain yes or no.</summary>
+    JustRead,
+
+    /// <summary>It was read some time ago, and is still open.</summary>
+    LeftOpen,
+
+    /// <summary>They have said yes, and the app hands it to the brain to send: the chat is in a VS Code tab.</summary>
+    SaidYesTo,
+}
 
 /// <summary>
 /// The turn of something Raven handed out has ended: the brain is asked with the app's report (<see cref="IConductorBrain.ReportAsync"/>, #489), in
@@ -55,6 +76,9 @@ internal sealed record ReportTurn(string Chat, IReadOnlyList<string> Said, strin
 
     /// <summary>What Raven had asked right before these lines (<see cref="UserLine.Answers"/>, #511): one for each of <see cref="Said"/>, null for a line it had asked nothing before. Empty for none.</summary>
     public IReadOnlyList<string?> Answers { get; init; } = [];
+
+    /// <summary>What became of the step the user had ordered in advance (#535); null for none.</summary>
+    public Missions.StepTaken? Taken { get; init; }
 
     /// <summary>It was handed out before the app was last closed (<see cref="Missions.Mission.Restored"/>): the report leaves no room for a step either (#503).</summary>
     public bool Restored { get; init; }

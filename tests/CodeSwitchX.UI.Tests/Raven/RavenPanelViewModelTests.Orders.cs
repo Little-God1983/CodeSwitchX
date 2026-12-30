@@ -568,7 +568,7 @@ public sealed partial class RavenPanelViewModelTests
         SendCards(vm).ShouldBe([card]);
     }
 
-    [Fact]
+    [WpfFact]
     public void What_a_tool_was_given_reads_as_words() =>
         RavenPanelViewModel.ActionDetail("""{"orders":[{"chat":"a1","message":"Publish it","then":["Run the tests"]},{"project":"Harbor","message":"Fix it"}]}""")
             .ShouldBe("a1, Publish it, Run the tests, Harbor, Fix it");

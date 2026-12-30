@@ -93,7 +93,7 @@ internal sealed class CaseStage : IAsyncDisposable
         var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow());
         return turn switch
         {
-            UserTurn said => QuestionText.Of(known, _onScreen, said.Words),
+            UserTurn said => QuestionText.Of(known, _onScreen, said.Words, said.Card),
             ReportTurn report => QuestionText.Of(known, _onScreen, report),
             _ => throw new InvalidOperationException($"No way to ask with {turn}."),
         };
