@@ -124,6 +124,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Permitting(), CancellationToken.None);
         await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);

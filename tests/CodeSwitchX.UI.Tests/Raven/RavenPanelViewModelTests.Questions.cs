@@ -214,6 +214,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Asking(), CancellationToken.None);
         await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         Type(vm, "the first one");
         await WithinAsync(vm.PendingAnswers);

@@ -239,22 +239,25 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task Talking_during_the_digest_drops_the_rest_of_it()
     {
-        _speech.Gate = new TaskCompletionSource();
+        _teller.Gate = new TaskCompletionSource();
         _teller.Answer = _ => [new BrainText("the upload retry works")];
         _brain.Answer = _ => [new BrainText("Okay.")];
         var (vm, news) = await NewsVmAsync();
         Changes("a", SessionState.Working, SessionState.Idle);
         Changes("b", SessionState.Working, SessionState.Waiting);
         _time.Advance(TrafficWatcher.NewsGrace);
-        await Until(() => _speech.Spoken.Count == 1);
+        await Until(() => _teller.Asked.Count == 1); // the first line was heard, the second waits for its summary
 
         await HoldAsync(vm);
-        _speech.Gate.TrySetResult();
+        _teller.Gate.TrySetResult();
         await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
         await GraceAsync(vm);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await SettleVoiceAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
 
-        _speech.Spoken.ShouldBe(["In CodeSwitchX, Release notes needs you.", "Okay."]); // cut off as it plays; the summary after it is dropped
+        _speech.Spoken.ShouldBe(["In CodeSwitchX, Release notes needs you.", "Okay."]); // one reply, begun to be heard: the summary after its first line is dropped
         _teller.Asked.Count.ShouldBe(1, "the dropped news is not told again");
         news.HasNews.ShouldBeFalse();
     }

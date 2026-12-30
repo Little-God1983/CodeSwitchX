@@ -1663,7 +1663,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     public void Note(string text) => AddEntry(RavenLogKind.Note, text);
 
     /// <summary>
-    /// Raven's line in the window's chat, written and not said: what came of something after its question was answered
+    /// A line of Raven's on the project, written and not said: what came of something after its question was answered
     /// (a long compaction, #226). Unread where the user does not see it; a failure is a warning.
     /// </summary>
     public void Tell(Guid workspaceId, string text, bool failed)
@@ -3512,7 +3512,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The floor is free, and no question of Raven's waits for its answer: only what the user asked to hear goes before that (<see cref="_questionStands"/>).</summary>
-    private bool MayTell => FloorIsFree && (_questionStands is null || AskedForFirst);
+    private bool MayTell => FloorIsFree && (_questionStands is null || WaitedForNow);
 
     /// <summary>
     /// Raven has something of its own to tell once the floor is free: news, cards, the offer, what the user asked for, or what came of
@@ -3576,7 +3576,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// of its own to tell, so that goes before other chats' sounds, and a chat's card is in
     /// the log before its sound.
     /// </summary>
-    private bool MaySound() => FloorIsFree && CallListening() <= TimeSpan.Zero && !_telling && !HasSomethingToTell;
+    private bool MaySound() => FloorIsFree && CallListening() <= TimeSpan.Zero && !_telling && !(HasSomethingToTell && MayTell);
 
     /// <summary>
     /// Raven has something of its own to say aloud once the floor is free: the cards, the offer, what was
@@ -3591,6 +3591,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// come (its news not taken, its card not read). A start has no line; a sound whose line went by without it plays from the queue.
     /// </summary>
     private bool WaitsForLine(SoundCue cue) => !ChatOf(cue.WorkspaceId).IsMuted && !IsMuted && HasVoice
+        && _questionStands is null // the line may be half a minute off then, and a sound comes between no question and its answer
         && cue.Line switch
         {
             SoundLine.News => cue.WorkspaceId is { } workspace && _news?.HasNewsFor(id => id == workspace) == true,
@@ -4207,7 +4208,19 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             _voice.Expect(evenMuted: askedAloud);
-            spoken = _voice.Begin(options: new ReplyOptions { EvenMuted = askedAloud });
+            var reading = card;
+            spoken = _voice.Begin(options: new ReplyOptions
+            {
+                EvenMuted = askedAloud,
+                OnFirstAudio = _ => _dispatcher.Post(() =>
+                {
+                    NoLongerAsked();
+                    if (reading.IsOpen)
+                    {
+                        Tell(ReadOutFact(reading)); // the briefing says that it waits, and not that they have just heard it: their "yes" may be for it
+                    }
+                }),
+            });
             if (!wasRequested)
             {
                 (_newsProject, _newsReply) = (card.ShownIn, spoken); // its project muted, it stops
@@ -4232,8 +4245,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 SoundBefore(spoken, [card.Ask.SessionId]);
                 spoken.Add(line);
                 _inMind = card.Ask.SessionId;
-                Tell(ReadOutFact(card)); // the briefing says that it waits, and not that they have just heard it: their "yes" may be for it
-                (_brainAsked, _questionStands) = (false, null); // and no longer for what Raven had asked before
                 card = null; // read
             }
         }
@@ -4414,6 +4425,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             var appended = WriteNews(lines, _time.GetUtcNow());
             var unsaid = floor.IsCancellationRequested ? [] : TakeUnsaid(); // taken by the user meanwhile, it leaves them for the next free one
+            if (unsaid.Exists(u => u.Turn is null) && await ChatsNowAsync() is { } chats)
+            {
+                // The chat may have gone on since: then it has no news of the turn before, or newer.
+                unsaid.RemoveAll(u => u.Turn is null && (lines.Any(l => l.SessionId == u.Line.SessionId)
+                    || !(chats.FirstOrDefault(c => c.Id == u.Line.SessionId) is { } chat && news.StillHolds(u.Line, chat))));
+            }
+
             known = unsaid.Where(u => u.Turn is not null).ToDictionary(u => u.Line, u => u.Turn!);
             // The card just written, or those a line passed over before is on.
             cardsOf = line => unsaid.Find(u => u.Line == line)?.Cards ?? (appended.TryGetValue(ChatOf(line.WorkspaceId), out var card) ? [(card, [line])] : []);
@@ -4463,6 +4481,23 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             UpdateState();
         }
     }
+
+    /// <summary>Lines the user talked over before a sound of them came are said later, as if they had not been begun with (#534).</summary>
+    private async Task KeepUnheardAsync(ISpokenReply spoken, IReadOnlyList<PassedOver> lines, Func<bool> hasSounded, CancellationToken floor)
+    {
+        await spoken.Played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (floor.IsCancellationRequested && !hasSounded())
+            {
+                _passedOver.AddRange(lines.Where(l => !ChatOf(l.Line.WorkspaceId).IsMuted && !_passedOver.Exists(p => p.Line == l.Line)));
+                ScheduleNews();
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Something else was read out since Raven asked: the user's next words are no longer for that.</summary>
+    private void NoLongerAsked() => (_brainAsked, _questionStands) = (false, null);
 
     private void SayThatMoreAsk(int count)
     {
@@ -4550,9 +4585,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             using var telling = CancellationTokenSource.CreateLinkedTokenSource(floor);
             (_newsProject, _newsTelling) = (project.Key, telling); // muted, it stops (#153)
             var began = _time.GetUtcNow();
+            var sounded = false;
             var spoken = before = _newsReply = _voice.Begin(options: new ReplyOptions
             {
-                OnFirstAudio = heard => _logger.LogInformation("Raven's news: first word {Total:0} ms after it began", (heard - began).TotalMilliseconds),
+                OnFirstAudio = heard =>
+                {
+                    _logger.LogInformation("Raven's news: first word {Total:0} ms after it began", (heard - began).TotalMilliseconds);
+                    Volatile.Write(ref sounded, true);
+                    _dispatcher.Post(NoLongerAsked);
+                },
             });
             try
             {
@@ -4562,6 +4603,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 asked |= told.Asked; // only a chat with a last turn to sum up asks the teller (#303); with a ledger none does (#486)
                 room = told.Room;
                 PassOver(told.Reported, cardsOf);
+                if (told.Said || !told.Whole)
+                {
+                    List<PassedOver> cut = [.. own.Where(l => !told.Reported.ContainsKey(l)).Select(l => new PassedOver(l, known.GetValueOrDefault(l), cardsOf(l)))];
+                    _followUpWaits.Add(KeepUnheardAsync(spoken, cut, () => Volatile.Read(ref sounded), floor));
+                }
+
                 if (told.Said && told.Whole)
                 {
                     // Heard to its end, a line is no longer new, nor told again. Stale lines are shown, never said, and those only counted ("And 2 more.") are not told: they stay new.
@@ -4921,7 +4968,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// chat that has ended a turn since, the ledger has the later one's, which is not what this line is of.
     /// </summary>
     private string FactWithOutcome(ChatNewsLine line) =>
-        Fact(line) + (_ledger?.Of(line.SessionId) is { Said: { Length: > 0 } said } entry && entry.At == line.At ? $": {said}" : "");
+        Unframed(Fact(line) + (_ledger?.Of(line.SessionId) is { Said: { Length: > 0 } said } entry && entry.At == line.At ? $": {said}" : ""));
 
     /// <summary>
     /// The question as it goes to Raven's brain: after its briefing (#487) and the news the user was given since its last question, so "open the one that needs me" works. The
@@ -5948,10 +5995,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             + Sentence(work.Does(ask)) + " Say your answer, and I pass it on.";
     }
 
-    /// <summary>The open cards of the window chats the list shows, oldest first (#230).</summary>
+    /// <summary>The open cards of the projects on the strip, oldest first (#230).</summary>
     private List<ChatAskCard> OpenCards() => [.. _askCards.Values.Where(IsOpenInList).OrderBy(c => c.Ask.At)];
 
-    /// <summary>The card is open, in a window chat the list shows.</summary>
+    /// <summary>The card is open, and of a project on the strip.</summary>
     private bool IsOpenInList(ChatAskCard card) => card.IsOpen && card.ShownIn is { } chat && Chats.Contains(chat);
 
     /// <summary>
@@ -6592,7 +6639,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             text.Append(AskedSinceLine).Append('\n');
             foreach (var (chat, entry) in asking)
             {
-                text.Append($"- {WithId(chat.Workspace, chat.Title, chat.Id)}: {entry.Ask}\n");
+                text.Append($"- {Unframed(WithId(chat.Workspace, chat.Title, chat.Id))}: {entry.Ask}\n");
             }
         }
 

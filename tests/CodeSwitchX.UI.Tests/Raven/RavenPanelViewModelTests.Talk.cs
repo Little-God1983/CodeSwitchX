@@ -178,4 +178,124 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public void Work_with_no_name_at_all_is_some_work() =>
         WorkNames.Of("", null, "?!", null, default, inMind: false, asked: null).Named.ShouldBe("Some work");
+
+    [WpfFact]
+    public async Task A_report_waits_for_the_answer_to_Ravens_question_too()
+    {
+        var (vm, raven, ledger) = await MissionsVmAsync();
+        var asked = 0;
+        raven.Answer = t => t.Contains("[Report from CodeSwitchX") ? Says("The docs are published. Shall I tell the others?")
+            : asked++ == 0 ? Gives("docs", "publish the pages", "On it.") : Says("Shall I close the crane log in Quay?");
+        await AsksInAsync(vm, 2, "have the docs published");
+        await SettleVoiceAsync();
+        await AsksInAsync(vm, 2, "and clean up Quay");
+        await SettleVoiceAsync();
+
+        await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online", seconds: 2);
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+        Said().ShouldEndWith("Shall I close the crane log in Quay?");
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await SettleAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+        Said().ShouldEndWith("The docs are published. Shall I tell the others?");
+    }
+
+    [WpfFact]
+    public async Task A_failure_the_user_talked_over_before_its_first_word_is_said_afterwards()
+    {
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        var (vm, _) = await LedgerVmAsync();
+        Changes("c", SessionState.Working, SessionState.Errored);
+        await TellingAsync(vm);
+        _speech.Spoken.ShouldBeEmpty();
+        Type(vm, "hello");
+        await WithinAsync(vm.PendingAnswers);
+        _ledgerTeller.Gate.SetResult();
+        await SettleVoiceAsync();
+
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+
+        _speech.Spoken.Count(s => s.Contains("In DiffusionNexus")).ShouldBe(1);
+    }
+
+    [WpfTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task A_failure_kept_for_later_is_not_said_once_the_chat_has_gone_on(bool ends, int said)
+    {
+        var (vm, _) = await LedgerVmAsync();
+        _speech.Gate = new TaskCompletionSource();
+        Changes("b2", SessionState.Working, SessionState.Errored);
+        _time.Advance(TimeSpan.FromMilliseconds(5));
+        Changes("c", SessionState.Working, SessionState.Errored);
+        await PassGraceAsync(vm);
+        await Until(() => _speech.Spoken.Count > 0);
+        Type(vm, "hello");
+        _speech.Gate.TrySetResult();
+        await WithinAsync(vm.PendingAnswers);
+        vm.TalkedAbout(FakeYardDirectory.WorkspaceOf("DiffusionNexus"));
+
+        Changes("c", SessionState.Errored, SessionState.Working);
+        if (ends)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(5));
+            Changes("c", SessionState.Working, SessionState.Idle);
+        }
+
+        await SettleVoiceAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+
+        Said().ShouldNotContain("In DiffusionNexus, Task c failed.");
+        _speech.Spoken.Count(s => s.Contains("In DiffusionNexus")).ShouldBe(said);
+    }
+
+    [WpfFact]
+    public async Task The_chats_sounds_play_while_a_question_of_Ravens_waits()
+    {
+        var (vm, _) = await TrafficVmAsync();
+        _brain.Answer = _ => [new BrainText("Shall I close it?")];
+        Type(vm, "clean up");
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+        _sounds.Ids.Clear();
+
+        Changes("a", SessionState.Working, SessionState.Idle); // only written: no line is spoken that its sound could wait for
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(5));
+            await SettleAsync();
+        }
+
+        _sounds.Ids.ShouldNotBeEmpty();
+    }
+
+    [WpfFact]
+    public async Task A_yes_said_before_a_card_is_heard_is_for_Ravens_question()
+    {
+        var (vm, raven, asks, _) = await BriefedVmAsync();
+        raven.Answer = _ => [new BrainText("Shall I close the docs pass in Harbor?")];
+        Type(vm, "Clean up Harbor.");
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+        _ = asks.HoldAsync(YesOrNoIn("crane", "q1"), CancellationToken.None);
+        await SettleAsync();
+        _speech.Gate = new TaskCompletionSource();
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await SettleAsync();
+        await PassGraceAsync(vm);
+        await Until(() => _speech.Spoken.Any(s => s.Contains("Delete")));
+
+        Type(vm, "yes"); // no sound of it came out yet
+        _speech.Gate.TrySetResult();
+        await WithinAsync(vm.PendingAnswers);
+
+        raven.Asked[^1].ShouldNotContain("read out to them");
+    }
 }
