@@ -343,7 +343,15 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
             return null;
         }
 
-        mission.Replaced = Without(callId, mission.Replaced);
+        // The steps of the one that goes, go with it: its message is sent anew with them, or never went out (#535).
+        var before = mission.Replaced;
+        var inherited = before?.Then.Count ?? 0;
+        mission.Replaced = Without(callId, before);
+        if (before is not null && mission.Then.Count >= inherited)
+        {
+            mission.Then = [.. mission.Replaced?.Then ?? [], .. mission.Then.Skip(inherited)];
+        }
+
         return mission.CallId == callId ? mission.Replaced : mission;
     }
 

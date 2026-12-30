@@ -55,13 +55,16 @@ public sealed partial class RavenActionsTests
         _shell.About.ShouldBe([(Diffusion.Id, id)]);
     }
 
-    [Fact]
-    public async Task A_new_chat_whose_task_does_not_get_there_does_not_stay_empty()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_chat_whose_task_does_not_get_there_does_not_stay_empty(bool foreseen)
     {
+        Exception failure = foreseen ? new YardActionException("The chat host is gone.") : new System.IO.IOException("The chat host is gone.");
         _shell.Here.Add(Diffusion.Id);
-        _hosted.On = what => what.StartsWith("send", StringComparison.Ordinal) ? throw new YardActionException("The chat host is gone.") : Task.CompletedTask;
+        _hosted.On = what => what.StartsWith("send", StringComparison.Ordinal) ? throw failure : Task.CompletedTask;
 
-        (await Should.ThrowAsync<YardActionException>(() => _actions.DeliverAsync(NewChat("Fix the lamp"), Ct))).Message.ShouldBe("The chat host is gone.");
+        (await Should.ThrowAsync<Exception>(() => _actions.DeliverAsync(NewChat("Fix the lamp"), Ct))).Message.ShouldBe("The chat host is gone.");
 
         _hosted.Of(Diffusion.Id).ShouldBeEmpty();
     }

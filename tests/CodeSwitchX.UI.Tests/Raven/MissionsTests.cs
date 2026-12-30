@@ -1474,4 +1474,24 @@ public sealed class MissionsTests
     [InlineData("the first pages are…", "the first pages are…")]
     public void The_sentence_on_the_turn_ends_once(string outcome, string said) =>
         Report(Mission(), outcome: outcome).ShouldContain($"it finished just now: {said} Tell the user ");
+
+    /// <summary>Claude Code asks for a ref, so the first of two messages to one chat is refused and sent again (#535): its step is there once, and not without its message.</summary>
+    [Fact]
+    public void The_steps_of_a_message_that_was_refused_are_not_there_twice()
+    {
+        Missions.Mission Of(string call, params string[] then)
+        {
+            var mission = Mission(call: call);
+            mission.Then = then;
+            return mission;
+        }
+
+        _missions.Note(Of("s1", "Run the tests."));
+        _missions.Note(Of("s2", "Check the links."));
+
+        _missions.Drop("s1");
+        _missions.Open.ShouldHaveSingleItem().Then.ShouldBe(["Check the links."], "its message never went out");
+
+        _missions.Note(Of("s3", "Run the tests.")).Then.ShouldBe(["Check the links.", "Run the tests."]);
+    }
 }

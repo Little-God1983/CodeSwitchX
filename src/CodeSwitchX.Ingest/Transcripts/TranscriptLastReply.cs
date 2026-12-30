@@ -109,7 +109,10 @@ public static partial class TranscriptLastReply
                 }
 
                 last = null;
-                interrupted = prompt.StartsWith(TranscriptLineParser.InterruptPrefix, StringComparison.Ordinal);
+                if (!prompt.StartsWith("<task-notification>", StringComparison.Ordinal)) // a job's end begins a turn by itself, and the user may stop that one before it says a word (#535)
+                {
+                    interrupted = prompt.StartsWith(TranscriptLineParser.InterruptPrefix, StringComparison.Ordinal);
+                }
             }
             else if (last is null && TextOf(lines[i]) is { } text)
             {
