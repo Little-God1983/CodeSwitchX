@@ -23,6 +23,15 @@ public class WorkNamesTests
     [InlineData(null, "In Atlas, the lamp that flickers at dusk: the tests pass now.")] // when is not known
     public void The_longer_ago_the_user_was_on_it_the_more_is_said(double? hoursAgo, string said) => Of(hoursAgo).Came("the tests pass now.").ShouldBe(said);
 
+    /// <summary>It is the morning of 30 December, nine o'clock (#536).</summary>
+    [Theory]
+    [InlineData(11, "Last night you had asked: take the old timer out.")]
+    [InlineData(13, "Yesterday evening you had asked: take the old timer out.")]
+    [InlineData(67, "On Sunday afternoon you had asked: take the old timer out.")]
+    public void When_it_was_asked_is_said_with_it(double hoursAgo, string said) =>
+        WorkNames.Of("Atlas", Lamp, "Fix the lamp", Now.AddHours(-hoursAgo), Now, inMind: false, "take the old timer out", (Now.AddHours(-hoursAgo), TimeZoneInfo.Utc))
+            .Came("it is done.").ShouldBe($"In Atlas, you were working on {Lamp}. {said} It is done.");
+
     [Theory]
     [InlineData(0.1, "It wants to run npm test.")]
     [InlineData(1, "In Atlas, the lamp that flickers at dusk wants to run npm test.")]

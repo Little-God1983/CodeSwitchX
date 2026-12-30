@@ -1325,6 +1325,54 @@ public sealed class ChatLedgerTests : IDisposable
         _store.Saved.Select(e => e.At).ShouldBe([second]);
     }
 
+    /// <summary>The user answers a chat at once, and its short second turn is over while the teller still words another chat's: the first has no entry, and the record of the day hears of it (#536).</summary>
+    [Fact]
+    public async Task A_turn_that_gets_no_entry_is_told_with_what_it_was_asked()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        List<ChatLedgerEntry> passed = [];
+        ledger.Passed += entry =>
+        {
+            lock (passed)
+            {
+                passed.Add(entry);
+            }
+        };
+        Ends("lamp");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+        _turn = _ => new LastTurn("publish them", "Done.", null);
+        var first = Ends("a");
+        await Until(() => Volatile.Read(ref _readsDone) == 2);
+        _turn = _ => new LastTurn("and tell the others", "Done.", null);
+        var second = Ends("a");
+        var waits = ledger.EntryAsync("a", second, TestContext.Current.CancellationToken);
+        _teller.Gate.SetResult();
+        await PassUntil(() => waits.IsCompleted);
+
+        await Until(() => passed.Count == 1);
+        (passed[0].SessionId, passed[0].At, passed[0].Asked, passed[0].Said).ShouldBe(("a", first, "publish them", null));
+    }
+
+    /// <summary>The app is closed while the teller still words a turn: no start after it makes up for that, so it is told with what it was asked (#536).</summary>
+    [Fact]
+    public async Task What_is_in_the_making_as_the_app_closes_is_told_with_what_it_was_asked()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        List<ChatLedgerEntry> passed = [];
+        ledger.Passed += passed.Add;
+        Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        await Patience.Shared.WithinAsync(ledger.TellOpenAsync());
+
+        passed.ShouldHaveSingleItem().Asked.ShouldBe("do a");
+        _teller.Gate.SetResult();
+    }
+
     [Fact]
     public async Task A_late_answer_for_a_chat_s_first_turn_never_stands_for_its_second()
     {
@@ -1505,6 +1553,75 @@ public sealed class ChatLedgerTests : IDisposable
         ledger.InTheMaking.ShouldBeEmpty();
         _store.Saved.ShouldBeEmpty();
         ledger.Dispose(); // the host may dispose it twice
+    }
+
+    private DayRecord RecordOf(ChatLedger ledger, FakeDayStore store)
+    {
+        var asks = new ChatAsks(_bus, _time) { Takes = _ => true };
+        return new DayRecord(ledger, asks, store, _known.GetValueOrDefault,
+            _ => Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string> { [Window] = "Harbor" }), _time, new ListLogger<DayRecord>());
+    }
+
+    /// <summary>The teller answers between TellOpenAsync and the end of the host (StopAsync has up to 5 s).</summary>
+    [Fact]
+    public async Task What_came_of_a_turn_is_in_the_record_although_it_came_as_the_app_was_closing()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        var days = new FakeDayStore();
+        using var record = RecordOf(ledger, days);
+        await record.FlushAsync();
+        var at = Ends("a");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+
+        await Patience.Shared.WithinAsync(ledger.TellOpenAsync());
+        await record.FlushAsync();
+        _teller.Gate.SetResult();
+        await Until(() => Changed().Count == 1);
+        await record.FlushAsync();
+        _store.Saved.Single().Said.ShouldNotBeNull(); // the ledger has the outcome, saved
+
+        // The next start: the ledger tells its saved entry again.
+        record.Dispose();
+        ledger.Dispose();
+        _store.Stored.AddRange(_store.Saved);
+        var next = Ledger();
+        await Until(() => next.Of("a") is not null);
+        using var later = RecordOf(next, days);
+        await later.FlushAsync();
+        await later.FlushAsync();
+
+        later.Lines.ShouldHaveSingleItem().Text.ShouldContain("outcome 1");
+    }
+
+    /// <summary>A turn whose place the chat's next one took, while the teller was busy, as the app closes.</summary>
+    [Fact]
+    public async Task An_exit_tells_a_turn_whose_place_a_later_one_took_too()
+    {
+        _teller.Gate = new TaskCompletionSource();
+        var ledger = Ledger();
+        List<string?> passed = [];
+        ledger.Passed += e =>
+        {
+            lock (passed)
+            {
+                passed.Add(e.Asked);
+            }
+        };
+        Ends("lamp");
+        _time.Advance(ChatLedger.Settle);
+        await Until(() => _teller.Asked.Count == 1);
+        _turn = _ => new LastTurn("publish them", "Done.", null);
+        Ends("a");
+        await Until(() => Volatile.Read(ref _readsDone) == 2);
+        _turn = _ => new LastTurn("and tell the others", "Done.", null);
+        Ends("a");
+
+        await Patience.Shared.WithinAsync(ledger.TellOpenAsync());
+
+        passed.ShouldContain("and tell the others");
+        passed.ShouldContain("publish them");
     }
 }
 

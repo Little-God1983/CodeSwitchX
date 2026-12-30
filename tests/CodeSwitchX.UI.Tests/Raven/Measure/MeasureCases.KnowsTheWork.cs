@@ -63,7 +63,7 @@ internal static partial class MeasureCases
                         + "timer. Whether to publish the pages is still open.",
                 },
             },
-            User("What did I do yesterday?", Calls("summarize_last_session"))),
+            User("Where did I leave off?", Calls("summarize_last_session"))),
 
         new("a07-left-off-there", "Earlier work in another project is looked up, and no answer begins with what Raven cannot see (#211).",
             InHarbor(DocsAsks, LampDone),

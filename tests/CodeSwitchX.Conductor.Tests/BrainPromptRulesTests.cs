@@ -78,8 +78,11 @@ public class BrainPromptRulesTests
     [InlineData("what a chat can do is not refused (#240)", "and do not refuse up front. ")]
     [InlineData("a note that is gone was forgotten (#490)", "Only the notes given with the latest question count: one that is no longer among them was forgotten. ")]
     [InlineData("every chat of the news is named (#243)", "call whats_new and tell briefly what it returns, the most pressing first, naming every chat it lists. ")]
-    [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id. \"What did I do yesterday?\", \"where did I leave off?\": call "
+    [InlineData("a summary is the tool's (#234)", "call summarize_chat with the chat's id. \"Where did I leave off?\": call "
         + "summarize_last_session. Of both, say only the summary returned. ")]
+    [InlineData("what was done before is looked up, and is not how it stands now (#536)", "\"What did I do yesterday?\", \"what did we decide about ...?\", \"when did I ...?\", \"what about that "
+        + "thing from this morning?\": what was done, sent, answered and decided is written down for thirty days; what the talk and the lines of today do not have, recall finds. Say it as it was "
+        + "then, in a few sentences; how it stands now, only the briefing and the chats say. ")]
     [InlineData("a message is sent again with the ref Claude Code asks for (#489)", "and with that name's ref added if it asks for one. ")]
     [InlineData("no project's chats are closed on a guess (#297)", "It never closes a chat that works or waits for the user. With no project named, and none meant by \"here\", ask which.")]
     [InlineData("no id is read out", "Then say in one sentence what it returns: where the chat can be opened again, without reading out an id. ")]

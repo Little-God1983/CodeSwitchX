@@ -26,6 +26,9 @@ internal sealed record Scenario
     /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
     public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
 
+    /// <summary>What stands in the record of the days (#536), in the order it happened.</summary>
+    public IReadOnlyList<ScenarioDayLine> Days { get; init; } = [];
+
     /// <summary>What Raven follows for the user, in the order they asked for it (#503). In a report's case not the one that is reported: the panel leaves that out.</summary>
     public IReadOnlyList<ScenarioFollowUp> Followed { get; init; } = [];
 
@@ -35,6 +38,10 @@ internal sealed record Scenario
     /// </summary>
     public IReadOnlyDictionary<string, string> Answers { get; init; } = new Dictionary<string, string>();
 }
+
+/// <summary>A line of the record of the days, some days before the case is played.</summary>
+/// <param name="Window">"" for none, or for one that left the Yard with its name.</param>
+internal sealed record ScenarioDayLine(int DaysAgo, DayLineKind Kind, string Window, string? About, string Text, string? Asked = null);
 
 /// <summary>A chat Raven follows for the user on the Yard of a <see cref="Scenario"/>.</summary>
 /// <param name="Chat">Its title.</param>

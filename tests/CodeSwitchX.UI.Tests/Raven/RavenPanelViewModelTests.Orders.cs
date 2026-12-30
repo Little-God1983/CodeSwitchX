@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
@@ -839,5 +840,160 @@ public sealed partial class RavenPanelViewModelTests
         await AskedToSendAsync(vm, [ToDocs()]);
 
         Said().ShouldContain("In Harbor, Docs pass: \"Publish the pages.\"");
+    }
+
+    /// <summary>The record of the day (#536).</summary>
+    private readonly FakeDayRecord _day = new();
+
+    private IEnumerable<string> Recorded() => _day.Lines.Where(l => l.Kind == DayLineKind.Sent).Select(l => $"{l.Project}/{l.About}: {l.Text}");
+
+    [WpfFact]
+    public async Task What_was_sent_is_in_the_record_of_the_day_word_for_word()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _delivery.Failures["lamp"] = "It was closed.";
+        await AskedToSendAsync(vm, [ToDocs("Publish the pages,\nand keep the old ones.")], [ToLamp(), new NewChatOrder(new YardWorkspace(Harbor, "Harbor", "General", @"C:\Harbor", [], []), null, null, null, "Check the links.", [])]);
+        Recorded().ShouldBeEmpty("nothing went out yet");
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(["Harbor/Docs pass: Publish the pages,\nand keep the old ones.", "Harbor/New: Check the links."], ignoreOrder: true);
+        _day.Lines.ShouldContain(l => l.SessionId == "docs" && l.WorkspaceId == Harbor && l.At == _time.GetUtcNow());
+    }
+
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_the_brain_sent_for_the_app_is_there_once_it_went_out(bool failed)
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ => [new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Publish the pages." })), new BrainToolResult("s1", failed), new BrainText("Sent.")];
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(failed ? [] : ["Harbor/Docs pass: Publish the pages."]);
+    }
+
+    /// <summary>The app knew the chat as the user said yes: that another has its name by the time the message goes out leaves nothing out.</summary>
+    [WpfFact]
+    public async Task So_it_is_when_another_chat_has_the_same_name_by_then()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ =>
+        {
+            _yard.Show("other", "Harbor", "Other", "docs-1a");
+            return [new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Publish the pages." })), new BrainToolResult("s1", false), new BrainText("Sent.")];
+        };
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(["Harbor/Docs pass: Publish the pages."]);
+    }
+
+    /// <summary>A brain that begins anew has forgotten the day (#536).</summary>
+    [WpfFact]
+    public async Task A_new_conversation_begins_with_what_was_done_today()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _day.Add(new DayLine(_time.GetUtcNow().AddDays(-2), DayLineKind.Decided, Harbor, "Harbor", null, "The banner goes."));
+        _day.Add(new DayLine(_time.GetUtcNow().AddMinutes(-20), DayLineKind.Decided, Harbor, "Harbor", null, "The banner stays."));
+        await TypesAsync(vm, "hello");
+        _brain.Asked[^1].ShouldNotContain("The banner", customMessage: "it goes on with its conversation, which has it");
+
+        _brain.Anew = true;
+        await TypesAsync(vm, "what did we decide?");
+
+        var asked = _brain.Asked[^1];
+        asked.ShouldContain("In the talk, about Harbor, the user decided: The banner stays.");
+        asked.ShouldNotContain("The banner goes.");
+        asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
+    }
+
+    /// <summary>The docs chat was asked one thing and had finished it, was asked another at night, and stops on a prompt in its VS Code tab in the morning.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task News_that_a_chat_needs_the_user_repeats_nothing_it_was_asked_before_that(bool byRaven)
+    {
+        var (vm, _, _, ledger) = await BriefedVmAsync(news: true);
+        _askedOf["docs.jsonl"] = "paint the old banner";
+        await EndsWithAsync(ledger, "docs", "the banner is painted");
+        await TellsAllAsync(vm);
+        _time.Advance(TimeSpan.FromDays(2));
+        _yard.Asked("docs", _time.GetUtcNow());
+        if (byRaven)
+        {
+            _day.Add(new DayLine(_time.GetUtcNow(), DayLineKind.Sent, Harbor, "Harbor", "docs", "Publish the pages."));
+        }
+
+        _time.Advance(TimeSpan.FromHours(9));
+        var before = _speech.Spoken.Count;
+        Changes("docs", SessionState.Working, SessionState.Waiting, "Claude needs your permission to use Bash");
+        await TellsAllAsync(vm);
+
+        var said = SpokenSince(before);
+        said.ShouldNotContain("paint the old banner");
+        (said.Contains("Publish the pages.", StringComparison.OrdinalIgnoreCase), said.Contains("had asked", StringComparison.Ordinal)).ShouldBe((byRaven, byRaven));
+    }
+
+    /// <summary>What was said before a restart; null for the panel's own, which forgets.</summary>
+    private RavenTalk? _talk;
+
+    /// <summary>The app was closed and started again, or it is another day: the talk goes on, and the brain knows how old it is.</summary>
+    [WpfTheory]
+    [InlineData(1, "What the two of you said last, oldest first:")]
+    [InlineData(14, "What the two of you said last, yesterday evening, oldest first:")]
+    public async Task A_new_conversation_goes_on_with_the_talk_from_before_a_restart(int hours, string begins)
+    {
+        _talk = new RavenTalk(null, null, null, _time, NullLogger<RavenTalk>.Instance);
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 30, 20, 0, 0, TimeSpan.Zero));
+        _talk.Add("keep the banner green", "I leave it.");
+        _time.Advance(TimeSpan.FromHours(hours));
+        var (vm, _) = await OrdersVmAsync();
+        _brain.Anew = true;
+        _brain.Answer = _ => Says("Yes.");
+
+        await TypesAsync(vm, "and the other one?");
+
+        _brain.Asked[^1].ShouldContain($"{begins}\nUser: keep the banner green\nYou: I leave it.]\n");
+        _talk.Recent.Select(e => (e.User, e.Raven)).Last().ShouldBe(("and the other one?", "Yes."));
+    }
+
+    /// <summary>The user comes back to a prompt hours later: what the chat had been sent last says what it is about (#536). Not what was sent before its last turn: that is done.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_prompt_read_out_hours_later_says_what_its_chat_was_sent_last(bool since)
+    {
+        var (vm, _, asks, ledger) = await BriefedVmAsync(news: true);
+        _day.Add(new DayLine(_time.GetUtcNow(), DayLineKind.Sent, Harbor, "Harbor", "docs", "Write the pages."));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await EndsWithAsync(ledger, "docs", "the pages are online");
+        await TellsAllAsync(vm);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var sent = _time.GetUtcNow();
+        if (since)
+        {
+            _day.Add(new DayLine(sent, DayLineKind.Sent, Harbor, "Harbor", "docs", "Take the old banner out."));
+        }
+
+        _time.Advance(TimeSpan.FromHours(20));
+        var before = _speech.Spoken.Count;
+        _ = asks.HoldAsync(PermittingIn("docs", "p1"), CancellationToken.None);
+        await SettleVoiceAsync();
+        await TellsAllAsync(vm);
+
+        var said = SpokenSince(before);
+        said.ShouldContain("In Harbor, you were working on ");
+        if (since)
+        {
+            said.ShouldContain($"{WorkDay.When(sent, _time.GetUtcNow(), TimeZoneInfo.Utc)} you had asked: Take the old banner out.");
+        }
+        else
+        {
+            said.ShouldNotContain("you had asked", Case.Insensitive);
+        }
     }
 }

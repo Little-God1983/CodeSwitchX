@@ -43,7 +43,7 @@ public class BrainPromptOrderTests
     /// explained, the offer at the end, and how the work is named. Chat 0's went, 16,989 characters.
     /// </remarks>
     [Fact]
-    public void It_does_not_grow_past_its_limit() => BrainSettings.SystemPrompt.Length.ShouldBeLessThanOrEqualTo(20_730);
+    public void It_does_not_grow_past_its_limit() => BrainSettings.SystemPrompt.Length.ShouldBeLessThanOrEqualTo(21_150);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>
     [Fact]

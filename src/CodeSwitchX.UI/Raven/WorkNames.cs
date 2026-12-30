@@ -21,7 +21,9 @@ internal static class WorkNames
     /// <param name="lastOn">When the user last said something of it, to it or to Raven; null when that is not known.</param>
     /// <param name="inMind">The talk is still on it: nothing else was spoken of since.</param>
     /// <param name="asked">What it was asked last; null when that is not known, or there is no room to say it.</param>
-    public static WorkName Of(string project, string? subject, string title, DateTimeOffset? lastOn, DateTimeOffset now, bool inMind, string? asked)
+    /// <param name="askedAt">When that was, and where the clock stands; null when it is not known.</param>
+    public static WorkName Of(string project, string? subject, string title, DateTimeOffset? lastOn, DateTimeOffset now, bool inMind, string? asked,
+        (DateTimeOffset At, TimeZoneInfo Zone)? askedAt = null)
     {
         var about = InSentence(subject is { Length: > 0 } ? subject : Briefing.TitleOf(title));
         if (about.Length == 0)
@@ -52,7 +54,8 @@ internal static class WorkNames
         }
 
         var repeated = InSentence(TextCut.CutAtWord(TextCut.OneLine(asked), MostAsked));
-        return new WorkName($"{reminder}You had asked: {repeated}{(repeated.EndsWith('…') ? "" : ".")} ", null);
+        var when = askedAt is { } known ? $"{WorkDay.When(known.At, now, known.Zone)} you" : "You";
+        return new WorkName($"{reminder}{when} had asked: {repeated}{(repeated.EndsWith('…') ? "" : ".")} ", null);
     }
 
     /// <summary>The work of a news line by its name, with nothing known of when the user was on it.</summary>

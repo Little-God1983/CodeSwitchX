@@ -7,36 +7,30 @@ namespace CodeSwitchX.UI.Raven;
 /// <summary>The one talk (#534): what was said lately, and what it was about.</summary>
 public sealed partial class RavenPanelViewModel
 {
-    /// <summary>How many exchanges a new conversation of the brain's begins with.</summary>
-    internal const int MostExchanges = 10;
-
-    /// <summary>The most characters of one side of an exchange: a spoken request whole, and an answer as long as Raven gives one.</summary>
-    private const int MostOfASide = 2000;
-
-    /// <summary>What was said last, word for word, the oldest first: the user's words, null for what Raven said to a report, and Raven's. UI thread.</summary>
-    private readonly List<(string? User, string Raven)> _exchanges = [];
+    /// <summary>What was said (#536).</summary>
+    private readonly RavenTalk _talk;
 
     /// <summary>Keeps an exchange for a conversation that begins anew. One nothing was answered to is kept too: the user said it.</summary>
     /// <param name="replied">What the brain itself said, and no tool's card.</param>
-    private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied)
-    {
-        _exchanges.Add((user, string.Join(" ", replied.Select(e => e.Text))));
-        if (_exchanges.Count > MostExchanges)
-        {
-            _exchanges.RemoveAt(0);
-        }
-    }
+    private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied) => _talk.Add(user, string.Join(" ", replied.Select(e => e.Text)));
+
+    /// <summary>What was done and decided today (#536), in front of a conversation that begins anew: the one before it had seen it happen. "" for nothing.</summary>
+    private string Today(DateTimeOffset now) => _day is { } day ? DayWords.Today(day.Lines, now, _time.LocalTimeZone, day.IsUnread) : "";
 
     /// <summary>The last exchanges, in front of a conversation that begins anew: each on one line with no square bracket, so none can end the block. "" for none.</summary>
     private string TalkSoFar()
     {
-        if (_exchanges.Count == 0)
+        if (_talk.Recent is not { Count: > 0 } said)
         {
             return "";
         }
 
-        var text = new StringBuilder("[You begin a new conversation here, and the user does not notice. What the two of you said last, oldest first:");
-        foreach (var (user, raven) in _exchanges)
+        // Of today it needs no saying; from another day, "it" may mean something else by now.
+        var (now, zone) = (_time.GetUtcNow(), _time.LocalTimeZone);
+        var when = WorkDay.When(said[^1].At, now, zone);
+        var text = new StringBuilder("[You begin a new conversation here, and the user does not notice. What the two of you said last");
+        text.Append(WorkDay.Of(said[^1].At, zone) == WorkDay.Of(now, zone) ? ", oldest first:" : $", {char.ToLowerInvariant(when[0])}{when[1..]}, oldest first:");
+        foreach (var (_, user, raven, _) in said)
         {
             if (user is not null)
             {
@@ -51,7 +45,7 @@ public sealed partial class RavenPanelViewModel
 
         return text.Append("]\n").ToString();
 
-        static string Side(string said) => TextCut.CutAtWord(TextCut.OneLine(said), MostOfASide).Replace('[', '(').Replace(']', ')');
+        static string Side(string said) => TextCut.CutAtWord(TextCut.OneLine(said), RavenTalk.MostOfASide).Replace('[', '(').Replace(']', ')');
     }
 
     /// <summary>
@@ -89,20 +83,28 @@ public sealed partial class RavenPanelViewModel
     /// <param name="entry">What the ledger has of the chat's last turn; null for nothing.</param>
     /// <param name="since">When the user may have been on it at the latest, where nothing better is known: after a restart, the end of the turn before.</param>
     /// <param name="alone">It is all that is told: else each is named, and none has the room for a reminder.</param>
-    /// <param name="withAsked">There is room to say what it was asked.</param>
-    private WorkName WorkOf(string sessionId, string projectName, string title, DateTimeOffset? askedAt, ChatLedgerEntry? entry, DateTimeOffset? since, bool alone, bool withAsked)
+    /// <param name="asked">What it was asked last, and when; null when that is not known.</param>
+    private WorkName WorkOf(string sessionId, string projectName, string title, DateTimeOffset? askedAt, ChatLedgerEntry? entry, DateTimeOffset? since, bool alone, (string Words, DateTimeOffset? At)? asked)
     {
         DateTimeOffset? told = _lastOn.TryGetValue(sessionId, out var at) ? at : null;
         var lastOn = told is null || askedAt > told ? askedAt : told;
-        return WorkNames.Of(projectName, entry?.Subject, title, alone ? lastOn ?? since : null, _time.GetUtcNow(), _inMind == sessionId, withAsked ? entry?.Asked : null);
+        return WorkNames.Of(projectName, entry?.Subject, title, alone ? lastOn ?? since : null, _time.GetUtcNow(), _inMind == sessionId, asked?.Words,
+            asked?.At is { } then ? (then, _time.LocalTimeZone) : null);
     }
 
     /// <summary>The same for a line of news, which has room for what it was asked.</summary>
     private WorkName WorkOf(ChatNewsLine line, bool alone)
     {
         var entry = _ledger?.Of(line.SessionId);
-        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, entry?.At < line.At ? entry.At : null, alone, withAsked: true);
+        // The ledger has the turn before while the chat still is in this one, as where it stops on a prompt: what that was asked is done (#536).
+        var isOfBefore = entry is null || entry.At < line.At;
+        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, isOfBefore ? entry?.At : null, alone,
+            isOfBefore ? SentSince(line.SessionId, entry?.At) : entry?.Asked is { } asked ? (asked, line.AskedAt) : null);
     }
+
+    /// <summary>What the chat was sent after a turn of it had ended, the last of it, by the record of the day (#536); null for nothing.</summary>
+    private (string Words, DateTimeOffset? At)? SentSince(string sessionId, DateTimeOffset? ended) =>
+        _day?.Lines.LastOrDefault(l => l.Kind == DayLineKind.Sent && l.SessionId == sessionId && (ended is null || l.At > ended)) is { } sent ? (sent.Text, sent.At) : null;
 
     /// <summary>For how long after the talk on a project what merely finishes there is said aloud (<see cref="SpeakNews"/>).</summary>
     internal static readonly TimeSpan TalkLasts = TimeSpan.FromMinutes(15);
