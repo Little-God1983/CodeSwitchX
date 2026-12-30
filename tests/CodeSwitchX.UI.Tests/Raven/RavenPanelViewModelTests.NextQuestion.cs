@@ -57,6 +57,7 @@ public sealed partial class RavenPanelViewModelTests
         {
             await GraceAsync(vm);
             await WithinAsync(_voice.WhenQuietAsync());
+            await Until(() => vm.State is RavenState.Idle or RavenState.Attending); // the panel hears of the quiet a moment after the voice has it
         }
     }
 
