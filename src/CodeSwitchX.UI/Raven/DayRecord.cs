@@ -31,6 +31,9 @@ public sealed class DayRecord : IDayRecord, IDisposable
     /// <summary>In the order of their times. Under the lock.</summary>
     private readonly List<DayLine> _lines = [];
 
+    /// <summary>The days the user deleted. Under the lock.</summary>
+    private readonly HashSet<DateOnly> _deleted = [];
+
     /// <summary>What is done one after the other, the last of it. Under the lock.</summary>
     private Task _work;
 
@@ -77,6 +80,45 @@ public sealed class DayRecord : IDayRecord, IDisposable
         {
             await before.ConfigureAwait(false);
             await KeepAsync(line).ConfigureAwait(false);
+        }
+    }
+
+    public Task<bool> DeleteDayAsync(DateOnly day)
+    {
+        var zone = _time.LocalTimeZone;
+        var (from, to) = (WorkDay.Start(day, zone).ToUniversalTime(), WorkDay.Start(day.AddDays(1), zone).ToUniversalTime());
+        lock (_lock)
+        {
+            _deleted.Add(day);
+            _lines.RemoveAll(l => l.At >= from && l.At < to);
+            var deleting = DeleteAsync(_work);
+            _work = deleting;
+            return deleting;
+        }
+
+        async Task<bool> DeleteAsync(Task before)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            try
+            {
+                lock (_lock)
+                {
+                    _lines.RemoveAll(l => l.At >= from && l.At < to); // read from the database meanwhile
+                }
+
+                await _store.DeleteAsync(from, to, _stop.Token).ConfigureAwait(false);
+                await _store.AddAsync(new DayLine(from, DayLineKind.Deleted, null, "", null, ""), _stop.Token).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!_stop.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "The record of {Day} could not be deleted: it is back after a restart of the app", day);
+                }
+
+                return false;
+            }
         }
     }
 
@@ -131,7 +173,8 @@ public sealed class DayRecord : IDayRecord, IDisposable
             var saved = await _store.LoadAsync(_stop.Token).ConfigureAwait(false);
             lock (_lock)
             {
-                _lines.AddRange(saved);
+                _deleted.UnionWith(saved.Where(l => l.Kind == DayLineKind.Deleted).Select(l => WorkDay.Of(l.At, _time.LocalTimeZone)));
+                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Deleted));
             }
         }
         catch (Exception) when (_stop.IsCancellationRequested)
@@ -156,6 +199,11 @@ public sealed class DayRecord : IDayRecord, IDisposable
 
             lock (_lock)
             {
+                if (_deleted.Contains(WorkDay.Of(line.At, _time.LocalTimeZone)))
+                {
+                    return;
+                }
+
                 // The ledger tells a turn it has saved again at every start of the app.
                 if (line.Kind == DayLineKind.Turn && _lines.Exists(l => l.Kind == DayLineKind.Turn && l.SessionId == line.SessionId && l.At == line.At))
                 {

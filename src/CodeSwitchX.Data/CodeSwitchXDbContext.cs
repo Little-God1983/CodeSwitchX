@@ -23,6 +23,7 @@ public sealed class CodeSwitchXDbContext : DbContext
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<LedgerRecord> ChatLedger => Set<LedgerRecord>();
     public DbSet<DayLineRecord> DayLines => Set<DayLineRecord>();
+    public DbSet<DayReportRecord> DayReports => Set<DayReportRecord>();
     public DbSet<HostedChatRecord> HostedChats => Set<HostedChatRecord>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -138,6 +139,13 @@ public sealed class CodeSwitchXDbContext : DbContext
             e.Property(l => l.About).HasMaxLength(DayLineRecord.MaxNameLength);
             e.Property(l => l.Text).IsRequired();
             e.HasIndex(l => l.At);
+        });
+
+        modelBuilder.Entity<DayReportRecord>(e =>
+        {
+            e.HasKey(r => new { r.Span, r.First });
+            e.Property(r => r.Span).HasConversion<string>().HasMaxLength(8);
+            e.Property(r => r.Parts).IsRequired();
         });
 
         modelBuilder.Entity<HostedChatRecord>(e =>

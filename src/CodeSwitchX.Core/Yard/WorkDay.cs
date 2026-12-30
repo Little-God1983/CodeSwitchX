@@ -10,6 +10,23 @@ public static class WorkDay
 
     public static DateOnly Of(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime - Begins);
 
+    /// <summary>The moment the day begins.</summary>
+    public static DateTimeOffset Start(DateOnly day, TimeZoneInfo zone)
+    {
+        var wall = day.ToDateTime(TimeOnly.FromTimeSpan(Begins));
+        while (zone.IsInvalidTime(wall))
+        {
+            wall = wall.AddMinutes(15); // a clock that is put forward over four in the morning
+        }
+
+        // Of an hour that comes twice the first: what is of the second is the same day's.
+        var offset = zone.IsAmbiguousTime(wall) ? zone.GetAmbiguousTimeOffsets(wall).Max() : zone.GetUtcOffset(wall);
+        return new DateTimeOffset(wall, offset);
+    }
+
+    /// <summary>The Monday of the day's week.</summary>
+    public static DateOnly WeekOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+
     /// <summary>When something was, as people say it, to begin a sentence with: "This morning", "Last night", "On Monday evening", "On 3 December".</summary>
     public static string When(DateTimeOffset at, DateTimeOffset now, TimeZoneInfo zone)
     {

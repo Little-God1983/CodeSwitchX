@@ -162,6 +162,8 @@ public sealed class MemoryToolsTests
 
         public void Add(DayLine line) => _lines.Add(line);
 
+        public Task<bool> DeleteDayAsync(DateOnly day) => throw new NotSupportedException();
+
         public void Clear() => _lines.Clear();
     }
 }
