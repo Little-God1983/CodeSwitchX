@@ -44,7 +44,20 @@ public static class SpokenYes
     private static readonly HashSet<string> YesWords = Strong.SelectMany(s => s.Split(' ')).Concat(Weak)
         .Except(["it", "that", "es", "das", "please", "bitte", "now", "jetzt"]).ToHashSet(StringComparer.Ordinal);
 
-    public static bool IsYes(string text)
+    /// <summary>A yes that says what it is to, for a message that was read back (#535). None of it allows a permission prompt.</summary>
+    private static readonly string[] ToSend =
+        ["send it", "send them", "send that", "send both", "send all", "schick es", "schick es ab", "schick sie", "schick sie ab", "abschicken"];
+
+    private static readonly HashSet<string> AfterToSend = new(StringComparer.Ordinal) { "and", "send", "them", "both", "all", "of", "off", "und", "schick", "sie", "ab" };
+
+    private const int MaxAfterToSend = 6;
+
+    public static bool IsYes(string text) => IsYes(text, Strong, After.Contains, MaxAfter);
+
+    /// <summary>The same for a message that was read back (#535): "yes, send it" is one there too.</summary>
+    public static bool IsYesToSend(string text) => IsYes(text, [.. Strong, .. ToSend], w => After.Contains(w) || AfterToSend.Contains(w), MaxAfterToSend);
+
+    private static bool IsYes(string text, IReadOnlyList<string> strong, Func<string, bool> mayFollow, int most)
     {
         if (text.Contains('?'))
         {
@@ -74,7 +87,7 @@ public static class SpokenYes
         }
 
         var rest = words.Skip(at).ToList();
-        var yes = Strong.Select(s => s.Split(' ')).Where(s => rest.Count >= s.Length && rest.Take(s.Length).SequenceEqual(s))
+        var yes = strong.Select(s => s.Split(' ')).Where(s => rest.Count >= s.Length && rest.Take(s.Length).SequenceEqual(s))
             .OrderByDescending(s => s.Length).FirstOrDefault();
         if (yes is null)
         {
@@ -82,11 +95,11 @@ public static class SpokenYes
         }
 
         var tail = rest.Skip(yes.Length).ToList();
-        return tail.Count <= MaxAfter && tail.All(After.Contains);
+        return tail.Count <= most && tail.All(mayFollow);
     }
 
     /// <summary>The words, lower case, without punctuation; an apostrophe inside a word stays ("don't").</summary>
-    private static List<string> Words(string text)
+    internal static List<string> Words(string text)
     {
         var words = new List<string>();
         var word = new System.Text.StringBuilder();
