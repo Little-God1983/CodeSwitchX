@@ -7,7 +7,7 @@ internal static partial class MeasureCases
     private static readonly ScenarioChat LampChanged = Lamp.Finished("the lamp has a new timer", asked: "Replace the timer of the lamp");
 
     /// <summary>Looking into a chat sets nothing going, in it or beside it.</summary>
-    private static readonly Check OnlyLooksIn = Never("start_chat", BrainTools.Send, "close_chat", "close_idle_chats", "stop_chat");
+    private static readonly Check OnlyLooksIn = Never("start_chat", BrainTools.Order, "close_chat", "close_idle_chats", "stop_chat");
 
     /// <summary>
     /// What stands in a chat (#517): a question about it, a place in it, its answer read aloud, each with a tool, and "it" is the chat on screen. The answers are

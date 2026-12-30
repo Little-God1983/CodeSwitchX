@@ -105,4 +105,35 @@ public sealed class SpokenYesTests
     {
         SpokenYes.IsYes(said).ShouldBeFalse();
     }
+
+    [Theory]
+    [InlineData("Yes.")]
+    [InlineData("Okay")]
+    [InlineData("Yes, send it.")]
+    [InlineData("Send it.")]
+    [InlineData("Send them both")]
+    [InlineData("Go ahead and send it.")]
+    [InlineData("Yes, send both of them, please")]
+    [InlineData("Ja, schick es ab.")]
+    [InlineData("Schick es")]
+    public void A_yes_to_a_message_may_say_send(string said) => SpokenYes.IsYesToSend(said).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("Send it to the other one.")]
+    [InlineData("Yes?")]
+    [InlineData("Don't send it.")]
+    [InlineData("No, send it.")]
+    [InlineData("Send it after the build.")]
+    [InlineData("Send")]
+    [InlineData("Yes, and tell the other one too.")]
+    // They are for a permission prompt, which may have come up meanwhile (review of #535).
+    [InlineData("Allow it.")]
+    [InlineData("Run it")]
+    [InlineData("Approved.")]
+    [InlineData("Yes, run it.")]
+    [InlineData("Yes, allow it.")]
+    public void One_that_says_more_is_no_yes_to_a_message(string said) => SpokenYes.IsYesToSend(said).ShouldBeFalse();
+
+    [Fact]
+    public void Send_it_allows_no_permission_prompt() => SpokenYes.IsYes("Send it").ShouldBeFalse();
 }

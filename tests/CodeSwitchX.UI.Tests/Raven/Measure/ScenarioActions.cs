@@ -40,6 +40,12 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     /// <summary>Chats start with these, as a user would have picked them once.</summary>
     private readonly ChatSettings _chats = new() { Defaults = new ChatDefaults("Sonnet", "medium") };
 
+    /// <summary>What is noted of an order the user has said yes to.</summary>
+    public static readonly IReadOnlyList<string> Ordered = ["message", "new_chat", Answered];
+
+    /// <summary>An answer in the user's own words, which goes on a card.</summary>
+    public const string Answered = "answer";
+
     public ChatDefaults Defaults => _chats.Defaults;
 
     public Task<VoiceChatView> StartChatAsync(YardWorkspace workspace, YardFolder? folder, string? model, string? effort, string? askedIn, CancellationToken ct)
@@ -51,11 +57,34 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Task.FromResult(new VoiceChatView(chat.Id, workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath, modelId, level, chat.SendName));
     }
 
-    public Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
+    /// <summary>As if the user had said yes at once: a case's next turn is about what came of it.</summary>
+    public Task<string> PlaceOrdersAsync(IReadOnlyList<RavenOrder> orders, string? askedIn, CancellationToken ct)
     {
-        yard.Work(chat.Id);
-        return Done("tell_chat", [chat.Title, message], $"The {chat.Title} chat has it.");
+        foreach (var order in orders)
+        {
+            switch (order)
+            {
+                case MessageOrder { Chat: var chat } message:
+                    acts.Add("message", [chat.Title, message.Message, .. message.Then.Select(t => $"then {t}")]);
+                    yard.Work(chat.Id);
+                    break;
+                case NewChatOrder start:
+                    acts.Add("new_chat", [start.Workspace.Name, start.Model, start.Effort, start.Message, .. start.Then.Select(t => $"then {t}")]);
+                    yard.Work(yard.Start(start.Workspace, ChatSettings.Blank(start.Model) is { } m ? _chats.ModelIdOf(m) : _chats.DefaultModelId).Id);
+                    break;
+                case AnswerOrder answer:
+                    acts.Add(Answered, [answer.Chat.Title, .. answer.Answers]);
+                    break;
+            }
+        }
+
+        // As the app answers it: what only looks something up goes at once.
+        return Task.FromResult(orders.All(o => o is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true })
+            ? $"{OrderWords.Sent([.. orders.Select(o => new Delivery(o, null))])} {RavenPanelViewModel.UnderWayReply}" : RavenPanelViewModel.OnACardReply);
     }
+
+    public Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct) =>
+        Done("send_card", [card?.ToString(), drop ? "dropped" : ""], drop ? $"Card {card ?? 1} is gone, and nothing of it was sent." : RavenPanelViewModel.OnACardReply);
 
     public Task<string> CloseChatAsync(YardChat chat, CancellationToken ct)
     {
@@ -111,7 +140,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         {
             yard.Follow(id, drop);
             return Done("change_follow_up", [title, drop ? "dropped" : null],
-                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false));
+                drop ? RavenPanelViewModel.FollowedNoLongerLine(title) : RavenPanelViewModel.FollowUpNotedLine(title, restored: false, gone: false, then: []));
         }
 
         var other = chat is null ? null : yard.Chats.FirstOrDefault(c => IsMeant(c.Id));

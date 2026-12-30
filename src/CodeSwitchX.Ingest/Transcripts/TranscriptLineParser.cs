@@ -7,7 +7,7 @@ namespace CodeSwitchX.Ingest.Transcripts;
 public static class TranscriptLineParser
 {
     /// <summary>Claude Code writes this user line when the turn is interrupted with Esc ("... by user" or "... by user for tool use").</summary>
-    private const string InterruptPrefix = "[Request interrupted by user";
+    internal const string InterruptPrefix = "[Request interrupted by user";
 
     private static readonly string[] MetaPrefixes = ["<command-name>", "<local-command-stdout>", "<local-command-stderr>", "<system-reminder>", "<command-message>"];
 

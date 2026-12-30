@@ -59,7 +59,10 @@ internal static class WorkNames
     public static WorkName Of(ChatNewsLine line) => Of(line.Workspace, null, line.Title, null, default, false, null);
 
     /// <summary>"In Harbor, Docs pass": the work of a chat, in what a tool answers.</summary>
-    public static string Of(YardChat chat) => $"In {InSentence(chat.Workspace)}, {InSentence(Briefing.TitleOf(chat))}";
+    public static string Of(YardChat chat) => In(chat.Workspace, Briefing.TitleOf(chat));
+
+    /// <summary>The same for a chat that is known by its title alone.</summary>
+    public static string In(string workspace, string title) => $"In {InSentence(workspace)}, {InSentence(title)}";
 
     /// <summary>
     /// A name as a part of a sentence that is said: where the voice would take a sentence in it to end ("Why does it jump? Please fix it.") there is a comma,

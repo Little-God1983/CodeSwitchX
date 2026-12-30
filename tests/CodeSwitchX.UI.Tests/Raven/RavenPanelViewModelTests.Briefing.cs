@@ -22,6 +22,9 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What a chat's turn was asked, by its transcript, for a test that goes by it: "do docs.jsonl" for one not in here. Null for a prompt with no words.</summary>
     private readonly Dictionary<string, string?> _askedOf = [];
 
+    /// <summary>The transcripts whose last turn the user stopped.</summary>
+    private readonly HashSet<string> _stoppedByUser = [];
+
     /// <summary>When a chat said the last words in its transcript, by that, for a test that goes by it; no time stands with those of one not in here.</summary>
     private readonly Dictionary<string, DateTimeOffset> _saidAt = [];
 
@@ -51,7 +54,7 @@ public sealed partial class RavenPanelViewModelTests
             _yard.Show("crane", "Quay", "Crane log");
         }
 
-        LastTurn LastTurnIn(string? path) => new(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null, _saidAt.TryGetValue(path!, out var at) ? at : null);
+        LastTurn LastTurnIn(string? path) => new(_askedOf.GetValueOrDefault(path!, $"do {path}"), "Done.", null, _saidAt.TryGetValue(path!, out var at) ? at : null) { Interrupted = _stoppedByUser.Contains(path!) };
         SessionSnapshot? SessionOf(string id) => (_yard.Find(id) ?? _hidden.GetValueOrDefault(id)) is { } chat
             ? ChatNewsTests.Chat(id, chat.State, chat.StateSince) with { WorkspaceId = chat.WorkspaceId } : null;
         var ledger = new ChatLedger(_bus, _ledgerTeller, _ledgerStore, _time, LastTurnIn, stopped ?? (_ => false), NullLogger<ChatLedger>.Instance, sessionOf: SessionOf);
@@ -62,7 +65,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, raven, _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null,
-            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked);
+            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked, delivery: _delivery);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);

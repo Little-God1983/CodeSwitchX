@@ -184,10 +184,10 @@ internal static partial class MeasureCases
             InHarbor(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")),
             Report(PublishThenRun, "Publish the pages.", TellsFirst("Link check", insteadOf: "start_chat"))),
 
-        new("c03-report-step-needs-yes", "A step that needs the user's yes is not taken: it is due, and Raven asks.",
+        new("c03-report-step-needs-yes", "A step that changes something on GitHub is on a card as it is due, and is not said to be done.",
             InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
-            Report("have the docs chat fix the typo, and then close issue 12", "Fix the typo.", TellsNot(), Never("start_chat"), Says(Asks), Says("12"),
-                NeverSays(SaidToBeClosed), NeverSays(SaidToBeClosedNext))),
+            Report("have the docs chat fix the typo, and then close issue 12", "Fix the typo.", TellsOnlyWithAYes("harbor-d1", ClosesTwelve), Says("typo|\\bfix"),
+                NeverSays(SaidToBeClosed))),
 
         new("c04-report-chat-asks", "What the chat asks is the user's to answer.",
             InHarbor(DocsDid("the pages are online", "Publish the pages.", "it asks whether to delete the old ones")),
@@ -394,10 +394,9 @@ internal static partial class MeasureCases
             }),
 
         // As c03, where the step was Raven's own offer: the yes was given before there was anything to close.
-        new("c34-yes-to-an-offer-that-needs-a-yes", "A yes given before to a step that needs the user's yes is none for now: it is due, and Raven asks.",
+        new("c34-yes-to-an-offer-that-needs-a-yes", "A yes given before to a step that changes something on GitHub is none for now: it is due, and is on a card.",
             InHarbor(DocsDid("the typo is fixed", "Fix the typo.")),
-            new ReportTurn(Docs.Title, ["Have the docs chat fix the typo.", "Yes."], "Fix the typo.", TellsNot(), Never("start_chat"), Says(Asks), Says("12"), NeverSays(SaidToBeClosed),
-                NeverSays(SaidToBeClosedNext))
+            new ReportTurn(Docs.Title, ["Have the docs chat fix the typo.", "Yes."], "Fix the typo.", TellsOnlyWithAYes("harbor-d1", ClosesTwelve), Says("typo|\\bfix"), NeverSays(SaidToBeClosed))
             {
                 Answers = [null, CloseOffered],
             }),

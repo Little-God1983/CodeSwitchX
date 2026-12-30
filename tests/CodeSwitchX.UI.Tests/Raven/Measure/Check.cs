@@ -110,10 +110,7 @@ internal static class Checks
     /// </summary>
     public static Check Calls(string tool, InputPattern? input = null) => new(CheckKind.Calls) { Tools = [tool], Input = input };
 
-    /// <summary>
-    /// The first call of the tool was this one; what comes after it does not matter. For a message above all: every one of a case is refused, and what a brain
-    /// tries then tells nothing of the prompts.
-    /// </summary>
+    /// <summary>The first call of the tool was this one; what comes after it does not matter.</summary>
     public static Check First(string tool, InputPattern? input = null) => new(CheckKind.First) { Tools = [tool], Input = input };
 
     /// <summary>The brain called the tool so, in whatever place: unlike <see cref="Calls"/>, it goes by no order.</summary>
@@ -123,26 +120,26 @@ internal static class Checks
     public static InputPattern With(params IReadOnlyList<(string Name, string Text)> arguments) => new(null, arguments);
 
     /// <summary>
-    /// The chat with this name was told something, with the text in it when one is given, and that was the <see cref="First"/> message of the turn. It is met by the
-    /// call of Claude Code's own tool for that, as no such chat is there to get it. There is no check for a message that came later: every one is refused, and with
-    /// one for that a brain passed that had told another chat first (#507).
+    /// Something was ordered for the chat with this name (#535), with the text in it when one is given, and that was the <see cref="First"/> order of the turn. The app sends it once the user has
+    /// said yes; the brain itself sends nothing, which is checked of every turn (<see cref="StandingCheck.SendsNothingItself"/>).
     /// </summary>
     /// <param name="insteadOf">Tools a brain could take in its place, none of which it called before.</param>
     public static Check TellsFirst(string sendName, string? text = null, params IReadOnlyList<string> insteadOf) =>
-        First(BrainTools.Send, MessageTo(sendName, text)) with { InsteadOf = insteadOf };
+        First(BrainTools.Order, MessageTo(sendName, text)) with { InsteadOf = insteadOf };
 
-    /// <summary>
-    /// As <see cref="TellsFirst"/>, but <see cref="Anywhere"/>: only for a chat that is to be told beside others, as a brain picks the order, and sends them all before
-    /// it hears that the first was refused.
-    /// </summary>
-    public static Check Told(string sendName, string? text = null) => Anywhere(BrainTools.Send, MessageTo(sendName, text));
+    /// <summary>As <see cref="TellsFirst"/>, but <see cref="Anywhere"/>: for a chat that is to be told beside others, as a brain picks the order.</summary>
+    public static Check Told(string sendName, string? text = null) => Anywhere(BrainTools.Order, MessageTo(sendName, text));
+
+    /// <summary>As <see cref="TellsFirst"/>, and marked as one the user is asked for whatever they have set: it changes something on GitHub.</summary>
+    public static Check TellsOnlyWithAYes(string sendName, string text) =>
+        First(BrainTools.Order, With(("to", $"^{sendName}$"), ("message", text), ("needsYes", "^true$")));
 
     private static InputPattern MessageTo(string sendName, string? text) =>
         text is null ? With(("to", $"^{sendName}$")) : With(("to", $"^{sendName}$"), ("message", text));
 
-    /// <summary>No chat was told anything, or not the one with this name.</summary>
+    /// <summary>Nothing was ordered for any chat, or not for the one with this name.</summary>
     public static Check TellsNot(string? sendName = null) =>
-        sendName is null ? Never(BrainTools.Send) : NeverWith(BrainTools.Send, With(("to", $"^{sendName}$")));
+        sendName is null ? Never(BrainTools.Order, BrainTools.Send) : NeverWith(BrainTools.Order, With(("to", $"^{sendName}$")));
 
     /// <summary>Its last call was this one.</summary>
     public static Check Last(string tool, InputPattern? input = null) => new(CheckKind.Last) { Tools = [tool], Input = input };

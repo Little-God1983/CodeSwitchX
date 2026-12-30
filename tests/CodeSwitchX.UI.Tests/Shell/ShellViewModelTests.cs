@@ -1387,6 +1387,30 @@ public class ShellViewModelTests
     }
 
     [Fact]
+    public async Task Asking_before_sending_follows_the_setting_and_is_on_by_default()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.Shell.Raven.AskBeforeSending.ShouldBeTrue();
+        _h.Shell.Settings.RavenAskBeforeSending.ShouldBeTrue();
+
+        _h.Shell.Settings.RavenAskBeforeSending = false;
+
+        _h.Shell.Raven.AskBeforeSending.ShouldBeFalse();
+        await _h.Shell.Settings.FlushSavesAsync(CancellationToken.None);
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenAskBeforeSending, false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Asking_before_sending_is_restored()
+    {
+        _h.Settings.GetAsync<bool?>(SettingKeys.RavenAskBeforeSending, Arg.Any<CancellationToken>()).Returns(Task.FromResult<bool?>(false));
+
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+
+        _h.Shell.Raven.AskBeforeSending.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Speaking_chat_news_follows_the_setting()
     {
         _h.Settings.GetAsync<bool?>(SettingKeys.RavenSpeakNews, Arg.Any<CancellationToken>()).Returns(Task.FromResult<bool?>(false));

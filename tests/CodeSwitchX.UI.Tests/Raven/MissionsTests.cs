@@ -1189,8 +1189,8 @@ public sealed class MissionsTests
     private const string Begins = "[Report from CodeSwitchX, not the user's words. Earlier the user asked you: \"have the docs published\". ";
     internal const string Tell = "Tell the user in one or two sentences what came of what they asked for. ";
     internal const string NextStep =
-        "If the user's words named a further step that is due now, take it now with SendMessage, tell_chat or start_chat and say so; if that step needs the user's yes (anything "
-        + "that changes something on GitHub, closing or compacting a chat), do not take it: say that it is due, and ask for the yes. Take no other step. ";
+        "Then, if the user's words named a further step that is due now, put it on a card with tell_chat: the app reads it to them, and sends it on their yes. Closing or compacting a chat "
+        + "you only name, and ask for the yes. Take no other step. ";
 
     /// <summary>What a report says after more than one line of the user's: while it may take a step, and where it leaves them to the user.</summary>
     internal const string LaterHolds = "Where two of these differ, the later holds: a step they called off is not taken, and not offered. ";
@@ -1219,9 +1219,8 @@ public sealed class MissionsTests
 
     /// <summary>What it says of a further step where one of the lines answers a question of Raven's.</summary>
     internal const string NextStepOrYes =
-        "If the user's words named a further step, or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet, take it now with SendMessage, tell_chat or "
-        + "start_chat and say so; if that step needs the user's yes (anything that changes something on GitHub, closing or compacting a chat), do not take it, even if they said yes to it before: "
-        + "say that it is due, and ask for the yes now. Take no other step. ";
+        "Then, if the user's words named a further step, or said yes to a step Raven had offered them for after this work, and that step is due now and not taken yet, put it on a card with tell_chat: "
+        + "the app reads it to them, and sends it on their yes. Closing or compacting a chat you only name, and ask for the yes now, even if they said yes to it before. Take no other step. ";
 
     private const string PublishedThem =
         "You gave the chat \"Docs pass\" in Harbor this task: \"publish the pages\". That chat's turn has ended: it finished just now: the pages are online. " + Tell;
@@ -1475,4 +1474,24 @@ public sealed class MissionsTests
     [InlineData("the first pages are…", "the first pages are…")]
     public void The_sentence_on_the_turn_ends_once(string outcome, string said) =>
         Report(Mission(), outcome: outcome).ShouldContain($"it finished just now: {said} Tell the user ");
+
+    /// <summary>Claude Code asks for a ref, so the first of two messages to one chat is refused and sent again (#535): its step is there once, and not without its message.</summary>
+    [Fact]
+    public void The_steps_of_a_message_that_was_refused_are_not_there_twice()
+    {
+        Missions.Mission Of(string call, params string[] then)
+        {
+            var mission = Mission(call: call);
+            mission.Then = then;
+            return mission;
+        }
+
+        _missions.Note(Of("s1", "Run the tests."));
+        _missions.Note(Of("s2", "Check the links."));
+
+        _missions.Drop("s1");
+        _missions.Open.ShouldHaveSingleItem().Then.ShouldBe(["Check the links."], "its message never went out");
+
+        _missions.Note(Of("s3", "Run the tests.")).Then.ShouldBe(["Check the links.", "Run the tests."]);
+    }
 }

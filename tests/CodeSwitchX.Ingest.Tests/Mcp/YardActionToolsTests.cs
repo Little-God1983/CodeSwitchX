@@ -8,7 +8,7 @@ using NSubstitute;
 
 namespace CodeSwitchX.Ingest.Tests.Mcp;
 
-public sealed class YardActionToolsTests
+public sealed partial class YardActionToolsTests
 {
     private readonly FakeYard _yard = new();
     private readonly FakeActions _actions = new();
@@ -44,7 +44,7 @@ public sealed class YardActionToolsTests
         var started = await Tools.StartChat("Diffusion Full", cancellationToken: Ct);
 
         started.Chat.SendTo.ShouldBe("diffusionnexus-4f");
-        started.Next.ShouldContain("SendMessage to \"diffusionnexus-4f\"");
+        started.Next.ShouldContain("tell_chat with its id, dddddddd-0004");
     }
 
     /// <summary>
@@ -536,7 +536,7 @@ public sealed class YardActionToolsTests
     }
 
     [Fact]
-    public async Task A_question_is_answered_with_the_options_own_labels_or_the_user_s_words()
+    public async Task A_question_is_answered_with_the_options_own_labels()
     {
         var (asks, held) = Asking();
 
@@ -763,64 +763,14 @@ public sealed class YardActionToolsTests
         _yard.Chats[0] = _yard.Chats[0] with { RunsHere = true, SendName = null, State = state, NeedsYou = needsYou };
 
     [Fact]
-    public async Task A_chat_that_runs_here_is_told_by_the_app()
-    {
-        RunsHere();
-
-        (await Tools.TellChat("aaaaaaaa", " Fix the lamp ", Ct)).ShouldBe("told");
-
-        _actions.Told.ShouldNotBeNull().ShouldSatisfyAllConditions(t => t.Chat.Title.ShouldBe("Speech gate"), t => t.Message.ShouldBe("Fix the lamp"));
-    }
-
-    [Theory]
-    [InlineData("codeswitchx-ea", "The Speech gate chat runs in VS Code: tell it with SendMessage to \"codeswitchx-ea\". Nothing was sent.")]
-    [InlineData(null, "The Speech gate chat is not open in a VS Code tab and does not run in CodeSwitchX, so nothing can be told to it.")]
-    public async Task One_of_VS_Codes_is_not_told_by_it(string? sendName, string said)
-    {
-        _yard.Chats[0] = _yard.Chats[0] with { SendName = sendName };
-
-        (await Should.ThrowAsync<McpException>(Tools.TellChat("aaaaaaaa", "Fix the lamp", Ct))).Message.ShouldBe(said);
-
-        _actions.Told.ShouldBeNull();
-    }
-
-    /// <summary>The report's turn may end while the Yard is read: what it sends is Raven's step all the same, and not the user's word.</summary>
-    [Fact]
-    public async Task What_a_reports_turn_sends_is_Ravens_step_though_the_turn_ends_meanwhile()
-    {
-        RunsHere();
-        var asked = new AskedChats();
-        var scope = ChatScope.Raven;
-        asked.BeginReport(scope.Key!);
-        var yard = Substitute.For<IYardDirectory>();
-        yard.ChatsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            asked.EndReport(scope.Key!);
-            return Task.FromResult<IReadOnlyList<YardChat>>(_yard.Chats);
-        });
-
-        await new YardActionTools(yard, _actions, scope: scope, asked: asked).TellChat("aaaaaaaa", "Fix the lamp", Ct);
-
-        _actions.Told.ShouldNotBeNull().Asked.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Nothing_is_no_message()
-    {
-        RunsHere();
-
-        (await Should.ThrowAsync<McpException>(Tools.TellChat("aaaaaaaa", " ", Ct))).Message.ShouldBe("Say what to tell the chat. Nothing was sent.");
-    }
-
-    [Fact]
-    public async Task A_new_chat_that_runs_here_is_given_its_task_by_its_id()
+    public async Task A_new_chat_waits_for_its_task()
     {
         _actions.StartsHere = true;
 
         var started = await Tools.StartChat("Diffusion Full", cancellationToken: Ct);
 
         started.Chat.SendTo.ShouldBeNull();
-        started.Next.ShouldBe("Now give it its task: tell_chat with its id, dddddddd-0004.");
+        started.Next.ShouldBe("It is empty and does nothing yet. Once the user says what it is to do: tell_chat with its id, dddddddd-0004.");
     }
 
     [Fact]

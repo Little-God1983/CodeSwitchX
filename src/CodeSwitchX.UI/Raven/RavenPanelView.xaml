@@ -561,6 +561,72 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <!-- What Raven is about to send (#535): each order with whom it is for and all of its words, as they go out. The yes said to it is found by the app; Send is the same by click. -->
+    <DataTemplate x:Key="SendEntry" DataType="{x:Type raven:RavenLogEntry}">
+      <Border x:Name="Card" Background="#0F172A" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6,10,8">
+        <StackPanel DataContext="{Binding Order}">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#F59E0B" Text="&#xE724;" VerticalAlignment="Center" Margin="0,1,7,0" />
+            <TextBlock FontSize="11" Foreground="#9CA3AF" VerticalAlignment="Center" Text="{Binding Number, StringFormat=Card {0}, Mode=OneWay}" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Lines, Mode=OneTime}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type raven:OrderLine}">
+                <StackPanel Margin="0,6,0,0">
+                  <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#E5E7EB" TextWrapping="Wrap" Text="{Binding Whom, Mode=OneWay}" />
+                  <TextBlock x:Name="Asked" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Text="{Binding Asked, Mode=OneWay}" Margin="0,2,0,0" />
+                  <!-- All of it, never cut: this is what the yes is for. A long one scrolls. -->
+                  <Border Background="#111827" BorderBrush="#374151" BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,4,0,0">
+                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                      <TextBlock FontSize="13" Foreground="#E5E7EB" TextWrapping="Wrap" Text="{Binding Text, Mode=OneWay}" AutomationProperties.Name="{Binding Text, Mode=OneWay}" />
+                    </ScrollViewer>
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding Then, Mode=OneTime}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Margin="0,5,0,0">
+                          <TextBlock FontSize="11" Foreground="#9CA3AF" Text="and when that is done" />
+                          <Border Background="#111827" BorderBrush="#374151" BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,3,0,0">
+                            <TextBlock FontSize="13" Foreground="#E5E7EB" TextWrapping="Wrap" Text="{Binding Mode=OneWay}" />
+                          </Border>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Asked}" Value="{x:Null}">
+                    <Setter TargetName="Asked" Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="Awaits" FontSize="12" FontWeight="SemiBold" Foreground="#FBBF24" TextWrapping="Wrap" Text="{Binding AwaitsYesLine, Mode=OneWay}" Margin="0,7,0,0"
+                     Visibility="Collapsed" />
+          <StackPanel x:Name="Buttons" Orientation="Horizontal" Margin="0,7,0,0">
+            <Button Style="{StaticResource CardButton}" Content="{Binding YesText, Mode=OneWay}"
+                    Command="{Binding DataContext.SendOrdersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                    ToolTip="Exactly as it stands here" />
+            <Button Style="{StaticResource CardButton}" Content="Don't send"
+                    Command="{Binding DataContext.DropOrdersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                    ToolTip="Nothing of it goes out" />
+          </StackPanel>
+          <TextBlock x:Name="Outcome" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Text="{Binding Outcome, Mode=OneWay}" Margin="0,6,0,0" Visibility="Collapsed" />
+        </StackPanel>
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Order.AwaitsYes}" Value="True">
+          <Setter TargetName="Awaits" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Order.IsOpen}" Value="False">
+          <Setter TargetName="Card" Property="BorderBrush" Value="#1F2937" />
+          <Setter TargetName="Awaits" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Buttons" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Outcome" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
     <!-- A project in the list: the one on screen lit. A click opens it (#311); the mute button handles its own. -->
     <Style x:Key="ProjectRow" TargetType="Button">
       <Setter Property="Margin" Value="0,0,0,2" />
@@ -992,6 +1058,9 @@
                           </DataTrigger>
                           <DataTrigger Binding="{Binding Kind}" Value="Permission">
                             <Setter Property="ContentTemplate" Value="{StaticResource PermissionEntry}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Kind}" Value="Send">
+                            <Setter Property="ContentTemplate" Value="{StaticResource SendEntry}" />
                           </DataTrigger>
                         </Style.Triggers>
                       </Style>

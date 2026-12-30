@@ -9,7 +9,6 @@ public static class CrossSessionMessage
     private const string EnvelopeOpen = "<cross-session-message ";
     private const string EnvelopeClose = "</cross-session-message>";
     private const string RavenOpen = "<raven-message>";
-    private const string RavenStepOpen = "<raven-message step>";
     private const string RavenClose = "</raven-message>";
 
     /// <summary>What <see cref="SenderOf"/> has for a message the app sent for Raven: no socket is called so.</summary>
@@ -24,16 +23,12 @@ public static class CrossSessionMessage
     /// What Raven tells a chat that runs in CodeSwitchX. Not in SendMessage's envelope: a chat takes the words in there for another Claude's, and these for the
     /// user's, whose they are.
     /// </summary>
-    /// <param name="asked">False for a further step Raven takes from a report (#489): the user has not said it now, and another chat's words may have come into it.</param>
-    public static string OfRaven(string text, bool asked = true) => $"{(asked ? RavenOpen : RavenStepOpen)}\n{text}\n{RavenClose}";
-
-    /// <summary>Whether the prompt is <see cref="OfRaven"/> in a turn the user had not asked for.</summary>
-    public static bool IsRavensStep(string? prompt) => prompt?.TrimStart().StartsWith(RavenStepOpen, StringComparison.Ordinal) == true;
+    public static string OfRaven(string text) => $"{RavenOpen}\n{text}\n{RavenClose}";
 
     /// <summary>A prompt as people read it: without the mark, when it is <see cref="OfRaven"/>.</summary>
     public static string WordsOf(string prompt) => IsRavens(prompt) ? BodyOf(prompt)! : prompt;
 
-    private static bool IsRavens(string body) => body.StartsWith(RavenOpen, StringComparison.Ordinal) || body.StartsWith(RavenStepOpen, StringComparison.Ordinal);
+    private static bool IsRavens(string body) => body.StartsWith(RavenOpen, StringComparison.Ordinal);
 
     /// <summary>
     /// The envelope, from its opening tag on; null for a prompt that does not open with one (after SendMessage's line

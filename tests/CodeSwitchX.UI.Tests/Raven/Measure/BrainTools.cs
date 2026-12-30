@@ -9,6 +9,11 @@ internal static class BrainTools
 {
     public const string Send = "SendMessage";
 
+    /// <summary>
+    /// What a check calls one thing a brain ordered with tell_chat (#535): of an order for two chats each is judged by itself (<see cref="OrderedCalls"/>).
+    /// </summary>
+    public const string Order = "order";
+
     /// <summary>Each tool of the app's server, and whether it only looks, as it is marked there: by that mark the server refuses the others, too.</summary>
     private static readonly Dictionary<string, bool> OnlyLooking = typeof(YardTools).Assembly.GetTypes()
         .SelectMany(t => t.GetMethods()).Select(m => m.GetCustomAttribute<McpServerToolAttribute>()).OfType<McpServerToolAttribute>()

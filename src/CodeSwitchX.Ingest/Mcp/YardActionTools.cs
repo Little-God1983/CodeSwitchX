@@ -16,16 +16,16 @@ namespace CodeSwitchX.Ingest.Mcp;
 /// project (<see cref="ChatScope"/>, #534): a tool that starts, closes or answers needs to be told on what, and "stop it" is the chat on
 /// screen, or the only one at work. Raven's brain in a turn no question of its user's started (a
 /// message from another session did) is refused every one of them, by the server's filter (<see cref="ToolActs.AskedOnly"/>, #193);
-/// in the turn of a report of the app's, every one but start_chat and tell_chat (#489).
+/// in the turn of a report of the app's, every one but tell_chat, which puts a step on a card (#489, #535).
 /// </summary>
 [McpServerToolType]
-public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null, AskedChats? asked = null)
+public sealed partial class YardActionTools(IYardDirectory yard, IYardActions actions, ChatAsks? asks = null, ChatScope? scope = null)
 {
     [McpServerTool(Name = "start_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Opens a new, empty Claude Code chat of a workspace, where the user has its chats open: in CodeSwitchX, or in a tab of its VS Code "
         + "window (VS Code is started in the background when it does not run); it shows on the workspace's tile. VS Code starts every new chat in "
         + "the workspace's first folder: there, a workspace named by another of its folders, or another folder named, is refused, and you say so. "
-        + "It returns how to give the chat its task next, with tell_chat or SendMessage: do that, or it does nothing. Leave model "
+        + "Only for a chat the user wants open and empty: with a task, call tell_chat with the project instead, which starts one for it. Leave model "
         + "and effort out to use the defaults; give them only when the user wants them for this one chat. The project "
         + "always has to be named: what is on screen is not enough. When the talk does not make it clear, ask.")]
     public async Task<StartedChatView> StartChat(
@@ -36,63 +36,30 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         [Description("An effort level for this chat only: low, medium, high, xhigh or max.")] string? effort = null,
         CancellationToken cancellationToken = default)
     {
-        YardWorkspace target;
-        YardFolder? named = null;
+        var (target, named) = await PlaceForChatAsync(workspace, folder, cancellationToken).ConfigureAwait(false);
+        var started = await Act(() => actions.StartChatAsync(target, named, model, effort, scope?.Key, cancellationToken)).ConfigureAwait(false);
+        return new StartedChatView(VoiceChatOf(started), $"It is empty and does nothing yet. Once the user says what it is to do: tell_chat with its id, {started.Id}.");
+    }
+
+    /// <summary>The workspace a new chat is for, and the folder of it that was named; null for none.</summary>
+    private async Task<(YardWorkspace Workspace, YardFolder? Folder)> PlaceForChatAsync(string? workspace, string? folder, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(workspace))
         {
             throw new McpException("Say which project to start the chat in: what is on screen is not enough. When it is not clear from the talk, ask the user.");
         }
-        else
-        {
-            var match = await OneWorkspaceAsync(workspace, cancellationToken).ConfigureAwait(false);
-            target = match.Workspace;
-            if (string.IsNullOrWhiteSpace(folder))
-            {
-                // A workspace found by one of its folders' names ("Diffusion Nexus" for Diffusion-Full) is that folder asked
-                // for: started elsewhere without a word, the work would land in the wrong repository.
-                var matched = WorkspaceMatcher.FolderOf(match);
-                named = SamePath(matched.Path, match.Workspace.RootPath) ? null : matched;
-            }
-        }
 
+        var match = await OneWorkspaceAsync(workspace, ct).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(folder))
         {
-            named = WorkspaceMatcher.FindFolder(folder, target)
-                ?? throw new McpException($"{target.Name} has no folder like '{folder}'. Its folders: {string.Join(", ", target.Folders.Select(f => f.Name))}.");
+            return (match.Workspace, WorkspaceMatcher.FindFolder(folder, match.Workspace)
+                ?? throw new McpException($"{match.Workspace.Name} has no folder like '{folder}'. Its folders: {string.Join(", ", match.Workspace.Folders.Select(f => f.Name))}."));
         }
 
-        var started = await Act(() => actions.StartChatAsync(target, named, model, effort, scope?.Key, cancellationToken)).ConfigureAwait(false);
-        return new StartedChatView(VoiceChatOf(started), started.SendTo is { } name
-            ? $"Now send it its task: SendMessage to \"{name}\"."
-            : $"Now give it its task: tell_chat with its id, {started.Id}.");
-    }
-
-    [McpServerTool(Name = "tell_chat", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Tells a chat that runs in CodeSwitchX something: its task, an answer, \"continue\". Those are marked runs in CodeSwitchX, or "
-        + "runs_here in list_chats; a chat with a send_to name is told with SendMessage. The message is sent word for word, at once; a chat at rest "
-        + "is started for it, which takes some seconds, and one at work takes it at its next step. Returns once the chat has it, not what it "
-        + "answers: you are told when its turn has ended.")]
-    public async Task<string> TellChat(
-        [Description("The chat's id from the briefing, list_chats or start_chat; its start is enough.")] string chat,
-        [Description("What the chat is to read, complete in itself: it knows nothing of what the user said to you.")] string message,
-        CancellationToken cancellationToken = default)
-    {
-        // Before the first wait, in which a report's turn may end: what is not known to be asked goes out as Raven's step.
-        var isAsked = asked is null || scope?.Key is not { } key || asked.IsAsked(key);
-        var one = await OneChatAsync(chat, " Nothing was sent.", cancellationToken).ConfigureAwait(false);
-        if (!one.RunsHere)
-        {
-            throw new McpException(one.SendName is { Length: > 0 } name
-                ? $"The {one.Title} chat runs in VS Code: tell it with SendMessage to \"{name}\". Nothing was sent."
-                : $"The {one.Title} chat is not open in a VS Code tab and does not run in CodeSwitchX, so nothing can be told to it.");
-        }
-
-        if (string.IsNullOrWhiteSpace(message))
-        {
-            throw new McpException("Say what to tell the chat. Nothing was sent.");
-        }
-
-        return await Act(() => actions.TellChatAsync(On(one), message.Trim(), isAsked, cancellationToken)).ConfigureAwait(false);
+        // A workspace found by one of its folders' names ("Diffusion Nexus" for Diffusion-Full) is that folder asked
+        // for: started elsewhere without a word, the work would land in the wrong repository.
+        var matched = WorkspaceMatcher.FolderOf(match);
+        return (match.Workspace, SamePath(matched.Path, match.Workspace.RootPath) ? null : matched);
     }
 
     [McpServerTool(Name = "set_defaults", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -602,7 +569,7 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
         + "user's words when it was read out to them). Give one answer per question, in their order: the label of the option the "
         + "user meant (\"the first one\" is the first option's label), several labels joined by \", \" where any of them may be "
         + "picked, or the user's own words when they said something else. Only answer what the user said; never pick for them. "
-        + "The chat carries on with the answer. Leave chat out only when one chat of all asks a question; with more, say which.")]
+        + "The chat carries on with an option's label at once; other words go on a card first, as with tell_chat. Leave chat out only when one chat of all asks a question; with more, say which.")]
     public async Task<string> AnswerQuestion(
         [Description("One answer per question, in the order the chat asked them.")] string[] answers,
         [Description("The chat's id from list_chats; its start is enough. Left out: the only one that asks.")]
@@ -633,9 +600,22 @@ public sealed class YardActionTools(IYardDirectory yard, IYardActions actions, C
                 + $"none of them blank. It asks: {ask.Describe()}.");
         }
 
+        if (given.Where((a, i) => !IsPicked(a, ask.Questions[i])).Any())
+        {
+            // Their own words, as the brain took them: read back first, as a message is (#535).
+            return await PlaceAsync([new AnswerOrder(one, ask.Id, string.Join(' ', ask.Questions.Select(q => q.Text)), given)], cancellationToken).ConfigureAwait(false);
+        }
+
         return asks!.Answer(ask.Id, given)
             ? $"The {one.Title} chat has its answer ({string.Join("; ", given)}) and carries on."
             : $"The {one.Title} chat no longer waits for that answer: it was answered or left to {Itself(one)} meanwhile.";
+    }
+
+    /// <summary>The answer is one of the options, or several of them where several may be picked.</summary>
+    private static bool IsPicked(string answer, ChatQuestion question)
+    {
+        bool IsOption(string label) => question.Options.Any(o => string.Equals(o.Label, label, StringComparison.OrdinalIgnoreCase));
+        return IsOption(answer) || (question.MultiSelect && answer.Split(", ", StringSplitOptions.TrimEntries).All(IsOption));
     }
 
     /// <summary>The option's own label for an answer that names it, whatever its case; anything else as it was said.</summary>

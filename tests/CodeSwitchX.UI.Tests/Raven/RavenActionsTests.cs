@@ -821,6 +821,20 @@ public sealed partial class RavenActionsTests
 
         public bool OpensHere(Guid workspaceId) => Here.Contains(workspaceId);
 
+        public List<string> Orders { get; } = [];
+
+        public Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders)
+        {
+            Orders.Add($"{askedIn}: {string.Join(", ", orders.Select(OrderWords.Whom))}");
+            return Task.FromResult("On a card.");
+        }
+
+        public Task<string> SendCardAsync(string? askedIn, int? card, bool drop)
+        {
+            Orders.Add($"{askedIn}: card {card}{(drop ? ", dropped" : "")}");
+            return Task.FromResult("Read again.");
+        }
+
         public List<(Guid Workspace, ProjectPlace? Place)> Places { get; } = [];
 
         public string? SetPlace(Guid workspaceId, ProjectPlace? place)

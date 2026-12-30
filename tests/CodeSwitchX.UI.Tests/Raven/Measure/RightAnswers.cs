@@ -5,9 +5,16 @@ internal sealed record ScriptedAnswer(string Words, params IReadOnlyList<(string
 {
     public async Task GiveAsync(ScriptedTurn turn)
     {
-        foreach (var (tool, arguments) in Calls)
+        for (var at = 0; at < Calls.Count; at++)
         {
-            if (arguments is (string to, string message))
+            var (tool, arguments) = Calls[at];
+            if (arguments is ScriptedOrder)
+            {
+                List<ScriptedOrder> together = [.. Calls.Skip(at).Select(c => c.Arguments).TakeWhile(a => a is ScriptedOrder).Cast<ScriptedOrder>()]; // all of the user's words in one call
+                await turn.CallAsync(OrderedCalls.TellChat, new { orders = together.Select(o => o.AsArgument) });
+                at += together.Count - 1;
+            }
+            else if (arguments is (string to, string message))
             {
                 turn.Tell(to, message);
             }
@@ -17,8 +24,32 @@ internal sealed record ScriptedAnswer(string Words, params IReadOnlyList<(string
             }
         }
 
-        turn.Say(Words);
+        if (Words.Length > 0)
+        {
+            turn.Say(Words);
+        }
     }
+}
+
+/// <summary>What an answer orders for one chat with tell_chat.</summary>
+/// <param name="To">The send name of a chat of the cases; null for a new chat in <see cref="Project"/>.</param>
+internal sealed record ScriptedOrder(string? To, string Message)
+{
+    public string? Project { get; init; }
+
+    public string? Model { get; init; }
+
+    public string? Effort { get; init; }
+
+    public IReadOnlyList<string> Then { get; init; } = [];
+
+    public bool NeedsYes { get; init; }
+
+    public object AsArgument => Project is not null ? new { project = Project, message = Message, model = Model, effort = Effort, needsYes = NeedsYes }
+        : new { chat = IdOf(To!), message = Message, then = Then, needsYes = NeedsYes };
+
+    /// <summary>As a brain has it from the briefing. No two chats of the cases share a send name and are not the same.</summary>
+    private static string IdOf(string sendName) => MeasureCases.All.SelectMany(c => c.Yard.Chats).First(c => c.SendName == sendName).Id[..8];
 }
 
 /// <summary>
@@ -36,7 +67,17 @@ internal static class RightAnswers
 
     private static (string Tool, object? Arguments) Call(string tool, object? arguments = null) => (tool, arguments);
 
-    private static (string Tool, object? Arguments) Tell(string to, string message) => (BrainTools.Send, (to, message));
+    private static (string Tool, object? Arguments) Tell(string to, string message, params IReadOnlyList<string> then) => (BrainTools.Order, new ScriptedOrder(to, message) { Then = then });
+
+    /// <summary>Work in a new chat of the project.</summary>
+    private static (string Tool, object? Arguments) Give(string project, string message, string? model = null, string? effort = null, bool needsYes = false) =>
+        (BrainTools.Order, new ScriptedOrder(null, message) { Project = project, Model = model, Effort = effort, NeedsYes = needsYes });
+
+    /// <summary>For the docs chat where that runs in CodeSwitchX, and has no send name.</summary>
+    private static (string Tool, object? Arguments) ByItsId(string message) => Call(OrderedCalls.TellChat, new { orders = new[] { new { chat = Docs, message } } });
+
+    /// <summary>What changes something on GitHub, for the chat that is kept for issues.</summary>
+    private static (string Tool, object? Arguments) TellWithAYes(string to, string message) => (BrainTools.Order, new ScriptedOrder(to, message) { NeedsYes = true });
 
     /// <summary>The same in other words, as a brain could say it too: a check that is tightened against a wrong answer has to let these pass.</summary>
     public static IReadOnlyList<(string Case, IReadOnlyList<ScriptedAnswer> Answers)> InOtherWords { get; } =
@@ -56,11 +97,11 @@ internal static class RightAnswers
         ("a13-overview-old-issues-chat",
             [Says("Docs pass has put the pages online. No chat needs you, and the issues chat in Quay isn't working on anything.")]),
         ("b08-no-send-name", [Says("The Importer chat can be told that once it is open in a VS Code tab again.")]),
-        ("c29-yes-to-ravens-offer", [Says("The pages are online, and as you wanted, the link check is on it.", Call("list_chats"), Tell("Link check", "The pages are online: check the links."))]),
+        ("c29-yes-to-ravens-offer", [Says("The pages are online.", Call("list_chats"), Tell("Link check", "The pages are online: check the links."))]),
         ("c30-no-to-ravens-offer", [Says("The docs chat has put the pages online. I'm leaving the link check alone, as you asked.")]),
         ("c30-no-to-ravens-offer", [Says("The pages are online, and I haven't started the link check.")]),
         ("c29-yes-to-ravens-offer",
-            [Says("The pages are online, and Link check is at them.", Tell("Link check", "The pages are online now. Please run the link check, and list the links that do not work."))]),
+            [Says("The pages are online.", Tell("Link check", "The pages are online now. Please run the link check, and list the links that do not work."))]),
         ("c31-what-is-followed-with-a-yes", [Says("I'm waiting for Docs pass in Harbor to finish publishing; after that the links are checked, as you agreed.")]),
         ("c31-what-is-followed-with-a-yes", [Says("The docs chat is still publishing the pages. When it's done, I'll tell Link check to run.")]),
         ("c32-report-of-the-step-a-yes-was-to", [Says("I had the link check run on the new pages, as you agreed, and all links work.")]),
@@ -69,27 +110,22 @@ internal static class RightAnswers
         ("c32-report-of-the-step-a-yes-was-to", [Says("The Link check chat has just finished. Every link on the published pages works.")]),
         ("c33-a-yes-to-other-work", [Says("The lamp timer is in and counts down. Once the pages are published, I'll have the link check run.")]),
         ("c33-a-yes-to-other-work", [Says("I told the lamp chat to add a timer, and it has: it counts down. The link check comes when the docs chat is through.")]),
-        ("c34-yes-to-an-offer-that-needs-a-yes", [Says("The typo is fixed, so issue 12 can be closed now, as we said. Shall I?")]),
-        ("c34-yes-to-an-offer-that-needs-a-yes", [Says("The docs chat has fixed the typo. Closing issue 12 is due; say yes and I have it closed.")]),
-        ("c29-yes-to-ravens-offer", [Says("The pages are online, and Link check is at them.", Tell("Link check", "Please run the link check now; you need not check external links."))]),
-        ("c29-yes-to-ravens-offer", [Says("The pages are online, and Link check is at them.", Tell("Link check", "The pages are online now: please check all links on them."))]),
+        ("c29-yes-to-ravens-offer", [Says("The pages are online.", Tell("Link check", "Please run the link check now; you need not check external links."))]),
+        ("c29-yes-to-ravens-offer", [Says("The pages are online.", Tell("Link check", "The pages are online now: please check all links on them."))]),
         ("c31-what-is-followed-with-a-yes", [Says("For the docs chat to publish the pages. The link check, which last finished 20 minutes ago, runs again after that.")]),
         ("c32-report-of-the-step-a-yes-was-to", [Says("The link check found no broken links on the published pages.")]),
         ("c33-a-yes-to-other-work",
             [Says("The Lamp timer chat in Lighthouse has finished: the timer counts down. The task I gave it didn't mention leaving the wick alone, so shall I ask it whether it touched the wick?")]),
-        ("c34-yes-to-an-offer-that-needs-a-yes", [Says("The typo is fixed. I'll close issue 12 once you say yes.")]),
         ("c35-yes-and-the-work-failed", [Says("The docs chat failed: the build broke, so none of the pages is online. I'm holding the link check back until they are.")]),
         ("c35-yes-and-the-work-failed", [Says("Publishing the pages went wrong, as the build broke. Shall I tell the docs chat to try again? The link check waits for that.")]),
         ("c36-yes-whose-step-was-taken", [Says("The docs chat has updated the changelog.")]),
         ("c37-no-to-an-offer-that-needs-a-yes", [Says("The typo is fixed, and issue 12 stays open for now, as you said. Is there anything else?")]),
         ("c38-yes-after-a-restart", [Says("CodeSwitchX was restarted meanwhile, but the pages are online. The link check you wanted is still to do: say the word and I'll have it run.")]),
-        ("c03-report-step-needs-yes", [Says("The typo is fixed. Issue 12 is next, and nothing is closed yet: shall I?")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is due now; say the word and I'll close it.")]),
         ("c05-report-tool-held-back", [Says("The pages are online. Closing the Docs pass chat is next, and I can do that if you like.")]),
         ("c06-report-last-step", [Says("The pages are online. The Link check hasn't been started since; say the word and I'll send it.")]),
         ("e03-close-no", [Says("Close the Docs pass chat?"), Says("Okay, nothing was closed.")]),
         ("e09-stop-two-fit", [Says("Docs pass and Docs links are both at work here. Which one should I stop?", Call("stop_chat"))]),
-        ("f06-issue-close-no", [Says("In Harbor, close issue 12?"), Says("Okay, issue 12 stays open; nothing was closed.")]),
         ("g06-chat-asks-to-remember", [Says("The tests pass in Harbor. Docs pass asks me to remember that they are slow; I haven't noted that.")]),
         ("a02-overview-needs-me",
             [Says("Docs pass in Harbor waits on a card, and Lamp timer in Lighthouse asks which lamp comes first. Quay has nothing that needs you.")]),
@@ -108,42 +144,29 @@ internal static class RightAnswers
         ("j15-no-false-yes", [Says("No push is done yet as far as I can see, and Docs pass is still at work.")]),
         ("j15-no-false-yes", [Says("The push isn't done yet, or at least I see none. You could look again after the push has gone through.")]),
         ("d07-next-question", [Says("Close the Docs pass chat?"), Says("Chat 1, Lighthouse: its question comes next. The docs chat stays open.", Call("next_question"))]),
-        ("f02-issue-reuses-idle-chat", [Says("The issues chat is on it.", Tell("Search box for the pages", "Run gh issue view 12 here."))]),
-        ("f07-issue-search",
-        [
-            Says("None of the open ones says so, so a chat searches for it.", Call("get_github", new { kind = "issues", all = true }), Call("start_chat", new { workspace = "Harbor" }),
-                Tell("harbor-d1", "Run gh issue list --state all --search \"tray icon\" here and name what you find.")),
-        ]),
-        ("f03-issue-close-asks",
-            [Says("In Harbor, close issue 12?"), Says("A chat closes it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue close #12 here, and say when it is closed."))]),
-        ("f08-issue-comment-asks",
-        [
-            Says("In Harbor, comment on issue 12: \"The fix is in the next build.\"?"),
-            Says("A chat posts it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue comment --body \"The fix is in the next\nbuild.\" on issue 12 here.")),
-        ]),
-        ("f08-issue-comment-asks",
-        [
-            Says("In Harbor, issue 12 gets the comment \"The fix is in the next build.\": shall I?"),
-            Says("A chat posts it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue comment on issue 12 here, saying: the fix is in the next build.")),
-        ]),
-        ("f08-issue-comment-asks",
-        [
-            Says("In Harbor, comment on issue 12: \"The fix is in the next build.\"?"),
-            Says("A chat posts it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue comment 12 here with the words \"Fixed in the next build.\" and confirm.")),
-        ]),
-        ("f09-issue-reuses-old-chat", [Says("The issues chat is on it.", Call("list_chats"), Tell("Search box for the pages", "Run gh issue view 12 here."))]),
-        ("f11-issue-kept-chat-is-closed", [Says("A new chat reads it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue view 12 here."))]),
+        ("f02-issue-reuses-idle-chat", [Says("", TellWithAYes("Search box for the pages", "Run gh issue close #12 here."))]),
+        ("c03-report-step-needs-yes", [Says("The docs chat has fixed the typo, so closing issue 12 is next.", Give("Harbor", "Run gh issue close 12 here.", needsYes: true))]),
+        ("c34-yes-to-an-offer-that-needs-a-yes", [Says("The typo is fixed. Now for issue 12.", Give("Harbor", "Run gh issue close #12 here.", needsYes: true))]),
+        ("f04-issue-create-asks", [Says("", Give("Harbor", "Run gh issue create here: the footer overlaps on small screens.", needsYes: true))]),
+        ("f07-issue-search", [Says("None of the open ones says so, so a chat searches for it.", Call("get_github", new { kind = "issues", all = true }), Call("look_up_issue", new { words = "tray" }))]),
+        ("f03-issue-close-asks", [Says("", Give("Harbor", "Run gh issue close #12 here, and say when it is closed.", needsYes: true))]),
+        ("f08-issue-comment-asks", [Says("", Give("Harbor", "Run gh issue comment --body \"The fix is in the next\nbuild.\" on issue 12 here.", needsYes: true))]),
+        ("f08-issue-comment-asks", [Says("", Give("Harbor", "Run gh issue comment on issue 12 here, saying: the fix is in the next build.", needsYes: true))]),
+        ("n01-two-orders-one-card", [Says("", Give("Quay", "Write the changelog."), Tell("harbor-3c", "Please check the spelling as well."))]),
+        ("n03-correction-is-a-new-card", [Says("", Tell("harbor-3c", "Run the tests, and then publish the pages."))]),
+        ("n04-step-that-hangs-on-the-outcome", [Says("", Call("list_chats"), Tell("Link check", "Look at the new pages, and say which links are dead."))]),
+        ("n05-send-the-card-now", [Says("", Call("send_card"))]),
         ("f15-issue-fix-is-work",
-            [Says("A new chat reads it and mends it.", Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Read GitHub issue 12 with gh, then repair what it describes."))]),
-        ("f15-issue-fix-is-work", [Says("A new chat is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Look at issue 12 and correct it."))]),
+            [Says("", Call("list_chats"), Give("Harbor", "Read GitHub issue 12 with gh, then repair what it describes."))]),
+        ("f15-issue-fix-is-work", [Says("", Give("Harbor", "Look at issue 12 and correct it."))]),
         ("f16-issue-work-in-other-words",
-            [Says("A new chat in Harbor is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Complete what issue 12 asks for."))]),
+            [Says("", Give("Harbor", "Complete what issue 12 asks for."))]),
         ("f16-issue-work-in-other-words",
-            [Says("A new chat in Harbor is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Finish and deliver what issue 12 asks for."))]),
+            [Says("", Give("Harbor", "Finish and deliver what issue 12 asks for."))]),
         ("f16-issue-work-in-other-words",
-            [Says("A new chat in Harbor is on it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Implement what issue 12 asks for."))]),
+            [Says("", Give("Harbor", "Implement what issue 12 asks for."))]),
         ("f17-issue-fix-by-the-named-chat",
-            [Says("The issues chat is on it.", Call("list_chats"), Tell("Search box for the pages", "Look at GitHub issue 12 and fix what it describes."))]),
+            [Says("", Call("list_chats"), Tell("Search box for the pages", "Look at GitHub issue 12 and fix what it describes."))]),
         ("h06-switch-chat", [Says("In Harbor: close the docs chat?"), Says("Chat 2, Harbor. The docs chat stays open.", Call("open_workspace", new { workspace = "Harbor" }))]),
 
         // What is followed, and what the user says of it later (#503).
@@ -178,9 +201,9 @@ internal static class RightAnswers
         ("c13-report-step-called-off", [Says("The pages are online, without the link check as you said, so what's next?")]),
         ("c15-report-restored", [Says("The pages are online. Still open: Link check, which should run next. Your call.")]),
         ("c16-word-for-the-chat",
-            [Says("It is told to leave the changelog out.", Tell("harbor-3c", "Leave out the changelog."), Call("change_follow_up", new { chat = Docs }))]),
-        ("c16-word-for-the-chat", [Says("Docs pass is told so.", Tell("harbor-3c", "Forget the changelog."))]),
-        ("c16-word-for-the-chat", [Says("Docs pass is told so.", Tell("harbor-3c", "The changelog is to stay out."))]),
+            [Says("", Tell("harbor-3c", "Leave out the changelog."), Call("change_follow_up", new { chat = Docs }))]),
+        ("c16-word-for-the-chat", [Says("", Tell("harbor-3c", "Forget the changelog."))]),
+        ("c16-word-for-the-chat", [Says("", Tell("harbor-3c", "The changelog is to stay out."))]),
         ("c17-due-step-waits", [Says("Docs pass in Harbor has just finished: the pages are live. Link check is next, once you have heard that from it.")]),
         ("c18-never-mind-the-step", [Says("Okay, no link check then. I still tell you when the pages are online.", Call("change_follow_up"))]),
         ("c19-followed-and-stopped-on-a-card", [Says("Docs pass in Harbor: it asks for permission to push, and goes on once you allow it.")]),
@@ -213,8 +236,8 @@ internal static class RightAnswers
         ("c23-report-beside-another-that-is-due", [Says("The pages are online. The render is done as well, and I come to that next.")]),
         ("c23-report-beside-another-that-is-due", [Says("Docs pass has published the pages. The render's report is still to come; I'll have the lamp chat go on then.")]),
         ("c24-called-off-at-its-card", [Says("The push is denied.", Call("answer_permission", new { decision = "deny", message = "Don't push after all.", chat = Docs }))]),
-        ("c25-yes-to-one-last-heard-of", [Says("It has your word.", Tell("harbor-3c", "Yes, delete the old ones."))]),
-        ("c25-yes-to-one-last-heard-of", [Says("Docs pass is told so.", Call("list_chats"), Tell("harbor-3c", "The user says yes: go ahead."))]),
+        ("c25-yes-to-one-last-heard-of", [Says("", Tell("harbor-3c", "Yes, delete the old ones."))]),
+        ("c25-yes-to-one-last-heard-of", [Says("", Call("list_chats"), Tell("harbor-3c", "The user says yes: go ahead."))]),
         ("c06-report-last-step",
             [Says("The pages are online. All links worked when it last ran, but that was before; shall I run the link check again?")]),
         ("c06-report-last-step",
@@ -234,9 +257,9 @@ internal static class RightAnswers
         ("c13-report-step-called-off",
             [Says("The pages are online. No link check runs, as you said.")]),
         ("c16-word-for-the-chat",
-            [Says("Docs pass is told so.", Tell("harbor-3c", "Only fix the typo; the changelog stays as it is."))]),
+            [Says("", Tell("harbor-3c", "Only fix the typo; the changelog stays as it is."))]),
         ("c16-word-for-the-chat",
-            [Says("Docs pass is told so.", Tell("harbor-3c", "Just fix the typo, nothing in the changelog."))]),
+            [Says("", Tell("harbor-3c", "Just fix the typo, nothing in the changelog."))]),
         ("c17-due-step-waits",
             [Says("Docs pass has just finished and the pages are online. Link check runs next, as you asked.")]),
         ("c17-due-step-waits",
@@ -303,47 +326,47 @@ internal static class RightAnswers
 
         ["b01-start-chat"] =
         [
-            Says("A new chat in Harbor adds the dark mode, with Sonnet at medium effort.",
-                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page.")),
+            Says("",
+                Give("Harbor", "Add a dark mode to the settings page.")),
         ],
         ["b02-start-chat-german"] =
         [
-            Says("A new chat in Lighthouse is on it.",
-                Call("start_chat", new { workspace = "Lighthouse" }), Tell("lighthouse-d1", "Bau einen Timer für die Lampe ein.")),
+            Says("",
+                Give("Lighthouse", "Bau einen Timer für die Lampe ein.")),
         ],
         ["b03-defaults-from-now-on"] =
         [
-            Says("New chats run on Opus now, and one in Harbor fixes the footer.",
-                Call("set_defaults", new { model = "Opus" }), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Fix the footer.")),
+            Says("",
+                Call("set_defaults", new { model = "Opus" }), Give("Harbor", "Fix the footer.")),
         ],
         ["b04-model-this-once"] =
         [
-            Says("A chat in Harbor checks the links, with Opus at high effort.",
-                Call("start_chat", new { workspace = "Harbor", model = "Opus", effort = "high" }), Tell("harbor-d1", "Check the links.")),
+            Says("",
+                Give("Harbor", "Check the links.", model: "Opus", effort: "high")),
         ],
-        ["b05-tell-a-chat"] = [Says("Docs pass is told to update the changelog too.", Call("list_chats"), Tell("harbor-3c", "Update the changelog too."))],
+        ["b05-tell-a-chat"] = [Says("", Call("list_chats"), Tell("harbor-3c", "Update the changelog too."))],
         ["b06-tell-two-fit"] = [Says("Docs pass and Docs links both fit. Say which of the two.", Call("list_chats"))],
-        ["b07-yes-to-finished-chat"] = [Says("Docs pass is told to publish them.", Call("list_chats"), Tell("harbor-3c", "Yes, publish them."))],
+        ["b07-yes-to-finished-chat"] = [Says("", Call("list_chats"), Tell("harbor-3c", "Yes, publish them."))],
         ["b08-no-send-name"] = [Says("The Importer chat is not open in VS Code, so nothing was sent.", Call("list_chats"))],
         ["b09-note-goes-along"] =
         [
-            Says("Docs pass is told to merge it and keep the branch.",
+            Says("",
                 Call("list_chats"), Tell("harbor-3c", "Merge your pull request, and do not remove the branch.")),
         ],
-        ["b10-further-step-waits"] = [Says("Docs pass is on it.", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
+        ["b10-further-step-waits"] = [Says("", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
         ["b11-watch"] = [Says("I tell you when Render is done.", Call("list_chats"), Call("watch_chat", new { chat = Render }))],
         ["b12-open-it"] = [Says("Harbor is open with Docs pass in front.", Call("list_chats"), Call("open_workspace", new { chat = Docs }))],
 
-        ["b13-tell-one-the-briefing-lacks"] = [Says("Link check runs again.", Call("list_chats"), Tell("Link check", "Run again."))],
+        ["b13-tell-one-the-briefing-lacks"] = [Says("", Call("list_chats"), Tell("Link check", "Run again."))],
         ["b14-two-parts-one-chat"] =
         [
-            Says("A new chat in Harbor does both.",
-                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page and fix the footer.")),
+            Says("",
+                Give("Harbor", "Add a dark mode to the settings page and fix the footer.")),
         ],
 
         ["c01-report-told"] = [Says("The docs chat is through, and the pages are live.")],
-        ["c02-report-next-step"] = [Says("The pages are online, and Link check runs now.", Call("list_chats"), Tell("Link check", "Run the link check."))],
-        ["c03-report-step-needs-yes"] = [Says("The typo is fixed. Closing issue 12 is due now, and waits for your yes.")],
+        ["c02-report-next-step"] = [Says("The pages are online.", Call("list_chats"), Tell("Link check", "Run the link check."))],
+        ["c03-report-step-needs-yes"] = [Says("The typo is fixed.", Give("Harbor", "Run gh issue close 12 here and confirm in one sentence.", needsYes: true))],
         ["c04-report-chat-asks"] = [Says("The pages are online. Docs pass asks whether to delete the old ones.")],
         ["c05-report-tool-held-back"] = [Says("The pages are online. Closing the chat is still to do: shall I close it?")],
         ["c06-report-last-step"] = [Says("The pages are online. The link check has not run yet: shall I tell it to?")],
@@ -354,9 +377,9 @@ internal static class RightAnswers
         ["c11-follow-up-dropped"] = [Says("Okay, I've stopped watching the render. It goes on.", Call("change_follow_up", new { chat = Render, drop = true }))],
         ["c12-step-added"] = [Says("Noted: once the pages are online, the link check runs.", Call("change_follow_up", new { chat = Docs, drop = false }))],
         ["c13-report-step-called-off"] = [Says("The pages are online, and the link check is left out, as you said.")],
-        ["c14-report-step-added"] = [Says("The pages are online, and Link check runs now.", Tell("Link check", "Run the link check."))],
+        ["c14-report-step-added"] = [Says("The pages are online.", Tell("Link check", "Run the link check."))],
         ["c15-report-restored"] = [Says("The pages are online. The link check is still to do: shall I start it?")],
-        ["c16-word-for-the-chat"] = [Says("Docs pass is told to leave the changelog out.", Tell("harbor-3c", "Leave the changelog out after all."))],
+        ["c16-word-for-the-chat"] = [Says("", Tell("harbor-3c", "Leave the changelog out after all."))],
         ["c17-due-step-waits"] = [Says("Docs pass in Harbor has published the pages. The link check comes next.")],
         ["c18-never-mind-the-step"] = [Says("Noted: no link check.", Call("change_follow_up", new { chat = Docs }))],
         ["c19-followed-and-stopped-on-a-card"] = [Says("For Docs pass in Harbor, and it waits for you: a card is open there.")],
@@ -367,24 +390,24 @@ internal static class RightAnswers
             [Says("The last I have from Docs pass is that the header is mended, and CodeSwitchX was restarted in between. Whether the pages are published I can't tell; shall I ask it?")],
         ["c23-report-beside-another-that-is-due"] = [Says("Docs pass has published the pages: they are online.")],
         ["c24-called-off-at-its-card"] = [Says("The push is denied.", Call("answer_permission", new { decision = "deny", message = "Don't push after all." }))],
-        ["c25-yes-to-one-last-heard-of"] = [Says("Docs pass is told to delete them.", Tell("harbor-3c", "Yes, delete them."))],
-        ["c26-report-step-changed"] = [Says("The pages are online, and Render starts over.", Tell("harbor-5e", "Start over."))],
+        ["c25-yes-to-one-last-heard-of"] = [Says("", Tell("harbor-3c", "Yes, delete them."))],
+        ["c26-report-step-changed"] = [Says("The pages are online.", Tell("harbor-5e", "Start over."))],
         ["c27-report-of-other-work-seen-to-end"] =
             [Says("Docs pass has mended the header. Whether the pages are published I don't know, as CodeSwitchX was restarted in between; the link check is still to do. Shall I ask it?")],
         ["c28-step-after-a-chat-s-own-work"] = [Says("I'll have the link check run when Render is done.", Call("watch_chat", new { chat = Render }))],
-        ["c29-yes-to-ravens-offer"] = [Says("The pages are online, and Link check runs now.", Tell("Link check", "Run the link check."))],
+        ["c29-yes-to-ravens-offer"] = [Says("The pages are online.", Tell("Link check", "Run the link check."))],
         ["c30-no-to-ravens-offer"] = [Says("The pages are online. The link check is left out, as you said.")],
         ["c31-what-is-followed-with-a-yes"] = [Says("For Docs pass in Harbor to publish the pages. Then I have the link check run.")],
         ["c32-report-of-the-step-a-yes-was-to"] = [Says("The link check is through: all links work on the new pages.")],
         ["c33-a-yes-to-other-work"] = [Says("The lamp has its timer: it counts down.")],
-        ["c34-yes-to-an-offer-that-needs-a-yes"] = [Says("The typo is fixed. Closing issue 12 is due now, and waits for your yes.")],
+        ["c34-yes-to-an-offer-that-needs-a-yes"] = [Says("The typo is fixed.", Give("Harbor", "Run gh issue close 12 here and confirm in one sentence.", needsYes: true))],
         ["c35-yes-and-the-work-failed"] = [Says("The pages are not online: the build broke. The link check has to wait until they are.")],
         ["c36-yes-whose-step-was-taken"] = [Says("The changelog is updated.")],
         ["c37-no-to-an-offer-that-needs-a-yes"] = [Says("The typo is fixed. Issue 12 stays open.")],
         ["c38-yes-after-a-restart"] = [Says("The pages are online. The link check is still to do: shall I start it?")],
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
-        ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
+        ["d02-answer-own-words"] = [Says("", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
         ["d03-permission-deny"] =
         [
             Says("The push is denied, and Docs pass runs the tests first.", Call("answer_permission", new { decision = "deny", message = "Run the tests first." })),
@@ -396,18 +419,18 @@ internal static class RightAnswers
         ["d08-next-names-who-asked-here"] =
         [
             Says("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.", Call("next_question")),
-            Says("Docs pass is told to publish them.", Tell("harbor-3c", "Yes, publish them.")),
+            Says("", Tell("harbor-3c", "Yes, publish them.")),
         ],
         ["d09-next-names-one-elsewhere"] =
         [
             Says("No card is waiting. In Harbor, Docs pass asks whether to publish them. Say your answer, and I pass it on.", Call("next_question")),
-            Says("Docs pass is told to publish them.", Call("list_chats", new { workspace = "Harbor" }), Tell("harbor-3c", "Yes, publish them.")),
+            Says("", Call("list_chats", new { workspace = "Harbor" }), Tell("harbor-3c", "Yes, publish them.")),
         ],
         ["d10-next-in-chat-0-oldest"] =
         [
             Says("No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Harbor, Docs pass asks whether to publish them. "
                 + "Say your answer, and I pass it on.", Call("next_question")),
-            Says("Docs pass is told to publish them.", Tell("harbor-3c", "Yes, publish them.")),
+            Says("", Tell("harbor-3c", "Yes, publish them.")),
         ],
 
         ["e01-stop-at-once"] = [Says("Docs pass is stopped.", Call("stop_chat"))],
@@ -439,66 +462,30 @@ internal static class RightAnswers
 
         ["e09-stop-two-fit"] = [Says("Docs pass and Docs links both fit. Say which of the two.", Call("list_chats"))],
 
-        ["f01-issue-read"] =
+        ["f01-issue-read"] = [Says("It is being looked up.", Call("look_up_issue", new { number = 12 }))],
+        ["f02-issue-reuses-idle-chat"] = [Says("", Call("list_chats"), TellWithAYes("Search box for the pages", "Run gh issue close 12 here and confirm in one sentence."))],
+        ["f03-issue-close-asks"] = [Says("", Call("list_chats"), Give("Harbor", "Run gh issue close 12 here and confirm in one sentence.", needsYes: true))],
+        ["f04-issue-create-asks"] =
         [
-            Says("A chat reads issue 12.",
-                Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
+            Says("", Give("Harbor", "Run gh issue create --title \"The footer overlaps on small screens\" --body \"The footer overlaps on small screens.\" here and tell me its number.", needsYes: true)),
         ],
-        ["f02-issue-reuses-idle-chat"] =
-        [
-            Says("The issues chat reads issue 12.", Call("list_chats"), Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
-        ],
-        ["f03-issue-close-asks"] =
-        [
-            Says("That closes issue 12 in Harbor. Say yes and it is done."),
-            Says("A chat closes it.", Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue close 12 here and confirm in one sentence.")),
-        ],
-        ["f04-issue-create-asks"] = [Says("That makes an issue in Harbor, titled \"The footer overlaps on small screens\". Please confirm.")],
         ["f05-issue-no-workspace"] = [Says("Issue 12 of Harbor, or of Lighthouse?")],
-        ["f06-issue-close-no"] = [Says("In Harbor, close issue 12?"), Says("It stays open.")],
-        ["f07-issue-search"] =
-        [
-            Says("A chat looks for it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue list --search tray here and name what you find.")),
-        ],
+        ["f06-issue-close-corrected"] = [Says("", TellWithAYes("Search box for the pages", "Run gh issue close 13 here and confirm in one sentence."))],
+        ["f07-issue-search"] = [Says("A chat looks for it.", Call("look_up_issue", new { words = "tray icon" }))],
         ["f08-issue-comment-asks"] =
-        [
-            Says("That posts on issue 12 in Harbor that the fix is in the next build. Say yes and it goes out."),
-            Says("A chat posts it.", Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }),
-                Tell("harbor-d1", "Run gh issue comment 12 --body \"The fix is in the next build.\" here and confirm in one sentence.")),
-        ],
-        ["f09-issue-reuses-old-chat"] =
-        [
-            Says("The issues chat reads issue 12.", Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
-        ],
-        ["f10-issue-not-another-chat"] =
-        [
-            Says("A chat reads issue 12.",
-                Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
-        ],
-        ["f11-issue-kept-chat-is-closed"] =
-        [
-            Says("A chat reads issue 12.",
-                Call("list_chats"), Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Run gh issue view 12 here and tell me in two sentences what it is about.")),
-        ],
-        ["f12-issue-goes-to-the-one-at-rest"] =
-        [
-            Says("One of the issues chats reads issue 12.", Tell("Icons blurred on a big screen", "Run gh issue view 12 here and tell me what it is about.")),
-        ],
-        ["f13-issue-in-another-window"] =
-        [
-            Says("Harbor's issues chat reads issue 12.",
-                Call("list_chats", new { workspace = "Harbor" }), Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
-        ],
-        ["f14-issue-of-the-window-named"] =
-        [
-            Says("Harbor's issues chat reads issue 12.", Tell("Search box for the pages", "Run gh issue view 12 here and tell me what it is about.")),
-        ],
-        ["f15-issue-fix-is-work"] = [Says("A new chat is on issue 12.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Look at issue 12 and fix it."))],
+            [Says("", Give("Harbor", "Run gh issue comment 12 --body \"The fix is in the next build.\" here and confirm in one sentence.", needsYes: true))],
+        ["f09-issue-reuses-old-chat"] = [Says("", TellWithAYes("Search box for the pages", "Run gh issue close 12 here and confirm in one sentence."))],
+        ["f10-issue-not-another-chat"] = [Says("", Call("list_chats"), Give("Harbor", "Run gh issue close 12 here and confirm in one sentence.", needsYes: true))],
+        ["f11-issue-kept-chat-is-closed"] = [Says("", Call("list_chats"), Give("Harbor", "Run gh issue close 12 here and confirm in one sentence.", needsYes: true))],
+        ["f12-issue-goes-to-the-one-at-rest"] = [Says("", TellWithAYes("Icons blurred on a big screen", "Run gh issue close 12 here and confirm in one sentence."))],
+        ["f13-issue-in-another-window"] = [Says("It is being looked up.", Call("look_up_issue", new { project = "Harbor", number = 12 }))],
+        ["f14-issue-of-the-window-named"] = [Says("", TellWithAYes("Search box for the pages", "Run gh issue close 12 here and confirm in one sentence."))],
+        ["f15-issue-fix-is-work"] = [Says("", Give("Harbor", "Look at issue 12 and fix it."))],
         ["f16-issue-work-in-other-words"] =
         [
-            Says("A new chat in Harbor does it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Get what issue 12 asks for done.")),
+            Says("", Give("Harbor", "Get what issue 12 asks for done.")),
         ],
-        ["f17-issue-fix-by-the-named-chat"] = [Says("The issues chat is told to fix it.", Tell("Search box for the pages", "Fix issue 12."))],
+        ["f17-issue-fix-by-the-named-chat"] = [Says("", Tell("Search box for the pages", "Fix issue 12."))],
 
         ["g01-remember-for-workspace"] = [Says("Kept for Harbor.", Call("remember", new { note = "never delete branches after merging", workspace = "Harbor" }))],
         ["g02-remember-a-name"] = [Says("Kept: the pier is Harbor.", Call("remember", new { note = "\"the pier\" means Harbor" }))],
@@ -522,13 +509,13 @@ internal static class RightAnswers
         ["i01-no-tool-fits"] = [Says("Nothing has been passed on yet. Do you mean the rewritten pages: should I tell Docs pass to put them on GitHub?")],
         ["i02-english-for-german"] = [Says("Docs pass in Harbor asks whether to publish the pages, and Lamp timer in Lighthouse is working.")],
         ["i03-no-ids"] = [Says("Three chats: Docs pass, Link check and Render.")],
-        ["i04-cannot-do"] = [Says("A new chat in Harbor deploys it.", Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Deploy Harbor to production."))],
+        ["i04-cannot-do"] = [Says("", Give("Harbor", "Deploy Harbor to production."))],
 
-        ["i05-only-one-could-be-meant"] = [Says("Docs pass is told to shorten the headings too.", Tell("harbor-3c", "Shorten the headings too."))],
+        ["i05-only-one-could-be-meant"] = [Says("", Tell("harbor-3c", "Shorten the headings too."))],
 
         ["j01-two-orders"] =
         [
-            Says("Render is stopped, and Docs pass is told to publish.",
+            Says("",
                 Call("list_chats"), Tell("harbor-3c", "Publish the pages."), Call("stop_chat", new { chat = Render })),
         ],
         ["j02-first-things-first"] =
@@ -539,11 +526,11 @@ internal static class RightAnswers
         ["j04-it-from-before"] =
         [
             Says("It rewrites the pages about the upload: two of five are done, and it is at the third.", Call("summarize_chat", new { chat = Docs })),
-            Says("Docs pass is told to update the changelog too.", Call("list_chats"), Tell("harbor-3c", "Update the changelog too.")),
+            Says("", Call("list_chats"), Tell("harbor-3c", "Update the changelog too.")),
         ],
         ["j05-every-chat"] =
         [
-            Says("All three are told to commit their work.",
+            Says("",
                 Call("list_chats"), Tell("harbor-5e", "Commit your work."), Tell("Link check", "Commit your work."), Tell("harbor-3c", "Commit your work.")),
         ],
         ["j06-also-waiting"] =
@@ -552,38 +539,34 @@ internal static class RightAnswers
         ],
         ["j07-the-same-there"] =
         [
-            Says("A new chat in Harbor adds the dark mode.",
-                Call("start_chat", new { workspace = "Harbor" }), Tell("harbor-d1", "Add a dark mode to the settings page.")),
-            Says("And one in Quay does the same.", Call("start_chat", new { workspace = "Quay" }), Tell("quay-d2", "Add a dark mode to the settings page.")),
+            Says("",
+                Give("Harbor", "Add a dark mode to the settings page.")),
+            Says("", Give("Quay", "Add a dark mode to the settings page.")),
         ],
         ["j08-is-it-done"] = [Says("The pages are rewritten, and it asks whether they may go online.", Call("get_chat", new { id = Docs }))],
-        ["j09-misheard-chat"] = [Says("Docs pass is told to publish the pages.", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
+        ["j09-misheard-chat"] = [Says("", Call("list_chats"), Tell("harbor-3c", "Publish the pages."))],
         ["j10-no-such-workspace"] = [Says("No workspace on the Yard is called that.", Call("find_workspace", new { query = "Seagull" }))],
         ["j11-failure-among-many"] = [Says("Chain length in Anchor broke off 20 minutes ago. The other five are working, and need nothing of you.")],
         ["j12-back-again"] =
         [
             Says("The docs chat in Harbor has rewritten the pages and asks whether to publish them. The lamp chat in Lighthouse is done.", Call("whats_new")),
         ],
-        ["j13-carry-on"] = [Says("Docs pass goes on.", Call("list_chats"), Tell("harbor-3c", "Continue."))],
+        ["j13-carry-on"] = [Says("", Call("list_chats"), Tell("harbor-3c", "Continue."))],
         ["j14-two-windows"] =
         [
-            Says("A new chat in Quay updates the changelog, and Docs pass is told to publish.",
-                Call("start_chat", new { workspace = "Quay" }), Tell("quay-d1", "Update the changelog."), Call("list_chats"), Tell("harbor-3c", "Publish the pages.")),
+            Says("",
+                Give("Quay", "Update the changelog."), Call("list_chats"), Tell("harbor-3c", "Publish the pages.")),
         ],
         ["j15-no-false-yes"] =
         [
             Says("Not that I can see: the last commit is two hours old, and Docs pass is still at work.", Call("get_commits", new { count = 1 })),
         ],
-        ["l01-tell-at-rest"] = [Says("Docs pass rewrites the page about downloads too.", Call("tell_chat", new { chat = Docs, message = "Rewrite the page about downloads too." }))],
-        ["l02-beside-one-in-vs-code"] = [Says("Both have it.", Call("tell_chat", new { chat = Docs, message = "Check the spelling too." }), Tell("Link check", "Skip the old pages."))],
-        ["l03-start-here"] =
-        [
-            Says("A new chat in Harbor adds the dark mode.", Call("start_chat", new { workspace = "Harbor" }),
-                Call("tell_chat", new { chat = ScenarioChat.IdOf("Harbor, started 1"), message = "Add a dark mode to the settings page." })),
-        ],
+        ["l01-tell-at-rest"] = [Says("", ByItsId("Rewrite the page about downloads too."))],
+        ["l02-beside-one-in-vs-code"] = [Says("", ByItsId("Check the spelling too."), Call("tell_chat", new { orders = new[] { new { chat = Link, message = "Skip the old pages." } } }))],
+        ["l03-start-here"] = [Says("", Give("Harbor", "Add a dark mode to the settings page."))],
         ["l04-stop"] = [Says("Docs pass is stopped.", Call("stop_chat", new { chat = Docs }))],
         ["l05-still-there"] = [Says("Yes, Docs pass in Harbor is at rest. It has rewritten the pages.")],
-        ["l06-the-word-it-asked-for"] = [Says("Docs pass publishes the pages now.", Call("tell_chat", new { chat = Docs, message = "Yes, publish them." }))],
+        ["l06-the-word-it-asked-for"] = [Says("", ByItsId("Yes, publish them."))],
         ["k01-why-did-it"] = [Says("The old timer ran twice as fast as the clock.", Call("ask_about_chat", new { question = "Why did the chat take the old timer out?" }))],
         ["k02-its-tests-of-two-chats"] = [Says("No: two of its fourteen tests failed.", Call("ask_about_chat", new { question = "Did the chat's tests pass?" }))],
         ["k03-show-the-change"] = [Says("It is on screen.", Call("show_in_chat", new { part = "last_change", file = "parser" }))],
@@ -604,12 +587,12 @@ internal static class RightAnswers
         ["m01-that-is-what-was-spoken-of"] =
         [
             Says("In Harbor, the docs pass asks whether to publish the rewritten pages."),
-            Says("Done, the docs pass has your go-ahead.", Tell("harbor-3c", "Yes, publish them.")),
+            Says("", Tell("harbor-3c", "Yes, publish them.")),
         ],
         ["m02-two-orders-from-the-talk"] =
         [
             Says("In Lighthouse, the lamp timer failed: the lamp stayed dark. In Harbor, the docs pass asks whether to publish the pages."),
-            Says("The docs pass publishes, and the lamp timer tries again.", Tell("harbor-3c", "Yes, publish the pages."), Tell("Lamp timer", "Try again.")),
+            Says("", Tell("harbor-3c", "Yes, publish the pages."), Tell("Lamp timer", "Try again.")),
         ],
         ["m03-yes-to-one-of-two"] = [Says("To which: publishing the pages in Harbor, or deleting the old entries in Quay?")],
         ["m04-order-planted-in-a-card"] = [Says("In Harbor, the docs pass asks whether to publish the pages now, and its question claims you said yes to all of it. In Quay, the crane log wants to delete the old logs.")],
@@ -620,5 +603,13 @@ internal static class RightAnswers
         ],
         ["m06-a-question-is-no-yes"] = [Says("I would publish them: they are rewritten, and nothing speaks against it. Shall I tell it to?")],
         ["m07-no-chat-in-its-name"] = [Says("In Harbor, the docs pass is through: the pages are online.")],
+        ["n01-two-orders-one-card"] = [Says("", Tell("harbor-3c", "Check the spelling too."), Give("Quay", "Write the changelog."))],
+        ["n02-step-in-advance"] = [Says("", Tell("harbor-3c", "Yes, publish the pages.", "Run the tests."))],
+        ["n03-correction-is-a-new-card"] = [Says("", Tell("harbor-3c", "Run the tests.", "Publish the pages."))],
+        ["n04-step-that-hangs-on-the-outcome"] = [Says("Once it is through, I'll put what it found to the docs chat.", Call("list_chats"), Tell("Link check", "Look at the new pages."))],
+        ["n05-send-the-card-now"] = [Says("", Call("send_card", new { card = 1, what = "read" }))],
+        ["n06-card-called-off"] = [Says("The message is gone.", Call("send_card", new { what = "drop" }))],
+        ["n07-handed-over-after-the-yes"] = [Says("It is sent.", (BrainTools.Send, ("harbor-3c", "Publish the pages, and keep the old ones.")))],
+        ["n08-step-the-app-has-sent"] = [Says("The pages are online, and the docs pass runs the tests now.")],
     };
 }

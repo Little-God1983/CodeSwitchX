@@ -886,7 +886,7 @@ public sealed class BriefingTests
     [Fact]
     public void Both_prompts_name_that_mark_as_the_briefing_has_it()
     {
-        BrainSettings.SystemPrompt.ShouldContain($" the briefing or list_chats marks \"{Briefing.IssuesMark}\" ");
+        BrainSettings.SystemPrompt.ShouldContain($" the briefing marks \"{Briefing.IssuesMark}\" ");
     }
 
     /// <summary>

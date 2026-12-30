@@ -55,7 +55,7 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// Raven keeps it for GitHub issues (#507): it started the chat, in this run of the app or an earlier one, and the chat was given jobs for issues and nothing else.
 /// </param>
 /// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
-/// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.TellChatAsync"/>), not SendMessage.</param>
+/// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.PlaceOrdersAsync"/>), not SendMessage.</param>
 /// <param name="ClosingCosts">
 /// What is lost when it is closed, which the user is to say yes to first: "only a terminal can open it again". Null for one that can be opened again from a list.
 /// </param>

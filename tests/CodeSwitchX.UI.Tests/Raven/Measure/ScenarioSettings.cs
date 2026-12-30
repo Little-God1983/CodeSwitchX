@@ -52,6 +52,9 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
         new(new AppSetting("new chats' effort", "Brain & chats", "The effort a chat Raven starts runs at (\"default\": Claude Code's own).",
                 SettingsViewModel.EffortChoices),
             "medium", "chat effort", "chats effort", "effort for new chats"),
+        new(new AppSetting("ask before sending", "Brain & chats", "On, Raven reads out what it is about to send to a chat and waits for the user's yes; off, what they ordered goes out at once "
+                + "and Raven says so. Turning it off takes a yes of its own, which the app asks for.", OnOff),
+            "on", "ask before you send", "ask first", "read back"),
         new(new AppSetting("hooks", "Claude Code", "The hooks that let every Claude Code chat report its state to CodeSwitchX.", null,
                 NotByVoice: "installing or removing them changes Claude Code's own settings file, so the user does it on the page."),
             "installed", "claude code hooks", "install hooks", "remove hooks"),

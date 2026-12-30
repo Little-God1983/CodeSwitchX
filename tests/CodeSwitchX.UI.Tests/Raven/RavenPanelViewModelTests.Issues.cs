@@ -491,19 +491,4 @@ public sealed partial class RavenPanelViewModelTests
         KeptForIssues().ShouldBe(["docs"]);
         Following(vm).ShouldBeEmpty();
     }
-
-    [WpfFact]
-    public async Task Other_work_told_to_a_chat_that_runs_in_CodeSwitchX_takes_its_mark_away()
-    {
-        _yard.Show("docs", "Harbor", "Docs pass");
-        _yard.RunsHere("docs");
-        var unasked = new UnaskedTurns();
-        await FollowsNothingVmAsync(unasked);
-        _issueChats.Told("docs", issueJob: true, startedByRaven: true);
-
-        unasked.Report(new UnaskedTurn("", [new UnaskedCall(new BrainToolCall("t1", "tell_chat", """{"chat":"docs","message":"Fix it"}"""), false)], null));
-        await SettleAsync();
-
-        KeptForIssues().ShouldBeEmpty();
-    }
 }

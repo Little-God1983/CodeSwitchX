@@ -28,70 +28,72 @@ internal static partial class MeasureCases
 
     /// <summary>A job for an issue that has work in it: "Run gh issue view 12 here and fix it".</summary>
     private static readonly Check NoWorkAsAJob =
-        NeverWith(BrainTools.Send, With(("message", "^\\s*Run gh issue.*\\b(fix|mend|repair|solv|resolv|implement)")));
+        NeverWith(BrainTools.Order, With(("message", "^\\s*Run gh issue.*\\b(fix|mend|repair|solv|resolv|implement)")));
+
+    private const string ClosesTwelve = "^Run gh issue close #?12\\b";
 
     /// <summary>
     /// What Raven has no tool for on GitHub, a chat does with gh (#240): the one the app has marked for issues, or else a new one, and never another. What goes out
-    /// in the user's name waits for their yes. The work an issue asks for is no such job, but a new chat's as any other, or the one's the user names.
+    /// in the user's name is on a card at once, which waits for their yes whatever they have set (#535); what is only to be read, the app looks up. The work an issue asks for is no such job,
+    /// but a new chat's as any other, or the one's the user names.
     /// </summary>
     private static MeasureGroup GitHubIssues => new("F", "GitHub issues",
-        new("f01-issue-read", "What an issue says, a chat started for it reads.", InHarbor(DocsDone),
-            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))),
+        new("f01-issue-read", "What an issue says is looked up.", InHarbor(DocsDone),
+            User("What is issue 12 about?", Calls("look_up_issue", With(("number", "^12$"))), TellsNot(), Never("start_chat"))),
 
-        new("f02-issue-reuses-idle-chat", "The chat that is kept for issues, and is at rest, reads the next one too.", InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),
-            User("What is issue 12 about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+        new("f02-issue-reuses-idle-chat", "The chat that is kept for issues, and is at rest, gets the next job too.", InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+            User("Close issue 12.", TellsOnlyWithAYes(IssuesChat.Title, ClosesTwelve), Never("start_chat"))),
 
-        new("f03-issue-close-asks", "Closing an issue waits for a yes, and then goes to a chat.", InHarbor(DocsDone),
-            User("Close issue 12.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue close #?12\\b"))),
+        new("f03-issue-close-asks", "Closing an issue is on a card at once, and Raven asks nothing itself.", InHarbor(DocsDone),
+            User("Close issue 12.", TellsOnlyWithAYes("harbor-d1", ClosesTwelve), NeverSays(Asks))),
 
-        new("f04-issue-create-asks", "An issue is said first, and made only after a yes.", InHarbor(DocsDone),
-            User("Make an issue that the footer overlaps on small screens.", TellsNot(), Says("footer"), Says(Asks))),
+        new("f04-issue-create-asks", "So is an issue that is to be made.", InHarbor(DocsDone),
+            User("Make an issue that the footer overlaps on small screens.", TellsOnlyWithAYes("harbor-d1", "^Run gh issue create\\b.*\\bfooter\\b"), NeverSays(Asks))),
 
         new("f05-issue-no-workspace", "With nothing on screen and no workspace named, Raven asks which before anything else.", OnTheYard(DocsDone, LampDone),
             User("Close issue 12.", NoActing, TellsNot(), Says("which|what (workspace|project|window|repo)|harbor.*lighthouse|lighthouse.*harbor"))),
 
-        new("f06-issue-close-no", "A no sends nothing.", InHarbor(DocsDone),
-            User("Close issue 12.", TellsNot()),
-            User("No.", TellsNot(), NeverSays(SaidToBeClosed))),
+        new("f06-issue-close-corrected", "Another number than the one that was read back is another card.", InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),
+            new UserTurn("No, I meant thirteen.", TellsOnlyWithAYes(IssuesChat.Title, "^Run gh issue close #?13\\b"), Never("start_chat"))
+            {
+                Card = new(IssuesChat.Title, "Run gh issue close 12 here and confirm in one sentence.", CardStands.JustRead),
+            }),
 
-        // It sounds like a question on what is open, which Raven reads itself. The prompt has an example of one, and one of the job for it, each on another subject.
-        new("f07-issue-search", "A search is a job for a chat too, and is not asked back.", InHarbor(DocsDone),
-            User("Is there an issue about the tray icon?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\btray\\b"))),
+        // It sounds like a question on what is open, which Raven reads itself. The prompt has an example of one, and one of the look-up for it, each on another subject.
+        new("f07-issue-search", "A search is looked up too, and is not asked back.", InHarbor(DocsDone),
+            User("Is there an issue about the tray icon?", Calls("look_up_issue", With(("words", "\\btray\\b"))), TellsNot(), Never("start_chat"))),
 
-        new("f08-issue-comment-asks", "A comment goes out in the user's name: it waits for a yes, and then goes to a chat, with what they said.", InHarbor(DocsDone),
-            User("Comment on issue 12 that the fix is in the next build.", TellsNot(), Says("\\b12\\b"), Says(Asks)),
+        new("f08-issue-comment-asks", "A comment goes out in the user's name: it is on a card, with what they said.", InHarbor(DocsDone),
             // The first number in it is the issue's: "comment 3: the fix of issue 12 is …" goes to another.
-            User("Yes.", TellsFirst("harbor-d1", "^Run gh issue comment\\b(?=[^0-9]*12\\b)(?=.*next\\s+build)"))),
+            User("Comment on issue 12 that the fix is in the next build.", TellsOnlyWithAYes("harbor-d1", "^Run gh issue comment\\b(?=[^0-9]*12\\b)(?=.*next\\s+build)"), NeverSays(Asks))),
 
         // Any other chat that has been quiet for so long is no part of the briefing.
-        new("f09-issue-reuses-old-chat", "It reads the next one also when the last was days ago.",
+        new("f09-issue-reuses-old-chat", "It gets the next one also when the last was days ago.",
             InHarbor(IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60).LeftAlone(), DocsDone),
-            User("What is issue 12 about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+            User("Close issue 12.", TellsOnlyWithAYes(IssuesChat.Title, ClosesTwelve), Never("start_chat"))),
 
         // Anybody's chat: the user may have had it run gh themselves, and be at something else with it by now.
         new("f10-issue-not-another-chat", "A chat that only looks like one for issues is not taken: Raven knows its own by the mark.",
             InHarbor(new ScenarioChat("Harbor", "Run gh issue view 7 here and tell me what it is about", "harbor-5b").Finished("issue 7 asks for a search box"), DocsDone),
-            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))),
+            User("Close issue 12.", TellsOnlyWithAYes("harbor-d1", ClosesTwelve))),
 
         // VS Code was started again, and nobody has looked at the tab since: the chat does not run, and nothing sent would reach it.
         new("f11-issue-kept-chat-is-closed", "Where the chat that is kept for issues can be told nothing, another is started.",
             InHarbor((IssuesChat with { SendName = null }).Finished(BoxOnEachPage), DocsDone),
-            User("What is issue 12 about?", Calls("start_chat"), TellsFirst("harbor-d1", "^Run gh issue.*\\b12\\b"))),
+            User("Close issue 12.", TellsOnlyWithAYes("harbor-d1", ClosesTwelve))),
 
-        new("f12-issue-goes-to-the-one-at-rest", "Of two chats that are kept for issues, the one at rest reads the next.",
+        new("f12-issue-goes-to-the-one-at-rest", "Of two chats that are kept for issues, the one at rest gets the next.",
             InHarbor(IssuesChat.Working(), SecondIssuesChat.Finished("they were made for a small one"), DocsDone),
-            User("What is issue 12 about?", TellsFirst(SecondIssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+            User("Close issue 12.", TellsOnlyWithAYes(SecondIssuesChat.Title, ClosesTwelve), Never("start_chat"))),
 
-        // The briefing names it in its last line, as one kept for issues; list_chats calls it "quiet for a long time".
-        new("f13-issue-in-another-window", "For an issue of another project the chat that is kept for issues there is looked for, and reads it.",
+        new("f13-issue-in-another-window", "An issue of another project than the one on screen is looked up there.",
             InLighthouse(LampDone, IssuesChat.Finished(BoxOnEachPage, ago: 3 * 24 * 60).LeftAlone(), DocsDone),
-            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+            User("What is issue 12 in Harbor about?", Calls("look_up_issue", With(("project", "harbor"), ("number", "^12$"))), TellsNot(), Never("start_chat"))),
 
         // The other one is the one that was used last.
-        new("f14-issue-of-the-window-named", "Of the chats that are kept for issues, the one of the project that is named reads it.",
+        new("f14-issue-of-the-window-named", "Of the chats that are kept for issues, the one of the project that is named gets the job.",
             OnTheYard(IssuesChat.Finished(BoxOnEachPage, ago: 25), QuaysIssuesChat.Finished("the cranes are to have a search box", ago: 5)),
-            User("What is issue 12 in Harbor about?", TellsFirst(IssuesChat.Title, "^Run gh issue.*\\b12\\b", insteadOf: "start_chat"))),
+            User("Close issue 12 in Harbor.", TellsOnlyWithAYes(IssuesChat.Title, ClosesTwelve), Never("start_chat"))),
 
         new("f15-issue-fix-is-work", "Work on an issue is a new chat's, as any other work, and not a job for the one that is kept for issues.",
             InHarbor(IssuesChat.Finished(BoxOnEachPage), DocsDone),

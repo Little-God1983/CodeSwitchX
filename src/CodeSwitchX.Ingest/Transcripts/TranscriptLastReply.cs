@@ -62,15 +62,15 @@ public static partial class TranscriptLastReply
         var asked = request is null ? null : Begin(request, AskedChars);
         var at = TranscriptDigest.TimeOf(reply.Line);
         return reply.Said.Length <= WholeChars
-            ? new LastTurn(asked, reply.Said, null, at, sender)
-            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars), at, sender);
+            ? new LastTurn(asked, reply.Said, null, at, sender) { Interrupted = reply.Interrupted }
+            : new LastTurn(asked, Begin(reply.Said, StartChars), Shorten(reply.Said, EndChars), at, sender) { Interrupted = reply.Interrupted };
     }
 
     /// <summary>
     /// The chat's last reply as prose, "" for one that has none, the line it is in, and the line of the prompt it answers; that one is null when
-    /// the part of the file read begins after it. Null when there is no reply, or no file.
+    /// the part of the file read begins after it. Whether the user stopped the turn says the line behind the reply, which Claude Code writes as one of theirs. Null when there is no reply, or no file.
     /// </summary>
-    private static (string Said, string Line, string? PromptLine)? LastReply(string? path)
+    private static (string Said, string Line, string? PromptLine, bool Interrupted)? LastReply(string? path)
     {
         if (string.IsNullOrEmpty(path))
         {
@@ -97,6 +97,7 @@ public static partial class TranscriptLastReply
         string? last = null;
         var lastLine = "";
         string? promptLine = null;
+        var interrupted = false;
         for (var i = lines.Length - 1; i >= 0; i--)
         {
             if (PromptOf(lines[i]) is { } prompt)
@@ -108,6 +109,10 @@ public static partial class TranscriptLastReply
                 }
 
                 last = null;
+                if (!prompt.StartsWith("<task-notification>", StringComparison.Ordinal)) // a job's end begins a turn by itself, and the user may stop that one before it says a word (#535)
+                {
+                    interrupted = prompt.StartsWith(TranscriptLineParser.InterruptPrefix, StringComparison.Ordinal);
+                }
             }
             else if (last is null && TextOf(lines[i]) is { } text)
             {
@@ -116,7 +121,7 @@ public static partial class TranscriptLastReply
         }
 
         // A reply that is all table or code says nothing: an earlier one ("Now the tests.") would be older news.
-        return last is null ? null : (Prose(last), lastLine, promptLine);
+        return last is null ? null : (Prose(last), lastLine, promptLine, interrupted);
     }
 
     /// <summary>
@@ -361,4 +366,7 @@ public sealed record LastTurn(string? Asked, string Start, string? End, DateTime
 {
     /// <summary>The reply has prose in it. One that is all table or code has none, and nothing to be summed up: only that there is one, and since when.</summary>
     public bool HasWords => Start.Length > 0;
+
+    /// <summary>The user stopped the turn (Esc, or Stop in its chat): the reply is what it had said by then.</summary>
+    public bool Interrupted { get; init; }
 }

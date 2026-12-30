@@ -92,6 +92,13 @@ public interface IRavenShell
     /// <remarks>News still held back for the pause or a busy floor is told too (#256). Started on the UI thread.</remarks>
     Task<string> WhatsNewAsync(string? askedIn, int? number);
 
+    /// <summary>Puts what Raven's brain wants sent on a card the user is read (#535), or sends at once what takes no yes; what the brain is told.</summary>
+    /// <remarks>What is sent at once takes as long as the sending does. Started on the UI thread.</remarks>
+    Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders);
+
+    /// <summary>Has an open card read again once the brain's turn is over, or takes it away; what the brain is told.</summary>
+    Task<string> SendCardAsync(string? askedIn, int? card, bool drop);
+
     /// <summary>Writes a chat's summary (#234) in the log, unspoken.</summary>
     /// <param name="late">Done after the turn that asked for it had ended (a long recap).</param>
     void WriteSummary(string? askedIn, string text, bool late = false);
@@ -106,7 +113,7 @@ public interface IRavenShell
 /// were started for, the defaults changed as in Settings, the Cab and the Yard shown by the shell. A chat Raven starts is an ordinary chat from its
 /// first second, and outlives this app.
 /// </summary>
-public sealed class RavenActions : IYardActions
+public sealed class RavenActions : IYardActions, IOrderDelivery
 {
     /// <summary>How long a call waits for the UI thread: a tool call must fail, not hang, when the window is stuck.</summary>
     internal static readonly TimeSpan UiTimeout = TimeSpan.FromSeconds(5);
@@ -317,11 +324,61 @@ public sealed class RavenActions : IYardActions
         return chat;
     }
 
-    public async Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
+    public async Task<string> PlaceOrdersAsync(IReadOnlyList<RavenOrder> orders, string? askedIn, CancellationToken ct)
     {
-        await _hosted.SendForAppAsync(chat.Id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message, asked), ct).ConfigureAwait(false);
-        _logger.LogInformation("Raven told chat {Id} in {Workspace} something", chat.Id, chat.Workspace);
-        return $"{WorkNames.Of(chat)} has it.";
+        var answer = await _ui.InvokeAsync(() => _shell().PlaceOrdersAsync(askedIn, orders), UiTimeout, ct).ConfigureAwait(false);
+        return await answer.WaitAsync(ct).ConfigureAwait(false); // sent at once, it takes as long as that does: a chat may have to be started for it
+    }
+
+    public async Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct)
+    {
+        var answer = await _ui.InvokeAsync(() => _shell().SendCardAsync(askedIn, card, drop), UiTimeout, ct).ConfigureAwait(false);
+        return await answer.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<Delivery> DeliverAsync(RavenOrder order, CancellationToken ct)
+    {
+        switch (order)
+        {
+            case MessageOrder { Chat: var chat } message:
+                if (!_hosted.Has(chat.Id)) // not what it was as the card was made: it may have been closed, or carried on in VS Code
+                {
+                    return new Delivery(order, chat, SendTo: chat.SendName ?? throw new YardActionException("It is not open any more."));
+                }
+
+                await SendHereAsync(chat.Id, message.Message, ct).ConfigureAwait(false);
+                return new Delivery(order, chat);
+            case NewChatOrder { Workspace: var workspace } start:
+                var opened = await StartChatAsync(workspace, start.Folder, start.Model, start.Effort, YardMcp.RavenChat, ct).ConfigureAwait(false);
+                if (opened.SendTo is null)
+                {
+                    try
+                    {
+                        await SendHereAsync(opened.Id, start.Message, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        await _hosted.CloseUnusedAsync(opened.Id).ConfigureAwait(false); // nobody asked for an empty chat
+                        throw;
+                    }
+                }
+
+                var title = TextCut.CutAtWord(TextCut.OneLine(start.Message), LongestNewTitle);
+                return new Delivery(order, new YardChat(opened.Id, title, workspace.Id, workspace.Name, SessionState.Idle, NeedsYou: false, _time.GetUtcNow(), "", opened.Model,
+                    LastTool: null, ContextFill: 0, LastNotification: null, opened.Folder, Voice: true, SendName: opened.SendTo, WorkspaceNumber: workspace.Number,
+                    RunsHere: opened.SendTo is null), SendTo: opened.SendTo);
+            default:
+                throw new InvalidOperationException($"{order.GetType().Name} is not sent to a chat.");
+        }
+    }
+
+    /// <summary>A chat has no title of its own before its first turn ends: until then it goes by the start of its task.</summary>
+    private const int LongestNewTitle = 60;
+
+    private async Task SendHereAsync(string id, string message, CancellationToken ct)
+    {
+        await _hosted.SendForAppAsync(id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message), ct).ConfigureAwait(false);
+        _logger.LogInformation("The app sent chat {Id} what Raven had for it", id);
     }
 
     private async Task<bool> OpensHereAsync(Guid workspaceId, CancellationToken ct)

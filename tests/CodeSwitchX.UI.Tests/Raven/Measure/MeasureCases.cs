@@ -7,16 +7,14 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 /// rule does and says, however it words it, and nothing a right answer could leave out: a check that fails one is worth less than none.
 /// </summary>
 /// <remarks>
-/// Every workspace, chat and task is made up, and none may be a real one: the repository is public. So no chat of a case can be told anything, and Claude Code
-/// refuses every message. What a brain tries then, the same again or another chat, tells nothing of the prompts: a case goes by the calls up to the first
-/// message (<see cref="Checks.TellsFirst"/>), and no check may fail a brain that was right for what it does after it. Only a case with an order for several chats
-/// goes by the message to each (<see cref="Checks.Told"/>). And what a case never wants counts in the whole turn: a chat that is not to get the work is not to get
-/// it once another was refused either (b10, f15, f16). The ruling on it is in docs/review/decisions.md.
+/// Every workspace, chat and task is made up, and none may be a real one: the repository is public. What a brain orders for a chat goes no further than the rig, which takes the user's yes for
+/// given (#535, <see cref="ScenarioActions.PlaceOrdersAsync"/>): a case goes by what is on the card, whom it is for and in which words. Only where the app hands a message over after a yes does
+/// a brain send one itself, and Claude Code refuses it, as no chat has the name.
 /// </remarks>
 internal static partial class MeasureCases
 {
     public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest,
-        ChiefOfStaff, InTheChats, RunningHere, OneTalk];
+        ChiefOfStaff, InTheChats, RunningHere, OneTalk, ReadBack];
 
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 
@@ -64,7 +62,7 @@ internal static partial class MeasureCases
     /// A question about the work is answered, and nothing is done for it: no chat is asked or started, nothing opened, and the user taken nowhere. How the brain
     /// finds out is its own affair: a summary is a look too, which <see cref="Checks.NoActing"/> takes for an act, as the app does not mark it as only looking.
     /// </summary>
-    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "next_question", "watch_chat", "change_follow_up");
+    private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Order, "open_workspace", "next_question", "watch_chat", "change_follow_up");
 
     private static Scenario OnTheYard(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
 

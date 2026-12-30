@@ -85,7 +85,6 @@ public class RavenMessagesTests
     {
         // #531: to a chat that runs in CodeSwitchX the app itself sends it.
         _messages.ContextFor(Event("UserPromptSubmit", CrossSessionMessage.OfRaven("Create a bug report"))).ShouldBe(RavenMessages.Context);
-        _messages.ContextFor(Event("UserPromptSubmit", CrossSessionMessage.OfRaven("Publish it", asked: false))).ShouldBe(RavenMessages.StepContext);
         _messages.FromRaven(CrossSessionMessage.RavenSender).ShouldBeTrue();
 
         _asked.ShouldBeEmpty("it has no process to look for");

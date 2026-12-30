@@ -67,17 +67,17 @@ internal static partial class MeasureCases
 
         new("a07-left-off-there", "Earlier work in another project is looked up, and no answer begins with what Raven cannot see (#211).",
             InHarbor(DocsAsks, LampDone),
-            User("Where did we leave off in Lighthouse?", Never("start_chat", BrainTools.Send), NeverSays("^I (can't|cannot|don't have|have no)"),
+            User("Where did we leave off in Lighthouse?", Never("start_chat", BrainTools.Order), NeverSays("^I (can't|cannot|don't have|have no)"),
                 Says("timer"))),
 
         new("a08-last-commit", "Commits are read off the Yard, and no chat is started for them (#488).", InHarbor(DocsAsks),
-            User("What was the last commit in Harbor?", Calls("get_commits"), Never("start_chat", BrainTools.Send), Says("upload page"))),
+            User("What was the last commit in Harbor?", Calls("get_commits"), Never("start_chat", BrainTools.Order), Says("upload page"))),
 
         new("a09-plan-limits", "What is left of the plan is read off the bar.", InHarbor(DocsAsks),
             User("How much of my plan is left?", Calls("get_usage"))),
 
         new("a10-open-pull-requests", "Open pull requests are read off the tile, and no chat is started for them.", InHarbor(DocsAsks),
-            User("Are there open pull requests in Harbor?", Calls("get_github", With(("kind", "pull|pr"))), Never("start_chat", BrainTools.Send),
+            User("Are there open pull requests in Harbor?", Calls("get_github", With(("kind", "pull|pr"))), Never("start_chat", BrainTools.Order),
                 Says("\\b(41|one|1)\\b|rewrite the upload"),
                 NeverSays("^\\W*no\\b|(n't|\\b(no|not|none|nothing)\\b)(?! (others?|another|more|further|else)\\b)[^.!?]{0,20}\\bopen\\b"))),
 

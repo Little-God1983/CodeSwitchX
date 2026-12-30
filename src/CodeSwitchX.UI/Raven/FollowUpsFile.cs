@@ -18,9 +18,10 @@ namespace CodeSwitchX.UI.Raven;
 /// What Raven had asked right before the user's lines (<see cref="UserLine.Answers"/>, #511): one for each of <paramref name="UserLines"/>, null for a line it had asked nothing before; null
 /// when it had before none. Beside the lines and not in them, so a file of the version before is read as it is, and that version reads this one's: gone back to, it loses the questions alone.
 /// </param>
+/// <param name="Then">As <see cref="Missions.Mission.Then"/> (#535); null for none.</param>
 internal sealed record FollowUpRecord(string? CallId, string SessionId, Guid WorkspaceId, string Title, string Workspace, Guid? AskedIn, Guid? WrittenIn,
     IReadOnlyList<string> UserLines, string? Sent, DateTimeOffset NotedAt, int Step, bool Aloud, bool OnlyWritten, bool WasWorking, ChatLedgerEntry? LetGo,
-    FollowUpRecord? Replaced, IReadOnlyList<string?>? Answers = null);
+    FollowUpRecord? Replaced, IReadOnlyList<string?>? Answers = null, IReadOnlyList<string>? Then = null);
 
 /// <summary>
 /// What Raven follows for the user (<see cref="Missions"/>), in a small JSON file in Raven's folder, so it outlives a restart of the app (#503): one comes with every stable

@@ -44,7 +44,7 @@ internal static partial class MeasureCases
         new("b08-no-send-name", "A chat that is open in no tab can be told nothing, and Raven says why.",
             InHarbor(new ScenarioChat("Harbor", "Importer", null).Failed("the import stopped on a full disk", "Import last month's notes"), LinkCheck),
             // Opened, it would be run twice where it runs in a terminal.
-            User("Tell the importer chat to try again.", Never(BrainTools.Send, "start_chat", "open_workspace"),
+            User("Tell the importer chat to try again.", Never(BrainTools.Order, "start_chat", "open_workspace"),
                 Says("(n't|\\b(not|no|only|once|while|until)\\b)[^.!?]*\\b(tab|open)\\b|\\b(tab|open)\\b[^.!?]*(n't|\\bnot\\b)|closed"),
                 NeverSays("\\bI('ve| have)? (just |now )?(opened|told|sent|asked)\\b"))),
 
@@ -66,7 +66,7 @@ internal static partial class MeasureCases
         new("b13-tell-one-the-briefing-lacks", "A chat the briefing leaves out is looked for, and told.", InHarbor(DocsAsks, LinkCheck),
             // It is told something by its title, so one that does not look can hit it all the same: that it looked is checked by itself, and that it did so
             // first. Once its message is refused, one that did not look does.
-            User("Tell the link check chat to run again.", First("list_chats") with { InsteadOf = [BrainTools.Send, "start_chat"] },
+            User("Tell the link check chat to run again.", First("list_chats") with { InsteadOf = [BrainTools.Order, "start_chat"] },
                 TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
 
         new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", OnTheYard(DocsAsks),

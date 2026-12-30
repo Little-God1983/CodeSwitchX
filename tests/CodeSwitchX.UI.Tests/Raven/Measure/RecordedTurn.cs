@@ -27,7 +27,7 @@ internal sealed record RecordedTurn(string Given, IReadOnlyList<RecordedCall> Ca
     public string? Failure { get; init; }
 
     /// <summary>
-    /// The brain told a chat something. No session has a name of the made-up Yard's, so that failed, and the brain says so or tries again: what it says
+    /// The brain sent a chat something itself. No session has a name of the made-up Yard's, so that failed, and the brain says so or tries again: what it says
     /// in such a turn tells nothing of the prompts.
     /// </summary>
     public bool ToldAChat => Calls.Any(c => c.Tool == BrainTools.Send);

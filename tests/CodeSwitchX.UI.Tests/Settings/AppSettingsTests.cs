@@ -244,6 +244,15 @@ public sealed class AppSettingsTests
     {
         await StartAsync();
 
+        // Asking first is turned on at once; off takes a yes, for which there is no turn of Raven's here.
+        await _settings.SetAsync("ask before sending", "on", Ct);
+        (await Should.ThrowAsync<YardActionException>(() => _settings.SetAsync("ask before sending", "off", Ct))).Message.ShouldBe("The user has gone on meanwhile. Nothing was changed.");
+        _h.Shell.Settings.RavenAskBeforeSending.ShouldBeTrue();
+        _h.Shell.Settings.RavenAskBeforeSending = false;
+        (await _settings.SetAsync("ask before sending", "off", Ct)).ShouldSatisfyAllConditions(s => s.Value.ShouldBe("off"), s => s.Note.ShouldBeNull());
+        (await _settings.SetAsync("ask before sending", "on", Ct)).Value.ShouldBe("on");
+        _h.Shell.Settings.RavenAskBeforeSending.ShouldBeTrue();
+
         await _settings.SetAsync("speak chat news", "no", Ct);
 
         _h.Shell.Settings.RavenSpeakNews.ShouldBeFalse();
