@@ -58,4 +58,4 @@ internal sealed record OrderSource(IReadOnlyList<UserLine> Lines, bool Aloud, in
 /// <param name="Chat">Who has it; null when there is none, or the Yard does not show it yet.</param>
 /// <param name="Failure">Why it did not go out, a sentence for the user; null when it did.</param>
 /// <param name="SendTo">The send name of the chat in a VS Code tab that Raven's brain is still to send it to; null when the app has done it.</param>
-internal sealed record Delivery(RavenOrder Order, YardChat? Chat, string? Failure = null, string? SendTo = null);
+public sealed record Delivery(RavenOrder Order, YardChat? Chat, string? Failure = null, string? SendTo = null);

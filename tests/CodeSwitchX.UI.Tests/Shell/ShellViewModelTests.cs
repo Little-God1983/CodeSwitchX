@@ -767,7 +767,7 @@ public class ShellViewModelTests
 
             await h.Shell.InitializeAsync(CancellationToken.None);
 
-            (await h.Shell.Raven.ChangeFollowUpAsync(null, null, drop: true)).ShouldStartWith("No longer followed: the Docs pass chat.");
+            (await h.Shell.Raven.ChangeFollowUpAsync(null, null, drop: true)).ShouldStartWith("No longer followed: \"Docs pass\".");
             await followUps.FlushAsync();
             followUps.Load().ShouldBeEmpty("it is saved as it changes");
         }

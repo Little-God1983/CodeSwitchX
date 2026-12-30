@@ -24,6 +24,11 @@ internal static class WorkNames
     public static WorkName Of(string project, string? subject, string title, DateTimeOffset? lastOn, DateTimeOffset now, bool inMind, string? asked)
     {
         var about = InSentence(subject is { Length: > 0 } ? subject : Briefing.TitleOf(title));
+        if (about.Length == 0)
+        {
+            about = "some work";
+        }
+
         var name = project.Length > 0 ? $"In {InSentence(project)}, {about}" : char.ToUpperInvariant(about[0]) + about[1..];
         if (lastOn is not { } last)
         {

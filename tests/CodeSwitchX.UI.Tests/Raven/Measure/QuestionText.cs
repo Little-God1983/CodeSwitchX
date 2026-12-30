@@ -21,7 +21,8 @@ internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList
 /// </summary>
 /// <remarks>
 /// For ten minutes the panel also tells the brain that the user was given the news of a turn that ended: no case has a turn like that
-/// (<see cref="MeasureCasesTests"/>), and the text is the panel's all the same.
+/// (<see cref="MeasureCasesTests"/>), and the text is the panel's all the same. Nor is a case's card read out yet, which the panel would tell too: the brain
+/// then has to find by itself which one the words are for.
 /// </remarks>
 internal static class QuestionText
 {

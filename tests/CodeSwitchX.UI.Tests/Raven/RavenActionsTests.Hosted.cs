@@ -224,12 +224,4 @@ public sealed partial class RavenActionsTests : IDisposable
         return task.IsCompleted;
     });
 
-    [Fact]
-    public async Task What_Raven_tells_a_chat_that_runs_here_is_marked_as_Ravens()
-    {
-        (await _actions.TellChatAsync(Hosted(), "Fix the lamp", asked: true, Ct)).ShouldBe("In Diffusion-Full, Docs has it.");
-        await _actions.TellChatAsync(Hosted(), "Publish it", asked: false, Ct);
-
-        _hosted.Asked.ShouldBe([$"send here: {CrossSessionMessage.OfRaven("Fix the lamp")}", $"send here: {CrossSessionMessage.OfRaven("Publish it", asked: false)}"]);
-    }
 }

@@ -826,7 +826,7 @@ public sealed partial class RavenPanelViewModelTests
         Said().ShouldBe("Noon.");
         await TellsAllAsync(vm);
 
-        Said().ShouldBe("Noon. The pages are online.");
+        Said().ShouldBe("Noon. In Harbor, Docs pass: the pages are online.");
     }
 
     /// <summary>The user talks as the telling that was to say it is only reading the board for another chat's news: it is said at the next free floor.</summary>
@@ -1975,7 +1975,7 @@ public sealed partial class RavenPanelViewModelTests
         harbor.Answer = Answers(Watches(), Says("It is done: the header is mended."));
         await AsksInAsync(vm, 2, "tell me when it is done");
 
-        noted.ShouldBe(["You are told when the Docs pass chat's turn ends."]);
+        noted.ShouldBe(["You are told when the turn of \"Docs pass\" ends."]);
         vm.Log.Select(e => (e.Kind, e.Text)).ShouldBe([
             (RavenLogKind.You, "tell me when it is done"),
             (RavenLogKind.Action, "watch_chat"),

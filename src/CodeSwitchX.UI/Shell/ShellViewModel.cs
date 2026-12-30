@@ -999,6 +999,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     Task<string> IRavenShell.WhatsNewAsync(string? askedIn, int? number) => Raven.WhatsNewWithHeldAsync(askedIn, number);
 
+    Task<string> IRavenShell.PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders) => Raven.PlaceOrdersAsync(askedIn, orders);
+
+    Task<string> IRavenShell.SendCardAsync(string? askedIn, int? card, bool drop) => Raven.SendCardAsync(askedIn, card, drop);
+
     void IRavenShell.WriteSummary(string? askedIn, string text, bool late) => Raven.WriteSummary(askedIn, text, late);
 
     string? IRavenShell.MuteChat(int number, bool muted) =>

@@ -392,9 +392,9 @@ public sealed class AppSettings : IAppSettings
                     return !changed || S.RavenVoiceEngine != nameof(SpeechEngine.Qwen) ? null
                         : "The voice restarts with it; 1.7B downloads (3.5 GB) the first time Raven speaks with it.";
                 }),
-            Toggle("speak chat news", SettingsPage.Voice, "Raven says when the chat the user is in finishes, fails or needs them; off, it is "
-                + "only written.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
-            Seconds("pause between messages", "Seconds what Raven says on its own (news, a catch-up, a question read out) waits after Raven "
+            Toggle("speak chat news", SettingsPage.Voice, "Raven also says what merely finished in the project last talked about; off, that "
+                + "is only written. What failed or needs the user is said either way.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
+            Seconds("pause between messages", "Seconds what Raven says on its own (news, a question read out) waits after Raven "
                     + "last spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 ["pause", "gap", "gap between messages", "pause between news", "time between messages"],
                 TrafficWatcher.PauseChoices, () => S.RavenPauseSeconds, v => S.RavenPauseSeconds = v),

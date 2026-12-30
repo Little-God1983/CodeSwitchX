@@ -1,9 +1,8 @@
 namespace CodeSwitchX.UI.Raven;
 
 /// <summary>
-/// When Raven may speak on its own (#125): the chat the user is in speaks, other chats are only marked in the list and make
-/// their sound through the queue (<see cref="SoundQueue"/>, #306). What Raven says on its own waits for a free floor and
-/// the pause after it last spoke or a sound played (#152); the catch-up of a chat the user switches to too.
+/// When Raven may speak on its own (#125): what it says of any project waits for a free floor and the pause after it last spoke
+/// or a sound played (#152). The chats make their sounds through the queue (<see cref="SoundQueue"/>, #306).
 /// </summary>
 public sealed class TrafficWatcher(TimeProvider time)
 {
@@ -20,7 +19,7 @@ public sealed class TrafficWatcher(TimeProvider time)
     private long? _lastSound;
 
     /// <summary>
-    /// How long after Raven last spoke or a chat's sound played whatever it says on its own waits (#152): news, a catch-up, a
+    /// How long after Raven last spoke or a chat's sound played whatever it says on its own waits (#152): news, a
     /// card read out. The sounds themselves never wait for it (#306), nor do Raven's answers to the user: the user waits for
     /// them.
     /// </summary>

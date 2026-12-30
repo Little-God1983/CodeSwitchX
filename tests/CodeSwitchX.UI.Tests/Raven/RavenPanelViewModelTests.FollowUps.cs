@@ -144,8 +144,8 @@ public sealed partial class RavenPanelViewModelTests
             + "\"have the docs published and the lamp lit\"; its chat is not on the Yard now.\n\"Lamp timer\" in Lighthouse (id lamp): ");
         (await ChangesAsync()).ShouldBe([
             "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.",
-            "Noted for the Docs pass chat, but that is not on the Yard now: no report of it comes, and no step is taken, unless it is there again. Say so. This call tells the chat itself nothing.",
-            "No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news.",
+            "Noted for \"Docs pass\", but that is not on the Yard now: no report of it comes, and no step is taken, unless it is there again. Say so. This call tells the chat itself nothing.",
+            "No longer followed: \"Docs pass\". What its turn comes to is told as any news.",
             null,
         ], "it is on no Yard, and followed no more");
         FollowUpsIn(harbor.Asked[^1]).ShouldNotContain("docs)");
@@ -219,7 +219,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await AsksInAsync(vm, 2, "forget the readers");
 
-        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing."]);
+        (await ChangesAsync()).ShouldBe(["Noted for \"Docs pass\": its report will repeat what the user said now. This call tells the chat itself nothing."]);
         vm.Log.TakeLast(4).Select(e => (e.Kind, e.Text)).ShouldBe([
             (RavenLogKind.You, "forget the readers"),
             (RavenLogKind.Action, "change_follow_up"),
@@ -604,7 +604,7 @@ public sealed partial class RavenPanelViewModelTests
         harbor.BeforeSent.SetResult();
         await WithinAsync(vm.PendingAnswers);
         await SettleAsync();
-        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for the Lamp timer chat");
+        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for \"Lamp timer\"");
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
 
@@ -836,7 +836,7 @@ public sealed partial class RavenPanelViewModelTests
             await AsksInAsync(vm, 2, words);
         }
 
-        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for the Docs pass chat");
+        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for \"Docs pass\"");
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
@@ -892,7 +892,7 @@ public sealed partial class RavenPanelViewModelTests
         await PassUntil(() => harbor.Sent.Count == 3);
         await WithinAsync(vm.PendingAnswers);
 
-        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for the Docs pass chat");
+        (await ChangesAsync()).ShouldHaveSingleItem().ShouldStartWith("Noted for \"Docs pass\"");
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
         UserSaid(Reports(harbor).ShouldHaveSingleItem()).ShouldBe(InThisOrder(ThenTheReaders, "forget the readers"));
@@ -918,7 +918,7 @@ public sealed partial class RavenPanelViewModelTests
         FollowUpsIn(harbor.Asked[^1]).ShouldContain($"\n\"{cut}\" in Lighthouse (id lamp): ");
         (await ChangesAsync()).ShouldHaveSingleItem().ShouldBe($"Several chats are followed: Pages online (id docs); {cut} (id lamp). Call this again with the id of the one the user means, or ask them.");
         _yard.Gone("lamp");
-        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldNotBeNull().ShouldStartWith("No longer followed: the Pages online chat.");
+        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldNotBeNull().ShouldStartWith("No longer followed: \"Pages online\".");
         Notes(vm)[^1].Text.ShouldBe("No longer following Pages online.");
     }
 
@@ -943,7 +943,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        (await ChangesAsync()).ShouldBe(["Noted for the Docs pass chat: its report will repeat what the user said now. This call tells the chat itself nothing."]);
+        (await ChangesAsync()).ShouldBe(["Noted for \"Docs pass\": its report will repeat what the user said now. This call tells the chat itself nothing."]);
         UserSaid(Reports(raven).ShouldHaveSingleItem()).ShouldBe(
             Answered(["have the docs published", "and the links checked", "forget a step of the docs", "the last"], null, null, null, "Which step?"));
         Notes(vm).ShouldContain((ChatNumbered(vm, 2), "Docs pass is followed with what you said now."), "the project of the chat");
@@ -965,7 +965,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
-        (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
+        (await ChangesAsync()).ShouldBe(["No longer followed: \"Docs pass\". What its turn comes to is told as any news."]);
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following Docs pass."));
         Reports(raven).ShouldBeEmpty();
         Said().ShouldBe("Noted. The pages are online.");
@@ -1067,7 +1067,7 @@ public sealed partial class RavenPanelViewModelTests
         await AsksInAsync(vm, 2, "and the pier");
 
         const string which = "Several chats are followed: Docs pass (id docs); Lamp timer (id lamp). Call this again with the id of the one the user means, or ask them.";
-        (await ChangesAsync()).ShouldBe([which, which, "The Crane log chat is not followed." + WatchInstead, null], "the last is on no Yard, and nobody follows it: the tool says so");
+        (await ChangesAsync()).ShouldBe([which, which, "\"Crane log\" is not followed." + WatchInstead, null], "the last is on no Yard, and nobody follows it: the tool says so");
         Notes(vm).ShouldNotContain(n => n.Text.Contains("what you said now") || n.Text.StartsWith("No longer"));
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
@@ -1091,7 +1091,7 @@ public sealed partial class RavenPanelViewModelTests
         (await vm.ChangeFollowUpAsync(null, "docs", drop: false)).ShouldBe(nothing);
         Notes(vm).Count.ShouldBe(1);
 
-        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldNotBeNull().ShouldStartWith("No longer followed: the Docs pass chat.");
+        (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldNotBeNull().ShouldStartWith("No longer followed: \"Docs pass\".");
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following Docs pass."));
         (await vm.ChangeFollowUpAsync(null, "docs", drop: true)).ShouldBe("Nothing is followed now." + WatchInstead);
     }

@@ -86,7 +86,7 @@ public sealed partial class RavenPanelViewModelTests
         return SendCards(vm)[^1];
     }
 
-    private async Task SaysAsync(RavenPanelViewModel vm, string words)
+    private async Task TypesAsync(RavenPanelViewModel vm, string words)
     {
         Type(vm, words);
         await WithinAsync(vm.PendingAnswers);
@@ -107,7 +107,7 @@ public sealed partial class RavenPanelViewModelTests
         Lines(vm).ShouldNotContain(l => l.Text.Contains("Say yes"), "what the brain says after it is not shown");
         _placed.Select(p => p.Result).ShouldAllBe(r => r == RavenPanelViewModel.OnACardReply);
 
-        await SaysAsync(vm, "Yes, send it.");
+        await TypesAsync(vm, "Yes, send it.");
 
         _delivery.Given.ShouldBe([ToDocs(), ToLamp()], ignoreOrder: true);
         (card.IsOpen, card.AwaitsYes, card.Outcome).ShouldBe((false, false, "Both are sent."));
@@ -121,7 +121,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, ledger) = await OrdersVmAsync();
         await AskedToSendAsync(vm, [ToDocs()]);
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _brain.Answer = _ => Says("The pages are online.");
 
         await EndsAskedAsync(ledger, "docs", "Publish the pages.", "the pages are online");
@@ -138,7 +138,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, ledger) = await OrdersVmAsync();
         await AskedToSendAsync(vm, [ToDocs()]);
         _delivery.Gate = new TaskCompletionSource();
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _brain.Answer = _ => Says("The pages are online.");
         await EndsAskedAsync(ledger, "docs", "Publish the pages.", "the pages are online");
 
@@ -157,14 +157,14 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await OrdersVmAsync();
         var card = await AskedToSendAsync(vm, [ToDocs()]);
 
-        await SaysAsync(vm, no);
+        await TypesAsync(vm, no);
 
         _delivery.Given.ShouldBeEmpty();
         (card.IsOpen, card.Outcome).ShouldBe((false, "Not sent."));
         LastSaid(vm).Text.ShouldBe("Not sent.");
         _brain.Asked.Count.ShouldBe(1);
 
-        await SaysAsync(vm, "what else?");
+        await TypesAsync(vm, "what else?");
         _brain.Asked[^1].ShouldContain("the user said no to card 1 (In Harbor, Docs pass): nothing was sent");
     }
 
@@ -175,14 +175,14 @@ public sealed partial class RavenPanelViewModelTests
         var first = await AskedToSendAsync(vm, [ToDocs()]);
         _brain.Answer = _ => Places(vm, [ToLamp()]);
 
-        await SaysAsync(vm, "No, the other one.");
+        await TypesAsync(vm, "No, the other one.");
 
         _delivery.Given.ShouldBeEmpty();
         _brain.Asked[^1].ShouldContain("[You had put on card 1: to Docs pass in Harbor: \"Publish the pages.\" The user was read it, and what they say now is no plain yes: nothing was sent.");
         _brain.Words[^1].ShouldBe("No, the other one.");
         (first.IsOpen, first.Outcome).ShouldBe((false, "Replaced by the next one."));
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _delivery.Given.ShouldHaveSingleItem().ShouldBe(ToLamp());
     }
 
@@ -193,8 +193,8 @@ public sealed partial class RavenPanelViewModelTests
         var card = await AskedToSendAsync(vm, [ToDocs()]);
         _brain.Answer = _ => Says("Lighthouse is quiet.");
 
-        await SaysAsync(vm, "what does Lighthouse do?");
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "what does Lighthouse do?");
+        await TypesAsync(vm, "yes");
 
         _delivery.Given.ShouldBeEmpty("that yes was said to something else");
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
@@ -229,7 +229,7 @@ public sealed partial class RavenPanelViewModelTests
         await SettleAsync();
 
         Lines(vm).ShouldContain((RavenLogKind.Note, "No yes within 30 seconds: nothing was sent. The card stays open for a click."));
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _delivery.Given.ShouldBeEmpty();
         card.IsOpen.ShouldBeTrue();
     }
@@ -241,12 +241,12 @@ public sealed partial class RavenPanelViewModelTests
         _delivery.Failures["lamp"] = "The chat was closed.";
         var card = await AskedToSendAsync(vm, [ToDocs(), ToLamp()]);
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
 
         LastSaid(vm).Text.ShouldBe("In Lighthouse, Lamp timer did not get it. The chat was closed. The rest is sent.");
         card.Outcome.ShouldBe("In Lighthouse, Lamp timer did not get it. The chat was closed. The rest is sent.");
         Following(vm).ShouldHaveSingleItem().Text.ShouldContain("Docs pass");
-        await SaysAsync(vm, "what now?");
+        await TypesAsync(vm, "what now?");
         _brain.Asked[^1].ShouldContain("the user said yes to card 1 (In Harbor, Docs pass; In Lighthouse, Lamp timer): In Lighthouse, Lamp timer did not get it. The chat was closed. The rest is sent");
     }
 
@@ -256,7 +256,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await OrdersVmAsync();
         await AskedToSendAsync(vm, [new NewChatOrder(new YardWorkspace(Harbor, "Harbor", "General", @"C:\Harbor", [], []), null, null, null, "Add a dark mode.", [])]);
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
 
         LastSaid(vm).Text.ShouldBe("Done. A new chat in Harbor is on it.");
         Following(vm).ShouldHaveSingleItem();
@@ -271,7 +271,7 @@ public sealed partial class RavenPanelViewModelTests
         await AskedToSendAsync(vm, [ToDocs("Publish the pages.\nAll of them."), ToLamp()]);
         _brain.Answer = _ => Gives("docs", "Publish the pages.\nAll of them.", "Both have it.");
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
 
         _brain.Asked.Count.ShouldBe(2);
         _brain.Reported.ShouldBeEmpty();
@@ -287,7 +287,7 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, _) = await OrdersVmAsync(muted: true);
         await AskedToSendAsync(vm, [ToDocs()]);
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
 
         _speech.Spoken.ShouldBeEmpty();
         _delivery.Given.ShouldHaveSingleItem();
@@ -339,12 +339,12 @@ public sealed partial class RavenPanelViewModelTests
 
         _brain.Answer = _ => ReadsAgain();
 
-        await SaysAsync(vm, "what did you want to send?");
+        await TypesAsync(vm, "what did you want to send?");
 
         _brain.Asked[^1].ShouldContain("[Cards not sent yet, each waiting for the user's yes: card 1, to Docs pass in Harbor: \"Publish the pages.\"]\n");
         Said().ShouldEndWith(AskedOfTheDocs);
         card.AwaitsYes.ShouldBeTrue();
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _delivery.Given.ShouldHaveSingleItem();
     }
 
@@ -360,7 +360,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         _brain.Answer = _ => Drops();
-        await SaysAsync(vm, "forget that message, it is done already");
+        await TypesAsync(vm, "forget that message, it is done already");
 
         (await _placed[^1]).ShouldBe("Card 1 is gone, and nothing of it was sent.");
         card.Outcome.ShouldBe("Not sent.");
@@ -385,7 +385,7 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         _brain.Answer = _ => Reads();
-        await SaysAsync(vm, "read it to me");
+        await TypesAsync(vm, "read it to me");
 
         (await Should.ThrowAsync<YardActionException>(asked!)).Message.ShouldBe(says);
     }
@@ -407,7 +407,7 @@ public sealed partial class RavenPanelViewModelTests
         var lookUp = ToDocs("Run gh issue view 12 here.") with { IsLookUp = true };
         _brain.Answer = _ => Places(vm, [lookUp]).SkipLast(1).Append(new BrainText("I am looking."));
 
-        await SaysAsync(vm, "what is issue 12 about?");
+        await TypesAsync(vm, "what is issue 12 about?");
 
         SendCards(vm).ShouldBeEmpty();
         _delivery.Given.ShouldHaveSingleItem();
@@ -433,18 +433,18 @@ public sealed partial class RavenPanelViewModelTests
         }
 
         _brain.Answer = _ => Both();
-        await SaysAsync(vm, "allow that, and have the pages published");
+        await TypesAsync(vm, "allow that, and have the pages published");
 
         Said().ShouldNotContain("Publish the pages");
         SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeFalse();
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         (await held).ShouldNotBeNull().Permit!.Allow.ShouldBeTrue();
         await SettleVoiceAsync();
         Said().ShouldEndWith(AskedOfTheDocs);
         _delivery.Given.ShouldBeEmpty();
 
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
         _delivery.Given.ShouldHaveSingleItem();
     }
 
@@ -459,14 +459,14 @@ public sealed partial class RavenPanelViewModelTests
         var answer = new AnswerOrder(_yard.Find("docs")!, "q1", "Which database?", ["Postgres"]);
 
         await AskedToSendAsync(vm, [answer]);
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "yes");
 
         (await held).ShouldNotBeNull().Answers.ShouldBe(["Postgres"]);
         LastSaid(vm).Text.ShouldBe("Done. In Harbor, Docs pass has the answer.");
 
         _brain.Answer = _ => Places(vm, [answer]);
-        await SaysAsync(vm, "once more");
-        await SaysAsync(vm, "yes");
+        await TypesAsync(vm, "once more");
+        await TypesAsync(vm, "yes");
         LastSaid(vm).Text.ShouldBe("In Harbor, Docs pass did not get it. It no longer waits for that.");
     }
 }

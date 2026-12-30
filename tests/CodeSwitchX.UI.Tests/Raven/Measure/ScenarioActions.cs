@@ -51,11 +51,32 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
         return Task.FromResult(new VoiceChatView(chat.Id, workspace.Id, workspace.Name, folder?.Path ?? workspace.RootPath, modelId, level, chat.SendName));
     }
 
-    public Task<string> TellChatAsync(YardChat chat, string message, bool asked, CancellationToken ct)
+    /// <summary>As if the user had said yes at once: a case's next turn is about what came of it.</summary>
+    public Task<string> PlaceOrdersAsync(IReadOnlyList<RavenOrder> orders, string? askedIn, CancellationToken ct)
     {
-        yard.Work(chat.Id);
-        return Done("tell_chat", [chat.Title, message], $"The {chat.Title} chat has it.");
+        foreach (var order in orders)
+        {
+            switch (order)
+            {
+                case MessageOrder { Chat: var chat } message:
+                    acts.Add("message", [chat.Title, message.Message, .. message.Then.Select(t => $"then {t}")]);
+                    yard.Work(chat.Id);
+                    break;
+                case NewChatOrder start:
+                    acts.Add("new_chat", [start.Workspace.Name, start.Model, start.Effort, start.Message, .. start.Then.Select(t => $"then {t}")]);
+                    yard.Work(yard.Start(start.Workspace, ChatSettings.Blank(start.Model) is { } m ? _chats.ModelIdOf(m) : _chats.DefaultModelId).Id);
+                    break;
+                case AnswerOrder answer:
+                    acts.Add("answer", [answer.Chat.Title, .. answer.Answers]);
+                    break;
+            }
+        }
+
+        return Task.FromResult(RavenPanelViewModel.OnACardReply);
     }
+
+    public Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct) =>
+        Done("send_card", [card?.ToString(), drop ? "dropped" : ""], drop ? $"Card {card ?? 1} is gone, and nothing of it was sent." : RavenPanelViewModel.OnACardReply);
 
     public Task<string> CloseChatAsync(YardChat chat, CancellationToken ct)
     {
@@ -99,7 +120,7 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     public Task<string> WatchChatAsync(YardChat chat, string? askedIn, CancellationToken ct)
     {
         yard.Watch(chat.Id);
-        return Done("watch_chat", [chat.Title], $"You are told when the {chat.Title} chat's turn ends.");
+        return Done("watch_chat", [chat.Title], $"You are told when the turn of \"{chat.Title}\" ends.");
     }
 
     /// <summary>In the words of the panel, by what the case has followed (<see cref="RavenPanelViewModel.ChangeFollowUpAsync"/>, #503).</summary>

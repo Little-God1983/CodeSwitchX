@@ -124,12 +124,13 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Permitting(), CancellationToken.None);
         await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "read out to them: ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
             + "answer here: permission to run a command: npm test (ask id p1). answer_permission denies it on the user's word, or proposes an allow "
             + "that only the user's next yes, checked by the app, makes real.]\nallow it");
     }
@@ -282,10 +283,8 @@ public sealed partial class RavenPanelViewModelTests
         held.IsCompleted.ShouldBeFalse();
         (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
         asks.Proposed.ShouldBeNull();
-        // The card itself was told with it when it came (#125): the brain knows what "it" is.
         var asked = _brain.Asked.ShouldHaveSingleItem();
-        asked.ShouldStartWith(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks");
-        asked.ShouldEndWith("; ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the allow you proposed was "
+        asked.ShouldEndWith("ContentAutomatorX, chat \"Fix the upload retry\" (chat id a): the allow you proposed was "
             + "not confirmed by a yes, so nothing ran, and its card stays open.]\nwhat time is it");
 
         Type(vm, "yes");

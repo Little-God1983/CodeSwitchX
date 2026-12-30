@@ -227,11 +227,8 @@ public sealed class ChatNews : IDisposable
 
         var chats = (await _yard.ChatsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Id, StringComparer.Ordinal);
         var now = _time.GetUtcNow();
-        // A permission prompt's own PermissionRequest can land before its hook holds it here: held by now, it is told on its
-        // card, not twice. What a chat that runs here asks stands in front of the user while that chat is on screen (#531).
         var still = taken.OrderBy(t => t.Value.At)
-            .Where(t => chats.TryGetValue(t.Key, out var chat) && StillHolds(t.Value.Kind, chat)
-                && !(t.Value.Kind == ChatNewsKind.NeedsYou && (_askedHere(t.Key, t.Value.At) || chat is { RunsHere: true, OnScreen: true })))
+            .Where(t => chats.TryGetValue(t.Key, out var chat) && StillHolds(t.Value.Kind, t.Value.At, chat))
             .Select(t => (Id: t.Key, Slot: t.Value, Chat: chats[t.Key]))
             .ToList();
         var lastTurns = await Task.WhenAll(still.Select(t => t.Slot.Kind == ChatNewsKind.NeedsYou
@@ -253,6 +250,16 @@ public sealed class ChatNews : IDisposable
             return null;
         }
     }
+
+    /// <summary>The line, taken before and not said, is still news.</summary>
+    internal bool StillHolds(ChatNewsLine line, YardChat chat) => StillHolds(line.Kind, line.At, chat);
+
+    /// <summary>
+    /// The news still holds, and is told nowhere else: a permission prompt's own PermissionRequest can land before its hook holds it here, and held by now, it is told on its
+    /// card, not twice. What a chat that runs here asks stands in front of the user while that chat is on screen (#531).
+    /// </summary>
+    private bool StillHolds(ChatNewsKind kind, DateTimeOffset at, YardChat chat) =>
+        StillHolds(kind, chat) && !(kind == ChatNewsKind.NeedsYou && (_askedHere(chat.Id, at) || chat is { RunsHere: true, OnScreen: true }));
 
     /// <summary>
     /// Whether the chat, as the Yard shows it now, is still where its news left it. A keep-alive ping (#386) working for a

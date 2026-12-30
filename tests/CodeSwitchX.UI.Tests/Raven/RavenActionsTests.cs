@@ -821,6 +821,20 @@ public sealed partial class RavenActionsTests
 
         public bool OpensHere(Guid workspaceId) => Here.Contains(workspaceId);
 
+        public List<string> Orders { get; } = [];
+
+        public Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders)
+        {
+            Orders.Add($"{askedIn}: {string.Join(", ", orders.Select(OrderWords.Whom))}");
+            return Task.FromResult("On a card.");
+        }
+
+        public Task<string> SendCardAsync(string? askedIn, int? card, bool drop)
+        {
+            Orders.Add($"{askedIn}: card {card}{(drop ? ", dropped" : "")}");
+            return Task.FromResult("Read again.");
+        }
+
         public List<(Guid Workspace, ProjectPlace? Place)> Places { get; } = [];
 
         public string? SetPlace(Guid workspaceId, ProjectPlace? place)
@@ -904,7 +918,7 @@ public sealed partial class RavenActionsTests
         public string Watch(string? askedIn, YardChat chat)
         {
             Watched.Add((askedIn, chat));
-            return $"You are told when the {chat.Title} chat's turn ends.";
+            return $"You are told when the turn of \"{chat.Title}\" ends.";
         }
 
         public List<(string? AskedIn, string? Chat, bool Drop)> FollowUpsChanged { get; } = [];
@@ -912,7 +926,7 @@ public sealed partial class RavenActionsTests
         public Task<string?> ChangeFollowUpAsync(string? askedIn, string? chat, bool drop)
         {
             FollowUpsChanged.Add((askedIn, chat, drop));
-            return Task.FromResult(chat == "nobody" ? null : $"Noted for the {chat ?? "one"} chat.");
+            return Task.FromResult(chat == "nobody" ? null : $"Noted for \"{chat ?? "one"}\".");
         }
 
         public Task<string> WhatsNewAsync(string? askedIn, int? number) =>
@@ -1253,7 +1267,7 @@ public sealed partial class RavenActionsTests
     {
         var chat = Chat("new-chat", "Fix the upload") with { State = SessionState.Working };
 
-        (await _actions.WatchChatAsync(chat, Diffusion.Id.ToString(), Ct)).ShouldBe("You are told when the Fix the upload chat's turn ends.");
+        (await _actions.WatchChatAsync(chat, Diffusion.Id.ToString(), Ct)).ShouldBe("You are told when the turn of \"Fix the upload\" ends.");
 
         _shell.Watched.ShouldBe([(Diffusion.Id.ToString(), chat)]);
     }
@@ -1262,8 +1276,8 @@ public sealed partial class RavenActionsTests
     [Fact]
     public async Task A_changed_follow_up_goes_to_the_panel_with_where_it_was_asked()
     {
-        (await _actions.ChangeFollowUpAsync("new-chat", drop: true, Diffusion.Id.ToString(), Ct)).ShouldBe("Noted for the new-chat chat.");
-        (await _actions.ChangeFollowUpAsync(null, drop: false, null, Ct)).ShouldBe("Noted for the one chat.");
+        (await _actions.ChangeFollowUpAsync("new-chat", drop: true, Diffusion.Id.ToString(), Ct)).ShouldBe("Noted for \"new-chat\".");
+        (await _actions.ChangeFollowUpAsync(null, drop: false, null, Ct)).ShouldBe("Noted for \"one\".");
 
         _shell.FollowUpsChanged.ShouldBe([(Diffusion.Id.ToString(), "new-chat", true), (null, null, false)]);
     }

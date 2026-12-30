@@ -3,7 +3,7 @@ using CodeSwitchX.Core;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CommunityToolkit.Mvvm.Input;
-using LittleGod.Speech;
+using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Raven;
@@ -15,7 +15,7 @@ public interface IOrderDelivery
     /// Sends a message, or starts the new chat and gives it its task. What a chat in a VS Code tab is to get comes back with its send name: only Claude Code can write there.
     /// </summary>
     /// <exception cref="YardActionException">It could not be sent; its message says why, for the user.</exception>
-    internal Task<Delivery> DeliverAsync(RavenOrder order, CancellationToken ct);
+    Task<Delivery> DeliverAsync(RavenOrder order, CancellationToken ct);
 }
 
 /// <summary>
@@ -192,7 +192,7 @@ public sealed partial class RavenPanelViewModel
         var line = OrderWords.ReadBack(card.Orders, summedUp);
         _orders.Ask(card);
         // Their next words go on from it: "no, the other one" says nothing by itself.
-        _brainAsked = true;
+        (_brainAsked, _questionStands) = (true, null); // the card holds the floor itself
         _exchange = ([.. card.Source.Lines.Select(l => new ExchangeLine(l.Text, Answers: l.Answers))], line);
         if (!MaySpeak(aloud) || !TtsReady)
         {

@@ -355,6 +355,8 @@ public partial class App : Application
             sp.GetRequiredService<TurnStops>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RavenActions>>(),
             sp.GetRequiredService<IChatSummaries>(), sp.GetRequiredService<ISessionRecaps>(), sp.GetRequiredService<IChatAnswers>(),
             id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)));
+        // Sends what the user said yes to (#535): the panel says when.
+        services.AddSingleton<IOrderDelivery>(sp => (RavenActions)sp.GetRequiredService<IYardActions>());
 
         // The app's own settings by voice (#126): the tools read and change them as the Settings page does.
         services.AddSingleton<IAppSettings>(sp => new AppSettings(() => sp.GetRequiredService<ShellViewModel>(), sp.GetRequiredService<IUiDispatcher>(),

@@ -214,12 +214,13 @@ public sealed partial class RavenPanelViewModelTests
         var (vm, asks) = await QuestionsVmAsync();
         _ = asks.HoldAsync(Asking(), CancellationToken.None);
         await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         Type(vm, "the first one");
         await WithinAsync(vm.PendingAnswers);
 
         await SettleAsync();
-        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
+        _brain.Asked.ShouldHaveSingleItem().ShouldBe(InChatOne + Told + "read out to them: ContentAutomatorX, chat \"Fix the upload retry\" (chat id a) asks, and waits for the "
             + "answer here: \"Which fruit?\" (one of: Apple, Banana). answer_question answers it.]\nthe first one");
     }
 

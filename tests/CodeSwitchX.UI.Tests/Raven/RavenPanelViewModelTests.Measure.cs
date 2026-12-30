@@ -99,7 +99,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, raven, asks, ledger) = await BriefedVmAsync(notes: _notes);
         _ = asks.HoldAsync(PermittingIn("docs", "p1"), CancellationToken.None);
-        _time.Advance(TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromMilliseconds(5)); // neither is read out yet
         _ = asks.HoldAsync(PermittingIn("docs", "p2"), CancellationToken.None);
         await Until(() => vm.Log.Count(e => e.Ask is { ShownIn: not null }) == 2);
 

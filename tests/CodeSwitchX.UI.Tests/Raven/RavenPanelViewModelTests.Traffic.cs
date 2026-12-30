@@ -283,7 +283,7 @@ public sealed partial class RavenPanelViewModelTests
         _sounds.Plays.ShouldBe(0);
     }
 
-    /// <summary>Review round 3 of #306: a line stopped before its first audio gives its sound back, which then plays on its own.</summary>
+    /// <summary>Review round 3 of #306: a line stopped before its first audio gives its sound back, which then plays with the line said later (#534).</summary>
     [WpfFact]
     public async Task A_line_hushed_before_its_audio_gives_its_sound_back()
     {
@@ -302,9 +302,13 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
         _sounds.Plays.ShouldBe(0, "nothing of the line was heard");
-        await SoundGraceAsync(vm);
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
+        await GraceAsync(vm);
+        await SettleVoiceAsync();
 
         _sounds.Ids.ShouldBe(["marimba-rise"]);
+        _speech.Spoken.Count(s => s == _speech.Spoken[0]).ShouldBe(2, "it was made twice, and heard once");
     }
 
     /// <summary>Review round 2 of #306: a card put back because the floor was taken while its line was worded keeps its sound.</summary>
@@ -558,26 +562,6 @@ public sealed partial class RavenPanelViewModelTests
         await second.CancelAsync(); // answered in VS Code
 
         await Until(() => _teller.Rests == 1);
-    }
-
-    [WpfFact]
-    public async Task Every_card_of_the_chat_reaches_the_brain_before_each_is_read()
-    {
-        _brain.Answer = _ => [new BrainText("Denied.")];
-        var (vm, asks) = await TrafficVmAsync();
-        vm.IsMuted = true;
-        _ = asks.HoldAsync(PermittingIn("b", "p1"), CancellationToken.None);
-        _ = asks.HoldAsync(PermittingIn("b", "p2"), CancellationToken.None);
-        await Until(() => vm.Log.Count(e => e.Kind == RavenLogKind.Permission) == 2);
-        await GraceAsync(vm);
-
-        Type(vm, "deny both");
-        await WithinAsync(vm.PendingAnswers);
-
-        await SettleAsync();
-        var asked = _brain.Asked.ShouldHaveSingleItem();
-        asked.ShouldContain("(ask id p1)");
-        asked.ShouldContain("(ask id p2)");
     }
 
     [WpfTheory]
