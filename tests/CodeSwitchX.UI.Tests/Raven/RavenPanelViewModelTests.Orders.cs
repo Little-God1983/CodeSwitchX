@@ -930,6 +930,19 @@ public sealed partial class RavenPanelViewModelTests
         _brain.Asked[^1].ShouldContain("Harbor: The banner hangs.]\n[Today so far");
     }
 
+    /// <summary>The answer stands in the talk, which the page is in the place of.</summary>
+    [WpfFact]
+    public async Task A_question_brings_the_talk_back_from_the_reports()
+    {
+        _reports.All.Returns([]);
+        var (vm, _) = await OrdersVmAsync();
+        vm.Reports.ShouldNotBeNull().ToggleCommand.Execute(null);
+
+        await TypesAsync(vm, "how was my week?");
+
+        vm.Reports.IsOpen.ShouldBeFalse();
+    }
+
     /// <summary>The docs chat was asked one thing and had finished it, was asked another at night, and stops on a prompt in its VS Code tab in the morning.</summary>
     [WpfTheory]
     [InlineData(true)]

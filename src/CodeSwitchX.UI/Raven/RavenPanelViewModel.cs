@@ -392,6 +392,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _followUps = followUps;
         _day = day;
         _reports = reports;
+        Reports = reports is null ? null : new ReportsViewModel(reports, dispatcher);
         _talk = talk ?? new RavenTalk(file: null, noter: null, day: null, time, NullLogger<RavenTalk>.Instance);
         _issueChats = issueChats;
         _delivery = delivery;
@@ -5541,6 +5542,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         entry.Chat = chat ?? YardChat;
         TrimLog(1);
         Log.Add(entry);
+        if (entry.Kind is RavenLogKind.You or RavenLogKind.Question or RavenLogKind.Permission or RavenLogKind.Send && Reports is { IsOpen: true } page)
+        {
+            page.IsOpen = false; // the answer to it, or the card the user is to answer, stands in the talk (#537)
+        }
+
         if (entry.Kind == RavenLogKind.Warning && IsOpen)
         {
             entry.MarkHeard(); // seen as it comes: "what's new" does not tell of it

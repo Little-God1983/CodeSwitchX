@@ -14,6 +14,9 @@ public sealed partial class RavenPanelViewModel
     /// <param name="replied">What the brain itself said, and no tool's card.</param>
     private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied) => _talk.Add(user, string.Join(" ", replied.Select(e => e.Text)));
 
+    /// <summary>The page with the reports (#537); null for none.</summary>
+    public ReportsViewModel? Reports { get; }
+
     /// <summary>The reports of the days before today (#537), in front of a conversation that begins anew. "" for none.</summary>
     private string DaysBefore(DateTimeOffset now) => _reports is { } reports ? ReportWords.LastDays(reports.All, WorkDay.Of(now, _time.LocalTimeZone)) : "";
 

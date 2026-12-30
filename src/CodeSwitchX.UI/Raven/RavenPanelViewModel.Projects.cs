@@ -43,6 +43,11 @@ public sealed partial class RavenPanelViewModel
             Log.Add(entry);
         }
 
+        if (Reports is { } page)
+        {
+            page.IsOpen = false;
+        }
+
         CardRequested?.Invoke(entry);
     }
 
