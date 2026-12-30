@@ -139,7 +139,7 @@ public sealed class BriefingAfterRestartTests : IDisposable
         Hook(_lighthouse, "aaaaaaaa", "UserPromptSubmit", SessionSignal.PromptSubmit, "Build the export");
         _time.Advance(TimeSpan.FromMinutes(20));
         Hook(_lighthouse, "aaaaaaaa", "PostToolUse", SessionSignal.ToolUse);
-        (await BriefAsync()).ShouldContain("\"Build the export\" (id aaaaaaaa) is working, for 20m.");
+        (await BriefAsync()).ShouldContain("\"Build the export\" (id aaaaaaaa, the user was last on it 20 minutes ago) is working, for 20m.");
 
         await RestartAsync(closedFor: TimeSpan.FromMinutes(2));
 

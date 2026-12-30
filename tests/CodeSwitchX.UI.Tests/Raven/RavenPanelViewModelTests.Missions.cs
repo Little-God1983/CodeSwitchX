@@ -645,7 +645,7 @@ public sealed partial class RavenPanelViewModelTests
 
         Reports(harbor).ShouldHaveSingleItem();
         vm.Log.Single(e => e.Kind == RavenLogKind.Warning).Text.ShouldBe("Raven's brain could not answer: the limit is reached.");
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
         await WithinAsync(vm.PendingHeardCheck);
         IsRead(NewsCard(vm)).ShouldBeTrue("the app said it");
     }
@@ -669,7 +669,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem();
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
     }
 
     /// <summary>
@@ -708,7 +708,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await TellsAllAsync(vm);
 
-        Said().ShouldBe(later ? "The docs are published. Chat Harbor finished: the header is mended." : "Chat Harbor finished: the header is mended.");
+        Said().ShouldBe(later ? "The docs are published. In Harbor, Docs pass: the header is mended." : "The header is mended.");
         Reports(harbor).Count.ShouldBe(later ? 1 : 0);
     }
 
@@ -739,7 +739,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem();
-        Said().ShouldBe(said ? "Chat Harbor finished: the pages are online." : "");
+        Said().ShouldBe(!said ? "" : rule == "another project on screen" ? "In Harbor, Docs pass: the pages are online." : "The pages are online.");
         IsRead(NewsCard(vm)).ShouldBe(said);
     }
 
@@ -756,7 +756,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         _sounds.Ids.ShouldBe(["marimba-rise"]);
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
     }
 
     /// <summary>The user asks what is new before the report is told, and hears of the turn there: that the report then comes to nothing is no reason to say it again.</summary>
@@ -826,7 +826,7 @@ public sealed partial class RavenPanelViewModelTests
         Said().ShouldBe("Noon.");
         await TellsAllAsync(vm);
 
-        Said().ShouldBe("Noon. Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("Noon. The pages are online.");
     }
 
     /// <summary>The user talks as the telling that was to say it is only reading the board for another chat's news: it is said at the next free floor.</summary>
@@ -855,7 +855,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton)); // nothing was said
         await TellsAllAsync(vm);
 
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
     }
 
     /// <summary>What a report has told is not new, on the unread card of a chat the user is not in either; what is still to be told may be.</summary>
@@ -919,7 +919,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(RavenPanelViewModel.LedgerWait);
         await WithinAsync(vm.PendingAnswers);
         await SettleVoiceAsync();
-        Said().ShouldBe("Chat Harbor finished.");
+        Said().ShouldBe("It is finished.");
         Reports(harbor).ShouldBeEmpty();
         _ledgerTeller.Gate.SetResult();
         await Until(() => _ledgerTeller.Rests == 1);
@@ -941,7 +941,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsAskedAsync(ledger, "pier", "draw the pier", "the plan is drawn");
         await TellsAllAsync(vm);
 
-        Said().ShouldBe("The docs are published. Chat Harbor finished: the plan is drawn.");
+        Said().ShouldBe("The docs are published. In Harbor, Pier plan: the plan is drawn.");
     }
 
     /// <summary>A reply speaks three sentences. Lines that are reported take up none of them, or the user heard "And 2 more." and nothing before it.</summary>
@@ -977,7 +977,7 @@ public sealed partial class RavenPanelViewModelTests
         vm.IsMuted = false;
         await TellsAllAsync(vm);
 
-        Said().ShouldBe("Chat Harbor finished: the tests of quayside pass.");
+        Said().ShouldBe("In Harbor, Task quayside: the tests of quayside pass.");
     }
 
     /// <summary>
@@ -985,9 +985,9 @@ public sealed partial class RavenPanelViewModelTests
     /// others': they were neither said nor counted. With two chats more, those are counted.
     /// </summary>
     [WpfTheory]
-    [InlineData(4, "Chat Harbor finished: the mole is swept. Chat Harbor finished: the quay is swept.")]
-    [InlineData(5, "Chat Harbor finished: the mole is swept. Chat Harbor finished: the quay is swept. Chat Harbor finished: the jetty is swept.")]
-    [InlineData(6, "Chat Harbor finished: the mole is swept. Chat Harbor finished: the quay is swept. And 2 more.")]
+    [InlineData(4, "In Harbor, Task mole: the mole is swept. In Harbor, Task quayside: the quay is swept.")]
+    [InlineData(5, "In Harbor, Task mole: the mole is swept. In Harbor, Task quayside: the quay is swept. In Harbor, Task jetty: the jetty is swept.")]
+    [InlineData(6, "In Harbor, Task mole: the mole is swept. In Harbor, Task quayside: the quay is swept. And 2 more.")]
     public async Task Lines_found_to_be_reported_as_the_news_is_told_give_their_room_to_the_next(int count, string news)
     {
         string[] chats = [.. new[] { "docs", "pier", "mole", "quayside", "jetty", "boathouse" }.Take(count)];
@@ -1195,7 +1195,7 @@ public sealed partial class RavenPanelViewModelTests
 
         Following(vm).ShouldBeEmpty();
         Reports(harbor).ShouldBeEmpty();
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
     }
 
     /// <summary>
@@ -1454,14 +1454,14 @@ public sealed partial class RavenPanelViewModelTests
 
         await EndsAskedAsync(ledger, "docs", "mend the header", "the header is mended");
         await TellsAllAsync(vm);
-        Said().ShouldBe("Chat Harbor finished: the header is mended.");
+        Said().ShouldBe("The header is mended.");
         Reports(harbor).ShouldBeEmpty();
 
         await EndsAskedAsync(ledger, "docs", "publish the pages", "the pages are online");
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem();
-        Said().ShouldBe("Chat Harbor finished: the header is mended. The docs are published.");
+        Said().ShouldBe("The header is mended. The docs are published.");
     }
 
     /// <summary>At work, or stopped on the user, the chat is given the message in the turn it is in: the end of that one answers both.</summary>
@@ -1493,7 +1493,7 @@ public sealed partial class RavenPanelViewModelTests
     /// </summary>
     [WpfTheory]
     [InlineData(SessionState.Working, "")]
-    [InlineData(SessionState.Waiting, "Chat Harbor finished: the header is mended. ")]
+    [InlineData(SessionState.Waiting, "The header is mended. ")]
     public async Task A_task_that_began_a_turn_of_its_own_is_reported_at_the_end_of_that_one(SessionState then, string news)
     {
         var (vm, raven, ledger) = await MissionsVmAsync();
@@ -1860,7 +1860,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldBeEmpty();
-        Said().ShouldBe("Chat Harbor finished.");
+        Said().ShouldBe("It is finished.");
     }
 
     /// <summary>
@@ -1906,7 +1906,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).Count.ShouldBe(3);
-        Said().ShouldBe("Chat Harbor finished: the pages are gone.");
+        Said().ShouldBe("The pages are gone.");
     }
 
     /// <summary>
@@ -2025,7 +2025,7 @@ public sealed partial class RavenPanelViewModelTests
 
         LastSaid(vm).Text.ShouldBe("The docs are published. (interrupted)");
         Reports(harbor).ShouldHaveSingleItem();
-        Said().ShouldNotContain("Chat Harbor finished", customMessage: "nor as news");
+        Said().ShouldNotContain("In Harbor, Docs pass is finished", customMessage: "nor as news");
     }
 
     /// <summary>The user talks while the brain is still starting: it never had the report, which is told once they are done, however often that happens.</summary>
@@ -2126,7 +2126,7 @@ public sealed partial class RavenPanelViewModelTests
         await TellsAllAsync(vm);
 
         Reports(harbor).Count.ShouldBe(2);
-        Said().ShouldBe("Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("The pages are online.");
         vm.Log.Last(e => e.Kind == RavenLogKind.Warning).Text.ShouldBe("Raven could not tell what came of \"Docs pass\": its news card has it.");
     }
 
@@ -2263,7 +2263,7 @@ public sealed partial class RavenPanelViewModelTests
         await vm.ReleaseMicAsync(TalkInput.MicButton);
         await TellsAllAsync(vm);
 
-        var (card, report) = (Said().IndexOf("Chat Quay wants to run npm test", StringComparison.Ordinal), Said().IndexOf("The docs are published.", StringComparison.Ordinal));
+        var (card, report) = (Said().IndexOf("In Quay, Crane log wants to run npm test", StringComparison.Ordinal), Said().IndexOf("The docs are published.", StringComparison.Ordinal));
         Math.Min(card, report).ShouldBe(0, "both are said");
         (card < report).ShouldBe(asked);
     }

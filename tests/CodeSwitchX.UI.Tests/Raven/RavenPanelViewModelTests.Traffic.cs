@@ -88,7 +88,7 @@ public sealed partial class RavenPanelViewModelTests
 
         var digest = _teller.Asked.ShouldHaveSingleItem();
         digest.ShouldContain("exactly 1 line", customMessage: "chat 1's news only");
-        string.Join(" ", _speech.Spoken).ShouldStartWith("Chat CodeSwitchX finished:");
+        string.Join(" ", _speech.Spoken).ShouldStartWith("In CodeSwitchX, Task b:");
         string.Join(" ", _speech.Spoken).ShouldNotContain("ContentAutomatorX");
         _sounds.Ids.ShouldBe(["marimba-rise"], "chat 1's sound opened its line; the others' sounds wait for the floor after it");
         vm.Chats.Where(c => c.Number is >= 2 and <= 5).ShouldAllBe(c => HasNews(vm, c.Number));
@@ -162,7 +162,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        string.Join(" ", _speech.Spoken).ShouldStartWith("Chat RawCutX failed");
+        string.Join(" ", _speech.Spoken).ShouldStartWith("In RawCutX, Task d failed");
         _sounds.Ids.ShouldBe(["marimba-fall"], "right before its line");
     }
 
@@ -416,7 +416,7 @@ public sealed partial class RavenPanelViewModelTests
         await SoundGraceAsync(vm);
 
         _sounds.Ids.ShouldBe(["marimba-rise"]);
-        string.Join(" ", _speech.Spoken).ShouldStartWith("Chat CodeSwitchX finished:");
+        string.Join(" ", _speech.Spoken).ShouldStartWith("In CodeSwitchX, Task b:");
     }
 
     /// <summary>#306 review focus: switched away before its line, the chat's sound plays as another chat's, once.</summary>
@@ -466,7 +466,7 @@ public sealed partial class RavenPanelViewModelTests
         await SettleVoiceAsync();
 
         _sounds.Ids.ShouldBe(["bell-pair"]);
-        _speech.Spoken.ShouldHaveSingleItem().ShouldBe("Chat ContentAutomatorX wants to run npm test.");
+        _speech.Spoken.ShouldHaveSingleItem().ShouldBe("In ContentAutomatorX, Task a wants to run npm test.");
         Type(vm, "allow it");
         await WithinAsync(vm.PendingAnswers);
         await SettleAsync();
@@ -529,7 +529,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         await SettleVoiceAsync();
-        _speech.Spoken.ShouldBe(["Okay.", "Chat CodeSwitchX wants to run npm test."]);
+        _speech.Spoken.ShouldBe(["Okay.", "In CodeSwitchX, Task b wants to run npm test."]);
     }
 }
 

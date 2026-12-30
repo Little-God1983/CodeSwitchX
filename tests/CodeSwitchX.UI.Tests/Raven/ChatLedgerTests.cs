@@ -180,7 +180,7 @@ public sealed class ChatLedgerTests : IDisposable
 
     /// <summary>What the teller is asked of the chat's turn by itself, without a wish of the user's.</summary>
     private static string QuestionOf(string id) =>
-        RavenPanelViewModel.SummaryPrompt("Turns ended", [("finished", new LastTurn($"do {id}", $"Did {id}.", null))]);
+        RavenPanelViewModel.SummaryPrompt("Turns ended", [("finished", new LastTurn($"do {id}", $"Did {id}.", null))], [null]);
 
     /// <summary>How the question begins with these notes, each with its number.</summary>
     private static string Wishes(string notes) => $"[The user has told Raven how they want things: {notes}. Take them one by one. ";
@@ -1111,6 +1111,45 @@ public sealed class ChatLedgerTests : IDisposable
         var other = (await EntryAsync("b", b)).ShouldNotBeNull();
         other.Outcome.ShouldBe(second);
         other.Asked.ShouldBe("do b", "what it was asked is known without the teller");
+    }
+
+    /// <summary>
+    /// What a chat's work is about is worded with what came of its turn (#534), and is no part of that. The teller is given what it said before, and a turn it says nothing new of keeps that.
+    /// </summary>
+    [Fact]
+    public async Task What_the_work_is_about_comes_with_the_outcome_and_stays_until_it_is_another()
+    {
+        _teller.Answer = _ => [new BrainText("1. the timer is out | it asks whether to merge | about: the lamp that flickers at dusk.")];
+        Ledger();
+        var first = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+        (first.Subject, first.Outcome, first.Ask).ShouldBe(("the lamp that flickers at dusk", "the timer is out", "it asks whether to merge"));
+        _teller.Asked[0].ShouldNotContain("So far about");
+
+        _teller.Answer = _ => [new BrainText("1. it is merged")];
+        var second = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+        (second.Subject, second.Outcome, second.Ask).ShouldBe(("the lamp that flickers at dusk", "it is merged", null));
+        _teller.Asked[1].ShouldContain("\n1. finished. So far about: \"the lamp that flickers at dusk\". Asked: ");
+
+        _teller.Answer = _ => [new BrainText("1. the page has a search box | About: the search on the start page")];
+        var third = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+        (third.Subject, third.Outcome, third.Ask).ShouldBe(("the search on the start page", "the page has a search box", null));
+        _store.Saved[^1].ShouldBe(third);
+    }
+
+    [Theory]
+    [InlineData("1. it is done | about: [the lamp]\"", "(the lamp)")] // it goes where a chat's words must close nothing
+    [InlineData("1. it is done | about: ", null)]
+    [InlineData("1. it is done | about: none", null)]
+    [InlineData("1. it is done | about: one two three four five six seven eight nine ten eleven twelve thirteen", null)] // no name any more
+    public async Task A_subject_that_is_none_is_not_kept(string answer, string? subject)
+    {
+        _teller.Answer = _ => [new BrainText(answer)];
+        Ledger();
+
+        var entry = (await EntryAsync("a", Ends("a"))).ShouldNotBeNull();
+
+        entry.Subject.ShouldBe(subject);
+        entry.Outcome.ShouldBe("it is done");
     }
 
     /// <summary>The Stop hook may come before Claude Code has written the turn's reply: the last one there is of the turn before.</summary>

@@ -61,7 +61,7 @@ internal static class Briefing
     private const int MostTitle = 60, MostAsked = 120, MostSaid = 160;
 
     /// <summary>A window with its Raven chat.</summary>
-    /// <param name="Cards">Cards waiting in the window's Raven chat.</param>
+    /// <param name="Cards">Cards of its chats that wait.</param>
     internal sealed record Window(int Number, string Name, Guid WorkspaceId, int Cards);
 
     /// <summary>A card that waits for the user, and what it asks in that chat's own words (#534).</summary>
@@ -72,21 +72,24 @@ internal static class Briefing
     internal const int MostCards = 6, MostOfACard = 400;
 
     /// <summary>
-    /// The briefing for chat 0: every window, a line each, in the order of what the user should hear: those that need them, by a card or a chat,
+    /// The briefing: every project, a line each, in the order of what the user should hear: those that need them, by a card or a chat,
     /// then those at work, then the rest. One line names the last of these when there is no room for all (<see cref="MostForYard"/>), and one all
     /// those with nothing to tell. The last has the chats kept for GitHub issues that no other line names (<see cref="Kept"/>): it stays, whatever has no room.
     /// </summary>
     /// <param name="chats">The chats the Yard shows; null when it could not be read in time, and the entries are told alone.</param>
     /// <param name="entries">What came of each chat's last turn (<see cref="IChatLedger.Entries"/>): one entry a chat.</param>
+    /// <param name="first">The project last talked about: it comes first.</param>
+    /// <param name="cards">What waits for the user on a card.</param>
+    /// <param name="spokenOf">When the user last spoke with Raven of a chat, by its id: with what they said in it, how long ago they were on it (#534).</param>
     internal static string ForYard(IReadOnlyList<Window> windows, IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, DateTimeOffset now,
-        Guid? first = null, IReadOnlyList<Card>? cards = null)
+        Guid? first = null, IReadOnlyList<Card>? cards = null, IReadOnlyDictionary<string, DateTimeOffset>? spokenOf = null)
     {
         if (windows.Count == 0)
         {
             return "[There are no projects now: no window is on the Yard.]\n";
         }
 
-        var told = ByWindow(chats, entries, now);
+        var told = ByWindow(chats, entries, spokenOf, now);
         var byQuiet = windows.ToLookup(w => w.Cards == 0 && !told.Contains(w.WorkspaceId));
         var busy = byQuiet[false].OrderBy(w => w.WorkspaceId == first ? 0 : 1).ThenBy(w => w.Cards > 0 ? Place.NeedsUser : told[w.WorkspaceId].First().Place).ToList();
         // Unknown is not quiet: with the Yard not read, a chat may work there all the same.
@@ -231,13 +234,14 @@ internal static class Briefing
     }
 
     /// <summary>The chats worth telling, by their window and in the order they are told.</summary>
-    private static ILookup<Guid, Told> ByWindow(IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, DateTimeOffset now)
+    private static ILookup<Guid, Told> ByWindow(IReadOnlyList<YardChat>? chats, IReadOnlyList<ChatLedgerEntry> entries, IReadOnlyDictionary<string, DateTimeOffset>? spokenOf,
+        DateTimeOffset now)
     {
         var entryOf = entries.ToDictionary(e => e.SessionId, StringComparer.Ordinal);
         // The ledger keeps an entry long after its chat has left the Yard: without the Yard, nothing older says that its question still waits.
         var told = chats is null
-            ? entries.Where(e => now - e.At <= Recent).Select(e => (Window: e.WorkspaceId, Chat: ByLastTurn($"A chat (id {Short(e.SessionId)})", e, now)))
-            : chats.Select(c => (Window: (Guid?)c.WorkspaceId, Chat: ByState(c, entryOf.GetValueOrDefault(c.Id), now) is { } its ? its with { Of = c.Id } : null));
+            ? entries.Where(e => now - e.At <= Recent).Select(e => (Window: e.WorkspaceId, Chat: ByLastTurn($"A chat (id {Short(e.SessionId)}{About(e)})", e, now)))
+            : chats.Select(c => (Window: (Guid?)c.WorkspaceId, Chat: ByState(c, entryOf.GetValueOrDefault(c.Id), spokenOf?.TryGetValue(c.Id, out var spoken) == true ? spoken : null, now) is { } its ? its with { Of = c.Id } : null));
         return told.Where(t => t.Window is not null && t.Chat is not null)
             .OrderBy(t => t.Chat!.Place).ThenByDescending(t => t.Chat!.WaitsNow).ThenByDescending(t => t.Chat!.At)
             .ToLookup(t => t.Window!.Value, t => t.Chat!);
@@ -253,9 +257,9 @@ internal static class Briefing
     /// list_chats for the name before every message. Why the name may be in here is said at the class (<see cref="SendTo"/>). Behind it stands that Raven
     /// keeps the chat for GitHub issues, where it does (#507).
     /// </remarks>
-    private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset now)
+    private static Told? ByState(YardChat chat, ChatLedgerEntry? entry, DateTimeOffset? spokenOf, DateTimeOffset now)
     {
-        var who = Who(chat, marked: chat.ForIssues);
+        var who = Who(chat, marked: chat.ForIssues, About(entry) + LastOn(chat.AskedAt is null || spokenOf > chat.AskedAt ? spokenOf : chat.AskedAt, now));
         if (chat.NeedsYou || Works(chat))
         {
             return InItsTurn(who, chat, entry, now);
@@ -319,8 +323,15 @@ internal static class Briefing
 
     /// <summary>"Docs pass" (id 9f8e7d6c, send_to "harbor-3c"): the chat by its title, and by what the tools and SendMessage take for it.</summary>
     /// <param name="marked">It is said with it that Raven keeps the chat for GitHub issues.</param>
-    private static string Who(YardChat chat, bool marked) =>
-        $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{SendTo(chat)}{(marked ? $", {IssuesMark}" : "")})";
+    /// <param name="work">What its work is about, and how long ago the user was on it, where that is known.</param>
+    private static string Who(YardChat chat, bool marked, string work = "") =>
+        $"{Quoted(Cut(chat.Title, MostTitle))} (id {Short(chat.Id)}{SendTo(chat)}{(marked ? $", {IssuesMark}" : "")}{work})";
+
+    /// <summary>", its work: the lamp that flickers at dusk": by these words Raven names it to the user (#534). Nothing when they are not known.</summary>
+    private static string About(ChatLedgerEntry? entry) => entry?.Subject is { Length: > 0 } subject ? $", its work: {Quoted(Cut(subject, MostTitle))}" : "";
+
+    /// <summary>", the user was last on it 9 hours ago": by it Raven says more or less of what the work is. Nothing while that is just now, or not known.</summary>
+    private static string LastOn(DateTimeOffset? at, DateTimeOffset now) => at is { } last && now - last >= WorkNames.Fresh ? $", the user was last on it {Ago(now - last)}" : "";
 
     /// <summary>
     /// Whether the entry is what the chat did last, so the chat is told by it, and what it asks still stands (<see cref="AskedAtTurnsEnd"/>): the chat is

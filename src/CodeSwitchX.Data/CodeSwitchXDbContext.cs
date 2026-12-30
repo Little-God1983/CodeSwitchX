@@ -124,6 +124,7 @@ public sealed class CodeSwitchXDbContext : DbContext
             e.Property(r => r.Asked).HasMaxLength(LedgerRecord.MaxTextLength);
             e.Property(r => r.Outcome).HasMaxLength(LedgerRecord.MaxTextLength);
             e.Property(r => r.Ask).HasMaxLength(LedgerRecord.MaxTextLength);
+            e.Property(r => r.Subject).HasMaxLength(LedgerRecord.MaxTextLength);
             e.HasIndex(r => r.At);
         });
 

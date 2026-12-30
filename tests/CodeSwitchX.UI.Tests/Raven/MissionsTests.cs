@@ -1339,7 +1339,6 @@ public sealed class MissionsTests
         Report(Mission()).ShouldStartWith("[" + begins + ", not the user's words. ");
 
         CodeSwitchX.Conductor.BrainSettings.SystemPrompt.ShouldContain(named);
-        CodeSwitchX.Conductor.BrainSettings.OverviewPrompt.ShouldContain(named);
     }
 
     /// <summary>So they do with what is followed: begun otherwise here alone, "with none there, nothing is followed" would be said to every question.</summary>
@@ -1351,7 +1350,6 @@ public sealed class MissionsTests
         Followed(Line()).ShouldStartWith("[Follow-ups: ");
 
         CodeSwitchX.Conductor.BrainSettings.SystemPrompt.ShouldContain(named);
-        CodeSwitchX.Conductor.BrainSettings.OverviewPrompt.ShouldContain(named);
     }
 
     /// <summary>What a request may set off without a word of the user's in between ends somewhere: at the third step they are asked.</summary>

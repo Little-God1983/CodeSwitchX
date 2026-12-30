@@ -23,6 +23,9 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
     /// <summary>When the chat's turn ended, or it began to wait: by it the chat ledger finds the turn's entry (#486).</summary>
     public DateTimeOffset At { get; init; }
 
+    /// <summary>When the chat was last asked something (<see cref="YardChat.AskedAt"/>): by it the line says more or less of what the work is (<see cref="WorkNames"/>, #534).</summary>
+    public DateTimeOffset? AskedAt { get; init; }
+
     /// <summary>Nobody saw the turn end (<see cref="Core.Yard.LedgerKind.Unseen"/>, #503): it is no more than that the chat was heard of last then.</summary>
     public bool Unseen { get; init; }
 
@@ -36,9 +39,6 @@ public sealed record ChatNewsLine(string SessionId, Guid WorkspaceId, string Wor
         ChatNewsKind.NeedsYou => "needs you",
         _ => "failed",
     };
-
-    /// <summary>The chat as Raven says it aloud (#301): "Chat ContentAutomatorX"; the card shows its title.</summary>
-    public string Called => Workspace.Length > 0 ? $"Chat {Workspace}" : "A chat";
 
     /// <summary>The card's line: "ContentAutomatorX · Fix the upload retry: finished".</summary>
     public string Text => $"{Workspace} · {Title}: {What}" + (Stale ? $" (older than {Span(ChatNews.MaximumAge)})" : "");
@@ -238,7 +238,7 @@ public sealed class ChatNews : IDisposable
             ? Task.FromResult<LastTurn?>(null)
             : Task.Run(() => WordsOf(t.Slot.TranscriptPath), ct))).ConfigureAwait(false);
         return still.Select((t, i) => new ChatNewsLine(t.Id, t.Chat.WorkspaceId, t.Chat.Workspace, t.Chat.Title, t.Slot.Kind, t.Slot.Detail,
-            lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At }).ToList();
+            lastTurns[i], now - t.Slot.At > MaximumAge) { At = t.Slot.At, AskedAt = t.Chat.AskedAt }).ToList();
     }
 
     /// <summary>What the chat said last, for the line on it; null when that has no words, or cannot be read now: the line goes without.</summary>

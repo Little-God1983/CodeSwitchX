@@ -100,14 +100,14 @@ public interface IYardActions
     Task<string> SetWindowAsync(WindowRequest request, CancellationToken ct);
 
     /// <summary>
-    /// Mutes or unmutes a window's Raven chat (#153): its news and its catch-up only written, with no sound; its questions still
-    /// read out. Returns what Raven says of it; throws for chat 0 and a number no window has.
+    /// Mutes or unmutes a project (#153, #534): nothing unasked is said of it, and it makes no sound; its cards and news are written.
+    /// Returns what Raven says of it; throws for a number no project has.
     /// </summary>
     Task<string> MuteChatAsync(int number, bool muted, CancellationToken ct);
 
     /// <summary>
-    /// Takes the user to the oldest question or permission prompt waiting in any window (#230): its window's Raven chat is
-    /// shown, and its card is read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
+    /// Takes the user to the oldest question or permission prompt waiting in any project (#230): its card is
+    /// shown, and read out once Raven's answer is over. Returns what Raven says of it; with none waiting, which
     /// chats asked something at the end of their turn, or that no questions are waiting (#499).
     /// </summary>
     /// <param name="askedIn">The key of the Raven chat whose brain asks, as its chat header names it; null for a caller that is
@@ -115,8 +115,8 @@ public interface IYardActions
     Task<string> NextQuestionAsync(string? askedIn, CancellationToken ct);
 
     /// <summary>
-    /// What is new for the user (#243): the news not read yet in every window's Raven chat, muted ones too, the chat
-    /// <paramref name="askedIn"/> names first (chat 0's for none), or only chat <paramref name="number"/>'s; the cards that
+    /// What is new for the user (#243): the news not read yet of every project, muted ones too, or only of
+    /// project <paramref name="number"/>; the cards that
     /// wait for the user; and what chats asked at the end of their turns and nobody has answered since (#499). The facts, and
     /// what came of a turn that ended, as the chat ledger's teller worded it (#487); never what
     /// a chat said. The news it gives counts as read once the answer of the brain that asked is heard, or at once when that is only

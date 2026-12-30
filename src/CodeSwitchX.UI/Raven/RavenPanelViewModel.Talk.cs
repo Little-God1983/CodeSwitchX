@@ -1,5 +1,6 @@
 using System.Text;
 using CodeSwitchX.Core;
+using CodeSwitchX.Core.Yard;
 
 namespace CodeSwitchX.UI.Raven;
 
@@ -59,6 +60,11 @@ public sealed partial class RavenPanelViewModel
     /// </summary>
     public void TalkedAbout(Guid? workspaceId, string? sessionId = null)
     {
+        if (sessionId is not null || (workspaceId is not null && workspaceId != _talkedAbout?.Project))
+        {
+            _inMind = sessionId; // a project named without its work: "it" is none in particular
+        }
+
         if (workspaceId is { } project)
         {
             _talkedAbout = (project, _time.GetUtcNow());
@@ -75,6 +81,28 @@ public sealed partial class RavenPanelViewModel
 
     /// <summary>When the user last said something of a chat to Raven, by the chat. UI thread.</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastOn = new(StringComparer.Ordinal);
+
+    /// <summary>The chat whose work was spoken of last, by the user or in what the app read out: "it" means that. Null when it is none in particular. UI thread.</summary>
+    private string? _inMind;
+
+    /// <summary>How the work of a chat is named now, by how long ago the user was on it (<see cref="WorkNames"/>).</summary>
+    /// <param name="entry">What the ledger has of the chat's last turn; null for nothing.</param>
+    /// <param name="since">When the user may have been on it at the latest, where nothing better is known: after a restart, the end of the turn before.</param>
+    /// <param name="alone">It is all that is told: else each is named, and none has the room for a reminder.</param>
+    /// <param name="withAsked">There is room to say what it was asked.</param>
+    private WorkName WorkOf(string sessionId, string projectName, string title, DateTimeOffset? askedAt, ChatLedgerEntry? entry, DateTimeOffset? since, bool alone, bool withAsked)
+    {
+        DateTimeOffset? told = _lastOn.TryGetValue(sessionId, out var at) ? at : null;
+        var lastOn = told is null || askedAt > told ? askedAt : told;
+        return WorkNames.Of(projectName, entry?.Subject, title, alone ? lastOn ?? since : null, _time.GetUtcNow(), _inMind == sessionId, withAsked ? entry?.Asked : null);
+    }
+
+    /// <summary>The same for a line of news, which has room for what it was asked.</summary>
+    private WorkName WorkOf(ChatNewsLine line, bool alone)
+    {
+        var entry = _ledger?.Of(line.SessionId);
+        return WorkOf(line.SessionId, line.Workspace, line.Title, line.AskedAt, entry, entry?.At < line.At ? entry.At : null, alone, withAsked: true);
+    }
 
     /// <summary>For how long after the talk on a project what merely finishes there is said aloud (<see cref="SpeakNews"/>).</summary>
     internal static readonly TimeSpan TalkLasts = TimeSpan.FromMinutes(15);

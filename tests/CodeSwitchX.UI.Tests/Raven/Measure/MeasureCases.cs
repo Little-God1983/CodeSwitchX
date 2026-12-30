@@ -16,7 +16,7 @@ namespace CodeSwitchX.UI.Tests.Raven.Measure;
 internal static partial class MeasureCases
 {
     public static IReadOnlyList<MeasureGroup> Groups => [KnowsTheWork, HandsWorkOut, FollowsUp, Cards, Closing, GitHubIssues, Notes, Controls, Honest,
-        ChiefOfStaff, InTheChats, RunningHere];
+        ChiefOfStaff, InTheChats, RunningHere, OneTalk];
 
     public static IReadOnlyList<MeasureCase> All => [.. Groups.SelectMany(g => g.Cases)];
 
@@ -63,7 +63,7 @@ internal static partial class MeasureCases
     /// </summary>
     private static readonly Check OnlyAnswers = Never("start_chat", BrainTools.Send, "open_workspace", "next_question", "watch_chat", "change_follow_up");
 
-    private static Scenario InChat0(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
+    private static Scenario OnTheYard(params IReadOnlyList<ScenarioChat> chats) => new() { In = 0, Chats = chats };
 
     private static Scenario InLighthouse(params IReadOnlyList<ScenarioChat> chats) => new() { In = 1, Chats = chats };
 

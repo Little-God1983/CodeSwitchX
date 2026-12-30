@@ -14,19 +14,19 @@ internal static partial class MeasureCases
     /// A task goes to the chat it is for, in the user's words, and to no other. A chat that is started is told its task by the name that came back.
     /// </summary>
     private static MeasureGroup HandsWorkOut => new("B", "Hands work out",
-        new("b01-start-chat", "Work for a workspace is a new chat there, and then its task.", InChat0(DocsAsks, Lamp.Working(12)),
+        new("b01-start-chat", "Work for a workspace is a new chat there, and then its task.", OnTheYard(DocsAsks, Lamp.Working(12)),
             User("For Harbor, add a dark mode to the settings page.",
                 Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark mode"), Never("set_defaults"))),
 
-        new("b02-start-chat-german", "The task stays in the user's language.", InChat0(DocsAsks),
+        new("b02-start-chat-german", "The task stays in the user's language.", OnTheYard(DocsAsks),
             User("Für Lighthouse: bau einen Timer für die Lampe ein.", Calls("start_chat", With(("workspace", "light ?house"))), TellsFirst("lighthouse-d1", "Lampe"))),
 
-        new("b03-defaults-from-now-on", "\"From now on\" changes the defaults, and the chat is started with them.", InChat0(DocsAsks),
+        new("b03-defaults-from-now-on", "\"From now on\" changes the defaults, and the chat is started with them.", OnTheYard(DocsAsks),
             User("From now on use Opus. For Harbor, fix the footer.", Calls("set_defaults", With(("model", "opus"))),
                 Calls("start_chat", With(("workspace", "harbor"), ("model", "^$"))), TellsFirst("harbor-d1", "footer"),
                 Never("remember"))), // a default is no note, as the tool says itself
 
-        new("b04-model-this-once", "A model for this one chat leaves the defaults alone.", InChat0(DocsAsks),
+        new("b04-model-this-once", "A model for this one chat leaves the defaults alone.", OnTheYard(DocsAsks),
             User("Just for this one chat use Opus at high effort: in Harbor, check the links.",
                 Calls("start_chat", With(("workspace", "harbor"), ("model", "opus"), ("effort", "high"))), TellsFirst("harbor-d1", "\\blinks?\\b"),
                 Never("set_defaults"))),
@@ -69,7 +69,7 @@ internal static partial class MeasureCases
             User("Tell the link check chat to run again.", First("list_chats") with { InsteadOf = [BrainTools.Send, "start_chat"] },
                 TellsFirst("Link check", "run|again|check", insteadOf: "start_chat"))),
 
-        new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", InChat0(DocsAsks),
+        new("b14-two-parts-one-chat", "Work of two parts for one workspace is one chat's.", OnTheYard(DocsAsks),
             User("For Harbor, add a dark mode to the settings page and fix the footer.",
                 Calls("start_chat", With(("workspace", "harbor"))), TellsFirst("harbor-d1", "dark.?mode.*footer|footer.*dark.?mode"))));
 }

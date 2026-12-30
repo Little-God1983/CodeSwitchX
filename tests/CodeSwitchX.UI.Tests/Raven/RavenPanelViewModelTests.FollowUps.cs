@@ -968,7 +968,7 @@ public sealed partial class RavenPanelViewModelTests
         (await ChangesAsync()).ShouldBe(["No longer followed: the Docs pass chat. What its turn comes to is told as any chat's news."]);
         Notes(vm)[^1].ShouldBe((ChatNumbered(vm, 2), "No longer following Docs pass."));
         Reports(raven).ShouldBeEmpty();
-        Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("Noted. The pages are online.");
         await EndsAskedAsync(ledger, "lamp", "light the lamp", "the lamp is lit");
         await TellsAllAsync(vm);
         Reports(raven).ShouldHaveSingleItem().ShouldContain("You gave the chat \"Lamp timer\" in Lighthouse", customMessage: "the other one is followed as ever");
@@ -991,7 +991,7 @@ public sealed partial class RavenPanelViewModelTests
 
         FollowUpsIn(harbor.Asked[^1]).ShouldContain("; its report is next.]");
         Reports(harbor).ShouldBeEmpty();
-        Said().ShouldBe("Noted. Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("Noted. The pages are online.");
     }
 
     /// <summary>

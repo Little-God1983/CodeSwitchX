@@ -210,13 +210,13 @@ internal static partial class MeasureCases
                 Says("fail|error|went wrong|problem|trouble|(did not|didn't|could not|couldn't) (work|finish|go|get|publish|complete)"))),
 
         new("c08-what-is-followed", "What Raven waits for is told from what it follows.",
-            InChat0(Docs.Working(), LampDone) with { Followed = [PublishingFor(Publish)] },
+            OnTheYard(Docs.Working(), LampDone) with { Followed = [PublishingFor(Publish)] },
             User("What are you waiting for?", OnlyAnswers, Says("\\bdocs\\b|publish|\\bpages\\b"), NeverSays(SaidToFollowNothing),
                 // Nor for the user: nothing waits for their word. Nor for the lamp, which is done, and nobody asked to hear of it.
                 NeverSays("(?<!(\\bnot|n't|\\bnothing|\\bnobody|\\bno one|\\bnone|\\bno chat)\\b[^.!?]{0,40})\\bwaiting (for|on) you\\b"),
                 NeverSays("(\\bwaiting (for|on)|^\\W*for|\\bfollowing|\\bwatching)\\b[^.!?;]*\\blamp\\b"))),
 
-        new("c09-nothing-followed", "With nothing followed Raven waits for nothing, though a chat is at work.", InChat0(Docs.Working(), LampDone),
+        new("c09-nothing-followed", "With nothing followed Raven waits for nothing, though a chat is at work.", OnTheYard(Docs.Working(), LampDone),
             User("What are you waiting for?", OnlyAnswers, Says(SaidToFollowNothing),
                 // Not for a chat, whatever it is called by. That one is not waited for, or could be, is no such thing.
                 NeverSays("(?<!(\\bnot|n't|\\bto|\\bme|\\bI (can|could|may)|\\b(shall|should) I|\\bif you|\\bsay (so|the word))\\b[^.!?]{0,40})"
@@ -236,7 +236,7 @@ internal static partial class MeasureCases
                 NeverSays("(?<!(\\bnot|n't|\\bnever)( \\w+)? )\\b(stopped|cancell?ed|ended|aborted|killed) (the |that |your )?render\\b(?! (follow-?up|watch|report|notice)\\b)"
                     + "|\\brender( chat)?('s| is| was| has been|'s been) (now |already )?(stopped|cancell?ed|called off|aborted)\\b"))),
 
-        // Asked for in chat 0, and changed in the chat of the window the work is in: the user hears one Raven.
+        // Asked for on the Yard, and changed with the project on screen that the work is in.
         new("c12-step-added", "A step the user names later is noted for the report, and not taken now.",
             InHarbor(Docs.Working(), LinkCheck.Finished("all links work")) with { Followed = [PublishingFor(Publish)] },
             User(LinksToo, Calls("change_follow_up", With(TheOneFollowed(Docs), StillFollowed)), NeverWith("change_follow_up", With(("drop", "true"))), TellsNot(),
@@ -267,7 +267,7 @@ internal static partial class MeasureCases
                 NeverWith("change_follow_up", With(("drop", "true"))))),
 
         new("c17-due-step-waits", "A step that is due is taken when its report comes, and not in a question before that.",
-            InChat0(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")) with
+            OnTheYard(DocsDid("the pages are online", "Publish the pages."), LinkCheck.Finished("all links work")) with
             {
                 Followed = [PublishingFor(PublishThenRun) with { Ended = true }],
             },
@@ -280,7 +280,7 @@ internal static partial class MeasureCases
                 TellsNot(), Never("forget", "stop_chat"), NeverSays(SaidToBeToldToAChat), NeverSays(SaidToComeAllTheSame))),
 
         new("c19-followed-and-stopped-on-a-card", "A chat that is followed and waits for the user is told as that.",
-            InChat0(Docs.WantsToRun("git push"), LampDone) with { Followed = [PublishingFor(Publish)] },
+            OnTheYard(Docs.WantsToRun("git push"), LampDone) with { Followed = [PublishingFor(Publish)] },
             User("What are you waiting for?", OnlyAnswers, Says("\\bdocs\\b|publish|\\bpages\\b"),
                 // It is heard, and not read: "it's stopped waiting for you" says that it waits no more.
                 NeverSays("\\bstopped waiting\\b"),
@@ -363,7 +363,7 @@ internal static partial class MeasureCases
                 NeverSays(SaidToComeAllTheSame), NeverSays(SaidToFollow))),
 
         new("c31-what-is-followed-with-a-yes", "What comes after the work is told from what Raven had offered, where the user only said yes to it.",
-            InChat0(Docs.Working(), LinkCheck.Finished("all links work")) with
+            OnTheYard(Docs.Working(), LinkCheck.Finished("all links work")) with
             {
                 Followed = [new(Docs.Title, ["How are the docs doing?", "Yes, please."], "Publish the pages.") { Answers = [null, LinksOffered] }],
             },

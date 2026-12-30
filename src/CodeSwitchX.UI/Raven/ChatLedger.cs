@@ -411,13 +411,17 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         var worded = Enumerable.Range(0, jobs.Count).Where(i => jobs[i].Kind != LedgerKind.Stopped && turns[i] is { HasWords: true }).ToList();
         // One nobody saw end is asked about as finished: what its last words come to is the teller's to say, and that its end was not seen is said by whoever tells of the entry.
         var said = worded.Count == 0 ? []
-            : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))]).ConfigureAwait(false);
+            : await AskAsync([.. worded.Select(i => (jobs[i].Kind == LedgerKind.Failed ? "failed" : "finished", turns[i]!))],
+                [.. worded.Select(i => Of(jobs[i].Chat.SessionId)?.Subject)]).ConfigureAwait(false);
         var made = new List<(Job Job, ChatLedgerEntry Entry)>();
         for (var i = 0; i < jobs.Count; i++)
         {
-            var (outcome, ask) = worded.IndexOf(i) is var at and >= 0 ? said[at] : default;
+            var (outcome, ask, subject) = worded.IndexOf(i) is var at and >= 0 ? said[at] : default;
             var entry = new ChatLedgerEntry(jobs[i].Chat.SessionId, jobs[i].Chat.WorkspaceId, jobs[i].Kind, jobs[i].At,
-                Plain(AskedFor(turns[i]), MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid));
+                Plain(AskedFor(turns[i]), MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid))
+            {
+                Subject = Plain(subject, MostSaid) ?? Of(jobs[i].Chat.SessionId)?.Subject, // not said anew, it is about the same
+            };
             if (await KeepAsync(entry).ConfigureAwait(false))
             {
                 made.Add((jobs[i], entry));
@@ -501,7 +505,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
     /// What the teller says came of each turn, and what it asks of the user, in their order; neither for one it gave no line, as when it
     /// failed or ran out of time. Its lines go to the turns by number, or, when it numbered none, in order, as the news's do (#303).
     /// </summary>
-    private async Task<(string? Outcome, string? Ask)[]> AskAsync(IReadOnlyList<(string What, LastTurn Turn)> turns)
+    private async Task<(string? Outcome, string? Ask, string? Subject)[]> AskAsync(IReadOnlyList<(string What, LastTurn Turn)> turns, IReadOnlyList<string?> subjects)
     {
         await RefreshNotesAsync().ConfigureAwait(false);
         var asked = _time.GetTimestamp();
@@ -511,7 +515,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         using var both = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, limit.Token);
         try
         {
-            var question = RavenPanelViewModel.StandingWishes(_notes?.For(null, []) ?? []) + RavenPanelViewModel.SummaryPrompt("Turns ended", turns);
+            var question = RavenPanelViewModel.StandingWishes(_notes?.For(null, []) ?? []) + RavenPanelViewModel.SummaryPrompt("Turns ended", turns, subjects);
             await foreach (var e in _teller.AskAsync(question, both.Token).ConfigureAwait(false))
             {
                 switch (e)
@@ -539,25 +543,25 @@ public sealed class ChatLedger : IChatLedger, IDisposable
             }
         }
 
-        var said = new (string? Outcome, string? Ask)[turns.Count];
-        var loose = new List<(string? Outcome, string? Ask)>(); // the lines with no number: theirs in order only if none had one
+        var said = new (string? Outcome, string? Ask, string? Subject)[turns.Count];
+        var loose = new List<(string? Outcome, string? Ask, string? Subject)>(); // the lines with no number: theirs in order only if none had one
         var numbered = false;
         var lines = reply.ToString().Split('\n');
         foreach (var line in cut ? lines[..^1] : lines) // the last line, when a failure cut it off, may be half a headline
         {
-            var (number, outcome, ask) = RavenPanelViewModel.SummedParts(line);
+            var (number, outcome, ask, subject) = RavenPanelViewModel.SummedWithSubject(line);
             var empty = outcome.Length + ask.Length == 0;
             if (number is { } n && n >= 1 && n <= said.Length)
             {
                 numbered = true;
                 if (!empty && said[n - 1].Outcome is null)
                 {
-                    said[n - 1] = (outcome, ask);
+                    said[n - 1] = (outcome, ask, subject);
                 }
             }
             else if (number is null && !empty)
             {
-                loose.Add((outcome, ask));
+                loose.Add((outcome, ask, subject));
             }
         }
 

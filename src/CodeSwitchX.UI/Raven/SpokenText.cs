@@ -12,7 +12,7 @@ namespace CodeSwitchX.UI.Raven;
 /// <summary>What Claude wrote in Markdown, as a voice can say it (#517): the words without their marks, and of code and tables only that they are there.</summary>
 internal static class SpokenText
 {
-    private const string TheRest = " The rest is in the chat.";
+    private const string TheRest = " There is more of it to read.";
 
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml().UsePipeTables().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough).UseAutoLinks().UseTaskLists().Build();

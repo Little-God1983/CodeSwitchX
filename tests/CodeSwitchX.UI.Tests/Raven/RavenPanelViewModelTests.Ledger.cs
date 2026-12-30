@@ -70,8 +70,8 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX finished: the tests pass; it asks whether to merge PR 12.");
-        vm.Log[^1].Text.ShouldBe("Chat CodeSwitchX finished: the tests pass; it asks whether to merge PR 12.");
+        Said().ShouldBe("In CodeSwitchX, Task b: the tests pass; it asks whether to merge PR 12.");
+        vm.Log[^1].Text.ShouldBe("In CodeSwitchX, Task b: the tests pass; it asks whether to merge PR 12.");
         _ledgerTeller.Asked.ShouldHaveSingleItem();
         _teller.Asked.ShouldBeEmpty();
         _teller.WarmUps.ShouldBe(0, "nothing of the news waits for it");
@@ -93,7 +93,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX finished: the tests pass.");
+        Said().ShouldBe("In CodeSwitchX, Task b: the tests pass.");
     }
 
     /// <summary>The wait is counted from the telling's start, for all its lines together, not for each.</summary>
@@ -113,7 +113,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX failed. Chat CodeSwitchX finished.");
+        Said().ShouldBe("In CodeSwitchX, Task b2 failed. In CodeSwitchX, Task b is finished.");
         _teller.Asked.ShouldBeEmpty("the news teller does not stand in for the ledger's");
     }
 
@@ -127,7 +127,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX finished.");
+        Said().ShouldBe("In CodeSwitchX, Task b is finished.");
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.Warning);
     }
 
@@ -145,7 +145,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX finished: the tests pass. Chat CodeSwitchX failed.");
+        Said().ShouldBe("In CodeSwitchX, Task b: the tests pass. It failed.");
         _ledgerTeller.Asked.ShouldHaveSingleItem();
     }
 
@@ -160,7 +160,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX failed: the build broke on a missing file. Chat CodeSwitchX finished: the tests pass; it asks whether to merge.");
+        Said().ShouldBe("In CodeSwitchX, Task b2 failed: the build broke on a missing file. In CodeSwitchX, Task b: the tests pass; it asks whether to merge.");
         _ledgerTeller.Asked.ShouldHaveSingleItem().ShouldContain("exactly 2 lines,");
     }
 
@@ -181,12 +181,12 @@ public sealed partial class RavenPanelViewModelTests
 
         await TellingAsync(vm);
         await Until(() => _speech.Spoken.Count == 1);
-        Said().ShouldBe("Chat CodeSwitchX failed: the build broke.");
+        Said().ShouldBe("In CodeSwitchX, Task b2 failed: the build broke.");
         slow.SetResult(Entry("b", finished, null, "it asks which branch to use"));
         await WithinAsync(vm.PendingAnswers);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX failed: the build broke. Chat CodeSwitchX finished: it asks which branch to use.");
+        Said().ShouldBe("In CodeSwitchX, Task b2 failed: the build broke. In CodeSwitchX, Task b: it asks which branch to use.");
     }
 
     [WpfFact]
@@ -199,7 +199,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX needs you: Claude needs your permission to use Bash.");
+        Said().ShouldBe("In CodeSwitchX, Task b needs you: Claude needs your permission to use Bash.");
         await ledger.DidNotReceiveWithAnyArgs().EntryAsync(default!, default, default);
         _teller.Asked.ShouldBeEmpty();
     }
@@ -275,6 +275,6 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await SettleVoiceAsync();
 
-        Said().ShouldBe("Chat CodeSwitchX finished: the tests pass.");
+        Said().ShouldBe("In CodeSwitchX, Task b: the tests pass.");
     }
 }

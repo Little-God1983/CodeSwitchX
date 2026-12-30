@@ -64,7 +64,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Banana.", StringComparison.Ordinal));
 
         card.Chat.ShouldBe("ContentAutomatorX · Fix the upload retry");
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to know: Which fruit? Apple or Banana.");
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to know: Which fruit? Apple or Banana.");
         card.NeedsSend.ShouldBeFalse();
 
         vm.ChooseOptionCommand.Execute(card.Questions[0].Options[1]);
@@ -310,10 +310,10 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await GraceAsync(vm);
         // The question is read in two pieces: wait for the news itself. It has no last words: the app says it, no teller.
-        await Until(() => _speech.Spoken.Contains("Chat ContentAutomatorX finished."));
+        await Until(() => _speech.Spoken.Contains("In ContentAutomatorX, Release notes is finished."));
 
-        string.Join(" ", _speech.Spoken).ShouldStartWith("Chat ContentAutomatorX wants to know: Which fruit?");
-        _speech.Spoken[^1].ShouldBe("Chat ContentAutomatorX finished.");
+        string.Join(" ", _speech.Spoken).ShouldStartWith("In ContentAutomatorX, Fix the upload retry wants to know: Which fruit?");
+        _speech.Spoken[^1].ShouldBe("In ContentAutomatorX, Release notes is finished.");
         await SettleAsync();
         vm.Log.Single(e => e.Kind == RavenLogKind.News).Lines!.Select(l => l.SessionId).ShouldBe(["b"], "the card tells that the chat needs the user");
     }
@@ -331,9 +331,9 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public void What_Raven_says_of_several_questions_names_each_and_its_options()
     {
-        var card = new ChatAskCard(Asking(Fruit, Colours)) { Said = "CodeSwitchX, chat \"Release notes\"", Workspace = "CodeSwitchX" };
+        var card = new ChatAskCard(Asking(Fruit, Colours)) { Said = "CodeSwitchX, chat \"Release notes\"", Work = NotesWork };
 
         RavenPanelViewModel.QuestionSentence([card]).ShouldBe(
-            "Chat CodeSwitchX wants to know 2 things. Which fruit? Apple or Banana. Which colours? Any of Red or Blue.");
+            "In CodeSwitchX, Release notes wants to know 2 things. Which fruit? Apple or Banana. Which colours? Any of Red or Blue.");
     }
 }

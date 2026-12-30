@@ -277,6 +277,5 @@ public sealed partial class RavenPanelViewModelTests
         var (heading, forAll) = (sent[1..sent.IndexOf(':')], sent[sent.IndexOf('(')..(sent.IndexOf(')') + 1)]);
         var named = $"comes with each question under \"{heading}\", each after what it is for: {forAll}, or a workspace by name.";
         BrainSettings.SystemPrompt.ShouldContain(named);
-        BrainSettings.OverviewPrompt.ShouldContain(named);
     }
 }

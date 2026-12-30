@@ -84,8 +84,8 @@ public sealed partial class RavenPanelViewModelTests
         ]);
         _speech.Spoken.ShouldBe([
             "Sure.",
-            "Chat CodeSwitchX needs you: Pick a branch.", // said at once: it waits for no summary
-            "Chat DiffusionNexus failed: the loader broke. Chat ContentAutomatorX finished: the upload retry works.",
+            "In CodeSwitchX, Release notes needs you: Pick a branch.", // said at once: it waits for no summary
+            "In DiffusionNexus, Speed up the loader failed: the loader broke. In ContentAutomatorX, Fix the upload retry: the upload retry works.",
         ]);
         _teller.WarmUps.ShouldBeGreaterThan(0, "the teller starts while the news waits for the floor");
     }
@@ -233,7 +233,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
 
         vm.Log.ShouldNotContain(e => e.Kind == RavenLogKind.Warning);
-        vm.Log[^1].Text.ShouldBe("Chat ContentAutomatorX finished.");
+        vm.Log[^1].Text.ShouldBe("In ContentAutomatorX, Fix the upload retry is finished.");
     }
 
     [WpfFact]
@@ -254,7 +254,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Task.Delay(100, TestContext.Current.CancellationToken);
 
-        _speech.Spoken.ShouldBe(["Chat CodeSwitchX needs you.", "Okay."]); // cut off as it plays; the summary after it is dropped
+        _speech.Spoken.ShouldBe(["In CodeSwitchX, Release notes needs you.", "Okay."]); // cut off as it plays; the summary after it is dropped
         _teller.Asked.Count.ShouldBe(1, "the dropped news is not told again");
         news.HasNews.ShouldBeFalse();
     }
@@ -326,9 +326,9 @@ public sealed partial class RavenPanelViewModelTests
         Changes("b", SessionState.Working, SessionState.Waiting);
 
         await GraceAsync(vm);
-        await Until(() => string.Join(" ", _speech.Spoken) == "Chat CodeSwitchX needs you. Chat ContentAutomatorX finished.");
+        await Until(() => string.Join(" ", _speech.Spoken) == "In CodeSwitchX, Release notes needs you. In ContentAutomatorX, Fix the upload retry is finished.");
 
-        vm.Log[^1].Text.ShouldBe("Chat CodeSwitchX needs you. Chat ContentAutomatorX finished.");
+        vm.Log[^1].Text.ShouldBe("In CodeSwitchX, Release notes needs you. In ContentAutomatorX, Fix the upload retry is finished.");
     }
 
     [WpfFact]

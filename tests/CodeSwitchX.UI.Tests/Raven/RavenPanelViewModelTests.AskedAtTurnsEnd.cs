@@ -145,7 +145,7 @@ public sealed partial class RavenPanelViewModelTests
         await EndsWithAsync(ledger, "lamp", "the timer counts down | it asks whether to keep the old one");
         raven.Answer = GoesByItsPrompt(vm);
         vm.Shows(chat == 0 ? null : ChatNumbered(vm, chat).WorkspaceId);
-        const string line = "No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Harbor, Docs pass asks whether to publish them. "
+        const string line = "No card is waiting, but 2 questions were asked at the end of a turn. In Harbor, Docs pass asks whether to publish them. "
             + "Say your answer, and I pass it on.";
 
         await AsksForNextAsync(vm, "typed");
@@ -213,7 +213,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(ChatLedger.Settle);
         await Until(() => ledger.Of("links") is not null);
 
-        (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting, but 3 chats asked something at the end of their turn. The oldest: in Harbor, Docs pass needs the new addresses. "
+        (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting, but 3 questions were asked at the end of a turn. In Harbor, Docs pass needs the new addresses. "
             + "Say your answer, and I pass it on.");
     }
 
@@ -248,7 +248,7 @@ public sealed partial class RavenPanelViewModelTests
         (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting. In Lighthouse, Lamp timer needs the new bulbs. Say your answer, and I pass it on.");
 
         InTabs("crane");
-        (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting, but 2 chats asked something at the end of their turn. The oldest: in Quay, Crane log asks whether to go on with "
+        (await NextOfTheToolAsync(vm)).ShouldBe("No card is waiting, but 2 questions were asked at the end of a turn. In Quay, Crane log asks whether to go on with "
             + "the ships. Say your answer, and I pass it on.");
     }
 
@@ -333,7 +333,7 @@ public sealed partial class RavenPanelViewModelTests
 
         await Until(() => _speech.Spoken.Count > said);
         await SettleVoiceAsync();
-        SpokenSince(said).ShouldBe("Chat Quay wants to run npm test.");
+        SpokenSince(said).ShouldBe("In Quay, Crane log wants to run npm test.");
         vm.Log.Count.ShouldBe(written);
         _brain.Asked.ShouldBeEmpty();
     }
@@ -371,7 +371,7 @@ public sealed partial class RavenPanelViewModelTests
             (await WithinAsync(answer)).ShouldBe("It is of Quay, chat \"Crane log\". Its question is read out next.");
         }
 
-        await Until(() => Said() == "Chat Quay wants to run npm test.");
+        await Until(() => Said() == "In Quay, Crane log wants to run npm test.");
         await IsOverAsync(vm);
         vm.Log.ShouldHaveSingleItem().Kind.ShouldBe(RavenLogKind.Permission);
         _brain.Asked.ShouldBeEmpty();
@@ -397,7 +397,7 @@ public sealed partial class RavenPanelViewModelTests
 
         _time.Advance(TrafficWatcher.NewsGrace);
 
-        await Until(() => Said() == "Chat Quay wants to run npm test.");
+        await Until(() => Said() == "In Quay, Crane log wants to run npm test.");
     }
 
     /// <summary>The Yard takes a moment to be read, and the user moves on meanwhile: neither the line nor a brain would answer anything then.</summary>
@@ -581,7 +581,7 @@ public sealed partial class RavenPanelViewModelTests
         _time.Advance(Hold);
         await vm.ReleaseMicAsync(TalkInput.MicButton); // nothing was said
 
-        await Until(() => Said() == "Chat Quay wants to run npm test.");
+        await Until(() => Said() == "In Quay, Crane log wants to run npm test.");
         await IsOverAsync(vm);
         vm.Log.Where(e => e.Ask is null).Select(e => e.Text).ShouldBe(asks ? ["I didn't hear anything."] : [NoneWaits, "I didn't hear anything.", "A question came meanwhile."]);
         _brain.Asked.ShouldBeEmpty();

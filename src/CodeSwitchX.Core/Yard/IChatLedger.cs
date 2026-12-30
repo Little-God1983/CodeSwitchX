@@ -29,6 +29,9 @@ public enum LedgerKind
 /// <param name="Ask">What it asks of the user ("it asks whether to merge"); null when it asks nothing.</param>
 public sealed record ChatLedgerEntry(string SessionId, Guid? WorkspaceId, LedgerKind Kind, DateTimeOffset At, string? Asked, string? Outcome, string? Ask)
 {
+    /// <summary>What the chat's work is about, in a few words the user knows it by ("the lamp that flickers at dusk", #534): the same from turn to turn, as long as it is. Null when it could not be said yet.</summary>
+    public string? Subject { get; init; }
+
     /// <summary>The outcome and what it asks as one clause, as Raven says it after "Chat X finished:"; null with neither.</summary>
     public string? Said => Outcome is { Length: > 0 } && Ask is { Length: > 0 } ? $"{Outcome}; {Ask}" : Outcome ?? Ask;
 }

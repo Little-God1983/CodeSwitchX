@@ -565,10 +565,7 @@ public sealed class BriefingTests
         Entry(Harbor, "00000001", 5, "the pages are online", "it asks whether to delete the old ones", kind: kind);
 
         ForYard(Harbor).ShouldContain($"(id 00000001) {named} 5 minutes ago: the pages are online; it asks whether to delete the old ones.");
-        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
-        {
-            prompt.ShouldContain("(the briefing says it \"finished\" or \"was last heard of\", and that \"it asks\" or \"it needs\" something; ");
-        }
+        BrainSettings.SystemPrompt.ShouldContain("(the briefing says it \"finished\" or \"was last heard of\", and that \"it asks\" or \"it needs\" something; ");
     }
 
     /// <summary>So they do with one that is stopped in the middle of its turn, which has a card: it is answered there, and not with a message.</summary>
@@ -579,7 +576,6 @@ public sealed class BriefingTests
 
         ForYard(Harbor).ShouldContain("(id 00000001) waits for the user.");
         BrainSettings.SystemPrompt.ShouldContain("to ask something or to get permission (the briefing says it \"waits for the user\"), ");
-        BrainSettings.OverviewPrompt.ShouldContain("a question or permission prompt that a chat is stopped on (the briefing says it \"waits for the user\") ");
     }
 
     [Theory]
@@ -890,10 +886,7 @@ public sealed class BriefingTests
     [Fact]
     public void Both_prompts_name_that_mark_as_the_briefing_has_it()
     {
-        foreach (var prompt in new[] { BrainSettings.SystemPrompt, BrainSettings.OverviewPrompt })
-        {
-            prompt.ShouldContain($" the briefing or list_chats marks \"{Briefing.IssuesMark}\" ");
-        }
+        BrainSettings.SystemPrompt.ShouldContain($" the briefing or list_chats marks \"{Briefing.IssuesMark}\" ");
     }
 
     /// <summary>

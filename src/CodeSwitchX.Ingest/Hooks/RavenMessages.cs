@@ -8,7 +8,7 @@ namespace CodeSwitchX.Ingest.Hooks;
 /// What a chat is told along with a message from one of Raven's brains (#181). Claude Code shows such a message as one
 /// from "another Claude session" and has the chat treat it as a teammate's: the chat then sent its questions back to the
 /// brain, where the user never saw them, instead of asking the user. Told who sent it, the chat asks the user with
-/// <c>AskUserQuestion</c>, which comes to the window's Raven chat as a card. A brain is told by where it runs, Raven's own
+/// <c>AskUserQuestion</c>, which comes to Raven's panel as a card. A brain is told by where it runs, Raven's own
 /// folder, not by its name: a workspace folder named raven gets a name like <c>raven-72</c> too.
 /// </summary>
 /// <param name="ranIn">Whether the session messaged through a socket ran in a folder (<c>ClaudeLiveSessions.RanIn</c>).</param>

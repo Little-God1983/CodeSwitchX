@@ -15,6 +15,7 @@ public sealed class LedgerRecord
     public string? Asked { get; set; }
     public string? Outcome { get; set; }
     public string? Ask { get; set; }
+    public string? Subject { get; set; }
 
     public static LedgerRecord FromEntry(ChatLedgerEntry entry) => new()
     {
@@ -25,9 +26,10 @@ public sealed class LedgerRecord
         Asked = Fitting(entry.Asked),
         Outcome = Fitting(entry.Outcome),
         Ask = Fitting(entry.Ask),
+        Subject = Fitting(entry.Subject),
     };
 
-    public ChatLedgerEntry ToEntry() => new(SessionId, WorkspaceId, Kind, At, Asked, Outcome, Ask);
+    public ChatLedgerEntry ToEntry() => new(SessionId, WorkspaceId, Kind, At, Asked, Outcome, Ask) { Subject = Subject };
 
     private static string? Fitting(string? text) => text is null ? null : TextCut.Cut(text, MaxTextLength);
 }

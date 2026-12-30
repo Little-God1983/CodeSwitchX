@@ -88,7 +88,8 @@ public sealed class YardDirectory : IYardDirectory
                     r.Row.StateFor, snapshot?.Model, r.Row.LastTool, r.Row.ContextFill, snapshot?.LastNotification, snapshot?.Cwd, _isVoice(r.Row.Id),
                     runsHere ? null : _sendNameOf(r.Row.Id), r.Workspace.Number, r.Row.HasTab, snapshot?.TurnOverAt is not null, snapshot?.KeepAliveTurn == true,
                     LastUsedAt(snapshot), snapshot?.TurnFailed == true, _isForIssues(r.Row.Id), r.Row.OnScreen, runsHere,
-                    runsHere ? _closingCosts(r.Row.Id) : null, runsHere && _isBusyHere(r.Row.Id));
+                    runsHere ? _closingCosts(r.Row.Id) : null, runsHere && _isBusyHere(r.Row.Id),
+                    snapshot is { KeepAliveTurn: false } ? snapshot.TurnStartedAt : null);
             })
             .ToList();
     }

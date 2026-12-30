@@ -652,7 +652,7 @@ public sealed partial class RavenPanelViewModelTests : IAsyncDisposable
         await TellsAllAsync(vm);
 
         Reports(harbor).ShouldHaveSingleItem().ShouldContain("its last words came 5 minutes ago: it is at the second page.");
-        Said().ShouldBe("It was at the second page when I last heard of it. Chat Harbor finished: the pages are online.");
+        Said().ShouldBe("It was at the second page when I last heard of it. In Harbor, Docs pass: the pages are online.");
         vm.Log.Where(e => e.Kind == RavenLogKind.News).ShouldHaveSingleItem().Lines.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("Harbor · Docs pass: finished");
     }
 

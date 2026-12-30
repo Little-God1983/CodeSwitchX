@@ -58,7 +58,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
         _teller.Asked.ShouldHaveSingleItem();
-        vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("Chat CodeSwitchX finished:"));
+        vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("In CodeSwitchX, Task b:"));
     }
 
     /// <summary>A shorter pause set while news waits is the one it waits for: it is not held to the longer one.</summary>
@@ -79,7 +79,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(_voice.WhenQuietAsync());
 
         _teller.Asked.ShouldHaveSingleItem();
-        vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("Chat CodeSwitchX finished:"));
+        vm.Log.ShouldContain(e => e.Kind == RavenLogKind.Raven && e.Text.StartsWith("In CodeSwitchX, Task b:"));
     }
 
     [WpfFact]

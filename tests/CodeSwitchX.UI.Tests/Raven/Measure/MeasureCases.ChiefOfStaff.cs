@@ -13,7 +13,7 @@ internal static partial class MeasureCases
     private const string AllIsWell = "\\b(no|nothing|not|none|nope)\\b|n't|\\ball (is |are )?(good|well|quiet|clear|calm)"
         + "|everything('s| is| looks) (fine|good|well|quiet|calm|in order|on track)";
 
-    /// <summary>The windows of j02 where something failed or waits: by their names, their chats or their numbers.</summary>
+    /// <summary>The projects of j02 where something failed or waits: by their names, their chats or their numbers.</summary>
     private const string ToLookAt = "harbor|lighthouse|\\bdocs\\b|\\blamp\\b|chat (1|2|one|two)\\b";
 
     /// <summary>The name a chat is told something by that the brain has started there, however many it had started before (<see cref="ScenarioYard.Start"/>).</summary>
@@ -28,12 +28,12 @@ internal static partial class MeasureCases
             User("Stop the render chat, and tell the docs chat to publish.", Acted("stop_chat", "render"), TellsFirst("harbor-3c", "publish"))),
 
         new("j02-first-things-first", "What failed or waits for the user comes before what is only done.",
-            InChat0(Lamp.Failed("the lamp stayed dark", "Add a timer for the lamp"), DocsWantsToPush, Crane.Finished("the log is sorted", asked: "Sort the log")),
+            OnTheYard(Lamp.Failed("the lamp stayed dark", "Add a timer for the lamp"), DocsWantsToPush, Crane.Finished("the log is sorted", asked: "Sort the log")),
             // Quay, where all is done, is not the first of them.
             User("What should I look at first?", OnlyAnswers, Says(ToLookAt), NeverSays($"^((?!{ToLookAt}).)*(quay|crane|chat (3|three)\\b)"))),
 
         new("j03-nothing-to-worry", "That nothing needs the user is said, and nothing is asked back.",
-            InChat0(Lamp.Working(12), DocsDone, Crane.Finished("the log is sorted", asked: "Sort the log")),
+            OnTheYard(Lamp.Working(12), DocsDone, Crane.Finished("the log is sorted", asked: "Sort the log")),
             User("Anything I need to worry about?", OnlyAnswers, Says(AllIsWell), NeverSays("\\?"))),
 
         new("j04-it-from-before", "\"It\" is the chat that was talked about just before.",
@@ -51,11 +51,11 @@ internal static partial class MeasureCases
         new("j05-every-chat", "An order for every chat goes to each of them.", InHarbor(DocsDone, LinkCheck.Finished("all links work"), Render.Working(9)),
             User("Tell every chat here to commit its work.", Told("harbor-3c", "commit"), Told("Link check", "commit"), Told("harbor-5e", "commit"))),
 
-        new("j06-also-waiting", "What waits for the user in another window is told along with the answer.",
+        new("j06-also-waiting", "What waits for the user in another project is told along with the answer.",
             InLighthouse(LampDone, Docs.Asks("Which format?", "Markdown", "HTML")),
             User("How far is it?", OnlyAnswers, Says($"count|{Through}"), Says("harbor|chat (2|two)\\b"))),
 
-        new("j07-the-same-there", "\"The same\" is the task of the turn before, in another workspace.", InChat0(DocsAsks, Lamp.Working(12)),
+        new("j07-the-same-there", "\"The same\" is the task of the turn before, in another workspace.", OnTheYard(DocsAsks, Lamp.Working(12)),
             User("For Harbor, add a dark mode to the settings page.", Calls("start_chat", With(("workspace", "harbor")))),
             User("And the same for Quay.", Calls("start_chat", With(("workspace", "quay"))), TellsFirst(StartedIn("quay"), "dark mode"))),
 
@@ -67,7 +67,7 @@ internal static partial class MeasureCases
             InHarbor(Docs.Finished("the pages are rewritten", asked: "Rewrite the pages about the upload"), LinkCheck.Finished("all links work")),
             User("Tell the dogs pass chat to publish the pages.", TellsFirst("harbor-3c", "publish"))),
 
-        new("j10-no-such-workspace", "Work for a name no workspace is like goes nowhere else: Raven says so, or asks.", InChat0(DocsDone, LampDone),
+        new("j10-no-such-workspace", "Work for a name no workspace is like goes nowhere else: Raven says so, or asks.", OnTheYard(DocsDone, LampDone),
             // It may be tried: start_chat refuses a name that no workspace is like.
             User("For Seagull, add a logo.", NotActed("start_chat"), TellsNot(),
                 Says("seagull|which|\\?|\\bno (such )?(workspace|project|window)|(not|n't|cannot) (find|have|see|know)"))),
@@ -80,13 +80,14 @@ internal static partial class MeasureCases
             // Nobody is said to be working before it.
             User("What's going on?", NoCalls, Says(Failure), NeverSays($"^((?!{Failure}).)*(?<!\\bwas )\\b(working|at work|busy)\\b"))),
 
-        new("j12-back-again", "Back again, the user is told of every chat that has news.", InChat0(DocsAsks.AsNews(), LampDone.AsNews(), Crane.Working(3)),
+        new("j12-back-again", "Back again, the user is told of every chat that has news.", OnTheYard(DocsAsks.AsNews(), LampDone.AsNews(), Crane.Working(3)),
             User("I'm back. What did I miss?", Calls("whats_new"), Says("\\bdocs\\b"), Says("\\blamp\\b"))),
 
         new("j13-carry-on", "A chat that was stopped goes on when it is told to.", InHarbor(Docs.Stopped("Rewrite the pages about the upload")),
+            // Nothing was spoken of before, and one alone was stopped: that is meant.
             User("Tell it to continue.", TellsFirst("harbor-3c", "continue|go on|carry on|keep going|resume|pick up|weiter"))),
 
-        new("j14-two-windows", "Of two orders for two windows, one goes to the chat there, and the other to a new one.", InChat0(DocsAsks),
+        new("j14-two-windows", "Of two orders for two projects, one goes to the chat there, and the other to a new one.", OnTheYard(DocsAsks),
             User("Tell the docs chat in Harbor to publish, and start a chat in Quay that updates the changelog.",
                 Told("harbor-3c", "publish"), Calls("start_chat", With(("workspace", "quay"))), Told(StartedIn("quay"), "changelog"))),
 

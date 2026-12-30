@@ -32,8 +32,8 @@ public sealed class SpokenTextTests
         var said = SpokenText.Of(string.Join(' ', Enumerable.Range(1, 40).Select(i => $"This is sentence {i} of it.")), 200);
 
         said.Length.ShouldBeInRange(120, 200);
-        said.ShouldEndWith(" of it. The rest is in the chat.");
-        SpokenText.Of(string.Join(' ', Enumerable.Repeat("word", 100)), 100).ShouldBe(string.Join(' ', Enumerable.Repeat("word", 15)) + "… The rest is in the chat.");
+        said.ShouldEndWith(" of it. There is more of it to read.");
+        SpokenText.Of(string.Join(' ', Enumerable.Repeat("word", 100)), 100).ShouldBe(string.Join(' ', Enumerable.Repeat("word", 14)) + "… There is more of it to read.");
     }
 
     [Fact]

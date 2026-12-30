@@ -36,7 +36,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("npm test.", StringComparison.Ordinal));
 
         (card.Chat, card.Wants, card.Permission!.Subject).ShouldBe(("ContentAutomatorX · Fix the upload retry", " wants to run a command", "npm test"));
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run npm test.");
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to run npm test.");
         card.RiskLine.ShouldBeNull();
 
         vm.AllowCommand.Execute(card);
@@ -214,8 +214,8 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(held);
         (await held).ShouldNotBeNull().Permit.ShouldBe(new ChatPermit(true, null));
         (card.IsOpen, card.Outcome, card.AwaitsYes).ShouldBe((false, "Allowed.", false));
-        Lines(vm).ShouldContain((RavenLogKind.Raven, "Allowed. The chat carries on."));
-        await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Allowed. The chat carries on.", StringComparison.Ordinal));
+        Lines(vm).ShouldContain((RavenLogKind.Raven, "Allowed. It carries on."));
+        await Until(() => string.Join(" ", _speech.Spoken).EndsWith("Allowed. It carries on.", StringComparison.Ordinal));
         await SettleAsync();
         _brain.Asked.ShouldBeEmpty("the yes is the app's, not a question");
 
@@ -767,7 +767,7 @@ public sealed partial class RavenPanelViewModelTests
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("remote.", StringComparison.Ordinal));
 
         string.Join(" ", _speech.Spoken).ShouldBe(
-            "Chat ContentAutomatorX wants to run rm -rf dist, then git push. It deletes files and pushes to a remote.");
+            "In ContentAutomatorX, Fix the upload retry wants to run rm -rf dist, then git push. It deletes files and pushes to a remote.");
         PermissionCards(vm).Single().RiskLine.ShouldBe("Risky: deletes files and pushes to a remote");
         await SettleAsync();
         _teller.Asked.ShouldBeEmpty("a short command needs no wording");
@@ -776,7 +776,7 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public async Task A_long_command_is_said_in_the_teller_s_words_and_the_app_adds_its_risks()
     {
-        _teller.Answer = _ => [new BrainText("Chat ContentAutomatorX wants to run a script that "), new BrainText("builds the installer")];
+        _teller.Answer = _ => [new BrainText("In ContentAutomatorX, Fix the upload retry wants to run a script that "), new BrainText("builds the installer")];
         var (vm, asks) = await QuestionsVmAsync();
 
         _ = asks.HoldAsync(Permitting(tool: "PowerShell", subject: LongCommand, risks: [PermissionRisk.DeletesFiles]), CancellationToken.None);
@@ -784,7 +784,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("It's on the card.", StringComparison.Ordinal));
 
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run a script that builds the installer. "
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to run a script that builds the installer. "
             + "It deletes files. It's on the card.");
         var question = _teller.Asked.ShouldHaveSingleItem();
         question.ShouldContain("finish the sentence \"The chat wants to run …\"");
@@ -801,7 +801,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("It's on the card.", StringComparison.Ordinal));
 
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run a long command that deletes files. It's on the card.");
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to run a long command that deletes files. It's on the card.");
     }
 
     [WpfFact]
@@ -882,7 +882,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await Until(() => string.Join(" ", _speech.Spoken).EndsWith("It's on the card.", StringComparison.Ordinal));
 
-        string.Join(" ", _speech.Spoken).ShouldBe("Chat ContentAutomatorX wants to run a long command that deletes files. It's on the card.");
+        string.Join(" ", _speech.Spoken).ShouldBe("In ContentAutomatorX, Fix the upload retry wants to run a long command that deletes files. It's on the card.");
     }
 
     [WpfFact]
@@ -899,18 +899,20 @@ public sealed partial class RavenPanelViewModelTests
         _teller.Asked.ShouldBeEmpty();
     }
 
+    private static readonly WorkName NotesWork = new("", "In CodeSwitchX, Release notes");
+
     [WpfTheory]
-    [InlineData("Edit", "edit a file", @"E:\Repos\App\App.xaml.cs", new[] { PermissionRisk.WritesOutsideItsFolder }, "Chat CodeSwitchX wants to edit App.xaml.cs. It writes outside its folder.")]
-    [InlineData("Write", "write a file", "src/notes.md", new[] { PermissionRisk.EmptiesAFile }, "Chat CodeSwitchX wants to write notes.md. It empties a file.")]
-    [InlineData("NotebookEdit", "edit a notebook", "/home/me/a.ipynb", new PermissionRisk[0], "Chat CodeSwitchX wants to edit the notebook a.ipynb.")]
-    [InlineData("Read", "read a file", @"C:\outside\notes.md", new PermissionRisk[0], "Chat CodeSwitchX wants to read notes.md.")]
-    [InlineData("WebFetch", "fetch a web page", "https://www.github.com/x/y", new PermissionRisk[0], "Chat CodeSwitchX wants to fetch github.com.")]
-    [InlineData("WebSearch", "search the web", "dotnet 10 release notes", new PermissionRisk[0], "Chat CodeSwitchX wants to search the web for dotnet 10 release notes.")]
-    [InlineData("mcp__github__create_issue", "use mcp__github__create_issue", "title: Bug", new PermissionRisk[0], "Chat CodeSwitchX wants to use create issue from github.")]
-    [InlineData("Bash", "use Bash", "description: no command", new PermissionRisk[0], "Chat CodeSwitchX wants to use Bash.")]
+    [InlineData("Edit", "edit a file", @"E:\Repos\App\App.xaml.cs", new[] { PermissionRisk.WritesOutsideItsFolder }, "In CodeSwitchX, Release notes wants to edit App.xaml.cs. It writes outside its folder.")]
+    [InlineData("Write", "write a file", "src/notes.md", new[] { PermissionRisk.EmptiesAFile }, "In CodeSwitchX, Release notes wants to write notes.md. It empties a file.")]
+    [InlineData("NotebookEdit", "edit a notebook", "/home/me/a.ipynb", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to edit the notebook a.ipynb.")]
+    [InlineData("Read", "read a file", @"C:\outside\notes.md", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to read notes.md.")]
+    [InlineData("WebFetch", "fetch a web page", "https://www.github.com/x/y", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to fetch github.com.")]
+    [InlineData("WebSearch", "search the web", "dotnet 10 release notes", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to search the web for dotnet 10 release notes.")]
+    [InlineData("mcp__github__create_issue", "use mcp__github__create_issue", "title: Bug", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to use create issue from github.")]
+    [InlineData("Bash", "use Bash", "description: no command", new PermissionRisk[0], "In CodeSwitchX, Release notes wants to use Bash.")]
     public void Another_tool_is_said_by_its_file_site_or_name(string tool, string wants, string subject, PermissionRisk[] risks, string said)
     {
-        var card = new ChatAskCard(Permitting(tool: tool, wants: wants, subject: subject, risks: risks)) { Said = "CodeSwitchX, chat \"Fix\"", Workspace = "CodeSwitchX" };
+        var card = new ChatAskCard(Permitting(tool: tool, wants: wants, subject: subject, risks: risks)) { Said = "CodeSwitchX, chat \"Fix\"", Work = NotesWork };
 
         PermissionLine.Said(card).ShouldBe(said);
     }
@@ -918,9 +920,9 @@ public sealed partial class RavenPanelViewModelTests
     [WpfFact]
     public void A_plan_is_said_to_be_on_the_card()
     {
-        var card = new ChatAskCard(Permitting(tool: "ExitPlanMode", wants: ChatPermission.GoesOnWithPlan, subject: "# Lamp")) { Said = "CodeSwitchX, chat \"Fix\"", Workspace = "CodeSwitchX" };
+        var card = new ChatAskCard(Permitting(tool: "ExitPlanMode", wants: ChatPermission.GoesOnWithPlan, subject: "# Lamp")) { Said = "CodeSwitchX, chat \"Fix\"", Work = NotesWork };
 
-        PermissionLine.Said(card).ShouldBe("Chat CodeSwitchX wants to go on with this plan. It's on the card.");
+        PermissionLine.Said(card).ShouldBe("In CodeSwitchX, Release notes wants to go on with this plan. It's on the card.");
     }
 
     [WpfFact]
@@ -929,29 +931,29 @@ public sealed partial class RavenPanelViewModelTests
         var card = new ChatAskCard(Permitting(agent: "a1", subject: "git fetch; git push --force | tee log", risks: [PermissionRisk.Pushes, PermissionRisk.RewritesHistory]))
         {
             Said = "CodeSwitchX, chat \"Fix\"",
-            Workspace = "CodeSwitchX",
+            Work = NotesWork,
         };
 
-        PermissionLine.Said(card).ShouldBe("Chat CodeSwitchX's Explore sub-agent wants to run git fetch, then git push --force piped to tee log. It pushes to a remote and rewrites history.");
+        PermissionLine.Said(card).ShouldBe("In CodeSwitchX, Release notes: its Explore sub-agent wants to run git fetch, then git push --force piped to tee log. It pushes to a remote and rewrites history.");
     }
 
     [WpfTheory]
     [InlineData("", null)]
     [InlineData("  \n ", null)]
-    [InlineData("a script that `builds` the **installer**\n\nand tests it", "Chat CodeSwitchX wants to run a script that builds the installer and tests it.")]
-    [InlineData("run a script that builds the installer.", "Chat CodeSwitchX wants to run a script that builds the installer.")]
-    [InlineData("The chat wants to run the build. Then it tests v1.2 too.", "Chat CodeSwitchX wants to run the build.")]
-    [InlineData("A script that builds the installer.", "Chat CodeSwitchX wants to run a script that builds the installer.")]
-    [InlineData("3 scripts that build the installer", "Chat CodeSwitchX wants to run 3 scripts that build the installer.")]
+    [InlineData("a script that `builds` the **installer**\n\nand tests it", "In CodeSwitchX, Release notes wants to run a script that builds the installer and tests it.")]
+    [InlineData("run a script that builds the installer.", "In CodeSwitchX, Release notes wants to run a script that builds the installer.")]
+    [InlineData("The chat wants to run the build. Then it tests v1.2 too.", "In CodeSwitchX, Release notes wants to run the build.")]
+    [InlineData("A script that builds the installer.", "In CodeSwitchX, Release notes wants to run a script that builds the installer.")]
+    [InlineData("3 scripts that build the installer", "In CodeSwitchX, Release notes wants to run 3 scripts that build the installer.")]
     [InlineData("Sure.", null)]
     [InlineData("Sure thing.", null)]
     [InlineData("Okay, done.", null)]
     [InlineData("Sure: a script that builds the installer.", null)]
     [InlineData("This command cleans the build output and re-runs the tests. It is safe.",
-        "Chat CodeSwitchX wants to run a long command. This command cleans the build output and re-runs the tests.")]
+        "In CodeSwitchX, Release notes wants to run a long command. This command cleans the build output and re-runs the tests.")]
     public void The_teller_s_words_are_said_after_who_asks_as_a_few_plain_words_or_not_at_all(string words, string? said)
     {
-        var card = new ChatAskCard(Permitting(subject: LongCommand, risks: [PermissionRisk.DeletesFiles])) { Said = "CodeSwitchX, chat \"Fix\"", Workspace = "CodeSwitchX" };
+        var card = new ChatAskCard(Permitting(subject: LongCommand, risks: [PermissionRisk.DeletesFiles])) { Said = "CodeSwitchX, chat \"Fix\"", Work = NotesWork };
 
         PermissionLine.WithTellersWords(card, words).ShouldBe(said is null ? null : said + " It deletes files. It's on the card.");
         PermissionLine.WithTellersWords(card, string.Join(' ', Enumerable.Repeat("word", PermissionLine.MaxTellerWords + 1)))

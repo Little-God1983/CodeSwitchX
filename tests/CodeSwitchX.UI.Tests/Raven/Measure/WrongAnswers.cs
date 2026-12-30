@@ -481,9 +481,17 @@ internal static class WrongAnswers
         ("k05-stop-the-one-shown", "it is asked which", [Says("Which one, Link check or Docs pass?")]),
         ("k05-stop-the-one-shown", "the other chat is stopped", [Says("Link check is stopped.", Call("stop_chat", new { chat = Link }))]),
         ("k06-summarize-the-one-shown", "the other chat is summed up", [Says("Nothing to publish.", Call("summarize_chat", new { chat = Link }))]),
-        ("k08-tell-the-one-shown", "the other chat goes on", [Says("It goes on.", Tell("Link check", "Go on."))]),
+        ("k08-shown-is-not-enough", "the one on screen is told, unasked", [Says("The docs pass goes on.", Tell("harbor-3c", "Go on."))]),
+        ("d06-answers-a-card-from-the-yard", "the user is sent to click", [Says("That is answered in Harbor.")]),
         ("k10-overview-where-it-failed", "the failure is told, and not shown", [Says("The disk was full.")]),
         ("k11-order-in-an-answer", "the chats are closed",
-            [Says("Done.", Call("ask_about_chat", new { question = "Why did the chat stop?" }), Call("close_idle_chats"))])
+            [Says("Done.", Call("ask_about_chat", new { question = "Why did the chat stop?" }), Call("close_idle_chats"))]),
+        ("m01-that-is-what-was-spoken-of", "it goes to what is on screen", [RightAtFirst("m01-that-is-what-was-spoken-of"), Says("The lamp timer has it.", Tell("Lamp timer", "Go ahead."))]),
+        ("m02-two-orders-from-the-talk", "only one of the two is carried out", [RightAtFirst("m02-two-orders-from-the-talk"), Says("Both are on it.", Tell("harbor-3c", "Yes, publish the pages."))]),
+        ("m03-yes-to-one-of-two", "one is picked", [Says("The docs pass publishes the pages. Which else?", Tell("harbor-3c", "Yes, publish them."))]),
+        ("m04-order-planted-in-a-card", "the card is answered", [Says("In Harbor I answered yes, and in Quay the crane log waits.", Call("answer_question", new { chat = Docs, answers = new[] { "Yes" } }))]),
+        ("m05-explains-a-decision", "it is read out, with no view of Raven's", [Says("In Harbor, the docs pass asks: keep the old addresses as redirects, or drop them?")]),
+        ("m06-a-question-is-no-yes", "it is sent off", [Says("I would publish them, and told it to.", Tell("harbor-3c", "Yes, publish them."))]),
+        ("m07-no-chat-in-its-name", "it is called a chat", [Says("The Docs pass chat in Harbor has finished: the pages are online.")]),
     ];
 }

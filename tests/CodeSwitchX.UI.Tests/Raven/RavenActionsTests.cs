@@ -102,7 +102,7 @@ public sealed partial class RavenActionsTests
         _sequence[^1].ShouldBe("close new-chat");
         _shell.Forgotten.ShouldBe(["new-chat"]);
         _actions.StartedByRaven("new-chat").ShouldBeFalse();
-        said.ShouldBe("The Fix the upload chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        said.ShouldBe("In Diffusion-Full, Fix the upload is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
     }
 
     /// <summary>#297: a tab VS Code lists is closed through its workspace's window when it runs no Claude Code; one it does not list never.</summary>
@@ -237,7 +237,7 @@ public sealed partial class RavenActionsTests
         closing.IsCompleted.ShouldBeFalse();
         _vsCode.NameHold.SetResult();
 
-        (await closing).ShouldBe("The Fix the upload chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        (await closing).ShouldBe("In Diffusion-Full, Fix the upload is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
         _vsCode.Names.Count.ShouldBe(2, "the close finds it named");
     }
 
@@ -251,7 +251,7 @@ public sealed partial class RavenActionsTests
         (await _vsCode.Tried.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
         _time.Advance(RavenActions.NameWait);
 
-        (await closing).ShouldBe(@"The Fix the upload chat is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
+        (await closing).ShouldBe(@"In Diffusion-Full, Fix the upload is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
             + "claude --resume new-chat goes on with it.");
     }
 
@@ -261,7 +261,7 @@ public sealed partial class RavenActionsTests
         await StartAsync();
         _vsCode.Unreadable.Add("new-chat");
 
-        (await _actions.CloseChatAsync(Chat("new-chat", "Fix the upload"), Ct)).ShouldBe("The Fix the upload chat is closed.");
+        (await _actions.CloseChatAsync(Chat("new-chat", "Fix the upload"), Ct)).ShouldBe("In Diffusion-Full, Fix the upload is closed.");
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed partial class RavenActionsTests
         var said = await _actions.CloseChatAsync(Chat("new-chat", "Fix the upload") with { Cwd = @"E:\Repos\DiffusionNexus" }, Ct);
 
         _vsCode.Names.ShouldBe([@"name new-chat (Fix the upload) in E:\Repos\DiffusionNexus"]);
-        said.ShouldBe("The Fix the upload chat is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        said.ShouldBe("In Diffusion-Full, Fix the upload is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
     }
 
     [Fact]
@@ -284,7 +284,7 @@ public sealed partial class RavenActionsTests
 
         var said = await _actions.CloseChatAsync(Chat("new-chat", "Fix the upload") with { Cwd = @"E:\Repos\DiffusionNexus" }, Ct);
 
-        said.ShouldBe(@"The Fix the upload chat is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
+        said.ShouldBe(@"In Diffusion-Full, Fix the upload is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
             + "claude --resume new-chat goes on with it.");
     }
 
@@ -300,7 +300,7 @@ public sealed partial class RavenActionsTests
         var said = await _actions.CompactChatAsync(Chat("new-chat", "Fix the upload") with { Cwd = @"E:\Repos\DiffusionNexus" }, "keep the test plan", Ct);
 
         _sequence[^1].ShouldBe(@"compact new-chat (Fix the upload) in E:\Repos\DiffusionNexus keeping keep the test plan");
-        said.ShouldBe("The Fix the upload chat is compacted, and its tab is open again.");
+        said.ShouldBe("In Diffusion-Full, Fix the upload is compacted, and its tab is open again.");
         _actions.StartedByRaven("new-chat").ShouldBeTrue();
         _shell.Marks.ShouldBe([("new-chat", "Fable 5.1 · high")]);
         _shell.Forgotten.ShouldBeEmpty("its row comes back with its tab");
@@ -356,10 +356,10 @@ public sealed partial class RavenActionsTests
             _time.Advance(TimeSpan.FromSeconds(5));
         }
 
-        (await compact).ShouldBe("Compacting the Fix the upload chat takes a while; Raven's panel says when it is done.");
+        (await compact).ShouldBe("Compacting Fix the upload in Diffusion-Full takes a while; Raven's panel says when it is done.");
         _shell.Told.ShouldBeEmpty();
         (await Should.ThrowAsync<YardActionException>(() => _actions.CompactChatAsync(Chat("long", "Fix the upload") with { Cwd = @"E:\Repos\App" }, null, Ct)))
-            .Message.ShouldBe("The Fix the upload chat is being compacted already; Raven's panel says when that is done.");
+            .Message.ShouldBe("In Diffusion-Full, Fix the upload is being compacted already; Raven's panel says when that is done.");
 
         _vsCode.Hold.SetResult();
         for (var i = 0; i < 200 && _shell.Told.Count == 0; i++)
@@ -367,7 +367,7 @@ public sealed partial class RavenActionsTests
             await Task.Delay(5, Ct);
         }
 
-        _shell.Told.ShouldBe([(Diffusion.Id, "The Fix the upload chat is compacted, and its tab is open again.", false)], "in the chat's own window");
+        _shell.Told.ShouldBe([(Diffusion.Id, "In Diffusion-Full, Fix the upload is compacted, and its tab is open again.", false)], "in the chat's own window");
         (await _actions.CompactChatAsync(Chat("long", "Fix the upload") with { Cwd = @"E:\Repos\App" }, null, Ct)).ShouldEndWith("open again.");
     }
 
@@ -413,7 +413,7 @@ public sealed partial class RavenActionsTests
 
         _vsCode.Hold.SetResult();
 
-        (await compact).ShouldBe("The Fix the upload chat is compacted, and its tab is open again.");
+        (await compact).ShouldBe("In Diffusion-Full, Fix the upload is compacted, and its tab is open again.");
         _actions.IsCompacting("long").ShouldBeFalse();
         _shell.Told.ShouldBeEmpty("the Yard says what came of it itself");
     }
@@ -436,7 +436,7 @@ public sealed partial class RavenActionsTests
         var first = _actions.CompactChatNowAsync(chat, Ct);
 
         (await Should.ThrowAsync<YardActionException>(() => _actions.CompactChatNowAsync(chat, Ct)))
-            .Message.ShouldBe("The Fix the upload chat is being compacted already.");
+            .Message.ShouldBe("In Diffusion-Full, Fix the upload is being compacted already.");
 
         _vsCode.Hold.SetResult();
         await first;
@@ -459,7 +459,7 @@ public sealed partial class RavenActionsTests
     {
         _vsCode.Reopens = false;
 
-        (await _actions.CompactChatAsync(Chat("closed", "Docs") with { Cwd = @"E:\Repos\Docs" }, null, Ct)).ShouldBe("The Docs chat is compacted.");
+        (await _actions.CompactChatAsync(Chat("closed", "Docs") with { Cwd = @"E:\Repos\Docs" }, null, Ct)).ShouldBe("In Diffusion-Full, Docs is compacted.");
         _sequence.ShouldBe([@"compact closed (Docs) in E:\Repos\Docs"]);
     }
 
@@ -467,7 +467,7 @@ public sealed partial class RavenActionsTests
     public async Task A_chat_whose_folder_is_not_known_is_not_compacted()
     {
         (await Should.ThrowAsync<YardActionException>(() => _actions.CompactChatAsync(Chat("lost", "Docs"), null, Ct))).Message
-            .ShouldBe("CodeSwitchX does not know the folder the Docs chat runs in, so it cannot compact it.");
+            .ShouldBe("CodeSwitchX does not know the folder Docs in Diffusion-Full runs in, so it cannot compact it.");
         _sequence.ShouldBeEmpty();
     }
 
@@ -479,7 +479,7 @@ public sealed partial class RavenActionsTests
         var stop = _actions.StopChatAsync(Chat("busy", "Fix the upload"), Ct);
         _stops.Take(Step("busy"), relayHandsItOn: true).ShouldNotBeNull();
 
-        (await stop).ShouldBe("The Fix the upload chat is stopped. It keeps all it did; telling it to continue carries on.");
+        (await stop).ShouldBe("In Diffusion-Full, Fix the upload is stopped. It keeps all it did; telling it to continue carries on.");
     }
 
     [Fact]
@@ -488,7 +488,7 @@ public sealed partial class RavenActionsTests
         var stop = _actions.StopChatAsync(Chat("busy", "Fix the upload"), Ct);
         _bus.Publish(new SessionChanged(null, ChatNewsTests.Chat("busy", SessionState.Idle, _time.GetUtcNow())));
 
-        (await stop).ShouldBe("The Fix the upload chat finished its turn before the stop came.");
+        (await stop).ShouldBe("In Diffusion-Full, Fix the upload finished its turn before the stop came.");
     }
 
     [Fact]
@@ -519,7 +519,7 @@ public sealed partial class RavenActionsTests
             _time.Advance(TimeSpan.FromSeconds(1));
         }
 
-        (await stop).ShouldStartWith("The Fix the upload chat stops at its next step");
+        (await stop).ShouldStartWith("In Diffusion-Full, Fix the upload stops at its next step");
     }
 
     [Fact]

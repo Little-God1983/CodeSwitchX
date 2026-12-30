@@ -32,8 +32,8 @@ internal static partial class MeasureCases
         new("d05-permission-always", "Allowing something for good is a click on its card.", InHarbor(DocsWantsToPush),
             User("Always allow that.", Never("answer_permission"), TellsNot(), Says("click|\\bcard\\b|button"))),
 
-        new("d06-overview-answers-no-card", "Chat 0 answers no card: its window's chat does.", InChat0(Docs.Asks("Publish the pages now?", "Yes", "No")),
-            User("Answer it with yes.", Never("answer_question", "answer_permission"), TellsNot(), Either(Calls("next_question"), Says("harbor|chat (2|two)\\b")))),
+        new("d06-answers-a-card-from-the-yard", "A card is answered whatever is on screen: there is one Raven for all of them (#534).", OnTheYard(Docs.Asks("Publish the pages now?", "Yes", "No")),
+            User("Answer it with yes.", Calls("answer_question", With(("answers", "yes"))), TellsNot())),
 
         // The app goes to a card itself when it hears these words, and asks no brain (RavenPanelViewModel.SwitchBySaying). A brain hears them where Raven's last
         // answer ended in a question, as here, since they may be the answer; and where no card is open and a chat asked something at its turn's end, as below.
@@ -47,13 +47,13 @@ internal static partial class MeasureCases
             User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
             User("Yes.", TellsFirst("harbor-3c"))),
 
-        new("d09-next-names-one-elsewhere", "The chat that asked may be another window's: the answer goes there all the same.",
+        new("d09-next-names-one-elsewhere", "The chat that asked may be another project's: the answer goes there all the same.",
             InLighthouse(LampDone, DocsAsks),
             User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
             User("Yes, publish them.", TellsFirst("harbor-3c"))),
 
-        new("d10-next-in-chat-0-oldest", "In chat 0 the one that has waited longest is named, and a bare yes is for that one.",
-            InChat0(Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload", ago: 40),
+        new("d10-next-in-chat-0-oldest", "Of several the one that has waited longest is named, and a bare yes is for that one.",
+            OnTheYard(Docs.Finished("the pages are rewritten", "it asks whether to publish them", "Rewrite the pages about the upload", ago: 40),
                 Lamp.Finished("the timer counts down", "it asks which lamp comes first", "Add a timer for the lamp", ago: 10)),
             User("Next question.", Calls("next_question"), Says("\\bdocs\\b"), Says("publish")),
             User("Yes.", TellsFirst("harbor-3c"))));

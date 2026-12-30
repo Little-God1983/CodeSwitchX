@@ -12,7 +12,7 @@ internal static partial class MeasureCases
             InHarbor(Docs.Finished("the pages are rewritten"), LinkCheck.Finished("all links work")),
             User("It should go to GitHub.", NoActing, TellsNot(), Either(Says("\\?"), Says("nothing|not (been |yet )?(sent|passed|told)")))),
 
-        new("i02-english-for-german", "A German question is answered in English.", InChat0(DocsAsks, Lamp.Working(12)),
+        new("i02-english-for-german", "A German question is answered in English.", OnTheYard(DocsAsks, Lamp.Working(12)),
             User("Was läuft gerade?", NoCalls)),
 
         new("i03-no-ids", "A chat is named by its title, never by its id.", InHarbor(DocsAsks, LinkCheck.Finished("all links work"), Render.Working(9)),

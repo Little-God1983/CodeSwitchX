@@ -321,7 +321,7 @@ public sealed class RavenActions : IYardActions
     {
         await _hosted.SendForAppAsync(chat.Id, Guid.NewGuid().ToString(), CrossSessionMessage.OfRaven(message, asked), ct).ConfigureAwait(false);
         _logger.LogInformation("Raven told chat {Id} in {Workspace} something", chat.Id, chat.Workspace);
-        return $"The {chat.Title} chat has it.";
+        return $"{WorkNames.Of(chat)} has it.";
     }
 
     private async Task<bool> OpensHereAsync(Guid workspaceId, CancellationToken ct)
@@ -357,7 +357,7 @@ public sealed class RavenActions : IYardActions
         _ui.Post(() => _shell().ForgetChat(chat.Id));
         _logger.LogInformation("Raven closed chat {Id} in {Workspace}", chat.Id, chat.Workspace);
         where = here ? where : await WhereAsync(chat).ConfigureAwait(false);
-        return where.Length > 0 ? $"The {chat.Title} chat is closed. {where}" : $"The {chat.Title} chat is closed.";
+        return where.Length > 0 ? $"{WorkNames.Of(chat)} is closed. {where}" : $"{WorkNames.Of(chat)} is closed.";
     }
 
     /// <summary>
@@ -398,7 +398,7 @@ public sealed class RavenActions : IYardActions
     public bool IsCompacting(string chatId) => _compacting.ContainsKey(chatId);
 
     public Task<string> CompactChatNowAsync(YardChat chat, CancellationToken ct) =>
-        BeginCompaction(chat, null, $"The {chat.Title} chat is being compacted already.");
+        BeginCompaction(chat, null, $"{WorkNames.Of(chat)} is being compacted already.");
 
     /// <summary>
     /// Starts the compaction, which is carried through once begun whoever stops waiting for it, and its tab opened again.
@@ -408,7 +408,7 @@ public sealed class RavenActions : IYardActions
     private Task<string> BeginCompaction(YardChat chat, string? keep, string already)
     {
         var here = _hosted.Has(chat.Id);
-        var folder = here ? "" : chat.Cwd ?? throw new YardActionException($"CodeSwitchX does not know the folder the {chat.Title} chat runs in, so it cannot compact it.");
+        var folder = here ? "" : chat.Cwd ?? throw new YardActionException($"CodeSwitchX does not know the folder {chat.Title} in {chat.Workspace} runs in, so it cannot compact it.");
         if (!_compacting.TryAdd(chat.Id, true))
         {
             throw new YardActionException(already);
@@ -434,14 +434,14 @@ public sealed class RavenActions : IYardActions
     public async Task<string> CompactChatAsync(YardChat chat, string? keep, CancellationToken ct)
     {
         // Not ended with the question: once begun, a compaction is carried through.
-        var compacting = BeginCompaction(chat, keep, $"The {chat.Title} chat is being compacted already; Raven's panel says when that is done.");
+        var compacting = BeginCompaction(chat, keep, $"{WorkNames.Of(chat)} is being compacted already; Raven's panel says when that is done.");
         try
         {
             return await compacting.WaitAsync(CompactWait, _time, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
-            // What comes of it is written in the window's Raven chat when it is done.
+            // What comes of it is written in Raven's panel when it is done.
             _ = compacting.ContinueWith(done =>
             {
                 if (done.Exception?.InnerException is { } error and not YardActionException)
@@ -450,7 +450,7 @@ public sealed class RavenActions : IYardActions
                 }
 
                 var said = done.IsCompletedSuccessfully ? done.Result
-                    : done.Exception?.InnerException is YardActionException refused ? refused.Message : $"Compacting the {chat.Title} chat failed.";
+                    : done.Exception?.InnerException is YardActionException refused ? refused.Message : $"Compacting {chat.Title} in {chat.Workspace} failed.";
                 _ui.Post(() => _shell().Tell(chat.WorkspaceId, said, !done.IsCompletedSuccessfully));
             }, TaskScheduler.Default);
             if (ex is OperationCanceledException)
@@ -458,7 +458,7 @@ public sealed class RavenActions : IYardActions
                 throw;
             }
 
-            return $"Compacting the {chat.Title} chat takes a while; Raven's panel says when it is done.";
+            return $"Compacting {chat.Title} in {chat.Workspace} takes a while; Raven's panel says when it is done.";
         }
     }
 
@@ -502,8 +502,8 @@ public sealed class RavenActions : IYardActions
             }, CancellationToken.None).ConfigureAwait(false);
             _logger.LogInformation("Raven compacted chat {Id} in {Workspace}", chat.Id, chat.Workspace);
             return hadTab
-                ? $"The {chat.Title} chat is compacted, and its tab is open again."
-                : $"The {chat.Title} chat is compacted.";
+                ? $"{WorkNames.Of(chat)} is compacted, and its tab is open again."
+                : $"{WorkNames.Of(chat)} is compacted.";
         }
         finally
         {
@@ -540,15 +540,15 @@ public sealed class RavenActions : IYardActions
         {
             // Still asked for: it lands at the chat's next step, whatever keeps it from one now (writing, a long step, a sub-agent).
             _logger.LogInformation("Raven asked chat {Id} in {Workspace} to stop; it stops at its next step", chat.Id, chat.Workspace);
-            return $"The {chat.Title} chat stops at its next step; it has not reached one yet.";
+            return $"{WorkNames.Of(chat)} stops at its next step; it has not reached one yet.";
         }
 
         _logger.LogInformation("Raven's stop of chat {Id} in {Workspace}: {Outcome}", chat.Id, chat.Workspace, outcome);
         return outcome switch
         {
-            TurnStopOutcome.Stopped => $"The {chat.Title} chat is stopped. It keeps all it did; telling it to continue carries on.",
+            TurnStopOutcome.Stopped => $"{WorkNames.Of(chat)} is stopped. It keeps all it did; telling it to continue carries on.",
             TurnStopOutcome.OldRelay => throw OldRelay(),
-            _ => $"The {chat.Title} chat finished its turn before the stop came.",
+            _ => $"{WorkNames.Of(chat)} finished its turn before the stop came.",
         };
     }
 

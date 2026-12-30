@@ -185,7 +185,7 @@ public sealed partial class RavenPanelViewModelTests
         await WithinAsync(vm.PendingAnswers);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        _speech.Spoken.Count(s => s.StartsWith($"Chat {second} failed", StringComparison.Ordinal)).ShouldBe(1);
+        _speech.Spoken.Count(s => s.StartsWith($"In {second}, Task {(first == 3 ? "d" : "c")} failed", StringComparison.Ordinal)).ShouldBe(1);
         HasNews(vm, first).ShouldBeTrue("it was not heard to its end");
         HasNews(vm, first == 3 ? 4 : 3).ShouldBeFalse();
     }
@@ -205,7 +205,7 @@ public sealed partial class RavenPanelViewModelTests
         await GraceAsync(vm);
         await WithinAsync(_voice.WhenQuietAsync());
 
-        _speech.Spoken.Any(s => s.StartsWith("Chat ContentAutomatorX finished", StringComparison.Ordinal)).ShouldBe(said);
+        _speech.Spoken.ShouldBe(said ? ["In ContentAutomatorX, Task a: finished."] : []);
         HasNews(vm, 2).ShouldBe(!said);
         vm.Log.ShouldContain(e => e.Kind == RavenLogKind.News, "its card is there either way");
     }

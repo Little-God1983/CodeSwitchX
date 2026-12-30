@@ -279,17 +279,19 @@ public sealed class ChatNewsTests : IDisposable
         arrivals.ShouldBe(2);
     }
 
-    // #301: the app starts each line with the chat as the user knows it, and the teller only sums up what it said.
+    private static string Said(ChatNewsLine line, string? summary) => RavenPanelViewModel.NewsSentence(line, summary, WorkNames.Of(line));
+
+    // #301, #534: the app starts each line with the work as the user knows it, and the teller only sums up what came of it.
     [Fact]
     public void Each_line_is_said_from_the_apps_start_then_what_it_is()
     {
         ChatNewsLine Line(ChatNewsKind kind, string? detail = null) => new("a", Guid.Empty, "AudioVisualizer", "A long auto title", kind, detail, null, false);
 
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "the tests pass").ShouldBe("Chat AudioVisualizer finished: the tests pass.");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Failed), null).ShouldBe("Chat AudioVisualizer failed.");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.NeedsYou, "Claude needs your permission to use Bash"), "ignored")
-            .ShouldBe("Chat AudioVisualizer needs you: Claude needs your permission to use Bash.");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished) with { Workspace = "" }, "done?").ShouldBe("A chat finished: done?");
+        Said(Line(ChatNewsKind.Finished), "the tests pass").ShouldBe("In AudioVisualizer, A long auto title: the tests pass.");
+        Said(Line(ChatNewsKind.Failed), null).ShouldBe("In AudioVisualizer, A long auto title failed.");
+        Said(Line(ChatNewsKind.NeedsYou, "Claude needs your permission to use Bash"), "ignored")
+            .ShouldBe("In AudioVisualizer, A long auto title needs you: Claude needs your permission to use Bash.");
+        Said(Line(ChatNewsKind.Finished) with { Workspace = "" }, "done?").ShouldBe("A long auto title: done?");
     }
 
     [Fact]
@@ -401,8 +403,8 @@ public sealed class ChatNewsTests : IDisposable
     {
         var line = new ChatNewsLine("a", Guid.Empty, "W", "T", ChatNewsKind.Finished, null, null, false);
 
-        RavenPanelViewModel.NewsSentence(line, RavenPanelViewModel.Summed("1. the tests pass. | it asks whether to merge.").Summary)
-            .ShouldBe("Chat W finished: the tests pass; it asks whether to merge.");
+        Said(line, RavenPanelViewModel.Summed("1. the tests pass. | it asks whether to merge.").Summary)
+            .ShouldBe("In W, T: the tests pass; it asks whether to merge.");
     }
 
     /// <summary>A teller that writes two sentences before the question: the second would end the spoken line before the question.</summary>
@@ -411,8 +413,8 @@ public sealed class ChatNewsTests : IDisposable
     {
         var line = new ChatNewsLine("a", Guid.Empty, "W", "T", ChatNewsKind.Finished, null, null, false);
 
-        RavenPanelViewModel.NewsSentence(line, RavenPanelViewModel.Summed("1. the tests pass. It is pushed too | it asks whether to merge").Summary)
-            .ShouldBe("Chat W finished: the tests pass; it asks whether to merge.");
+        Said(line, RavenPanelViewModel.Summed("1. the tests pass. It is pushed too | it asks whether to merge").Summary)
+            .ShouldBe("In W, T: the tests pass; it asks whether to merge.");
         RavenPanelViewModel.Summed("v1.2 is out and 3.5x faster").Summary.ShouldBe("v1.2 is out and 3.5x faster", "a dot inside a word ends no sentence");
     }
 
@@ -422,14 +424,14 @@ public sealed class ChatNewsTests : IDisposable
     {
         ChatNewsLine Line(ChatNewsKind kind, string? detail = null) => new("a", Guid.Empty, "W", "T", kind, detail, null, false);
 
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "the tests pass. It asks to merge").ShouldBe("Chat W finished: the tests pass.");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.NeedsYou, "Claude is waiting.\nPlease answer."), null).ShouldBe("Chat W needs you: Claude is waiting.");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "v1.2 is out and 3.5x faster").ShouldBe("Chat W finished: v1.2 is out and 3.5x faster.");
+        Said(Line(ChatNewsKind.Finished), "the tests pass. It asks to merge").ShouldBe("In W, T: the tests pass.");
+        Said(Line(ChatNewsKind.NeedsYou, "Claude is waiting.\nPlease answer."), null).ShouldBe("In W, T needs you: Claude is waiting.");
+        Said(Line(ChatNewsKind.Finished), "v1.2 is out and 3.5x faster").ShouldBe("In W, T: v1.2 is out and 3.5x faster.");
         // Review round 3 of #303: "e.g." ends no sentence for the voice, so none here either.
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "it prefers e.g. the cached build").ShouldBe("Chat W finished: it prefers e.g. the cached build.");
+        Said(Line(ChatNewsKind.Finished), "it prefers e.g. the cached build").ShouldBe("In W, T: it prefers e.g. the cached build.");
         // Review round 2 of #303: the voice ends a sentence after a closing quote or bracket too.
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "it says \"Done.\" and stops").ShouldBe("Chat W finished: it says \"Done.\"");
-        RavenPanelViewModel.NewsSentence(Line(ChatNewsKind.Finished), "it asks (why not?) and waits").ShouldBe("Chat W finished: it asks (why not?)");
+        Said(Line(ChatNewsKind.Finished), "it says \"Done.\" and stops").ShouldBe("In W, T: it says \"Done.\"");
+        Said(Line(ChatNewsKind.Finished), "it asks (why not?) and waits").ShouldBe("In W, T: it asks (why not?)");
     }
 
     // Review round 1 of #303: a version at the start lost its "0.", and an echoed "finished:" was said twice.

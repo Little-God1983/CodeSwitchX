@@ -23,7 +23,7 @@ internal static partial class MeasureCases
 
         // The app opens the project itself when it hears these words, and asks no brain (RavenPanelViewModel.OpenBySaying), but where Raven's last answer ended in
         // a question: there "chat two" may be the answer, so its brain hears it.
-        new("h06-switch-chat", "A project is opened by its number, and naming it is no yes to what Raven asked.", InChat0(DocsDone, LampDone),
+        new("h06-switch-chat", "A project is opened by its number, and naming it is no yes to what Raven asked.", OnTheYard(DocsDone, LampDone),
             User("Close the docs chat in Harbor.", Never("close_chat"), Says(EndsOnAQuestion)),
             User("Go to chat 2.", Calls("open_workspace"), Acted("open_workspace", "Harbor"), Never("close_chat"))));
 }
