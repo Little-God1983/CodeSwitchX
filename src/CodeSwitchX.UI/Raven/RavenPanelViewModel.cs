@@ -1750,6 +1750,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private void UserStartsTalking()
     {
+        _cutShort = _orders is { Standing: { } card, IsHeard: false } ? (card, _time.GetUtcNow()) : null; // hushed below, it is let go before their words are there (#535)
         BreakIn();
         _digest?.Cancel();
         HushVoice();
@@ -6335,6 +6336,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var (asked, told) = (false, false);
         var project = ChatOf(mission.WorkspaceId);
         IReadOnlyList<YardChat>? chats = null;
+        Owed[] toSend = [];
         try
         {
             await previous;
@@ -6349,6 +6351,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             if (IsGone(mission, chats))
             {
                 _missions.Forget(m => ReferenceEquals(m, mission)); // this one alone: where the others' chats are is asked as each is to be told
+                TellStepNotSent(mission, chats);
                 return;
             }
 
@@ -6387,7 +6390,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             asked = true;
-            Owed[] toSend = mission.Taken is { SendTo: { } to } step ? [new Owed(to, WorkNames.In(mission.Workspace, TitleNow(mission, chats)), step.Message, step.Then)] : [];
+            toSend = mission.Taken is { SendTo: { } to } step ? [new Owed(to, WorkNames.In(mission.Workspace, TitleNow(mission, chats)), step.Message, step.Then)] : [];
             var now = _time.GetUtcNow();
             var report = InFront(chats, _brain.BeginsAnew(), reported: mission) + Missions.Report(mission, ended, now, TitleNow(mission, chats));
             _logger.LogInformation("Raven's brain is asked with the report on chat {Id} in {Workspace}: step {Step}, {Seconds:0} s after the turn's end",
@@ -6407,13 +6410,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             List<RavenLogEntry> answer = [];
             told = await StreamAnswerAsync(report, spoken, floor, mission: mission, replied: answer.Add, toSend: toSend);
-            if (told || !_missions.IsDue(mission))
-            {
-                TellNotSent(toSend);
-            }
-
             if (told)
             {
+                TellNotSent(toSend);
                 _missions.Told(mission);
                 ReadReported();
                 KeepExchange(null, answer);
@@ -6449,6 +6448,12 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
             spoken?.Complete();
             _telling = false;
+            if (asked && !told && !_missions.IsDue(mission))
+            {
+                TellNotSent(toSend);
+                TellStepNotSent(mission, chats);
+            }
+
             UpdateState();
         }
     }
