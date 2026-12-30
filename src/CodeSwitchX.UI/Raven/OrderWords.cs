@@ -11,6 +11,8 @@ internal static class OrderWords
 
     private const string OnTheCard = "The card has all of it.";
 
+    private const string StopsAsking = "From now on I send at once and tell you so, without asking first.";
+
     public static bool IsLong(string message) => WordsOf(message).Length > ReadWhole;
 
     /// <param name="summedUp">For each order what a long message comes to ("it is to …"); null for a short one, or when nobody summed it up.</param>
@@ -18,14 +20,14 @@ internal static class OrderWords
     {
         if (orders is [StopAskingOrder])
         {
-            return "From now on I send at once and tell you so, without asking first. Shall I?";
+            return StopsAsking + " Shall I?";
         }
 
         var said = orders.Select((o, i) => Said(o, summedUp[i])).ToList();
         if (said.Count > 1)
         {
             said[^1] = "And " + char.ToLowerInvariant(said[^1][0]) + said[^1][1..];
-            said.Insert(0, $"{(orders.Count == 2 ? "Two" : orders.Count)} things to send.");
+            said.Insert(0, $"{(orders.Count == 2 ? "Two" : orders.Count)} things{(orders.OfType<StopAskingOrder>().Any() ? "" : " to send")}.");
         }
 
         return string.Join(' ', said) + " " + Asks(orders);
@@ -36,6 +38,7 @@ internal static class OrderWords
         [StopAskingOrder] => "Shall I?",
         [NewChatOrder] => "Shall I start it?",
         [_] => "Shall I send it?",
+        _ when orders.OfType<StopAskingOrder>().Any() => orders.Count == 2 ? "Shall I do both?" : "Shall I do all of it?",
         [_, _] => "Shall I send both?",
         _ => "Shall I send all of them?",
     };
@@ -66,9 +69,10 @@ internal static class OrderWords
     {
         List<string> said = [.. of.Where(d => d.Failure is not null).Select(NotSent)];
         var sent = of.Count - said.Count;
+        var done = of.Any(d => d.Order is StopAskingOrder) ? "done" : "sent"; // that one goes to nobody
         if (said.Count > 0)
         {
-            return string.Join(' ', said) + (sent > 0 ? " The rest is sent." : "");
+            return string.Join(' ', said) + (sent > 0 ? $" The rest is {done}." : "");
         }
 
         return "Done. " + of switch
@@ -77,8 +81,8 @@ internal static class OrderWords
             [{ Order: NewChatOrder o }] => $"A new chat in {WorkNames.InSentence(o.Workspace.Name)} is on it.",
             [{ Order: AnswerOrder o }] => $"{Whom(o)}: the answer is given.",
             [{ Order: MessageOrder o }] => $"{Whom(o)}: it is sent.",
-            [_, _] => "Both are sent.",
-            _ => $"All {of.Count} are sent.",
+            [_, _] => $"Both are {done}.",
+            _ => $"All {of.Count} are {done}.",
         };
     }
 
@@ -103,7 +107,7 @@ internal static class OrderWords
         AnswerOrder o => $"{Whom(o)} asks: {Quoted(o.Asks)} The answer: {Quoted(string.Join("; ", o.Answers))}",
         MessageOrder o => Message(Whom(o), o.Message, o.Then, summedUp),
         NewChatOrder o => Message(Whom(o) + With(o), o.Message, o.Then, summedUp),
-        _ => "",
+        _ => StopsAsking,
     };
 
     private static string Message(string whom, string message, IReadOnlyList<string> then, string? summedUp) =>

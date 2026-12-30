@@ -3121,6 +3121,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // A report is no word of the user's: asked as one, the brain is let act on little in its turn (AskedChats, #489).
             await foreach (var e in mission is null ? _brain.AskAsync(text, floor) : _brain.ReportAsync(text, floor))
             {
+                turn.HasBegun |= e is BrainQuestionSent;
                 switch (e)
                 {
                     case BrainQuestionSent when question is not null:
@@ -3169,9 +3170,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                             // Followed up on while the request has a step left, and with a ledger that says what comes of it (#489). The report of one from before a
                             // restart asks for no step, so one that is taken all the same is not of the user's request (#503).
                             var to = Addressee.Of(call);
-                            var of = to is null ? null : toSend.FirstOrDefault(o => o.SendTo == to.Whole) ?? toSend.FirstOrDefault(o => o.SendTo == to.Name);
-                            var followed = _ledger is not null && (of is not null || mission is not ({ IsLastStep: true } or { Restored: true }));
                             var task = SentText(call.Input, "message");
+                            var of = to is null ? null : OwedBy(toSend, to, task);
+                            if (of is not null)
+                            {
+                                of.IsCalled = true;
+                            }
+
+                            var followed = _ledger is not null && (of is not null || mission is not ({ IsLastStep: true } or { Restored: true }));
                             var handout = handouts[call.Id] = new Handout(call.Id, call.Tool, to, followed ? task : null,
                                 question, mission, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task), Of = of };
                             handout.Look = FollowMessageAsync(handout);
@@ -3239,12 +3245,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 whole.Value = !failedMidway;
             }
 
-            if (turn.AsksForYes && !floor.IsCancellationRequested)
-            {
-                _turn = null;
-                spoken.Complete(); // what it said before is heard first
-                await AskToSendAsync(turn, floor);
-            }
+            await AskForYesAsync();
         }
         catch (OperationCanceledException) when (floor.IsCancellationRequested)
         {
@@ -3264,10 +3265,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             _logger.LogWarning(ex, "Raven's brain failed");
             Track(AddEntry(RavenLogKind.Warning, $"Raven could not answer: {ex.Message}", about));
+            await AskForYesAsync(); // it had placed something before
         }
         finally
         {
-            if (turn.AsksForYes && floor.IsCancellationRequested)
+            if (turn is { Placed.Count: > 0, IsOnACard: false } && floor.IsCancellationRequested)
             {
                 Tell("the user went on before what you had put on a card was read to them: it is on none, and nothing was sent");
             }
@@ -3279,6 +3281,16 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         return said;
+
+        async Task AskForYesAsync()
+        {
+            if (turn.AsksForYes && !floor.IsCancellationRequested)
+            {
+                _turn = null;
+                spoken.Complete(); // what it said before is heard first
+                await AskToSendAsync(turn, floor);
+            }
+        }
     }
 
     /// <summary>
@@ -4057,6 +4069,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             AddEntry(RavenLogKind.Note, $"No yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds: nothing ran. The card stays open for a click.", chat);
             Tell($"{WhoAsked(proposal.Ask)}: the allow you proposed got no yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds, so nothing ran, and its card stays open");
+        }
+
+        if (end is ChatProposalEnd.Cancelled or ChatProposalEnd.Expired)
+        {
+            _readAfterAllow = null; // it is not read behind another one: the card waits for a click, and the brain knows of it
         }
 
         ScheduleNews(); // what was held while it stood

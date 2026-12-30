@@ -101,6 +101,15 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         /// <summary>The user has said more about it since: which of <see cref="Then"/> that leaves, only its brain can tell.</summary>
         internal bool IsChanged { get; private set; }
 
+        /// <summary>Why the app is not to send <see cref="Then"/>, whatever comes of the turn; null when it may. What takes its place takes that along with the steps (<see cref="Note"/>).</summary>
+        internal string? StepsInDoubt
+        {
+            get => Restored ? "CodeSwitchX was restarted in between" : IsChanged ? "the user has said more about it since" : _inDoubtBefore;
+            set => _inDoubtBefore = value;
+        }
+
+        private string? _inDoubtBefore;
+
         /// <summary>What became of the first of <see cref="Then"/> as its turn had ended; null until then, and for none. Kept, as its report may have to be told again.</summary>
         internal StepTaken? Taken { get; set; }
 
@@ -120,6 +129,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
             Restored |= other.Restored;
             Then = isLater ? [.. Then, .. other.Then] : [.. other.Then, .. Then];
             IsChanged |= other.IsChanged;
+            StepsInDoubt ??= other.StepsInDoubt;
             if (isLater)
             {
                 (Aloud, OnlyWritten) = (other.Aloud, other.OnlyWritten);
@@ -259,6 +269,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
             mission.Replaced = _missions[open];
             mission.UserLines = InOrder(mission.Replaced.UserLines, mission.UserLines);
             mission.Then = [.. mission.Replaced.Then, .. mission.Then];
+            mission.StepsInDoubt = mission.Replaced.Then.Count > 0 ? mission.Replaced.StepsInDoubt : null;
             _missions.RemoveAt(open);
         }
 
@@ -289,11 +300,12 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
     /// is what the user had in mind as they said yes to it.
     /// </summary>
     /// <param name="begunSince">Something else has gone on in the chat since that turn.</param>
-    internal static string? WhyNotSent(Mission mission, ChatLedgerEntry entry, bool begunSince) => mission.Restored ? "CodeSwitchX was restarted in between"
-        : mission.IsChanged ? "the user has said more about it since"
+    internal static string? WhyNotSent(Mission mission, ChatLedgerEntry entry, bool begunSince) => mission.StepsInDoubt is { } doubt ? doubt
+        : entry.Interrupted ? "the user stopped that turn"
         : entry.Kind == LedgerKind.Failed ? "the turn failed"
         : entry.Kind == LedgerKind.Unseen ? "nobody saw its turn end"
         : entry.Ask is { Length: > 0 } ? "the chat asks something"
+        : entry.Outcome is not { Length: > 0 } ? "what came of the turn is not known" // it may have asked something
         : begunSince ? "something else goes on in the chat" : null;
 
     /// <summary>The steps are the caller's now: none of them is sent again, whatever becomes of the mission.</summary>
@@ -573,7 +585,7 @@ internal sealed class Missions(TimeProvider time, Action? changed = null)
         var ago = Briefing.Ago(now - entry.At);
         var ended = unseen
             ? $"That chat's turn was not seen to end: its last words came {ago}{came}{stop} Whether the work ran to its end is not known."
-            : $"That chat's turn has ended: it {(entry.Kind == LedgerKind.Failed ? "failed" : "finished")} {ago}{came}{stop}";
+            : $"That chat's turn has ended: it {(entry.Kind == LedgerKind.Failed ? "failed" : entry.Interrupted ? "was stopped by the user" : "finished")} {ago}{came}{stop}";
         var lines = Shared(mission.UserLines, MostOfTheUser, MostOfWhatRavenAsked);
         var asked = lines.Exists(l => l.Answers is not null);
         var more = mission.Taken is { } taken ? OfStep(taken)

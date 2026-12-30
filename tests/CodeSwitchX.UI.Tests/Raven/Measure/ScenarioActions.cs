@@ -41,7 +41,10 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
     private readonly ChatSettings _chats = new() { Defaults = new ChatDefaults("Sonnet", "medium") };
 
     /// <summary>What is noted of an order the user has said yes to.</summary>
-    public static readonly IReadOnlyList<string> Ordered = ["message", "new_chat", "answer"];
+    public static readonly IReadOnlyList<string> Ordered = ["message", "new_chat", Answered];
+
+    /// <summary>An answer in the user's own words, which goes on a card.</summary>
+    public const string Answered = "answer";
 
     public ChatDefaults Defaults => _chats.Defaults;
 
@@ -70,12 +73,14 @@ internal sealed class ScenarioActions(ScenarioYard yard, Scenario scenario, Chat
                     yard.Work(yard.Start(start.Workspace, ChatSettings.Blank(start.Model) is { } m ? _chats.ModelIdOf(m) : _chats.DefaultModelId).Id);
                     break;
                 case AnswerOrder answer:
-                    acts.Add("answer", [answer.Chat.Title, .. answer.Answers]);
+                    acts.Add(Answered, [answer.Chat.Title, .. answer.Answers]);
                     break;
             }
         }
 
-        return Task.FromResult(RavenPanelViewModel.OnACardReply);
+        // As the app answers it: what only looks something up goes at once.
+        return Task.FromResult(orders.All(o => o is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true })
+            ? $"{OrderWords.Sent([.. orders.Select(o => new Delivery(o, null))])} {RavenPanelViewModel.UnderWayReply}" : RavenPanelViewModel.OnACardReply);
     }
 
     public Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct) =>

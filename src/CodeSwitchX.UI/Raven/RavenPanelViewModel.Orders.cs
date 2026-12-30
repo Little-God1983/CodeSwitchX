@@ -31,6 +31,9 @@ public sealed partial class RavenPanelViewModel
     internal const string OnACardReply = "On a card, and not sent: the app reads it to the user once you are done, asks for the yes itself and sends it then, word for word. Nothing you say from "
         + "now on in this turn reaches the user, so say nothing. Never say that it was sent before you are told so.";
 
+    /// <summary>What the brain is told of what went out at once.</summary>
+    internal const string UnderWayReply = "What comes of it is told once its turn has ended: say in one short sentence that it is under way.";
+
     /// <summary>For how long the sending is waited for before the user hears that it is on its way: a chat at rest is started for its message, which takes some seconds.</summary>
     private static readonly TimeSpan SilentWhileSending = TimeSpan.FromSeconds(1.5);
 
@@ -49,7 +52,13 @@ public sealed partial class RavenPanelViewModel
     /// <summary>What a turn of the brain's has placed so far.</summary>
     private sealed record BrainTurn(Question? Question, Missions.Mission? Report, CancellationToken Floor)
     {
+        /// <summary>The brain has begun it: a call that comes before that is of the turn before, which was cut off and is not over yet.</summary>
+        public bool HasBegun { get; set; }
+
         public List<RavenOrder> Placed { get; } = [];
+
+        /// <summary>What it placed is on a card, whether that was read to the user or not.</summary>
+        public bool IsOnACard { get; set; }
 
         /// <summary>A card that is to be read to the user again.</summary>
         public OrderCard? Again { get; set; }
@@ -79,20 +88,30 @@ public sealed partial class RavenPanelViewModel
         if (byBrain.Count > 0 && turn.Question is { } question)
         {
             NoteSteps(question, byBrain);
+            if (question.Ended)
+            {
+                TellNotSent(question.ToSend.TakeLast(byBrain.Count)); // the user went on as it was looked where to send it
+            }
         }
 
         return (byBrain.Count == sent.Count ? "" : OrderWords.Sent([.. sent.Where(d => d.SendTo is null)]) + " ") + (byBrain.Count > 0 ? ToBeSentByBrain(byBrain) + " " : "")
-            + "What comes of it is told once its turn has ended: say in one short sentence that it is under way."
+            + UnderWayReply
             + (turn.Placed.Count > 0 ? " The rest is " + char.ToLowerInvariant(OnACardReply[0]) + OnACardReply[1..] : "");
     }
 
-    /// <summary>The order with what its chat's work is about, as the ledger has it: Raven names it so (#534).</summary>
+    /// <summary>
+    /// The order with what its chat's work is about, as the ledger has it: Raven names it so (#534). Not where another chat of the project has the same: which of them gets it is what the user is
+    /// to hear.
+    /// </summary>
     private RavenOrder WithWhatItIsAbout(RavenOrder order) => order switch
     {
-        MessageOrder m => m with { About = _ledger?.Of(m.Chat.Id)?.Subject },
-        AnswerOrder a => a with { About = _ledger?.Of(a.Chat.Id)?.Subject },
+        MessageOrder m => m with { About = AboutOf(m.Chat) },
+        AnswerOrder a => a with { About = AboutOf(a.Chat) },
         _ => order,
     };
+
+    private string? AboutOf(YardChat chat) => _ledger?.Of(chat.Id)?.Subject is { } subject
+        && !_ledger.Entries.Any(e => e.SessionId != chat.Id && e.WorkspaceId == chat.WorkspaceId && string.Equals(e.Subject, subject, StringComparison.OrdinalIgnoreCase)) ? subject : null;
 
     /// <summary>Has an open card read again, or takes it away (send_card). Returns what the brain is told. UI thread.</summary>
     /// <param name="number">Null for the only one there is.</param>
@@ -129,7 +148,7 @@ public sealed partial class RavenPanelViewModel
     private const string NotSent = "Not sent.";
 
     private BrainTurn TurnOf(string? askedIn, string nothing) => askedIn != YardMcp.RavenChat ? throw new YardActionException("Only Raven has something sent." + nothing)
-        : _turn is { Floor.IsCancellationRequested: false } turn ? turn : throw new YardActionException("The user has gone on meanwhile." + nothing);
+        : _turn is { Floor.IsCancellationRequested: false, HasBegun: true } turn ? turn : throw new YardActionException("The user has gone on meanwhile." + nothing);
 
     /// <summary>
     /// Nothing is asked first of what changes nothing. With <see cref="AskBeforeSending"/> off, nor of what the user ordered themselves: not what changes something on GitHub, nor what a report
@@ -171,7 +190,7 @@ public sealed partial class RavenPanelViewModel
                         AppendCard(again); // the log had let it go: the user clicks on what they see
                     }
 
-                    await ReadCardAsync(again, turn.Source.Aloud, floor);
+                    await ReadOnceItMayAsync(again);
                 }
 
                 return;
@@ -184,6 +203,17 @@ public sealed partial class RavenPanelViewModel
 
             var card = _orders.Add(turn.Placed, turn.Source);
             AppendCard(card);
+            turn.IsOnACard = true;
+            await ReadOnceItMayAsync(card);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Raven could not read back what it is to send; its card waits for a click");
+        }
+
+        // One yes at a time: an allow that stands has the next one, and the card is read behind it.
+        async Task ReadOnceItMayAsync(OrderCard card)
+        {
             if (_asks?.Proposed is not null)
             {
                 _readAfterAllow = card;
@@ -191,10 +221,6 @@ public sealed partial class RavenPanelViewModel
             }
 
             await ReadCardAsync(card, turn.Source.Aloud, floor);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Raven could not read back what it is to send; its card waits for a click");
         }
     }
 
@@ -353,7 +379,7 @@ public sealed partial class RavenPanelViewModel
             // Their own turns end at once; their words go again, with the news of this.
             waiting.Merged = true;
             AskBrain(waiting.Text, ended, waiting.Aloud, waiting.Earlier, asked: waiting.Entries.FirstOrDefault(), openMic: waiting.OpenMic, before: waiting.Before,
-                answers: waiting.Answers, answersCard: waiting.AnswersCard);
+                answers: waiting.Answers, answersCard: waiting.AnswersCard).ToSend.AddRange(waiting.ToSend);
         }
         else
         {
@@ -480,6 +506,16 @@ public sealed partial class RavenPanelViewModel
     private sealed record Owed(string SendTo, string Whom, string Message, IReadOnlyList<string> Then)
     {
         public bool WentOut { get; set; }
+
+        /// <summary>The brain has called for it: a second call to that chat is for the next one.</summary>
+        public bool IsCalled { get; set; }
+    }
+
+    /// <summary>Which of them a call of the brain's sends: two may go to one chat, and it may not have kept to the letter.</summary>
+    private static Owed? OwedBy(IReadOnlyList<Owed> toSend, Addressee to, string? message)
+    {
+        List<Owed> open = [.. toSend.Where(o => !o.WentOut && (o.SendTo == to.Whole || o.SendTo == to.Name)).OrderByDescending(o => o.SendTo == to.Whole).ThenBy(o => o.IsCalled)];
+        return open.Find(o => !o.IsCalled && message is not null && TextCut.OneLine(o.Message) == TextCut.OneLine(message)) ?? open.FirstOrDefault();
     }
 
     /// <summary>The user said yes to it, and the brain's turn is over without its having gone out: they would wait for nothing.</summary>

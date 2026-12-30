@@ -44,18 +44,22 @@ public static class SpokenYes
     private static readonly HashSet<string> YesWords = Strong.SelectMany(s => s.Split(' ')).Concat(Weak)
         .Except(["it", "that", "es", "das", "please", "bitte", "now", "jetzt"]).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>A yes that says what it is to, for a message that was read back (#535). None of it allows a permission prompt.</summary>
-    private static readonly string[] ToSend =
-        ["send it", "send them", "send that", "send both", "send all", "schick es", "schick es ab", "schick sie", "schick sie ab", "abschicken"];
+    /// <summary>A yes to a permission prompt and to nothing else: one may have come up as a message waited for its yes, and that is not what they answer (#535).</summary>
+    private static readonly string[] ToAllow = ["allow it", "allow", "allowed", "run it", "approved"];
 
-    private static readonly HashSet<string> AfterToSend = new(StringComparer.Ordinal) { "and", "send", "them", "both", "all", "of", "off", "und", "schick", "sie", "ab" };
+    /// <summary>A yes to a message that was read back (#535), which may say so. None of what only it has allows a permission prompt.</summary>
+    private static readonly string[] ToSend =
+        [.. Strong.Except(ToAllow), "send it", "send them", "send that", "send both", "send all", "schick es", "schick es ab", "schick sie", "schick sie ab", "abschicken"];
+
+    private static readonly HashSet<string> AfterToSend = new(StringComparer.Ordinal) { "and", "it", "that", "please", "now", "thanks", "thank", "you", "raven", "go", "ahead", "do", "bitte", "jetzt", "es", "das",
+        "mach", "danke", "ok", "okay", "sure", "send", "them", "both", "all", "of", "off", "und", "schick", "sie", "ab" };
 
     private const int MaxAfterToSend = 6;
 
     public static bool IsYes(string text) => IsYes(text, Strong, After.Contains, MaxAfter);
 
     /// <summary>The same for a message that was read back (#535): "yes, send it" is one there too.</summary>
-    public static bool IsYesToSend(string text) => IsYes(text, [.. Strong, .. ToSend], w => After.Contains(w) || AfterToSend.Contains(w), MaxAfterToSend);
+    public static bool IsYesToSend(string text) => IsYes(text, ToSend, AfterToSend.Contains, MaxAfterToSend);
 
     private static bool IsYes(string text, IReadOnlyList<string> strong, Func<string, bool> mayFollow, int most)
     {

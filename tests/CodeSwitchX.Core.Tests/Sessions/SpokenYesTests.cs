@@ -126,6 +126,12 @@ public sealed class SpokenYesTests
     [InlineData("Send it after the build.")]
     [InlineData("Send")]
     [InlineData("Yes, and tell the other one too.")]
+    // They are for a permission prompt, which may have come up meanwhile (review of #535).
+    [InlineData("Allow it.")]
+    [InlineData("Run it")]
+    [InlineData("Approved.")]
+    [InlineData("Yes, run it.")]
+    [InlineData("Yes, allow it.")]
     public void One_that_says_more_is_no_yes_to_a_message(string said) => SpokenYes.IsYesToSend(said).ShouldBeFalse();
 
     [Fact]

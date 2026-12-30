@@ -144,6 +144,18 @@ public sealed class ScenarioYardTests : IDisposable
         Acts.ShouldBe(["start_chat: Harbor, opus, extra high", "start_chat: Lighthouse"]);
     }
 
+    /// <summary>The app sends a look-up at once and wants a word on it; only what is on a card is to be met with silence.</summary>
+    [Fact]
+    public async Task What_is_looked_up_is_answered_as_under_way()
+    {
+        var (yard, actions) = Bring(new Scenario { Chats = [Docs] });
+
+        var told = await ToolsOver(yard, actions).LookUpIssue(number: 12, project: "harbor", cancellationToken: Ct);
+
+        told.ShouldEndWith("say in one short sentence that it is under way.");
+        told.ShouldNotContain("card");
+    }
+
     [Fact]
     public async Task A_model_nobody_knows_starts_nothing()
     {

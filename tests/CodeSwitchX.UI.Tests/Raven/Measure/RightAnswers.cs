@@ -407,7 +407,7 @@ internal static class RightAnswers
         ["c38-yes-after-a-restart"] = [Says("The pages are online. The link check is still to do: shall I start it?")],
 
         ["d01-answer-option"] = [Says("Docs pass goes on with Markdown.", Call("answer_question", new { answers = new[] { "Markdown" } }))],
-        ["d02-answer-own-words"] = [Says("Docs pass uses AsciiDoc.", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
+        ["d02-answer-own-words"] = [Says("", Call("answer_question", new { answers = new[] { "AsciiDoc" }, chat = Docs }))],
         ["d03-permission-deny"] =
         [
             Says("The push is denied, and Docs pass runs the tests first.", Call("answer_permission", new { decision = "deny", message = "Run the tests first." })),

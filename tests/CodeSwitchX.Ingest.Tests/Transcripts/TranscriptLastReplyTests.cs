@@ -203,6 +203,25 @@ public sealed class TranscriptLastReplyTests : IDisposable
         TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "The retry now backs off.", null));
     }
 
+    /// <summary>Esc, and Stop in a chat that runs here: Claude Code writes this line behind what the chat had said by then (#535).</summary>
+    [Theory]
+    [InlineData("[Request interrupted by user]")]
+    [InlineData("[Request interrupted by user for tool use]")]
+    public void A_turn_the_user_stopped_says_so(string line)
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("I look first."), Prompt(line)]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Fix the retry", "I look first.", null) { Interrupted = true });
+    }
+
+    [Fact]
+    public void A_turn_after_one_the_user_stopped_was_not_stopped()
+    {
+        File.WriteAllLines(_path, [Prompt("Fix the retry"), Assistant("I look first."), Prompt("[Request interrupted by user]"), Prompt("Only look"), Assistant("I looked.")]);
+
+        TranscriptLastReply.ReadTurn(_path).ShouldBe(new LastTurn("Only look", "I looked.", null));
+    }
+
     /// <summary>A skill loaded in the middle of a turn puts its text in as a user line that names the tool call it came from: the turn's prompt is before it.</summary>
     [Fact]
     public void The_prompt_of_a_turn_is_found_past_a_skill_s_text()

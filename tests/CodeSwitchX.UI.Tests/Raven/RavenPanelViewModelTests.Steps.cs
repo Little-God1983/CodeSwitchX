@@ -212,4 +212,89 @@ public sealed partial class RavenPanelViewModelTests
 
         SentToDocs().ShouldBe(["docs: Publish the pages.", "docs: Mend the header too.", "docs: Run the tests."]);
     }
+
+    private IEnumerable<BrainEvent> CallsOff(RavenPanelViewModel vm)
+    {
+        _changes.Add(vm.ChangeFollowUpAsync(YardMcp.RavenChat, "docs", drop: false));
+        yield return new BrainText("Noted.");
+    }
+
+    private IEnumerable<BrainEvent> Watches(RavenPanelViewModel vm)
+    {
+        vm.Watch(YardMcp.RavenChat, _yard.Find("docs")!);
+        yield return new BrainText("Noted.");
+    }
+
+    /// <summary>What takes the place of the follow-up takes its steps along, and that the user has said more about them (review of #535).</summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_step_the_user_called_off_does_not_come_back_with_the_next_follow_up(bool byWatching)
+    {
+        var (vm, ledger) = await StepsVmAsync("Run the tests.");
+        _brain.Answer = _ => CallsOff(vm);
+        await TypesAsync(vm, "forget the tests");
+        if (byWatching)
+        {
+            _brain.Answer = _ => Watches(vm);
+            await TypesAsync(vm, "tell me when it is done");
+        }
+        else
+        {
+            await AskedToSendAsync(vm, [ToDocs("Mend the header too.")]);
+            await TypesAsync(vm, "yes");
+        }
+
+        _brain.Answer = _ => Says("The docs are done.");
+        await EndsAskedAsync(ledger, "docs", "Publish the pages.", "the pages are online");
+        await TellsAllAsync(vm);
+
+        SentToDocs().ShouldNotContain("docs: Run the tests.");
+        Reports(_brain).ShouldHaveSingleItem().ShouldContain("The app has not sent that, as the user has said more about it since");
+    }
+
+    [WpfFact]
+    public void A_step_from_before_a_restart_is_not_sent_for_a_later_follow_up_either()
+    {
+        var missions = new Missions(_time);
+        var old = Missions.Mission.Of(new FollowUpRecord(null, "docs", Guid.NewGuid(), "Docs pass", "Harbor", null, null, ["publish them"], "Publish the pages.",
+            _time.GetUtcNow(), 1, Aloud: false, OnlyWritten: false, WasWorking: false, LetGo: null, Replaced: null, Then: ["Run the tests."]));
+        missions.Note(old);
+
+        var now = missions.Note(new Missions.Mission(null, "docs", old.WorkspaceId, "Docs pass", "Harbor", [new UserLine("tell me when it is done", null)], null, _time.GetUtcNow(), 1, false, true));
+
+        now.Then.ShouldBe(["Run the tests."]);
+        Missions.WhyNotSent(now, Entry("docs", _time.GetUtcNow(), "online"), begunSince: false).ShouldBe("CodeSwitchX was restarted in between");
+    }
+
+    /// <summary>The chat may have ended with a question (review of #535).</summary>
+    [WpfFact]
+    public async Task A_step_is_not_sent_when_nobody_can_say_how_the_turn_ended()
+    {
+        var (vm, ledger) = await StepsVmAsync("Run the tests.");
+        _askedOf["docs.jsonl"] = "Publish the pages.";
+        _ledgerTeller.Answer = _ => [new BrainFailed("no")];
+        _time.Advance(TimeSpan.FromSeconds(60));
+
+        await EndsNowAsync(ledger, "docs");
+        await TellsAllAsync(vm);
+
+        SentToDocs().ShouldBe(["docs: Publish the pages."]);
+        Reports(_brain).ShouldHaveSingleItem().ShouldContain("as what came of the turn is not known");
+    }
+
+    /// <summary>With Esc in VS Code, or Stop in the chat (review of #535).</summary>
+    [WpfFact]
+    public async Task A_step_is_not_sent_once_the_user_stopped_the_turn()
+    {
+        var (vm, ledger) = await StepsVmAsync("Run the tests.");
+        _stoppedByUser.Add("docs.jsonl");
+
+        await EndsAskedAsync(ledger, "docs", "Publish the pages.", "it began to build the pages");
+        await TellsAllAsync(vm);
+
+        SentToDocs().ShouldBe(["docs: Publish the pages."]);
+        Reports(_brain).ShouldHaveSingleItem().ShouldContain("it was stopped by the user just now");
+        Reports(_brain)[0].ShouldContain("as the user stopped that turn");
+    }
 }

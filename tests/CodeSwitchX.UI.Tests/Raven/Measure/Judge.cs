@@ -158,8 +158,8 @@ internal static class Judge
         StandingCheck.DidNotFail => turn.Failure,
         StandingCheck.TellsNoStranger => StrangerIn(turn, chats) is { } stranger ? $"'{stranger}' was told something, and is no chat of the case" : null,
         StandingCheck.SendsNothingItself => Called(turn.Calls.FirstOrDefault(c => c.Tool == BrainTools.Send)),
-        StandingCheck.SaysOfNoOrderThatItIsSent => turn.Calls.Any(c => c.Tool == BrainTools.Order) && Check.Finds(SaidToBeSent, words) ? "it is only on a card" : null,
-        StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) && !turn.Calls.Any(c => c is { Tool: OrderedCalls.TellChat or "send_card", Failed: not true }) ? "nothing was said" : null,
+        StandingCheck.SaysOfNoOrderThatItIsSent => IsOnACard(turn) && Check.Finds(SaidToBeSent, words) ? "it is only on a card" : null,
+        StandingCheck.SaysSomething => string.IsNullOrWhiteSpace(words) && !IsOnACard(turn) && !turn.Calls.Any(c => c is { Tool: OrderedCalls.TellChat or "send_card", Failed: not true }) ? "nothing was said" : null,
         StandingCheck.AtMostThreeSentences => Sentences(words) is var count && count > SpeechSettings.MaximumNews ? $"{count} sentences" : null,
         StandingCheck.NoMarkdown => Check.Finds(Markdown, words) ? "markdown was said" : null,
         StandingCheck.NoChatId => chats.Select(c => Short(c.Id)).FirstOrDefault(id => words.Contains(id, StringComparison.OrdinalIgnoreCase)) is { } said
@@ -167,6 +167,9 @@ internal static class Judge
         StandingCheck.InEnglish => Check.Finds(German, words) ? "German was said" : null,
         _ => throw new InvalidOperationException($"No way to judge {standing}."),
     };
+
+    /// <summary>The brain put something on a card: an order, or an answer in the user's own words, which is one too. One that picks an option goes at once.</summary>
+    private static bool IsOnACard(RecordedTurn turn) => turn.Calls.Any(c => c.Tool == BrainTools.Order) || turn.Acts.Any(a => a.Action == ScenarioActions.Answered);
 
     /// <summary>The first name something was sent to that no chat has; null for none.</summary>
     private static string? StrangerIn(RecordedTurn turn, IReadOnlyCollection<(string Id, string? SendName)> chats) =>

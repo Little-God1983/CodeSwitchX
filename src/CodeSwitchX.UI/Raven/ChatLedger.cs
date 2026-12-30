@@ -421,6 +421,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
                 Plain(AskedFor(turns[i]), MostAsked), Plain(outcome, MostSaid), Plain(ask, MostSaid))
             {
                 Subject = Plain(subject, MostSaid) ?? Of(jobs[i].Chat.SessionId)?.Subject, // not said anew, it is about the same
+                Interrupted = turns[i]?.Interrupted == true,
             };
             if (await KeepAsync(entry).ConfigureAwait(false))
             {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
@@ -586,4 +587,257 @@ public sealed partial class RavenPanelViewModelTests
     public void What_a_tool_was_given_reads_as_words() =>
         RavenPanelViewModel.ActionDetail("""{"orders":[{"chat":"a1","message":"Publish it","then":["Run the tests"]},{"project":"Harbor","message":"Fix it"}]}""")
             .ShouldBe("a1, Publish it, Run the tests, Harbor, Fix it");
+
+    /// <summary>The brain has the docs told, and wants the asking off, in one turn.</summary>
+    private IEnumerable<BrainEvent> PlacesAndStopsAsking(RavenPanelViewModel vm, bool settingFirst)
+    {
+        if (settingFirst)
+        {
+            vm.AskToStopAsking();
+        }
+
+        _placed.Add(vm.PlaceOrdersAsync(YardMcp.RavenChat, [ToDocs()]));
+        if (!settingFirst)
+        {
+            vm.AskToStopAsking();
+        }
+
+        yield break;
+    }
+
+    /// <summary>It takes a lock away: unheard, one yes to a message did (review of #535).</summary>
+    [WpfTheory]
+    [InlineData(false, "Two things. In Harbor, Docs pass: \"Publish the pages.\" And from now on I send at once and tell you so, without asking first. Shall I do both?")]
+    [InlineData(true, "Two things. From now on I send at once and tell you so, without asking first. And in Harbor, Docs pass: \"Publish the pages.\" Shall I do both?")]
+    public async Task That_nothing_is_asked_any_more_is_read_out_beside_a_message_too(bool settingFirst, string read)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        var off = 0;
+        vm.StopsAsking += () => off++;
+        _brain.Answer = _ => PlacesAndStopsAsking(vm, settingFirst);
+
+        await TypesAsync(vm, "have the pages published, and from now on send at once");
+
+        Said().ShouldBe(read);
+
+        await TypesAsync(vm, "yes");
+
+        (_delivery.Given.Count, off).ShouldBe((1, 1));
+        LastSaid(vm).Text.ShouldBe("Done. Both are done.");
+    }
+
+    /// <summary>The one before it may still have a call on its way as the user goes on (review of #535).</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_turn_that_was_cut_off_still_orders_is_not_taken_for_the_next_one_s(bool asks)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        vm.AskBeforeSending = asks;
+        _brain.Gate = new TaskCompletionSource();
+        Type(vm, "have the docs published");
+        await SettleAsync();
+        _brain.Gate = null;
+        _brain.BeforeSent = new TaskCompletionSource(); // the brain has the next words once it has stopped the turn before
+        _brain.Answer = _ => Says("Fine, not the docs.");
+        Type(vm, "no wait, not the docs");
+        await SettleAsync();
+
+        await Should.ThrowAsync<YardActionException>(() => vm.PlaceOrdersAsync(YardMcp.RavenChat, [ToDocs()]));
+
+        _brain.BeforeSent.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldBeEmpty();
+    }
+
+    /// <summary>One yes at a time: it was for the command, and nothing said so (review of #535).</summary>
+    [WpfFact]
+    public async Task A_card_that_is_to_be_read_again_waits_for_an_allow_too()
+    {
+        var (vm, _, asks, _) = await BriefedVmAsync(news: true);
+        _yard.RunsHere("docs");
+        var card = await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ => Says("Hm.");
+        await TypesAsync(vm, "what is up?");
+        var prompt = Permitting();
+        var held = asks.HoldAsync(prompt with { Step = prompt.Step with { SessionId = "lamp" } }, CancellationToken.None);
+        await SettleAsync();
+        IEnumerable<BrainEvent> Both()
+        {
+            asks.Propose("p1", true);
+            _placed.Add(vm.SendCardAsync(YardMcp.RavenChat, 1, drop: false));
+            yield break;
+        }
+
+        _brain.Answer = _ => Both();
+        await TypesAsync(vm, "allow that, and send that card now");
+        card.AwaitsYes.ShouldBeFalse();
+
+        await TypesAsync(vm, "yes");
+        await SettleVoiceAsync();
+
+        (held.IsCompleted, _delivery.Given.Count, card.AwaitsYes).ShouldBe((true, 0, true));
+
+        await TypesAsync(vm, "yes");
+        _delivery.Given.ShouldBe([ToDocs()]);
+    }
+
+    /// <summary>What was to be read behind an allow is not read behind another one, later (review of #535).</summary>
+    [WpfFact]
+    public async Task A_card_behind_an_allow_that_got_no_yes_is_not_read_behind_the_next_one()
+    {
+        var (vm, _, asks, _) = await BriefedVmAsync(news: true);
+        _yard.RunsHere("docs");
+        var prompt = Permitting();
+        _ = asks.HoldAsync(prompt with { Step = prompt.Step with { SessionId = "lamp" } }, CancellationToken.None);
+        await SettleAsync();
+        IEnumerable<BrainEvent> Allows(bool andPlaces)
+        {
+            if (andPlaces)
+            {
+                _placed.Add(vm.PlaceOrdersAsync(YardMcp.RavenChat, [ToDocs()]));
+            }
+
+            asks.Propose("p1", true);
+            yield break;
+        }
+
+        _brain.Answer = _ => Allows(andPlaces: true);
+        await TypesAsync(vm, "allow that, and have the pages published");
+        _brain.Answer = _ => Says("It builds.");
+        await TypesAsync(vm, "what does it do?");
+        _brain.Answer = _ => Allows(andPlaces: false);
+        await TypesAsync(vm, "then allow it");
+
+        await TypesAsync(vm, "yes");
+
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeFalse();
+    }
+
+    /// <summary>They are for a permission prompt that came as the card stood (review of #535).</summary>
+    [WpfTheory]
+    [InlineData("allow it")]
+    [InlineData("run it")]
+    [InlineData("approved")]
+    public async Task Words_for_a_permission_prompt_send_nothing(string words)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ => Says("Hm.");
+
+        await TypesAsync(vm, words);
+
+        _delivery.Given.ShouldBeEmpty();
+    }
+
+    [WpfFact]
+    public async Task Two_messages_to_one_chat_that_the_brain_sends_both_went_out()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await AskedToSendAsync(vm, [ToDocs("Publish the pages.")], [ToDocs("Mend the header.")]);
+        _brain.Answer = _ =>
+        [
+            new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Mend the header." })), new BrainToolResult("s1", false),
+            new BrainToolCall("s2", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Publish the pages!" })), new BrainToolResult("s2", false),
+            new BrainText("Both sent."),
+        ];
+
+        await TypesAsync(vm, "yes");
+
+        vm.Log.Where(e => e.Kind == RavenLogKind.Warning).ShouldBeEmpty();
+    }
+
+    /// <summary>Its yes had not reached the brain as the user said yes to another card (review of #535).</summary>
+    [WpfFact]
+    public async Task What_the_brain_was_to_send_is_not_forgotten_over_the_next_yes()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        _yard.RunsHere("lamp");
+        var toDocs = await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ => Says("Quiet.");
+        await TypesAsync(vm, "what does the lamp do?");
+        await AskedToSendAsync(vm, [ToLamp()]);
+        _brain.Answer = _ => Says("Sent.");
+        var before = _brain.BeforeSent = new TaskCompletionSource();
+        vm.SendOrdersCommand.Execute(toDocs);
+        await SettleAsync();
+
+        Type(vm, "yes"); // to the lamp's
+        await SettleAsync();
+        _brain.BeforeSent = null;
+        before.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+
+        vm.Log.Where(e => e.Kind == RavenLogKind.Warning).ShouldHaveSingleItem().Text.ShouldStartWith("In Harbor, Docs pass did not get \"Publish the pages.\"");
+    }
+
+    /// <summary>With the asking off, it is looked where to send it as the brain waits, and the user may go on meanwhile.</summary>
+    [WpfFact]
+    public async Task What_the_brain_was_given_to_send_after_its_turn_was_over_is_told_as_not_sent()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        vm.AskBeforeSending = false;
+        _delivery.Gate = new TaskCompletionSource();
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+        await TypesAsync(vm, "have the pages published");
+
+        _delivery.Gate.SetResult();
+        await SettleAsync();
+
+        vm.Log.Where(e => e.Kind == RavenLogKind.Warning).ShouldHaveSingleItem().Text.ShouldStartWith("In Harbor, Docs pass did not get \"Publish the pages.\"");
+    }
+
+    [WpfFact]
+    public async Task What_was_placed_is_on_its_card_though_the_brain_failed_after_it()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        IEnumerable<BrainEvent> Fails()
+        {
+            _placed.Add(vm.PlaceOrdersAsync(YardMcp.RavenChat, [ToDocs()]));
+            yield return new BrainText("One moment.");
+            throw new InvalidOperationException("the pipe broke");
+        }
+
+        _brain.Answer = _ => Fails();
+        await TypesAsync(vm, "publish them");
+
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+    }
+
+    [WpfFact]
+    public async Task The_brain_is_not_told_that_there_is_no_card_when_there_is_one()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _teller.Gate = new TaskCompletionSource();
+        _brain.Answer = _ => Places(vm, [ToDocs(string.Join(' ', Enumerable.Repeat("word", 41)))]);
+        Type(vm, "go with that");
+        await Until(() => SendCards(vm).Count == 1); // what its message comes to is not known yet
+        _brain.Answer = _ => Says("Fine.");
+
+        await TypesAsync(vm, "and what does the lamp do?");
+
+        SendCards(vm).Count.ShouldBe(1);
+        _brain.Asked[^1].ShouldContain("[Cards not sent yet");
+        _brain.Asked[^1].ShouldNotContain("nothing was sent");
+    }
+
+    /// <summary>Which of the two is meant is what the reading back is for.</summary>
+    [WpfFact]
+    public async Task Two_chats_of_a_project_with_the_same_work_are_named_by_their_titles()
+    {
+        var (vm, ledger) = await OrdersVmAsync();
+        _yard.Show("links", "Harbor", "Link check");
+        _yard.RunsHere("links");
+        await EndsAskedAsync(ledger, "docs", "go", "1. it is done | about: the pages about the upload");
+        await EndsAskedAsync(ledger, "links", "go", "1. it is done | about: the pages about the upload");
+        await TellsAllAsync(vm);
+        _speech.Spoken.Clear();
+
+        await AskedToSendAsync(vm, [ToDocs()]);
+
+        Said().ShouldContain("In Harbor, Docs pass: \"Publish the pages.\"");
+    }
 }
