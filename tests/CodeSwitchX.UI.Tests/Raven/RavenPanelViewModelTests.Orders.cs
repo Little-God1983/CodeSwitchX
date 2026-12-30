@@ -840,4 +840,56 @@ public sealed partial class RavenPanelViewModelTests
 
         Said().ShouldContain("In Harbor, Docs pass: \"Publish the pages.\"");
     }
+
+    /// <summary>The record of the day (#536).</summary>
+    private readonly FakeDayRecord _day = new();
+
+    private IEnumerable<string> Recorded() => _day.Lines.Where(l => l.Kind == DayLineKind.Sent).Select(l => $"{l.Project}/{l.About}: {l.Text}");
+
+    [WpfFact]
+    public async Task What_was_sent_is_in_the_record_of_the_day_word_for_word()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _delivery.Failures["lamp"] = "It was closed.";
+        await AskedToSendAsync(vm, [ToDocs("Publish the pages,\nand keep the old ones.")], [ToLamp(), new NewChatOrder(new YardWorkspace(Harbor, "Harbor", "General", @"C:\Harbor", [], []), null, null, null, "Check the links.", [])]);
+        Recorded().ShouldBeEmpty("nothing went out yet");
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(["Harbor/Docs pass: Publish the pages,\nand keep the old ones.", "Harbor/New: Check the links."], ignoreOrder: true);
+        _day.Lines.ShouldContain(l => l.SessionId == "docs" && l.WorkspaceId == Harbor && l.At == _time.GetUtcNow());
+    }
+
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_the_brain_sent_for_the_app_is_there_once_it_went_out(bool failed)
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await AskedToSendAsync(vm, [ToDocs()]);
+        _brain.Answer = _ => [new BrainToolCall("s1", "SendMessage", JsonSerializer.Serialize(new { to = "docs-1a", message = "Publish the pages." })), new BrainToolResult("s1", failed), new BrainText("Sent.")];
+
+        await TypesAsync(vm, "yes");
+
+        Recorded().ShouldBe(failed ? [] : ["Harbor/Docs pass: Publish the pages."]);
+    }
+
+    /// <summary>A brain that begins anew has forgotten the day (#536).</summary>
+    [WpfFact]
+    public async Task A_new_conversation_begins_with_what_was_done_today()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _day.Add(new DayLine(_time.GetUtcNow().AddDays(-2), DayLineKind.Decided, Harbor, "Harbor", null, "The banner goes."));
+        _day.Add(new DayLine(_time.GetUtcNow().AddMinutes(-20), DayLineKind.Decided, Harbor, "Harbor", null, "The banner stays."));
+        await TypesAsync(vm, "hello");
+        _brain.Asked[^1].ShouldNotContain("The banner", customMessage: "it goes on with its conversation, which has it");
+
+        _brain.Anew = true;
+        await TypesAsync(vm, "what did we decide?");
+
+        var asked = _brain.Asked[^1];
+        asked.ShouldContain("In the talk, about Harbor, the user decided: The banner stays.");
+        asked.ShouldNotContain("The banner goes.");
+        asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
+    }
 }

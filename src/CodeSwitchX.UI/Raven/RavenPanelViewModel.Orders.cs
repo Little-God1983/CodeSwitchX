@@ -625,9 +625,14 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The chat as the Yard shows it now; as it was given when it does not.</summary>
     private async Task<YardChat> ChatNowAsync(YardChat chat) => (_yard is null ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == chat.Id)) ?? chat;
 
+    /// <summary>What went out to a chat, for the record of the day (#536): word for word, whatever comes of it.</summary>
+    private void RecordSent(YardChat chat, string message, DateTimeOffset at) =>
+        _day?.Add(new DayLine(at, DayLineKind.Sent, chat.WorkspaceId, chat.Workspace, chat.Id, message) { About = AboutOf(chat) ?? chat.Title });
+
     private void FollowSent(RavenOrder order, YardChat chat, OrderSource source, DateTimeOffset at, bool working, Missions.Mission? after)
     {
         var message = MessageOf(order);
+        RecordSent(chat, message, at);
         TellIssueChats([chat], IssueChats.IsJob(message), asked: true);
         if (_ledger is not { } ledger)
         {

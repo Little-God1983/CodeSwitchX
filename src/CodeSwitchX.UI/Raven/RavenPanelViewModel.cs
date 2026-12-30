@@ -140,6 +140,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <summary>What Raven followed as the app was last closed, and where what it follows now is saved (#503). Null keeps it in memory only.</summary>
     private readonly FollowUpsFile? _followUps;
 
+    /// <summary>What was done and said, for the days after (#536).</summary>
+    private readonly IDayRecord? _day;
+
     /// <summary>
     /// What the last run left is followed again (<see cref="RestoreFollowUpsAsync"/>): what is followed is saved as it changes from then on. Before that a change would write
     /// over the file with less than it has. UI thread.
@@ -377,12 +380,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
-        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null)
+        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
         _followUps = followUps;
+        _day = day;
         _issueChats = issueChats;
         _delivery = delivery;
         _catalog = catalog;
@@ -2501,6 +2505,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         /// <summary>The call failed: nothing was handed out.</summary>
         public bool Failed { get; set; }
 
+        /// <summary>What the chat is told, whether that is followed up on or not.</summary>
+        public string? Message { get; init; }
+
         /// <summary>What the chat is told is a job for a GitHub issue (#507), whether that is followed up on or not.</summary>
         public bool IsIssueJob { get; init; }
 
@@ -2562,6 +2569,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             TellIssueChats(handout.Called, handout.IsIssueJob, asked: true);
+            if (handout is { Called: [var chat], Message: { Length: > 0 } message })
+            {
+                RecordSent(chat, message, back);
+            }
+
             if (handout.Mission is { } mission)
             {
                 SayFollowed(mission, handout.Question);
@@ -3179,7 +3191,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
                             var followed = _ledger is not null && (of is not null || mission is not ({ IsLastStep: true } or { Restored: true }));
                             var handout = handouts[call.Id] = new Handout(call.Id, call.Tool, to, followed ? task : null,
-                                question, mission, question?.Mutes ?? _mutes) { IsIssueJob = IssueChats.IsJob(task), Of = of };
+                                question, mission, question?.Mutes ?? _mutes) { Message = task, IsIssueJob = IssueChats.IsJob(task), Of = of };
                             handout.Look = FollowMessageAsync(handout);
                         }
 
@@ -5120,8 +5132,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private static string Unframed(string text) => TextCut.OneLine(text).Replace('[', '(').Replace(']', ')');
 
     /// <summary>
-    /// What the brain is given before everything else, with a question as with the report of a mission (#489): the user's notes, which are their standing word (#490), the talk so far
-    /// where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
+    /// What the brain is given before everything else, with a question as with the report of a mission (#489): the user's notes, which are their standing word (#490), what was done
+    /// today (#536) and the talk so far where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
     /// </summary>
     /// <param name="chats">As for <see cref="WithToldNews"/>.</param>
     /// <param name="anew">As for <see cref="WithToldNews"/>.</param>
@@ -5129,7 +5141,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private string InFront(IReadOnlyList<YardChat>? chats, bool anew, Missions.Mission? reported = null)
     {
         var now = _time.GetUtcNow();
-        return Notes() + (anew ? TalkSoFar() : "")
+        return Notes() + (anew ? Today(now) + TalkSoFar() : "")
             + (_ledger is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now, _talkedAbout?.Project, BriefedCards(), _lastOn) : "")
             + FollowUps(chats, reported, now) + OpenCardsForBrain() + Briefing.OnScreen(chats, _onScreen is { } shown ? ChatOf(shown).Name : null, _onScreen);
     }
