@@ -14,6 +14,9 @@ public sealed partial class RavenPanelViewModel
     /// <param name="replied">What the brain itself said, and no tool's card.</param>
     private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied) => _talk.Add(user, string.Join(" ", replied.Select(e => e.Text)));
 
+    /// <summary>The reports of the days before today (#537), in front of a conversation that begins anew. "" for none.</summary>
+    private string DaysBefore(DateTimeOffset now) => _reports is { } reports ? ReportWords.LastDays(reports.All, WorkDay.Of(now, _time.LocalTimeZone)) : "";
+
     /// <summary>What was done and decided today (#536), in front of a conversation that begins anew: the one before it had seen it happen. "" for nothing.</summary>
     private string Today(DateTimeOffset now) => _day is { } day ? DayWords.Today(day.Lines, now, _time.LocalTimeZone) : "";
 

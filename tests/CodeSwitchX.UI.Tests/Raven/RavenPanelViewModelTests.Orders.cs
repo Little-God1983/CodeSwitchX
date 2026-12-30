@@ -1,9 +1,10 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -892,6 +893,24 @@ public sealed partial class RavenPanelViewModelTests
         asked.ShouldContain("In the talk, about Harbor, the user decided: The banner stays.");
         asked.ShouldNotContain("The banner goes.");
         asked.IndexOf("[Today so far", StringComparison.Ordinal).ShouldBeInRange(0, asked.IndexOf("[You begin a new conversation here", StringComparison.Ordinal));
+    }
+
+    private readonly IDayReports _reports = Substitute.For<IDayReports>();
+
+    [WpfFact]
+    public async Task And_with_the_reports_of_the_days_before()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        var today = WorkDay.Of(_time.GetUtcNow(), _time.LocalTimeZone);
+        _reports.All.Returns([new DayReport(ReportSpan.Day, today.AddDays(-1), [new("Harbor", "The banner hangs.", "", "")], 1, default)]);
+        _day.Add(new DayLine(_time.GetUtcNow().AddMinutes(-20), DayLineKind.Decided, Harbor, "Harbor", null, "The banner stays."));
+        await TypesAsync(vm, "hello");
+        _brain.Asked[^1].ShouldNotContain("The banner");
+
+        _brain.Anew = true;
+        await TypesAsync(vm, "how was yesterday?");
+
+        _brain.Asked[^1].ShouldContain("Harbor: The banner hangs.]\n[Today so far");
     }
 
     /// <summary>What was said before a restart; null for the panel's own, which forgets.</summary>

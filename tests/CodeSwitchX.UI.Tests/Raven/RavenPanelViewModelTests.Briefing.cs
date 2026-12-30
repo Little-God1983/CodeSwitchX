@@ -65,7 +65,7 @@ public sealed partial class RavenPanelViewModelTests
         var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, raven, _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null,
-            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked, delivery: _delivery, day: _day, talk: _talk);
+            ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked, delivery: _delivery, day: _day, talk: _talk, reports: _reports);
         await WithinAsync(vm.RefreshMicrophonesAsync());
         _time.Advance(TimeSpan.FromSeconds(1)); // the chats' changes come after the app started
         vm.SetWorkspaces([(Lighthouse, 1, "Lighthouse"), (Harbor, 2, "Harbor"), (Quay, 3, "Quay")]);

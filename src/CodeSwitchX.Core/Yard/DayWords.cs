@@ -114,5 +114,5 @@ public static class DayWords
     }
 
     /// <summary>On one line, with nothing in it that ends the quotes around it or the block.</summary>
-    private static string Plain(string text) => TextCut.OneLine(text).Replace('[', '(').Replace(']', ')').Replace('"', '\'');
+    internal static string Plain(string text) => TextCut.OneLine(text).Replace('[', '(').Replace(']', ')').Replace('"', '\'');
 }

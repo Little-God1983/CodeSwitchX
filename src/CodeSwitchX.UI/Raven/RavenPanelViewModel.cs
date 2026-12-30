@@ -143,6 +143,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>What was done and said, for the days after (#536).</summary>
     private readonly IDayRecord? _day;
+    private readonly IDayReports? _reports;
 
     /// <summary>
     /// What the last run left is followed again (<see cref="RestoreFollowUpsAsync"/>): what is followed is saved as it changes from then on. Before that a change would write
@@ -383,13 +384,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         [FromKeyedServices(TellerKey)] IConductorBrain? teller = null, IOpenMicListener? openMic = null, ChatAsks? asks = null, IYardDirectory? yard = null,
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
-        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null)
+        FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null)
     {
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
         _followUps = followUps;
         _day = day;
+        _reports = reports;
         _talk = talk ?? new RavenTalk(file: null, noter: null, day: null, time, NullLogger<RavenTalk>.Instance);
         _issueChats = issueChats;
         _delivery = delivery;
@@ -5147,7 +5149,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// What the brain is given before everything else, with a question as with the report of a mission (#489): the user's notes, which are their standing word (#490), what was done
-    /// today (#536) and the talk so far where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
+    /// on the last days (#537) and today (#536) and the talk so far where its conversation begins anew, what goes on now in every project, the briefing (#487), what Raven follows (#503), and what is on screen.
     /// </summary>
     /// <param name="chats">As for <see cref="WithToldNews"/>.</param>
     /// <param name="anew">As for <see cref="WithToldNews"/>.</param>
@@ -5155,7 +5157,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private string InFront(IReadOnlyList<YardChat>? chats, bool anew, Missions.Mission? reported = null)
     {
         var now = _time.GetUtcNow();
-        return Notes() + (anew ? Today(now) + TalkSoFar() : "")
+        return Notes() + (anew ? DaysBefore(now) + Today(now) + TalkSoFar() : "")
             + (_ledger is { } ledger ? Briefing.ForYard(BriefedWindows(), chats, EntriesNow(ledger), now, _talkedAbout?.Project, BriefedCards(), _lastOn) : "")
             + FollowUps(chats, reported, now) + OpenCardsForBrain() + UnderWayForBrain() + Briefing.OnScreen(chats, _onScreen is { } shown ? ChatOf(shown).Name : null, _onScreen);
     }

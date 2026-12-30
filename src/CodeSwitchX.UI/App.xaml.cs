@@ -305,6 +305,10 @@ public partial class App : Application
         services.AddKeyedSingleton<IConductorBrain>(RavenTalk.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.TalkNoter));
         services.AddSingleton(sp => new RavenTalk(Path.Combine(sp.GetRequiredService<AppPaths>().RavenDirectory, "talk.json"), sp.GetRequiredKeyedService<IConductorBrain>(RavenTalk.BrainKey),
             sp.GetRequiredService<IDayRecord>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RavenTalk>>()));
+        // Writes the reports of the days and weeks that are over (#537).
+        services.AddKeyedSingleton<IConductorBrain>(DayReports.BrainKey, (sp, _) => ToollessBrain(sp, BrainRole.Reporter));
+        services.AddSingleton<IDayReports>(sp => new DayReports(sp.GetRequiredService<IDayReportStore>(), sp.GetRequiredService<IDayRecord>(), sp.GetRequiredKeyedService<IConductorBrain>(DayReports.BrainKey),
+            sp.GetRequiredService<RavenTalk>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DayReports>>()));
         static ClaudeCliBrain ToollessBrain(IServiceProvider sp, BrainRole role) => new(sp.GetRequiredService<AppPaths>(),
             sp.GetRequiredService<BrainSettings>(), sp.GetRequiredService<ILogger<ClaudeCliBrain>>(), role);
         // Which chats run right now, and the name Raven's brain messages each by.
