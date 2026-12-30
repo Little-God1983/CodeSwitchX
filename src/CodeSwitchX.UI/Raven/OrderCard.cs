@@ -27,7 +27,7 @@ public sealed partial class OrderCard(int number, IReadOnlyList<RavenOrder> orde
     public string AwaitsYesLine { get; } = orders is [NewChatOrder or StopAskingOrder] ? "Say yes, or click." : "Say yes to send it, or click.";
 
     /// <summary>What its orders are for, to be followed up on; what the user said for them and how.</summary>
-    internal OrderSource Source { get; init; } = new([], Aloud: false, Mutes: 0, Reported: null);
+    internal OrderSource Source { get; init; } = new([], Aloud: false, Mutes: null);
 
     [ObservableProperty]
     private bool _isOpen = true;
@@ -51,9 +51,8 @@ public sealed record OrderLine(string Whom, string Text, IReadOnlyList<string> T
 /// <summary>Whose words the orders are, for what comes of them (<see cref="Missions"/>).</summary>
 /// <param name="Lines">What the user said for them.</param>
 /// <param name="Aloud">They said it, and did not type it.</param>
-/// <param name="Mutes">How often Raven had been muted by then.</param>
-/// <param name="Reported">The follow-up whose report led to them; null when the user did.</param>
-internal sealed record OrderSource(IReadOnlyList<UserLine> Lines, bool Aloud, int Mutes, Missions.Mission? Reported);
+/// <param name="Mutes">How often Raven had been muted by then; null when a report led to them, which is quiet by itself after a mute.</param>
+internal sealed record OrderSource(IReadOnlyList<UserLine> Lines, bool Aloud, int? Mutes);
 
 /// <summary>What became of an order.</summary>
 /// <param name="Chat">Who has it; null when there is none, or the Yard does not show it yet.</param>

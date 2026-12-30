@@ -22,6 +22,9 @@ public enum RavenLogKind
 
     /// <summary>A chat's permission prompt, with Allow and Deny, held until it is answered here or in VS Code.</summary>
     Permission,
+
+    /// <summary>What Raven is about to send, with Send and Don't, open until it is answered (#535).</summary>
+    Send,
 }
 
 /// <summary>One line of the panel's log. The text is observable so a progress line can update in place.</summary>
@@ -49,6 +52,9 @@ public sealed partial class RavenLogEntry(RavenLogKind kind, string text, DateTi
 
     /// <summary>A question or permission card's ask; null for every other kind.</summary>
     public ChatAskCard? Ask { get; set; }
+
+    /// <summary>What a <see cref="RavenLogKind.Send"/> card has sent; null for every other kind.</summary>
+    public OrderCard? Order { get; init; }
 
     /// <summary>Raven's line is said aloud as it is written.</summary>
     public bool Said { get; set; }

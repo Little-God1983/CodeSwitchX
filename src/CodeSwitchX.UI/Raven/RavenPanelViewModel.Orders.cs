@@ -1,0 +1,515 @@
+using CodeSwitchX.Conductor;
+using CodeSwitchX.Core;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
+using CommunityToolkit.Mvvm.Input;
+using LittleGod.Speech;
+using Microsoft.Extensions.Logging;
+
+namespace CodeSwitchX.UI.Raven;
+
+/// <summary>Sends an order to where it belongs (<see cref="RavenActions"/>); the panel says when.</summary>
+public interface IOrderDelivery
+{
+    /// <summary>
+    /// Sends a message, or starts the new chat and gives it its task. What a chat in a VS Code tab is to get comes back with its send name: only Claude Code can write there.
+    /// </summary>
+    /// <exception cref="YardActionException">It could not be sent; its message says why, for the user.</exception>
+    internal Task<Delivery> DeliverAsync(RavenOrder order, CancellationToken ct);
+}
+
+/// <summary>
+/// Raven reads back what it is about to send (#535): the orders its brain places in a turn go on one card, which is read to the user once the turn is over. The app finds the yes or the
+/// no in their next words itself, as for an allow, so that no model and nothing a chat wrote can have anything sent, and sends what the card says.
+/// </summary>
+public sealed partial class RavenPanelViewModel
+{
+    /// <summary>
+    /// What the brain is told of orders that wait for the yes. It has nothing more to say then: after the app's read-back, a brain steered by a chat's words could ask "Say yes." to something
+    /// else.
+    /// </summary>
+    internal const string OnACardReply = "On a card, and not sent: the app reads it to the user once you are done, asks for the yes itself and sends it then, word for word. Nothing you say from "
+        + "now on in this turn reaches the user, so say nothing. Never say that it was sent before you are told so.";
+
+    /// <summary>For how long the sending is waited for before the user hears that it is on its way: a chat at rest is started for its message, which takes some seconds.</summary>
+    private static readonly TimeSpan SilentWhileSending = TimeSpan.FromSeconds(1.5);
+
+    private readonly IOrderDelivery? _delivery;
+    private readonly OrderCards _orders;
+
+    /// <summary>The turn of the brain's that runs now; null between two (UI thread).</summary>
+    private BrainTurn? _turn;
+
+    /// <summary>The card that is being read out, and whether it was heard to its end: a mute settles it as heard, as its text is on the card.</summary>
+    private (OrderCard Card, Task<bool> Played)? _cardReading;
+
+    /// <summary>The card to read once the allow that stands is confirmed: one yes at a time.</summary>
+    private OrderCard? _readAfterAllow;
+
+    /// <summary>What a turn of the brain's has placed so far.</summary>
+    private sealed record BrainTurn(Question? Question, Missions.Mission? Report, CancellationToken Floor)
+    {
+        public List<RavenOrder> Placed { get; } = [];
+
+        /// <summary>A card that is to be read to the user again.</summary>
+        public OrderCard? Again { get; set; }
+
+        /// <summary>Its brain has nothing more to say: a card is read when it is over.</summary>
+        public bool AsksForYes => Placed.Count > 0 || Again is not null;
+
+        public OrderSource Source => Question is { } asked ? new(asked.Lines, asked.Aloud, asked.Mutes) : new(Report!.UserLines, Report.Aloud, Mutes: null);
+    }
+
+    /// <summary>Orders of the brain's that runs now (tell_chat, look_up_issue, answer_question). Returns what it is told. UI thread.</summary>
+    /// <param name="askedIn">Raven's key (<see cref="YardMcp.RavenChat"/>); null for a caller that is not Raven.</param>
+    public async Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders)
+    {
+        var turn = TurnOf(askedIn, " Nothing was put on a card.");
+        List<RavenOrder> now = [.. orders.Where(o => GoesAtOnce(o, turn))];
+        turn.Placed.AddRange(orders.Except(now, ReferenceEqualityComparer.Instance).Cast<RavenOrder>());
+        if (now.Count == 0)
+        {
+            return OnACardReply;
+        }
+
+        var source = turn.Source;
+        var sent = await DeliverAsync(now, source);
+        var byBrain = sent.Where(d => d.SendTo is not null).ToList();
+        if (byBrain.Count > 0 && turn.Question is { } question)
+        {
+            NoteSteps(question, byBrain);
+        }
+
+        return (byBrain.Count == sent.Count ? "" : OrderWords.Sent([.. sent.Where(d => d.SendTo is null)]) + " ") + (byBrain.Count > 0 ? ToBeSentByBrain(byBrain) + " " : "")
+            + "What comes of it is told once its turn has ended: say in one short sentence that it is under way."
+            + (turn.Placed.Count > 0 ? " The rest is " + char.ToLowerInvariant(OnACardReply[0]) + OnACardReply[1..] : "");
+    }
+
+    /// <summary>Has an open card read again, or takes it away (send_card). Returns what the brain is told. UI thread.</summary>
+    /// <param name="number">Null for the only one there is.</param>
+    public Task<string> SendCardAsync(string? askedIn, int? number, bool drop)
+    {
+        try
+        {
+            var turn = TurnOf(askedIn, "");
+            var open = _orders.Open;
+            var card = number is { } n ? open.FirstOrDefault(c => c.Number == n) : open.Count == 1 ? open[0] : null;
+            if (card is null)
+            {
+                var numbers = string.Join(", ", open.Select(c => c.Number));
+                throw new YardActionException(open.Count == 0 ? "There is no open card."
+                    : number is null ? $"Several cards are open: {numbers}. Say which." : $"There is no open card {number}. Open now: {numbers}.");
+            }
+
+            if (drop)
+            {
+                _orders.Close(card, NotSent);
+                ScheduleNews();
+                return Task.FromResult($"Card {card.Number} is gone, and nothing of it was sent.");
+            }
+
+            turn.Again = card;
+            return Task.FromResult(OnACardReply);
+        }
+        catch (YardActionException ex)
+        {
+            return Task.FromException<string>(ex);
+        }
+    }
+
+    private const string NotSent = "Not sent.";
+
+    private BrainTurn TurnOf(string? askedIn, string nothing) => askedIn != YardMcp.RavenChat ? throw new YardActionException("Only Raven has something sent." + nothing)
+        : _turn is { Floor.IsCancellationRequested: false } turn ? turn : throw new YardActionException("The user has gone on meanwhile." + nothing);
+
+    /// <summary>Nothing is asked first of what changes nothing.</summary>
+    private static bool GoesAtOnce(RavenOrder order, BrainTurn turn) => order is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true };
+
+    /// <summary>
+    /// The brain's turn is over, and what it placed is put on a card and read to the user. A card its question had answered with other words than a yes goes: this one is instead of it.
+    /// Never faults. UI thread.
+    /// </summary>
+    private async Task AskToSendAsync(BrainTurn turn, CancellationToken floor)
+    {
+        try
+        {
+            if (turn.Placed.Count == 0)
+            {
+                if (turn.Again is { IsOpen: true } again)
+                {
+                    await ReadCardAsync(again, turn.Source.Aloud, floor);
+                }
+
+                return;
+            }
+
+            if (turn.Question?.AnswersCard is { IsOpen: true } before)
+            {
+                _orders.Close(before, "Replaced by the next one.");
+            }
+
+            var card = _orders.Add(turn.Placed, turn.Source);
+            Append(new RavenLogEntry(RavenLogKind.Send, OrderWords.ReadBack(card.Orders, [.. card.Orders.Select(_ => (string?)null)]), _time.GetUtcNow()) { Order = card }, ProjectOf(card));
+            if (_asks?.Proposed is not null)
+            {
+                _readAfterAllow = card;
+                return;
+            }
+
+            await ReadCardAsync(card, turn.Source.Aloud, floor);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Raven could not read back what it is to send; its card waits for a click");
+        }
+    }
+
+    /// <summary>The project all of its orders are for; the Yard for several, or none.</summary>
+    private RavenChat ProjectOf(OrderCard card) => card.Orders.Select(o => o switch
+    {
+        MessageOrder m => m.Chat.WorkspaceId,
+        AnswerOrder a => a.Chat.WorkspaceId,
+        NewChatOrder n => n.Workspace.Id,
+        _ => (Guid?)null,
+    }).Distinct().ToList() is [{ } one] ? ChatOf(one) : YardChat;
+
+    /// <summary>Reads the card to the user, and waits for their yes from when they have heard it.</summary>
+    /// <param name="aloud">What it answers was said aloud: muted, it is read all the same (#242).</param>
+    private async Task ReadCardAsync(OrderCard card, bool aloud, CancellationToken floor)
+    {
+        var summedUp = new List<string?>();
+        foreach (var order in card.Orders)
+        {
+            var message = order switch { MessageOrder m => m.Message, NewChatOrder n => n.Message, _ => "" };
+            summedUp.Add(MaySpeak(aloud) && TtsReady && OrderWords.IsLong(message) ? await SummedUpAsync(message, floor) : null);
+        }
+
+        if (floor.IsCancellationRequested || !card.IsOpen)
+        {
+            return;
+        }
+
+        var line = OrderWords.ReadBack(card.Orders, summedUp);
+        _orders.Ask(card);
+        // Their next words go on from it: "no, the other one" says nothing by itself.
+        _brainAsked = true;
+        _exchange = ([.. card.Source.Lines.Select(l => new ExchangeLine(l.Text, Answers: l.Answers))], line);
+        if (!MaySpeak(aloud) || !TtsReady)
+        {
+            _cardReading = null;
+            HeardCard(card); // Raven only writes: the card is what the user reads
+            return;
+        }
+
+        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
+        _cardReading = _openSpeech ? null : (card, spoken.Played);
+        spoken.Add(line);
+        spoken.Complete();
+        _followUpWaits.Add(CardHeardAsync(card, spoken.Played));
+    }
+
+    private void HeardCard(OrderCard card)
+    {
+        if (_orders.MarkHeard(card))
+        {
+            _followUpFrom = _time.GetUtcNow(); // a bare yes may answer it (#217)
+        }
+
+        UpdateState();
+    }
+
+    /// <summary>One not heard to its end asked for a yes that cannot answer it: it waits for a click, and the user is told. Not where they went on with other words: those let it go.</summary>
+    private async Task CardHeardAsync(OrderCard card, Task<bool> played)
+    {
+        var heard = await played.ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (heard)
+            {
+                HeardCard(card);
+            }
+            else if (ReferenceEquals(_orders.Standing, card) && !_orders.IsHeard)
+            {
+                LetGo(card);
+                AddEntry(RavenLogKind.Note, "That was not read out to its end, so a yes cannot send it. Ask for it again, or click.", ProjectOf(card));
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>No yes is for the card any more; it stays open.</summary>
+    private void LetGo(OrderCard card)
+    {
+        _orders.Release(card);
+        ScheduleNews(); // what was held while it stood
+        UpdateState();
+    }
+
+    /// <summary>What a long message comes to, in the teller's words; null when it gives none. Never faults.</summary>
+    private Task<string?> SummedUpAsync(string message, CancellationToken floor) => _teller is null ? Task.FromResult<string?>(null)
+        : TellerSaysAsync(OrderWords.TellerQuestion(message), "a message that is to be sent", OrderWords.FromTeller, floor);
+
+    /// <summary>
+    /// The user's words answer the card that was read to them: a yes sends it, a no takes it away, and neither goes to a brain. Any other let it go, and are the brain's to understand. Judged by
+    /// when they were said, as for an allow.
+    /// </summary>
+    /// <returns>The card they answer with other words than a yes or a no; null for none.</returns>
+    private OrderCard? AnswerCard(string text, DateTimeOffset ended, bool aloud, out bool settled)
+    {
+        settled = false;
+        if (_orders.For(ended) is not { } card)
+        {
+            var cut = _orders.Standing; // said into the read-back: they take the floor from it
+            if (cut is not null)
+            {
+                LetGo(cut);
+            }
+
+            return cut;
+        }
+
+        if (SpokenYes.IsYesToSend(text))
+        {
+            settled = true;
+            TakeFloorForApp(ended);
+            _ = SendAsync(card, text, ended, aloud, bySaying: true);
+        }
+        else if (SpokenNo.IsNo(text))
+        {
+            settled = true;
+            TakeFloorForApp(ended);
+            Drop(card);
+            SayOfCard(NotSent, card, aloud);
+        }
+        else
+        {
+            LetGo(card);
+        }
+
+        return settled ? null : card;
+    }
+
+    /// <summary>What the brain is told in front of words that answer a card with neither yes nor no.</summary>
+    private static string GoesOnFrom(OrderCard card) =>
+        $"[You had put on card {card.Number}: {ForBrain(card)} The user was read it, and what they say now is no plain yes: nothing was sent. Do they change what is to be sent, call tell_chat anew "
+        + "with all that is still to go out: that takes the card's place. Do they call it off: send_card with drop. Otherwise the card stays open.]\n";
+
+    /// <summary>The cards that wait, for the brain; "" for none.</summary>
+    private string OpenCardsForBrain() => _orders.Open.Count == 0 ? ""
+        : $"[Cards not sent yet, each waiting for the user's yes: {string.Join(" ", _orders.Open.Select(c => $"card {c.Number}, {ForBrain(c)}"))}]\n";
+
+    /// <summary>"to Docs pass in Harbor: "Publish the pages."", in one line and with no square bracket, which only the app's blocks have.</summary>
+    private static string ForBrain(OrderCard card) => string.Join(" ", card.Orders.Select(o => o switch
+    {
+        MessageOrder m => $"to {Briefing.TitleOf(m.Chat)} in {m.Chat.Workspace}: \"{m.Message}\"",
+        NewChatOrder n => $"a new chat in {n.Workspace.Name}: \"{n.Message}\"",
+        AnswerOrder a => $"the answer to {Briefing.TitleOf(a.Chat)} in {a.Chat.Workspace}: \"{string.Join("; ", a.Answers)}\"",
+        _ => "to send at once from now on, without asking first",
+    }).Select(line => TextCut.OneLine(line).Replace('[', '(').Replace(']', ')')));
+
+    /// <summary>The user takes the floor with words that go to no brain. A question that had not gone to it yet is asked again rather than lost.</summary>
+    private void TakeFloorForApp(DateTimeOffset ended)
+    {
+        if (Unsent() is [.., var waiting])
+        {
+            // Their own turns end at once; their words go again, with the news of this.
+            waiting.Merged = true;
+            AskBrain(waiting.Text, ended, waiting.Aloud, waiting.Earlier, asked: waiting.Entries.FirstOrDefault(), openMic: waiting.OpenMic, before: waiting.Before,
+                answers: waiting.Answers, answersCard: waiting.AnswersCard);
+        }
+        else
+        {
+            TakeFloor();
+        }
+    }
+
+    [RelayCommand]
+    private void SendOrders(OrderCard? card)
+    {
+        if (card is { IsOpen: true })
+        {
+            HushCard(card);
+            _ = SendAsync(card, "Yes, send it.", _time.GetUtcNow(), aloud: false, bySaying: false);
+        }
+    }
+
+    [RelayCommand]
+    private void DropOrders(OrderCard? card)
+    {
+        if (card is { IsOpen: true })
+        {
+            HushCard(card);
+            Drop(card);
+        }
+    }
+
+    /// <summary>It is not read on once it was clicked.</summary>
+    private void HushCard(OrderCard card)
+    {
+        if (ReferenceEquals(_cardReading?.Card, card) && _cardReading is { Played.IsCompleted: false })
+        {
+            HushVoice();
+        }
+    }
+
+    private void Drop(OrderCard card)
+    {
+        _orders.Close(card, NotSent);
+        Tell($"the user said no to card {card.Number} ({Whom(card)}): nothing was sent");
+        ScheduleNews();
+        UpdateState();
+    }
+
+    private static string Whom(OrderCard card) => string.Join("; ", card.Orders.Select(OrderWords.Whom));
+
+    /// <summary>Sends what the card says, and says what became of it. What a chat in a VS Code tab is to get, the brain sends, in a turn that is the user's. Never faults. UI thread.</summary>
+    /// <param name="yes">The words that said yes.</param>
+    /// <param name="bySaying">The user said or typed the yes; false for a click, which is answered on the card alone.</param>
+    private async Task SendAsync(OrderCard card, string yes, DateTimeOffset ended, bool aloud, bool bySaying)
+    {
+        try
+        {
+            _orders.Close(card, "Sending…");
+            UpdateState();
+            var sending = DeliverAsync(card.Orders, card.Source);
+            if (bySaying && await Task.WhenAny(sending, Task.Delay(SilentWhileSending, _time)) != sending)
+            {
+                SayOfCard("I am sending it.", card, aloud);
+            }
+
+            var sent = await sending;
+            var byBrain = sent.Where(d => d.SendTo is not null).ToList();
+            List<Delivery> byApp = [.. sent.Where(d => d.SendTo is null)];
+            var said = byApp.Count == 0 ? "" : OrderWords.Sent(byApp);
+            card.Outcome = said.StartsWith("Done. ", StringComparison.Ordinal) && byApp.TrueForAll(d => d.Failure is null) ? byApp.Count == 1 ? "Sent." : said["Done. ".Length..]
+                : said.Length > 0 ? said : "Sent by Raven.";
+            Tell($"the user said yes to card {card.Number} ({Whom(card)}): {(said.Length > 0 ? said : "you were given it to send").TrimEnd('.')}");
+            if (byBrain.Count > 0)
+            {
+                var question = new Question(yes, "[The user has said yes to what the app read to them. Still to be sent, by you, now: " + ToBeSentByBrain(byBrain)
+                    + (byApp.Count == 0 ? "" : byApp.TrueForAll(d => d.Failure is null) ? $" Sent by the app: {string.Join("; ", byApp.Select(d => OrderWords.Whom(d.Order)))}."
+                        : $" Of the rest the app says: {said}")
+                    + " Then say in one short sentence that it is sent.]\n")
+                {
+                    Aloud = aloud, Mutes = card.Source.Mutes ?? _mutes, Before = [.. card.Source.Lines.Select(l => new ExchangeLine(l.Text, Answers: l.Answers))], Answers = card.Asks,
+                };
+                NoteSteps(question, byBrain);
+                Enqueue(question, ended, _floor.Token); // behind what is being asked by now, and not instead of it
+                return;
+            }
+
+            if (bySaying)
+            {
+                SayOfCard(said, card, aloud);
+            }
+            else if (byApp.Exists(d => d.Failure is not null))
+            {
+                AddEntry(RavenLogKind.Warning, said, ProjectOf(card));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "What became of the orders on a card could not be told");
+        }
+        finally
+        {
+            ScheduleNews();
+            UpdateState();
+        }
+    }
+
+    private void SayOfCard(string line, OrderCard card, bool aloud)
+    {
+        var spoken = _voice.Begin(options: new ReplyOptions { Silent = _openSpeech, EvenMuted = aloud });
+        AddSaid(line, ProjectOf(card), spoken);
+        spoken.Add(line);
+        spoken.Complete();
+    }
+
+    /// <summary>"to "docs-1a" with SendMessage, letter for letter …": what the brain is asked to send.</summary>
+    private static string ToBeSentByBrain(IReadOnlyList<Delivery> of) => string.Join(" And ", of.Select((d, i) =>
+        $"{(i == 0 ? "to" : "to")} \"{d.SendTo}\" with SendMessage, letter for letter and with nothing added: <<{MessageOf(d.Order)}>>.")) ;
+
+    private static string MessageOf(RavenOrder order) => order switch { MessageOrder m => m.Message, NewChatOrder n => n.Message, _ => "" };
+
+    private static IReadOnlyList<string> ThenOf(RavenOrder order) => order switch { MessageOrder m => m.Then, NewChatOrder n => n.Then, _ => [] };
+
+    /// <summary>What a chat the brain writes to is to do after that: noted with the follow-up, once its message goes out.</summary>
+    private static void NoteSteps(Question question, IEnumerable<Delivery> of)
+    {
+        foreach (var delivery in of)
+        {
+            question.Then[delivery.SendTo!] = ThenOf(delivery.Order);
+        }
+    }
+
+    /// <summary>
+    /// Sends the orders: those to one chat one after the other, those to several side by side, as starting one takes seconds. What went out is followed up on, with the lines the user said for
+    /// it. Never faults. UI thread.
+    /// </summary>
+    private async Task<IReadOnlyList<Delivery>> DeliverAsync(IReadOnlyList<RavenOrder> orders, OrderSource source)
+    {
+        var sent = new Delivery[orders.Count];
+        await Task.WhenAll(orders.Select((order, i) => (order, i)).GroupBy(o => o.order is MessageOrder m ? m.Chat.Id : $"{o.i}").Select(async group =>
+        {
+            foreach (var (order, i) in group)
+            {
+                sent[i] = await DeliverAsync(order, source);
+            }
+        }));
+        return sent;
+    }
+
+    private async Task<Delivery> DeliverAsync(RavenOrder order, OrderSource source)
+    {
+        try
+        {
+            switch (order)
+            {
+                case AnswerOrder answer:
+                    return new Delivery(order, answer.Chat, _asks?.Answer(answer.AskId, answer.Answers) == true ? null : "It no longer waits for that.");
+                case StopAskingOrder:
+                    return new Delivery(order, null);
+            }
+
+            // From before it goes out: a chat may be through with it before the sending is back.
+            var at = _time.GetUtcNow();
+            var working = order is MessageOrder { Chat: var to } && (await ChatNowAsync(to) is { } chat) && (chat.NeedsYou || chat.State is SessionState.Working or SessionState.Waiting);
+            var delivery = _delivery is null ? new Delivery(order, null, "Nothing can be sent from here.") : await _delivery.DeliverAsync(order, CancellationToken.None);
+            if (delivery is { Failure: null, SendTo: null, Chat: { } reached })
+            {
+                FollowSent(order, reached, source, at, working);
+            }
+
+            return delivery;
+        }
+        catch (YardActionException ex)
+        {
+            return new Delivery(order, null, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Something Raven was to send could not be sent");
+            return new Delivery(order, null, "It could not be sent.");
+        }
+    }
+
+    /// <summary>The chat as the Yard shows it now; as it was given when it does not.</summary>
+    private async Task<YardChat> ChatNowAsync(YardChat chat) => (_yard is null ? null : (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == chat.Id)) ?? chat;
+
+    private void FollowSent(RavenOrder order, YardChat chat, OrderSource source, DateTimeOffset at, bool working)
+    {
+        var message = MessageOf(order);
+        TellIssueChats([chat], IssueChats.IsJob(message), asked: true);
+        if (_ledger is not { } ledger)
+        {
+            return;
+        }
+
+        SayFollowed(Note(new Missions.Mission(CallId: null, chat.Id, chat.WorkspaceId, chat.Title, chat.Workspace, source.Lines, message, at, Step: 1, source.Aloud, working),
+            question: null, source.Mutes ?? _mutes), question: null);
+        if (ledger.Of(chat.Id) is { } ended && _missions.Offer(ended) is not null)
+        {
+            ScheduleNews();
+        }
+    }
+}
