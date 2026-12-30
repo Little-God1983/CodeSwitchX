@@ -30,7 +30,7 @@
                     <Button x:Name="Delete" DockPanel.Dock="Right" Style="{DynamicResource IconButton}" BorderThickness="0" Content="&#xE74D;"
                             Command="{Binding AskCommand}" ToolTip="Delete" AutomationProperties.Name="{Binding Title, StringFormat='Delete {0}', Mode=OneTime}" VerticalAlignment="Top" />
                     <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="#E5E7EB" TextWrapping="Wrap">
-                      <Run Text="{Binding Title, Mode=OneTime}" /><Run Text="{Binding Year, Mode=OneTime}" Foreground="#6B7280" FontWeight="Normal" FontSize="12" />
+                      <Run Text="{Binding Title, Mode=OneTime}" /><Run Text=" " /><Run Text="{Binding Year, Mode=OneTime}" Foreground="#6B7280" FontWeight="Normal" FontSize="12" />
                     </TextBlock>
                   </DockPanel>
                   <StackPanel x:Name="Asks" Visibility="Collapsed" Margin="0,4,0,6">
