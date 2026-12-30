@@ -82,6 +82,16 @@ public sealed class ReportWordsTests
     }
 
     [Fact]
+    public void A_day_alone_that_has_no_report_is_told_by_its_week()
+    {
+        DayReport[] all = [Week(LastMonday), Day(LastMonday, "On Monday.")];
+
+        ReportWords.Of(all, LastMonday.AddDays(1), LastMonday.AddDays(1), project: null, 5000).ShouldContain("A week of pages.");
+        ReportWords.Of(all, LastMonday, LastMonday, project: null, 5000).ShouldNotContain("A week of pages.");
+        ReportWords.Of(all, LastMonday.AddDays(7), LastMonday.AddDays(7), project: null, 5000).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void One_project_only_and_nothing_when_there_is_none()
     {
         DayReport[] all = [Day(LastMonday), Day(LastMonday.AddDays(1), "The crane turns.", "Quay")];

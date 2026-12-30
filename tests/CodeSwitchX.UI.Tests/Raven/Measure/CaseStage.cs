@@ -5,6 +5,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Api;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace CodeSwitchX.UI.Tests.Raven.Measure;
 
@@ -26,6 +27,7 @@ internal sealed class CaseStage : IAsyncDisposable
     private readonly ScenarioYard _yard;
     private readonly ChatAsks _asks;
     private readonly FakeDayRecord _day = new();
+    private readonly IDayReports _reports = Substitute.For<IDayReports>();
     private readonly RavenNotesFile _notes;
     private readonly ActLog _acts = new();
     private readonly EventApiService _server;
@@ -49,10 +51,14 @@ internal sealed class CaseStage : IAsyncDisposable
             _day.Add(new DayLine(now.AddDays(-line.DaysAgo).AddMinutes(i - scenario.Days.Count), line.Kind, WorkspaceId: null, line.Window, SessionId: null, line.Text) { About = line.About, Asked = line.Asked });
         }
 
+        var today = WorkDay.Of(now, TimeZoneInfo.Local);
+        List<DayReport> reports = [.. scenario.Reports.Select(r => new DayReport(r.Span, r.Span == ReportSpan.Day ? today.AddDays(-r.DaysAgo) : WorkDay.WeekOf(today.AddDays(-r.DaysAgo)), r.Parts, 1, now))];
+        _reports.All.Returns([.. reports.OrderBy(r => r.First)]);
+
         var asked = new AskedChats();
         _server = new EventApiService(paths, bus, new AccessTokenStore(paths), time, NullLoggerFactory.Instance,
             new EventApiOptions { EnableNamedPipe = false, LoopbackPort = 0 }, _yard, new ScenarioActions(_yard, scenario, _asks, _acts),
-            asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes, day: _day);
+            asks: _asks, settings: new ScenarioSettings(_acts), asked: asked, insight: new ScenarioInsight(_yard, time), notes: _notes, day: _day, reports: _reports);
         Brain = new BrainSetup(paths, BrainRole.Raven, new BrainChat(new BrainSessionFile(Path.Combine(paths.RavenDirectory, "sessions.json"))), new UnaskedTurns(), asked);
     }
 
@@ -98,7 +104,7 @@ internal sealed class CaseStage : IAsyncDisposable
     {
         _notes.Refresh();
         _yard.Saying = turn is UserTurn { Words: var words } ? words : "";
-        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow()) { Days = _day.Lines };
+        var known = new Known(_yard.Windows, _yard.Chats, _yard.Entries, _yard.Followed(), _asks.Open(), _notes, _time.GetUtcNow()) { Days = _day.Lines, Reports = _reports.All };
         return turn switch
         {
             UserTurn said => QuestionText.Of(known, _onScreen, said.Words, said.Card),

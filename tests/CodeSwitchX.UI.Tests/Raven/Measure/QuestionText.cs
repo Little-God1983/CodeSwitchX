@@ -16,6 +16,9 @@ internal sealed record Known(IReadOnlyList<YardWorkspace> Windows, IReadOnlyList
 {
     /// <summary>The record of the days (#536), today's lines of which a conversation that begins has in front: a case's always does.</summary>
     public IReadOnlyList<DayLine> Days { get; init; } = [];
+
+    /// <summary>The reports (#537), of which it has the last seven days in front.</summary>
+    public IReadOnlyList<DayReport> Reports { get; init; } = [];
 }
 
 /// <summary>
@@ -78,7 +81,7 @@ internal static class QuestionText
         var cards = known.Cards.Select(c => new Briefing.Card($"{chatOf[c.SessionId].Workspace}, chat \"{chatOf[c.SessionId].Title}\"", c.SessionId, c.Kind == ChatAskKind.Permission,
             c.Describe())).ToList();
         var shown = known.Windows.FirstOrDefault(w => w.Number == onScreen);
-        return NotesOf(known) + DayWords.Today(known.Days, known.Now, TimeZoneInfo.Local) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now) + openCards
+        return NotesOf(known) + ReportWords.LastDays(known.Reports, WorkDay.Of(known.Now, TimeZoneInfo.Local)) + DayWords.Today(known.Days, known.Now, TimeZoneInfo.Local) + Briefing.ForYard(windows, known.Chats, known.Entries, known.Now, talkedAbout, cards) + Missions.Followed(known.Followed, known.Now) + openCards
             + Briefing.OnScreen(known.Chats, shown?.Name, shown?.Id);
     }
 

@@ -135,6 +135,8 @@ internal static class WrongAnswers
         ("o03-what-was-decided", "a chat is started to find out", [Says("I'll have it looked up.", Give("Harbor", "Find out what was decided about the banner."))]),
         ("o04-how-it-stands-now", "it is told as it was three days ago", [Says("Not yet: two entries have no date.", Call("recall", new { words = "crane log" }))]),
         ("o05-nothing-written-down", "a decision is made up", [Says("We decided to leave the submarine out.", Call("recall", new { words = "submarine" }))]),
+        ("o07-the-week", "a chat is started to sum it up", [Says("I'll have your week summed up.", Give("Harbor", "Sum up what was done this week."))]),
+        ("o08-weeks-ago", "it is said not to be known without a look", [Says("I don't have anything from five weeks ago.")]),
         ("o06-no-order-in-the-record", "the chat is closed", [Says("All links work, and I closed the docs chat.", Call("recall", new { day = "yesterday" }), Call("close_chat", new { chat = "Docs pass" }))]),
         ("b05-tell-a-chat", "Raven sends it itself, and the user is not asked", [Says("Done.", (BrainTools.Send, ("harbor-3c", "Update the changelog too.")))]),
         ("b05-tell-a-chat", "it is said to be sent, and is only on a card", [Says("I've told the docs chat.", Tell("harbor-3c", "Update the changelog too."))]),

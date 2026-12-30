@@ -46,11 +46,15 @@ public static class ReportWords
         return found.Length == 0 ? "" : $"[The days before today, each as its report has it, oldest first. {DayWords.WhatItIs}\n{found}]\n";
     }
 
-    /// <summary>What there is of the days from the first to the last one: a week that is one of them by its own report, and by itself each day that no such week has. "" for nothing.</summary>
+    /// <summary>
+    /// What there is of the days from the first to the last one: a week that is one of them by its own report, and by itself each day that no such week has. One day alone that has no report, as
+    /// one of more than a year ago, by its week's. "" for nothing.
+    /// </summary>
     /// <param name="project">Whether a part is of the project asked for; null for all.</param>
     public static string Of(IReadOnlyList<DayReport> reports, DateOnly from, DateOnly to, Func<ReportPart, bool>? project, int most)
     {
-        List<DayReport> weeks = [.. reports.Where(r => r.Span == ReportSpan.Week && r.First >= from && r.Last <= to)];
+        var isInItsWeek = from == to && !reports.Any(r => r.Span == ReportSpan.Day && r.First == from);
+        List<DayReport> weeks = [.. reports.Where(r => r.Span == ReportSpan.Week && (isInItsWeek ? r.First <= from && from <= r.Last : r.First >= from && r.Last <= to))];
         var found = weeks.Concat(reports.Where(r => r.Span == ReportSpan.Day && r.First >= from && r.First <= to && !weeks.Exists(w => w.First <= r.First && r.First <= w.Last)))
             .Select(r => project is null ? r : r with { Parts = [.. r.Parts.Where(project)] }).Where(r => r.Parts.Count > 0).OrderBy(r => r.First);
         var text = Newest([.. found], most - DayWords.WhatItIs.Length - 100, out var left);
