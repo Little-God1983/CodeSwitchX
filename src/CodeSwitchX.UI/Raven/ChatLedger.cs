@@ -410,7 +410,7 @@ public sealed class ChatLedger : IChatLedger, IDisposable
         List<Job> open;
         lock (_lock)
         {
-            open = [.. _pending.Values.Where(j => _entries.GetValueOrDefault(j.Chat.SessionId)?.At != j.At)];
+            open = [.. _pending.Values.Union(_jobs).Where(j => _entries.GetValueOrDefault(j.Chat.SessionId)?.At != j.At)];
         }
 
         return Task.WhenAll(open.Select(PassAsync));

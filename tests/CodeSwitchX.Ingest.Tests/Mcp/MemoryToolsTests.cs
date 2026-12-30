@@ -231,4 +231,29 @@ public sealed class MemoryToolsTests
 
         public bool IsUnread { get; set; }
     }
+
+    /// <summary>"what did we decide about Harbor?" of a project with an ordinary month behind it.</summary>
+    [Theory]
+    [InlineData(20)]
+    [InlineData(75)]
+    [InlineData(200)]
+    public async Task A_decision_is_told_whole_however_much_else_there_is(int turns)
+    {
+        _record.Clear();
+        for (var i = 0; i < turns; i++)
+        {
+            _record.Add(new DayLine(_time.GetUtcNow().AddHours(-3 * (turns - i)), DayLineKind.Turn, Harbor, "Harbor", "docs",
+                $"step {i} is done, the tests pass and the page about the upload is online; it asks whether to merge it")
+            {
+                About = "the pages about the upload", Asked = $"please do step {i}, run the tests after it and put the page online when they pass",
+            });
+        }
+
+        const string Decided = "The old importer is deleted from Harbor in January, but not before every customer has moved to the new one.";
+        _record.Add(new DayLine(_time.GetUtcNow().AddMinutes(-30), DayLineKind.Decided, null, "Harbor", null, Decided));
+
+        var said = await RecallAsync(project: "Harbor");
+
+        said.ShouldContain(Decided);
+    }
 }

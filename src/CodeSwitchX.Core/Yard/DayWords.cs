@@ -85,7 +85,7 @@ public static class DayWords
         var room = most - WhatItIs.Length - Counted;
         foreach (var each in LineLengthsLookedUp)
         {
-            told = [.. lines.Select(l => (WorkDay.Of(l.At, zone), Line(l, zone, each, looked)))];
+            told = [.. lines.Select(l => (WorkDay.Of(l.At, zone), Line(l, zone, l.Kind is DayLineKind.Decided or DayLineKind.Open ? Math.Max(each, MostOfALine) : each, looked)))];
             if (told.Sum(t => t.Line.Length + 1) + told.Select(t => t.Day).Distinct().Sum(d => DayOf(d).Length + 2) <= room)
             {
                 break;

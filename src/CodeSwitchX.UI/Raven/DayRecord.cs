@@ -146,10 +146,11 @@ public sealed class DayRecord : IDayRecord, IDisposable
         try
         {
             var saved = await _store.LoadAsync(_stop.Token).ConfigureAwait(false);
+            var worded = saved.Where(l => l.Kind == DayLineKind.Turn && l.Text.Length > 0).Select(l => (l.SessionId, l.At)).ToHashSet();
             lock (_lock)
             {
                 // A turn the ledger told in a run that could not read the record stands there twice.
-                _lines.AddRange(saved.DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
+                _lines.AddRange(saved.Where(l => l.Kind != DayLineKind.Turn || l.Text.Length > 0 || !worded.Contains((l.SessionId, l.At))).DistinctBy(l => l.Kind == DayLineKind.Turn ? (object)(l.SessionId, l.At) : l, EqualityComparer<object>.Default));
             }
         }
         catch (Exception) when (_stop.IsCancellationRequested)
@@ -176,9 +177,15 @@ public sealed class DayRecord : IDayRecord, IDisposable
             lock (_lock)
             {
                 // The ledger tells a turn it has saved again at every start of the app.
-                if (line.Kind == DayLineKind.Turn && _lines.Exists(l => l.Kind == DayLineKind.Turn && l.SessionId == line.SessionId && l.At == line.At))
+                var known = line.Kind == DayLineKind.Turn ? _lines.FindIndex(l => l.Kind == DayLineKind.Turn && l.SessionId == line.SessionId && l.At == line.At) : -1;
+                if (known >= 0 && (_lines[known].Text.Length > 0 || line.Text.Length == 0))
                 {
                     return;
+                }
+
+                if (known >= 0)
+                {
+                    _lines.RemoveAt(known);
                 }
 
                 _lines.Insert(_lines.FindLastIndex(l => l.At <= line.At) + 1, line);
