@@ -15,6 +15,16 @@ public sealed class DayWordsTests
     private static string Said(DayLine line) => DayWords.Line(line, TimeZoneInfo.Utc, 200);
 
     [Fact]
+    public void A_record_that_could_not_be_read_says_so_of_today_too()
+    {
+        var now = new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
+        const string Unread = "What was done before CodeSwitchX was started last is not in it: the record could not be read then.";
+
+        DayWords.Today([], now, TimeZoneInfo.Utc, isUnread: true).ShouldBe($"[Today so far, Wednesday 30 December, as CodeSwitchX has written it down, oldest first. {DayWords.WhatItIs}\n{Unread}]\n");
+        DayWords.Today([new DayLine(now, DayLineKind.Decided, null, "Harbor", null, "It stays.")], now, TimeZoneInfo.Utc, isUnread: true).ShouldEndWith($"decided: It stays.\n{Unread}]\n");
+    }
+
+    [Fact]
     public void Of_a_turn_it_says_what_it_was_asked_and_what_came_of_it() =>
         Said(Line(DayLineKind.Turn, "the fix is in; it asks whether to merge") with { Asked = "Fix the lamp" })
             .ShouldBe("09:14 In Atlas, the lamp that flickers: asked \"Fix the lamp\"; the fix is in; it asks whether to merge.");

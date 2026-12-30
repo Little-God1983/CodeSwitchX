@@ -15,7 +15,7 @@ public sealed partial class RavenPanelViewModel
     private void KeepExchange(string? user, IReadOnlyList<RavenLogEntry> replied) => _talk.Add(user, string.Join(" ", replied.Select(e => e.Text)));
 
     /// <summary>What was done and decided today (#536), in front of a conversation that begins anew: the one before it had seen it happen. "" for nothing.</summary>
-    private string Today(DateTimeOffset now) => _day is { } day ? DayWords.Today(day.Lines, now, _time.LocalTimeZone) : "";
+    private string Today(DateTimeOffset now) => _day is { } day ? DayWords.Today(day.Lines, now, _time.LocalTimeZone, day.IsUnread) : "";
 
     /// <summary>The last exchanges, in front of a conversation that begins anew: each on one line with no square bracket, so none can end the block. "" for none.</summary>
     private string TalkSoFar()

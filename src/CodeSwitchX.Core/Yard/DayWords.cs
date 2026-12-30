@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace CodeSwitchX.Core.Yard;
 
@@ -17,8 +18,11 @@ public static class DayWords
     /// <summary>The most of one text there; the record has all of it (recall).</summary>
     private const int MostOfALine = 300;
 
-    /// <summary>The most of one text where it is looked up.</summary>
-    private const int MostOfALineLookedUp = 1500;
+    /// <summary>The most of one text where it is looked up: as much as leaves room for all lines, down to the last of these.</summary>
+    private static readonly int[] LineLengthsLookedUp = [1500, 600, 300, 150, 80, 50];
+
+    /// <summary>In an answer and in today's lines, when the record could not be read at the start.</summary>
+    public const string Unread = "What was done before CodeSwitchX was started last is not in it: the record could not be read then.";
 
     /// <summary>"09:14 In Atlas, the lamp that flickers: you sent "Take the old timer out."."</summary>
     /// <param name="most">The most characters of a text that is repeated.</param>
@@ -49,10 +53,16 @@ public static class DayWords
     }
 
     /// <summary>Today's lines, in front of a conversation that begins anew; "" for none. Of too many the newest stay, and the others are counted.</summary>
-    public static string Today(IReadOnlyList<DayLine> lines, DateTimeOffset now, TimeZoneInfo zone)
+    /// <param name="isUnread">What was there before the start could not be read.</param>
+    public static string Today(IReadOnlyList<DayLine> lines, DateTimeOffset now, TimeZoneInfo zone, bool isUnread = false)
     {
         var day = WorkDay.Of(now, zone);
         List<string> told = [.. lines.Where(l => WorkDay.Of(l.At, zone) == day).OrderBy(l => l.At).Select(l => Line(l, zone, MostOfALine))];
+        if (isUnread)
+        {
+            told.Add(Unread);
+        }
+
         if (told.Count == 0)
         {
             return "";
@@ -62,43 +72,53 @@ public static class DayWords
         return $"{head}\n{string.Join('\n', Newest(told, MostOfToday - head.Length - "\n]\n".Length))}]\n";
     }
 
-    /// <summary>Lines of several days, each day under its name, the oldest first: what recall answers. Of too many the newest stay, and the others are counted.</summary>
+    /// <summary>
+    /// Lines of several days, each day under its name, the oldest first: what recall answers. Of many each is told in fewer words, so that all have room; of too many for that the newest stay, and the
+    /// others are counted.
+    /// </summary>
     /// <param name="lines">In the order of their times, and at least one.</param>
     /// <param name="looked">The words they were found by; null for none.</param>
     public static string Days(IReadOnlyList<DayLine> lines, TimeZoneInfo zone, int most, IReadOnlyList<string>? looked = null)
     {
         const int Counted = 100; // the line that says how many have no room
-        List<string> told = [];
-        var left = most - WhatItIs.Length - Counted;
-        var first = lines.Count;
+        List<(DateOnly Day, string Line)> told = [];
+        var room = most - WhatItIs.Length - Counted;
+        foreach (var each in LineLengthsLookedUp)
+        {
+            told = [.. lines.Select(l => (WorkDay.Of(l.At, zone), Line(l, zone, each, looked)))];
+            if (told.Sum(t => t.Line.Length + 1) + told.Select(t => t.Day).Distinct().Sum(d => DayOf(d).Length + 2) <= room)
+            {
+                break;
+            }
+        }
+
+        var first = told.Count;
         DateOnly? day = null;
         for (; first > 0; first--)
         {
-            var (line, its) = (Line(lines[first - 1], zone, MostOfALineLookedUp, looked), WorkDay.Of(lines[first - 1].At, zone));
+            var (its, line) = told[first - 1];
             var needed = line.Length + 1 + (its == day ? 0 : DayOf(its).Length + 2);
-            if (needed > left && told.Count > 0)
+            if (needed > room && first < told.Count)
             {
                 break;
             }
 
-            if (its != day && day is { } later)
-            {
-                told.Add($"{DayOf(later)}:"); // all of that day's lines are there
-            }
-
-            (day, left) = (its, left - needed);
-            told.Add(line);
+            (day, room) = (its, room - needed);
         }
 
-        told.Add($"{DayOf(day!.Value)}:");
+        var text = new StringBuilder(WhatItIs);
         if (first > 0)
         {
-            told.Add($"{first} earlier {(first == 1 ? "one has" : "ones have")} no room here: ask for one day, or with more words.");
+            text.Append('\n').Append(first).Append(first == 1 ? " earlier one has" : " earlier ones have").Append(" no room here: ")
+                .Append(told[0].Day == told[^1].Day ? "ask for one project, or with words." : "ask for one day, or with more words.");
         }
 
-        told.Add(WhatItIs);
-        told.Reverse();
-        return string.Join('\n', told);
+        foreach (var its in told.Skip(first).GroupBy(t => t.Day))
+        {
+            text.Append('\n').Append(DayOf(its.Key)).Append(':').Append(string.Concat(its.Select(t => "\n" + t.Line)));
+        }
+
+        return text.ToString();
     }
 
     /// <summary>"Wednesday 30 December".</summary>
