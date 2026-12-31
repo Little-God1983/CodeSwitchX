@@ -39,7 +39,7 @@ the tray icon shows the notification, and `NtfyPhone` sends one web request to t
 **Files:** `src/CodeSwitchX.UI/Raven/Reminders.cs`, `tests/CodeSwitchX.UI.Tests/Raven/RemindersPhoneTests.cs`
 
 - `ReminderRecord` gets `bool Phoned = false`. `IReadOnlyList<WaitingThing> ForPhone(Func<WaitingThing, bool> may, DateTimeOffset? lockedAt)` and `void Phoned(IReadOnlyList<WaitingThing>)`.
-- [ ] Tests: after the third reminder; behind the lock after ten minutes and only what came up since; all that waits named; once; not when quiet; kept over a restart and a reminder taken back.
+- [x] Tests: after the third reminder; behind the lock after ten minutes and only what came up since; all that waits named; once; not when quiet; kept over a restart and a reminder taken back.
 
 ### Task 2: The message
 
@@ -47,21 +47,21 @@ the tray icon shows the notification, and `NtfyPhone` sends one web request to t
 
 - `IPhone.SendAsync(Uri address, string text, CancellationToken ct)` gives null, or what went wrong in a sentence. `NtfyPhone(HttpClient)`: POST, the text as the body, the header `Title: CodeSwitchX`, no redirects.
   `NtfyPhone.AddressOf(string)` gives the address or null. `PhoneWords.Of(waiting, names, now)`.
-- [ ] Tests: the request; each kind of failure; addresses; the words with and without names.
+- [x] Tests: the request; each kind of failure; addresses; the words with and without names.
 
 ### Task 3: The panel
 
 **Files:** `src/CodeSwitchX.UI/Raven/RavenPanelViewModel.Reach.cs`, `RavenPanelViewModel.Reminders.cs`, `tests/CodeSwitchX.UI.Tests/Raven/RavenPanelViewModelTests.Reach.cs`
 
 - `ShowsSign`, `PhoneAddress`, `PhoneNames`, `event Action<ScreenSign?>? SignChanged` (null takes it away).
-- [ ] Tests: each step in its time; the sign goes with the answer; none while the window is in front; behind the lock; muted, snoozed and turned off; a failure tried again; back during a look.
+- [x] Tests: each step in its time; the sign goes with the answer; none while the window is in front; behind the lock; muted, snoozed and turned off; a failure tried again; back during a look.
 
 ### Task 4: Settings and the tray
 
 **Files:** `SettingKeys.cs`, `SettingsViewModel.cs`, `SettingsView.xaml`, `AppSettings.cs`, `ShellViewModel.cs`, `App.xaml.cs`, `TrayIconService.cs`, their tests
 
 - "Also show it on the screen" (on), "Also send it to my phone" (the address, "Send a test", "Say on the phone what waits", off). A click on the notification opens the chat, or the app for several.
-- [ ] Tests: stored and handed on; the test's answer; by voice only the first.
+- [x] Tests: stored and handed on; the test's answer; by voice only the first.
 
 ### Task 5: Docs, on screen, review
 

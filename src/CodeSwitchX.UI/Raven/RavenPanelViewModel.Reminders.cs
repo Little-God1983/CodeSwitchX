@@ -317,6 +317,7 @@ public sealed partial class RavenPanelViewModel
                 _untold.RemoveAll(c => c != _requested && due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
             }
 
+            _offerToClose = null; // that would be two in a row (#539)
             var step = reminders.Step(due);
             var text = ReminderWords.Of(due, step, _time.GetUtcNow());
             if (_reminded is { } before)

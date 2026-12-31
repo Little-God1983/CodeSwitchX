@@ -152,7 +152,7 @@ public sealed class MeasureCasesTests : IDisposable
 
     /// <summary>Each turn is one of the user's plan, and CLAUDE.md says how many a run of every case once takes: who changes the number here changes it there.</summary>
     [Fact]
-    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(196);
+    public void Every_case_once_is_as_many_turns_as_is_said_of_it() => MeasureCases.All.Sum(c => c.Turns.Count).ShouldBe(197);
 
     /// <summary>
     /// What is followed stands where its chat does (#503): at work since it was asked for, or through with a turn that ended after that. And a report's own is not beside it,

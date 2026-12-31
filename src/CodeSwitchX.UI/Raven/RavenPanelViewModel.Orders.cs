@@ -145,14 +145,15 @@ public sealed partial class RavenPanelViewModel
         && !_ledger.Entries.Any(e => e.SessionId != chat.Id && e.WorkspaceId == chat.WorkspaceId && string.Equals(e.Subject, subject, StringComparison.OrdinalIgnoreCase)) ? subject : null;
 
     /// <summary>Has an open card read again, or takes it away (send_card). Returns what the brain is told. UI thread.</summary>
-    /// <param name="number">Null for the only one there is.</param>
+    /// <param name="number">Null for the only one there is; an offer to close a chat counts only beside no other, or where the user's words went on from it (#539).</param>
     public Task<string> SendCardAsync(string? askedIn, int? number, bool drop)
     {
         try
         {
             var turn = TurnOf(askedIn, "");
             var open = _orders.Open;
-            var card = number is { } n ? open.FirstOrDefault(c => c.Number == n) : open.Count == 1 ? open[0] : null;
+            var meant = turn.Question?.AnswersCard is { IsOffer: true, IsOpen: true } || open.All(c => c.IsOffer) ? open : [.. open.Where(c => !c.IsOffer)];
+            var card = number is { } n ? open.FirstOrDefault(c => c.Number == n) : meant.Count == 1 ? meant[0] : null;
             if (card is null)
             {
                 var numbers = string.Join(", ", open.Select(c => c.Number));
@@ -318,6 +319,7 @@ public sealed partial class RavenPanelViewModel
     /// <param name="aloud">What it answers was said aloud: muted, it is read all the same (#242).</param>
     private async Task ReadCardAsync(OrderCard card, bool aloud, CancellationToken floor)
     {
+        var said = _floor.Token;
         var summedUp = new List<string?>();
         foreach (var order in card.Orders)
         {
@@ -352,7 +354,7 @@ public sealed partial class RavenPanelViewModel
         _cardReading = _openSpeech || _isLocked ? null : (card, spoken.Played);
         spoken.Add(line);
         spoken.Complete();
-        _followUpWaits.Add(CardHeardAsync(card, spoken.Played, () => Volatile.Read(ref sounded)));
+        _followUpWaits.Add(CardHeardAsync(card, spoken.Played, () => Volatile.Read(ref sounded), said));
     }
 
     private void HeardCard(OrderCard card)
@@ -363,11 +365,17 @@ public sealed partial class RavenPanelViewModel
             _followUpFrom = _time.GetUtcNow(); // a bare yes may answer it (#217)
         }
 
+        if (card.IsOffer && _untold.Count > 0)
+        {
+            NoLongerOffered(card); // a chat asked something while it was read (#539)
+        }
+
         UpdateState();
     }
 
     /// <summary>One not heard to its end asked for a yes that cannot answer it: it waits for a click, and the user is told. Not where they went on with other words: those let it go.</summary>
-    private async Task CardHeardAsync(OrderCard card, Task<bool> played, Func<bool> hasSounded)
+    /// <param name="floor">Cancelled once the user talks over it.</param>
+    private async Task CardHeardAsync(OrderCard card, Task<bool> played, Func<bool> hasSounded, CancellationToken floor)
     {
         var heard = await played.ConfigureAwait(false);
         await OnUiAsync(() =>
@@ -382,7 +390,7 @@ public sealed partial class RavenPanelViewModel
             {
                 NoteOffered(card);
             }
-            else if (TakeOfferBack(card))
+            else if (TakeOfferBack(card, floor.IsCancellationRequested))
             {
                 return;
             }
@@ -429,7 +437,7 @@ public sealed partial class RavenPanelViewModel
             return cut;
         }
 
-        if (IsYesTo(card, text) && !(card.Orders.Count == 1 && _orders.Open.Count > 1 && IsForSeveral(text)))
+        if (IsYesTo(card, text) && !(card.Orders.Count == 1 && _orders.Open.Count(c => c.IsOffer == card.IsOffer) > 1 && IsForSeveral(text)))
         {
             settled = true;
             TakeFloorForApp(ended);

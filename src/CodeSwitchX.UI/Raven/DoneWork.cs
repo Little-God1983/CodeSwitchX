@@ -17,7 +17,7 @@ public interface IDoneWork
 /// <param name="repositoriesOf">The repositories of a workspace.</param>
 /// <param name="areAllMerged"><see cref="MergedBranches.AreAllMergedAsync"/>.</param>
 public sealed class DoneWork(Func<string, string?> conversationOf, Func<Guid, CancellationToken, Task<IReadOnlyList<RepositoryHere>>> repositoriesOf,
-    Func<IReadOnlyList<(string? Folder, string Branch)>, IReadOnlyList<RepositoryHere>, CancellationToken, Task<bool>> areAllMerged, TimeProvider time) : IDoneWork
+    Func<IReadOnlyList<(string? Folder, string Branch)>, IReadOnlyList<(string Repository, int Number)>, IReadOnlyList<RepositoryHere>, CancellationToken, Task<bool>> areAllMerged, TimeProvider time) : IDoneWork
 {
     /// <summary>For how long a no holds while nothing was said in the chat: it is asked after every answer of Raven's, and GitHub by a process of its own each time.</summary>
     internal static readonly TimeSpan NoHolds = TimeSpan.FromMinutes(1);
@@ -48,9 +48,9 @@ public sealed class DoneWork(Func<string, string?> conversationOf, Func<Guid, Ca
             }
         }
 
-        var done = ConversationBranches.Of(path, ct) is { Count: > 0 } branches
+        var done = ConversationBranches.Of(path, ct) is { Branches.Count: > 0 } work
             && await repositoriesOf(chat.WorkspaceId, ct).ConfigureAwait(false) is { Count: > 0 } repositories
-            && await areAllMerged([.. branches.Select(b => (b.Folder, b.Branch))], repositories, ct).ConfigureAwait(false);
+            && await areAllMerged([.. work.Branches.Select(b => (b.Folder, b.Branch))], [.. work.PullRequests.Select(p => (p.Repository, p.Number))], repositories, ct).ConfigureAwait(false);
         lock (_gate)
         {
             _no.Remove(chat.Id);

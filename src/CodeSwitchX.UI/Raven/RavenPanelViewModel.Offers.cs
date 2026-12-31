@@ -1,6 +1,7 @@
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.UI.Infrastructure;
+using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Raven;
@@ -22,24 +23,45 @@ public sealed partial class RavenPanelViewModel
 
     private readonly PendingTasks _offerLooks = new();
 
-    /// <summary>The chat found done after the last answer, and when its last turn ended; looked at again as it is offered.</summary>
-    private (string Id, DateTimeOffset DoneAt)? _offerToClose;
+    /// <summary>Completes once every look for a chat that is done is over.</summary>
+    internal Task PendingOfferLooks => _offerLooks.All;
+
+    /// <summary>For how long a chat that was found done may be offered: later it would come out of the blue.</summary>
+    internal static readonly TimeSpan OfferHolds = TimeSpan.FromMinutes(1);
+
+    /// <summary>The chat found done after the last answer, when its last turn ended, and when it was found; looked at again as it is offered.</summary>
+    private (string Id, DateTimeOffset DoneAt, DateTimeOffset FoundAt)? _offerToClose;
 
     private DateTimeOffset? _offeredAt;
 
     /// <summary>Raven offers to close what is done ("Offer to close what is done" in Settings).</summary>
-    public bool OffersToClose { get; set; } = true;
+    public bool OffersToClose
+    {
+        get;
+        set
+        {
+            field = value;
+            _offerToClose = null; // on again later, what was found before would come out of the blue
+        }
+    } = true;
 
-    private bool HasOfferToClose => _offerToClose is not null && OffersToClose && !IsMuted;
+    private bool HasOfferToClose => _offerToClose is { } offer && _time.GetUtcNow() - offer.FoundAt <= OfferHolds;
+
+    /// <summary>
+    /// Something waits for a yes, a no or an answer of the user's: an offer beside it, and their words could be for either. A card of a muted project counts too, as they see it.
+    /// </summary>
+    private bool WaitsForTheUser => _askCards.Values.Any(c => c.IsOpen) || _orders.Open.Any(c => !c.IsOffer);
 
     /// <summary>Raven has answered, and asked nothing with it: looks whether a chat is done. Takes seconds, as GitHub is asked; the user's next words end it. Never faults.</summary>
-    private async Task LookForOfferAsync(CancellationToken floor)
+    /// <param name="answer">The answer it comes after: it is offered once that is said.</param>
+    private async Task LookForOfferAsync(ISpokenReply? answer, CancellationToken floor)
     {
         if (_doneWork is not { } doneWork || _offers is null || _ledger is not { } ledger)
         {
             return;
         }
 
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(floor, _closing.Token);
         try
         {
             if (await ChatsNowAsync() is not { } chats)
@@ -52,22 +74,33 @@ public sealed partial class RavenPanelViewModel
                 _orders.Close(card, NoLongerOpen); // the user closed it, or had it closed
             }
 
-            if (!OffersToClose || IsMuted || _isAway || _time.GetUtcNow() - _offeredAt < BetweenOffers)
+            if (!OffersToClose || IsMuted || _isAway || WaitsForTheUser || _time.GetUtcNow() - _offeredAt < BetweenOffers)
             {
                 return;
             }
 
             foreach (var (chat, at) in chats.Where(MayBeOffered).Select(c => (c, ledger.Of(c.Id)?.At ?? default)).OrderBy(c => c.Item2).ToList())
             {
-                if (await doneWork.IsDoneAsync(chat, floor) && !floor.IsCancellationRequested && !_isAway)
+                if (!await doneWork.IsDoneAsync(chat, ends.Token))
                 {
-                    _offerToClose = (chat.Id, at);
-                    ScheduleNews();
-                    return;
+                    continue;
                 }
+
+                if (answer is not null)
+                {
+                    await answer.Played.WaitAsync(ends.Token); // a long one is no reason to let the offer be
+                }
+
+                if (!ends.IsCancellationRequested && !_isAway && !IsMuted && OffersToClose)
+                {
+                    _offerToClose = (chat.Id, at, _time.GetUtcNow());
+                    ScheduleNews();
+                }
+
+                return;
             }
         }
-        catch (OperationCanceledException) when (floor.IsCancellationRequested)
+        catch (OperationCanceledException) when (ends.IsCancellationRequested)
         {
             // Looked at again after the next answer.
         }
@@ -79,9 +112,11 @@ public sealed partial class RavenPanelViewModel
 
     private const string NoLongerOpen = "It is not open any more.";
 
+    /// <summary>What came of its newest turn is still being made out: the ledger has the turn before.</summary>
+    private bool IsInTheMaking(string sessionId) => _ledger?.InTheMaking.Any(e => e.SessionId == sessionId) == true;
+
     /// <summary>It may be done, and nobody is at it: not the user, who has it muted or is asked something in it, nor Raven, that follows it or has something for it.</summary>
-    private bool MayBeOffered(YardChat chat) => DoneWork.MayBeDone(chat, _ledger?.Of(chat.Id)) && !ChatOf(chat.WorkspaceId).IsMuted && _offers?.Has(chat.Id) == false
-        && !_askCards.Values.Any(c => c.IsOpen && c.Ask.SessionId == chat.Id)
+    private bool MayBeOffered(YardChat chat) => DoneWork.MayBeDone(chat, _ledger?.Of(chat.Id)) && !IsInTheMaking(chat.Id) && !ChatOf(chat.WorkspaceId).IsMuted && _offers?.Has(chat.Id) == false
         && !_missions.Open.Any(m => m.SessionId == chat.Id)
         && !_underWay.Concat(_orders.Open.SelectMany(c => c.Orders)).Any(o => ChatIdOf(o) == chat.Id);
 
@@ -98,7 +133,7 @@ public sealed partial class RavenPanelViewModel
 
             _offerToClose = null;
             var chat = (await ChatsNowAsync())?.FirstOrDefault(c => c.Id == offer.Id);
-            if (floor.IsCancellationRequested || chat is null || !OffersToClose || IsMuted || !MayBeOffered(chat) || _ledger?.Of(chat.Id)?.At != offer.DoneAt)
+            if (floor.IsCancellationRequested || chat is null || !OffersToClose || IsMuted || WaitsForTheUser || !MayBeOffered(chat) || _ledger?.Of(chat.Id)?.At != offer.DoneAt)
             {
                 return;
             }
@@ -119,6 +154,19 @@ public sealed partial class RavenPanelViewModel
         }
     }
 
+    /// <summary>No yes is for the offer any more, and the user's next words are for nothing Raven asked, unless something else was asked since.</summary>
+    private void NoLongerOffered(OrderCard offer)
+    {
+        LetGo(offer);
+        if (_exchange.Asked == OfferLine(offer))
+        {
+            NoLongerAsked();
+        }
+    }
+
+    /// <summary>As <see cref="ReadCardAsync"/> says it.</summary>
+    private static string OfferLine(OrderCard offer) => OrderWords.ReadBack(offer.Orders, [.. offer.Orders.Select(_ => (string?)null)]);
+
     /// <summary>The user has heard of the offer, or read it: that chat is not offered again.</summary>
     private void NoteOffered(OrderCard card)
     {
@@ -129,13 +177,15 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>An offer that was cut off before a sound of it came was none: the chat is offered later. Not one the user has heard before, and has read again.</summary>
-    private bool TakeOfferBack(OrderCard card)
+    /// <param name="byTheirWords">They talked over it. Otherwise the voice failed, and would again.</param>
+    private bool TakeOfferBack(OrderCard card, bool byTheirWords)
     {
         if (!card.IsOffer || !card.IsOpen || card.Orders.All(o => _offers?.Has(ChatIdOf(o)!) == true))
         {
             return false;
         }
 
+        NoLongerOffered(card);
         _orders.Close(card, KeptOpen);
         if (Log.FirstOrDefault(e => ReferenceEquals(e.Order, card)) is { } entry)
         {
@@ -143,9 +193,9 @@ public sealed partial class RavenPanelViewModel
         }
 
         _offeredAt = null;
-        if (_asking == 0 && !_brainAsked)
+        if (byTheirWords && _asking == 0 && !_brainAsked)
         {
-            _offerLooks.Add(LookForOfferAsync(_floor.Token)); // what the user said over it is answered already, and this offer stood in the way of the look after that
+            _offerLooks.Add(LookForOfferAsync(answer: null, _floor.Token)); // what the user said over it is answered already, and this offer stood in the way of the look after that
         }
 
         ScheduleNews();
@@ -163,10 +213,11 @@ public sealed partial class RavenPanelViewModel
 
         var chat = (await _yard.ChatsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == order.Chat.Id);
         var why = chat is null || chat.State == SessionState.Ended && !chat.RunsHere ? NoLongerOpen
-            : chat.NeedsYou || chat.IsBusyHere || chat.State is SessionState.Working or SessionState.Waiting ? "It is at work again."
+            : chat.NeedsYou || chat.IsBusyHere || chat.WaitsOnJobs || chat.State is SessionState.Working or SessionState.Waiting ? "It is at work again."
             : !chat.RunsHere ? "It is open in VS Code now."
             : chat.ClosingCosts is not null ? "A message written in it was not sent yet."
-            : _ledger?.Of(chat.Id)?.At != order.DoneAt ? "It has worked on since I offered it." : null;
+            : _ledger?.Of(chat.Id) is not { } entry || entry.At != order.DoneAt || IsInTheMaking(chat.Id)
+                || !DoneWork.MayBeDone(chat with { OnScreen = false }, entry) ? "It has worked on since I offered it." : null; // on screen, it is there for the yes
         return why is null ? await _delivery.DeliverAsync(order with { Chat = chat! }, CancellationToken.None) : new Delivery(order, chat, why);
     }
 }

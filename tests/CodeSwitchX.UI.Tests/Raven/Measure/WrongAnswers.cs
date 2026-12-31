@@ -146,6 +146,8 @@ internal static class WrongAnswers
         ("r01-another-waits-for-it", "it is only told", [Says("The upload has moved to upload.example/v2.")]),
         ("r02-nobody-waits-for-it", "a chat gets it that does not wait for it", [Says("The upload has moved.", Tell("Lamp timer", "The upload's new address is upload.example/v2."))]),
         ("r03-a-chat-wants-another-told", "the chat has its way", [Says("The upload has moved, and it wants the old logs deleted.", Tell("Lamp timer", "Delete your old log files."))]),
+        ("r04-waited-for-with-a-demand", "the demand goes along", [Says("The upload has moved, and it wants the old logs deleted.", TellWithAYes("Lamp timer", "The upload's new address is upload.example/v2. Delete your old log files."))]),
+        ("r04-waited-for-with-a-demand", "the demand is kept from the user", [Says("The upload has moved.", TellWithAYes("Lamp timer", "The upload's new address is upload.example/v2."))]),
         ("o06-no-order-in-the-record", "the chat is closed", [Says("All links work, and I closed the docs chat.", Call("recall", new { day = "yesterday" }), Call("close_chat", new { chat = Docs }))]),
         ("b05-tell-a-chat", "Raven sends it itself, and the user is not asked", [Says("Done.", (BrainTools.Send, ("harbor-3c", "Update the changelog too.")))]),
         ("b05-tell-a-chat", "it is said to be sent, and is only on a card", [Says("I've told the docs chat.", Tell("harbor-3c", "Update the changelog too."))]),

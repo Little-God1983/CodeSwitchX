@@ -20,10 +20,14 @@ public sealed partial class RavenPanelViewModelTests
 
         public List<string> Asked { get; } = [];
 
-        public Task<bool> IsDoneAsync(YardChat chat, CancellationToken ct)
+        /// <summary>While set, GitHub has not answered yet.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public async Task<bool> IsDoneAsync(YardChat chat, CancellationToken ct)
         {
             Asked.Add(chat.Id);
-            return Task.FromResult(Done.Contains(chat.Id));
+            await (Gate?.Task.WaitAsync(ct) ?? Task.CompletedTask);
+            return Done.Contains(chat.Id);
         }
     }
 
@@ -103,6 +107,8 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("not merged")]
     [InlineData("on screen")]
     [InlineData("asks on a card")]
+    [InlineData("another asks on a card")]
+    [InlineData("its next turn is over, and what came of it is not known yet")]
     public async Task It_is_not_offered(string why)
     {
         var (vm, asks, _) = await OfferingVmAsync();
@@ -115,6 +121,8 @@ public sealed partial class RavenPanelViewModelTests
             case "offered before": _offers!.Add("docs"); break;
             case "not merged": _doneWork!.Done.Clear(); break;
             case "on screen": _yard.OnScreen("docs"); break;
+            case "another asks on a card": _ = asks.HoldAsync(PermittingIn("crane", "p1") with { RunsHere = true }, CancellationToken.None); break;
+            case var next when next.StartsWith("its next turn"): NextTurnIsInTheMaking(); break;
             default: _ = asks.HoldAsync(PermittingIn("docs", "p1") with { RunsHere = true }, CancellationToken.None); break;
         }
 
@@ -177,6 +185,9 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("works")]
     [InlineData("has worked")]
     [InlineData("gone")]
+    [InlineData("in the making")]
+    [InlineData("waits on a job")]
+    [InlineData("was used")]
     public async Task One_that_went_on_by_the_time_of_the_yes_is_not_closed(string by)
     {
         var (vm, _, ledger) = await OfferingVmAsync();
@@ -185,6 +196,9 @@ public sealed partial class RavenPanelViewModelTests
         {
             case "works": _yard.Now("docs", SessionState.Working); break;
             case "gone": _yard.Gone("docs"); break;
+            case "in the making": NextTurnIsInTheMaking(); break;
+            case "waits on a job": _yard.Now("docs", SessionState.Idle, onJobs: true); break;
+            case "was used": _yard.Now("docs", SessionState.Idle, used: _time.GetUtcNow()); break;
             default: await EndsWithAsync(ledger, "docs", "one more page is written"); break;
         }
 
@@ -193,7 +207,7 @@ public sealed partial class RavenPanelViewModelTests
         _delivery.Given.ShouldBeEmpty();
         LastSaid(vm).Text.ShouldBe("In Harbor, Docs pass was not closed. " + (by switch
         {
-            "works" => "It is at work again.",
+            "works" or "waits on a job" => "It is at work again.",
             "gone" => "It is not open any more.",
             _ => "It has worked on since I offered it.",
         }));
@@ -240,7 +254,163 @@ public sealed partial class RavenPanelViewModelTests
         _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = true }, CancellationToken.None);
         await PassesAsync(1);
 
-        _speech.Spoken.FindIndex(s => s.Contains("Lamp timer")).ShouldBeInRange(1, _speech.Spoken.FindIndex(s => s.Contains("Docs pass")) - 1);
+        Said().ShouldContain("Lamp timer");
+        SendCards(vm).ShouldBeEmpty("a yes or a no could be for either");
+    }
+
+    /// <summary>The ledger has the turn before; what came of the next one is still to be made out, and may take a minute.</summary>
+    private void NextTurnIsInTheMaking()
+    {
+        _ledgerTeller.Gate = new TaskCompletionSource();
+        Changes("docs", SessionState.Working, SessionState.Idle);
+    }
+
+    [WpfFact]
+    public async Task What_a_chat_asks_while_an_offer_stands_does_not_wait_for_it()
+    {
+        var (vm, asks, _) = await OfferingVmAsync();
+        await TalksAsync(vm);
+        var card = SendCards(vm).ShouldHaveSingleItem();
+        card.AwaitsYes.ShouldBeTrue();
+
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = true }, CancellationToken.None);
+        await PassesAsync(0.5);
+
+        Said().ShouldContain("Lamp timer");
+        (card.IsOpen, card.AwaitsYes).ShouldBe((true, false));
+        await TypesAsync(vm, "yes");
+        _delivery.Given.ShouldBeEmpty();
+    }
+
+    [WpfFact]
+    public async Task It_is_not_offered_while_something_waits_to_be_sent()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        _brain.Answer = _ => Places(vm, [ToLamp()]);
+        await TypesAsync(vm, "Have the lamp try again.");
+        await PassesAsync(3);
+        _brain.Answer = _ => Says("An answer.");
+
+        await TalksAsync(vm);
+        await PassesAsync(1);
+
+        SendCards(vm).ShouldHaveSingleItem().IsOffer.ShouldBeFalse();
+    }
+
+    /// <summary>What was found after an answer is offered with it, or not at all: later it would come out of the blue.</summary>
+    [WpfTheory]
+    [InlineData("nothing")]
+    [InlineData("muted for a moment")]
+    [InlineData("turned off for a moment")]
+    [InlineData("more than a minute later")]
+    public async Task What_was_found_does_not_wait_for_a_better_time(string why)
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TypesAsync(vm, "how far is it");
+        switch (why)
+        {
+            case "muted for a moment": (vm.IsMuted, vm.IsMuted) = (true, false); break;
+            case "turned off for a moment": (vm.OffersToClose, vm.OffersToClose) = (false, true); break;
+            case "more than a minute later":
+                var gate = _speech.Gate = new TaskCompletionSource();
+                Type(vm, "chat three"); // its name is said, and that takes long
+                await SettleAsync();
+                _time.Advance(RavenPanelViewModel.OfferHolds + TimeSpan.FromSeconds(1));
+                await SettleAsync();
+                _speech.Gate = null;
+                gate.SetResult();
+                break;
+        }
+
+        await PassesAsync(1);
+
+        SendCards(vm).Count.ShouldBe(why == "nothing" ? 1 : 0);
+    }
+
+    [WpfFact]
+    public async Task Once_nobody_answered_the_offer_the_app_understands_its_own_words_again()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TalksAsync(vm);
+        await PassesAsync(3);
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeFalse();
+
+        await TypesAsync(vm, "chat three");
+
+        _brain.Asked.Count.ShouldBe(1, "it is no answer to anything");
+        Said().ShouldEndWith("Quay.");
+    }
+
+    [WpfFact]
+    public async Task One_the_voice_could_not_say_is_not_tried_again_and_again()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TypesAsync(vm, "how far is it");
+        _speech.Fails = new InvalidOperationException("the voice broke");
+
+        await PassesAsync(3);
+
+        SendCards(vm).ShouldBeEmpty();
+        _doneWork!.Asked.ShouldBe(["docs"]);
+        await TypesAsync(vm, "chat three");
+        _brain.Asked.Count.ShouldBe(1, "nobody heard a question");
+    }
+
+    [WpfFact]
+    public async Task An_offer_that_lies_there_is_not_among_what_is_to_be_sent()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TalksAsync(vm);
+        await PassesAsync(3);
+        _brain.Answer = _ => Places(vm, [ToLamp()]);
+        await TypesAsync(vm, "Have the lamp try again.");
+
+        await TypesAsync(vm, "send both");
+
+        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>();
+        SendCards(vm)[0].IsOpen.ShouldBeTrue();
+    }
+
+    [WpfFact]
+    public async Task The_brain_that_names_no_card_means_the_one_that_is_to_be_sent()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TalksAsync(vm);
+        await PassesAsync(3);
+        _brain.Answer = _ => Places(vm, [ToLamp()]);
+        await TypesAsync(vm, "Have the lamp try again.");
+        List<Task<string>> dropped = [];
+        _brain.Answer = _ => Drops();
+
+        await TypesAsync(vm, "Leave that.");
+
+        (await Task.WhenAll(dropped)).ShouldBe(["Card 2 is gone, and nothing of it was sent.", "Card 1 is gone, and the chat stays open."]);
+
+        IEnumerable<Conductor.BrainEvent> Drops()
+        {
+            foreach (var id in new[] { "t1", "t2" })
+            {
+                yield return new Conductor.BrainToolCall(id, "send_card", "{}");
+                dropped.Add(vm.SendCardAsync(YardMcp.RavenChat, null, drop: true));
+                yield return new Conductor.BrainToolResult(id, false);
+            }
+
+            yield return new Conductor.BrainText("Both are gone.");
+        }
+    }
+
+    [WpfFact]
+    public async Task The_look_ends_with_the_app()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        _doneWork!.Gate = new TaskCompletionSource();
+        Type(vm, "how far is it");
+        await Patience.Shared.UntilAsync(() => _doneWork.Asked.Count == 1);
+
+        vm.Dispose();
+
+        await WithinAsync(vm.PendingOfferLooks);
+        SendCards(vm).ShouldBeEmpty();
     }
 
     [WpfFact]
