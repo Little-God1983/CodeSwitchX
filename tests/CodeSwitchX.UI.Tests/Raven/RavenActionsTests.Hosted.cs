@@ -4,7 +4,9 @@ using CodeSwitchX.Core.Messaging;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Tests.Raven;
 
@@ -14,7 +16,55 @@ public sealed partial class RavenActionsTests : IDisposable
     private readonly FakeHostedChats _hosted = new();
     private readonly string _conversation = Path.Combine(Path.GetTempPath(), $"csx-hosted-{Guid.NewGuid():N}.jsonl");
 
+    /// <summary>Whether an earlier chat runs in a terminal now.</summary>
+    private bool _inTerminal;
+
     public void Dispose() => File.Delete(_conversation);
+
+    private static EarlierChat Earlier => new("lamp", "Fix the lamp", Diffusion.Id, DateTimeOffset.MinValue, "lamp.jsonl");
+
+    /// <summary>#548: also where the project opens in VS Code, whose tabs cannot be looked for in a conversation that is closed.</summary>
+    [Fact]
+    public async Task An_earlier_chat_goes_on_here_and_is_shown()
+    {
+        var said = await _actions.ReopenChatAsync(Diffusion with { Folders = [new("App", @"E:\Repos\App"), new("Docs", @"E:\Repos\Docs")] }, Earlier, Ct);
+
+        said.ShouldBe("In Diffusion-Full, Fix the lamp is open again, and on screen.");
+        _hosted.Asked.ShouldBe([@"continue lamp in E:\Repos\App [E:\Repos\Docs]"]);
+        _shell.ShownHere.ShouldBe([(Diffusion.Id, "lamp")]);
+        _shell.Opened.ShouldBeEmpty("VS Code stays closed");
+    }
+
+    [Fact]
+    public async Task An_earlier_chat_that_runs_elsewhere_stays_there_and_is_not_shown()
+    {
+        _inTerminal = true;
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ReopenChatAsync(Diffusion, Earlier, Ct))).Message
+            .ShouldBe("Fix the lamp could not be opened again: This chat runs in a terminal. Close it there to continue it here.");
+        _hosted.Has("lamp").ShouldBeFalse();
+        _shell.ShownHere.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_earlier_chat_that_is_open_again_but_cannot_be_shown_is_said_as_that()
+    {
+        _shell.OpenProblem = "it is not on the Yard any more.";
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ReopenChatAsync(Diffusion, Earlier, Ct))).Message
+            .ShouldBe("Fix the lamp is open again, but not on screen: it is not on the Yard any more.");
+        _hosted.Has("lamp").ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_earlier_chat_whose_project_is_gone_is_not_opened()
+    {
+        _registered = null;
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ReopenChatAsync(Diffusion, Earlier, Ct))).Message
+            .ShouldBe("Fix the lamp could not be opened again: its workspace is not on the Yard any more.");
+        _hosted.Asked.ShouldBeEmpty();
+    }
 
     /// <summary>The chat runs here; what is sent to it is taken at once, and its turn goes on.</summary>
     private YardChat Hosted(HostedState state = HostedState.Idle)

@@ -25,6 +25,7 @@ internal sealed class ScenarioYard : IYardDirectory
     /// <summary>What Raven follows, in the order it was asked for.</summary>
     private readonly List<FollowUp> _followed = [];
     private readonly string? _startsHere;
+    private readonly List<EarlierChat> _earlier = [];
     private int _started;
 
     /// <summary>A chat Raven follows (<see cref="ScenarioFollowUp"/>), as it was called and where it was as that began: it may leave the board.</summary>
@@ -58,6 +59,7 @@ internal sealed class ScenarioYard : IYardDirectory
             }
         }
 
+        _earlier.AddRange(scenario.Earlier.Select(e => new EarlierChat(ScenarioChat.IdOf(e.Title), e.Title, Windows.Single(w => w.Name == e.Window).Id, now.AddDays(-e.DaysAgo), "")));
         Cards = cards;
         _followed.AddRange(scenario.Followed.Select(f => new FollowUp(_chats.Single(c => c.Title == f.Chat), QuestionText.LinesOf(f.Said, f.Answers), f.Task, now.AddMinutes(-f.Ago), f.Ended)));
     }
@@ -165,6 +167,25 @@ internal sealed class ScenarioYard : IYardDirectory
     public Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct) => Task.FromResult(Windows);
 
     public Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct) => Task.FromResult(Chats);
+
+    public Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<EarlierChat>>([.. _earlier.Where(e => workspaceId is null || e.WorkspaceId == workspaceId)]);
+        }
+    }
+
+    /// <summary>An earlier chat is on the board again, and runs in CodeSwitchX.</summary>
+    public void Reopen(YardWorkspace window, EarlierChat chat)
+    {
+        lock (_gate)
+        {
+            _earlier.Remove(chat);
+            Show(new YardChat(chat.Id, chat.Title, window.Id, window.Name, SessionState.Idle, false, _time.GetUtcNow(), "", "claude-opus-5-5", null, 0.3, null, window.RootPath,
+                WorkspaceNumber: window.Number, OnScreen: true, RunsHere: true));
+        }
+    }
 
     /// <summary>
     /// A chat has just been started in the window: empty, at rest, and told things by a name of its own, "harbor-d1" for the first one, so a case can say to

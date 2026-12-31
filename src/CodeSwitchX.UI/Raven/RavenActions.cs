@@ -27,6 +27,9 @@ public interface IRavenShell
     /// <param name="inVsCode">In its VS Code this once, wherever it opens (#520).</param>
     Task<string?> OpenProjectAsync(Guid workspaceId, string? chat, bool inVsCode = false);
 
+    /// <summary>Brings the window forward with the chat in the app's own view, wherever its project opens (#548); null once it is shown, else why not.</summary>
+    string? ShowHere(Guid workspaceId, string chat);
+
     /// <summary>
     /// Brings the window forward with the project in the app's own view, wherever projects open, all or this one, as no other view can show a place (#517): the item of
     /// the chat's conversation in the middle, with a frame around it for a moment. Null once it is shown, else why not.
@@ -157,6 +160,7 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
     private readonly ISessionRecaps? _recaps;
     private readonly IChatAnswers? _answers;
     private readonly Func<string, string?> _conversationOf;
+    private readonly ChatMove? _move;
 
     /// <summary>How long a recap is waited for before Raven says it goes on (#237), as a compaction is (<see cref="CompactWait"/>).</summary>
     internal static readonly TimeSpan RecapWait = TimeSpan.FromSeconds(60);
@@ -181,10 +185,13 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
     /// <param name="recaps">Sums the last working session up (#237); null sums none up.</param>
     /// <param name="answers">Answers a question about a chat from its conversation (#517); null answers none.</param>
     /// <param name="conversationOf">The file of a chat's conversation, by its id (#517); null when it has none.</param>
+    /// <param name="move">Goes on with a conversation here (#548); null goes on with none.</param>
     public RavenActions(IVsCodeChats vsCode, IHostedChats hosted, ChatSettings chats, IEventBus bus, Action<string, Guid> claim, Func<IRavenShell> shell, IUiDispatcher ui,
         Func<Guid, CancellationToken, Task<Workspace?>> workspaceOf, TurnStops stops, TimeProvider time, ILogger<RavenActions> logger,
-        IChatSummaries? summaries = null, ISessionRecaps? recaps = null, IChatAnswers? answers = null, Func<string, string?>? conversationOf = null)
+        IChatSummaries? summaries = null, ISessionRecaps? recaps = null, IChatAnswers? answers = null, Func<string, string?>? conversationOf = null,
+        ChatMove? move = null)
     {
+        _move = move;
         _conversationOf = conversationOf ?? (_ => null);
         _answers = answers;
         _summaries = summaries;
@@ -623,6 +630,28 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
             ChatSettings.Blank(effort) is { } e ? ChatSettings.DefaultEffortOf(e) : current.Effort);
         await OnUiAsync(() => _shell().SetChatDefaults(next), ct).ConfigureAwait(false);
         return _chats.Defaults;
+    }
+
+    public async Task<string> ReopenChatAsync(YardWorkspace workspace, EarlierChat chat, CancellationToken ct)
+    {
+        try
+        {
+            var registered = await _workspaceOf(workspace.Id, ct).ConfigureAwait(false) ?? throw new YardActionException("its workspace is not on the Yard any more.");
+            var move = _move ?? throw new YardActionException("CodeSwitchX runs no chats here.");
+            await move.ContinueAsync(chat.Id, registered, hasTab: false, [.. workspace.Folders.Select(f => f.Path)], ct).ConfigureAwait(false);
+        }
+        catch (YardActionException ex)
+        {
+            throw new YardActionException($"{chat.Title} could not be opened again: {ex.Message}");
+        }
+
+        _logger.LogInformation("Raven opened the earlier chat {Id} again", chat.Id);
+        if (await _ui.InvokeAsync(() => _shell().ShowHere(workspace.Id, chat.Id), UiTimeout, ct).ConfigureAwait(false) is { } problem)
+        {
+            throw new YardActionException($"{chat.Title} is open again, but not on screen: {problem}");
+        }
+
+        return $"In {workspace.Name}, {chat.Title} is open again, and on screen.";
     }
 
     public async Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct)

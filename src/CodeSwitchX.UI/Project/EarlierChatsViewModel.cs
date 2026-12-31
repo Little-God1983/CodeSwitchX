@@ -146,7 +146,7 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
 
     private void Narrow()
     {
-        Rows = [.. _all.Where(r => EarlierChats.Fits(r.Chat, Search))];
+        Rows = [.. _all.Where(r => r.Chat.Fits(Search))];
         Message = Rows.Count > 0 ? null : _all.Count > 0 ? NoneFits : None;
     }
 

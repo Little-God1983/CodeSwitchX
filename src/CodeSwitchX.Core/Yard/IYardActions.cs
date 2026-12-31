@@ -1,3 +1,5 @@
+using CodeSwitchX.Core.Sessions;
+
 namespace CodeSwitchX.Core.Yard;
 
 /// <summary>
@@ -37,10 +39,16 @@ public interface IYardActions
     Task<string> SendCardAsync(int? card, bool drop, string? askedIn, CancellationToken ct);
 
     /// <summary>
-    /// Closes the chat's tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.
-    /// Returns once it has ended; its conversation stays in VS Code's session list.
+    /// Closes the chat, here or its tab in VS Code, any chat open there, Raven's or not, and takes its row off the tile at once.
+    /// Returns once it has ended; it is an earlier chat then (<see cref="IYardDirectory.EarlierChatsAsync"/>).
     /// </summary>
     Task<string> CloseChatAsync(YardChat chat, CancellationToken ct);
+
+    /// <summary>
+    /// Goes on with an earlier chat (#548) in CodeSwitchX, wherever its workspace opens, and shows it there. Nothing is sent to it. Returns what Raven says of it.
+    /// </summary>
+    /// <exception cref="YardActionException">It runs elsewhere, or could not be shown; the message says why.</exception>
+    Task<string> ReopenChatAsync(YardWorkspace workspace, EarlierChat chat, CancellationToken ct);
 
     /// <summary>
     /// Compacts the chat as <c>/compact</c> in its tab would (#226): its tab closes, Claude Code compacts the conversation,

@@ -23,6 +23,9 @@ internal sealed record Scenario
     /// <summary>A window whose chats Raven starts in CodeSwitchX, and not in its VS Code (#531); null for none.</summary>
     public string? StartsHere { get; init; }
 
+    /// <summary>The chats that are closed and off the board (#548), the latest used first: the window, the title and how many days ago it was used.</summary>
+    public IReadOnlyList<(string Window, string Title, int DaysAgo)> Earlier { get; init; } = [];
+
     /// <summary>What the user told Raven to keep: for a window, or for everything with null.</summary>
     public IReadOnlyList<(string? Window, string Text)> Notes { get; init; } = [];
 

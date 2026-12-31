@@ -970,6 +970,18 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         return Mode == ShellMode.Cab && ActiveWorkspaceId == workspaceId && StatusMessage is null ? null : StatusMessage ?? "VS Code did not show it.";
     }
 
+    string? IRavenShell.ShowHere(Guid workspaceId, string chat)
+    {
+        if (Yard.FindTile(workspaceId) is null)
+        {
+            return "it is not on the Yard any more.";
+        }
+
+        ShowProject(workspaceId, chat);
+        ForwardRequested?.Invoke();
+        return null;
+    }
+
     async Task<string?> IRavenShell.PointAtAsync(Guid workspaceId, string chat, string itemId, bool open, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested(); // the window was slow, and nobody waits for it any more

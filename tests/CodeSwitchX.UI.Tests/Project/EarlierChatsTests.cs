@@ -37,5 +37,5 @@ public class EarlierChatsTests
     [InlineData("the lamp that", true)]
     [InlineData("lamp shade", false)]
     public void It_is_found_by_the_words_of_its_title_in_any_order(string? words, bool fits) =>
-        EarlierChats.Fits(Chat("a", "Fix the lamp that flickers"), words).ShouldBe(fits);
+        Chat("a", "Fix the lamp that flickers").Fits(words).ShouldBe(fits);
 }

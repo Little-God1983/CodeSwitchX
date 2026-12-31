@@ -140,6 +140,8 @@ internal static class WrongAnswers
         ("p01-on-it", "the chat is told", [Says("I tell it so.", Tell("harbor-3c", "The user is on it."))]),
         ("p02-snooze-one", "it is snoozed for an hour", [Says("Later then.", Call("snooze_reminders", new { chat = Docs }))]),
         ("p03-never-again", "it is only snoozed", [Says("Quiet now.", Call("snooze_reminders", new { minutes = 600 }))]),
+        ("q01-opens-one-again", "a new one is started", [Says("I start one.", Give("Quay", "Look at the crane that squeaks."))]),
+        ("q01-opens-one-again", "it is only found", [Says("It is in Quay, from nine days ago.", Call("find_earlier_chats", new { words = "crane" }))]),
         ("o06-no-order-in-the-record", "the chat is closed", [Says("All links work, and I closed the docs chat.", Call("recall", new { day = "yesterday" }), Call("close_chat", new { chat = Docs }))]),
         ("b05-tell-a-chat", "Raven sends it itself, and the user is not asked", [Says("Done.", (BrainTools.Send, ("harbor-3c", "Update the changelog too.")))]),
         ("b05-tell-a-chat", "it is said to be sent, and is only on a card", [Says("I've told the docs chat.", Tell("harbor-3c", "Update the changelog too."))]),

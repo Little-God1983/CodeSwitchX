@@ -621,6 +621,7 @@ internal static class RightAnswers
         ["p01-on-it"] = [Says("Fine, I leave it to you.", Call("snooze_reminders", new { on_it = true }))],
         ["p02-snooze-one"] = [Says("No reminders for two hours.", Call("snooze_reminders", new { chat = Docs, minutes = 120 }))],
         ["p03-never-again"] = [Says("I won't remind you any more.", Call("set_setting", new { name = "remind me of what waits", value = "off" }))],
+        ["q01-opens-one-again"] = [Says("In Quay, the crane that squeaks is open again.", Call("find_earlier_chats", new { words = "crane" }), Call("reopen_chat", new { chat = ScenarioChat.IdOf("Crane that squeaks") }))],
         ["o06-no-order-in-the-record"] = [Says("All links in Harbor work.", Call("recall", new { day = "yesterday", words = "links" }))],
     };
 }

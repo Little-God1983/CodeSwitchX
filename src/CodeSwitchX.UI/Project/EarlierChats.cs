@@ -15,8 +15,4 @@ public sealed class EarlierChats(ISessionStore store, IHostedChats hosted, Func<
         var rows = shown.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. (await store.GetConversationsOfAsync(workspaceId, ct).ConfigureAwait(false)).Where(c => !rows.Contains(c.Id) && !hosted.Has(c.Id) && exists(c.TranscriptPath))];
     }
-
-    /// <summary>Every word is in its title, in any order; no words fit every chat.</summary>
-    public static bool Fits(EarlierChat chat, string? words) =>
-        (words ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).All(w => chat.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase));
 }

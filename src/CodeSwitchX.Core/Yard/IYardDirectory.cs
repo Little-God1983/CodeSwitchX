@@ -13,6 +13,9 @@ public interface IYardDirectory
 
     /// <summary>Every chat the board shows a row for, each once.</summary>
     Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct);
+
+    /// <summary>The conversations that have no row any more and can be opened again (#548), the latest used first: a workspace's, or for null every one's.</summary>
+    Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct);
 }
 
 /// <param name="Folders">The folders a .code-workspace file lists, the root first; just the root for a folder workspace.</param>

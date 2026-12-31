@@ -395,6 +395,35 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         return await Act(() => actions.CloseChatAsync(one, cancellationToken)).ConfigureAwait(false);
     }
 
+    [McpServerTool(Name = "reopen_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Opens a chat from find_earlier_chats again, in CodeSwitchX, with all that was said in it, and shows it to the user (\"open the chat about … again\", "
+        + "\"go on with that one\"). Nothing is sent to it: tell_chat does that afterwards, with the same id. Returns what you say.")]
+    public async Task<string> ReopenChat(
+        [Description("The chat's id from find_earlier_chats; its start is enough.")] string chat, CancellationToken cancellationToken = default)
+    {
+        var key = (chat ?? "").Trim();
+        if (key.Length == 0)
+        {
+            throw new McpException("Give the id of the chat, from find_earlier_chats.");
+        }
+
+        if (await ShownAsync(key, cancellationToken).ConfigureAwait(false) is { } there)
+        {
+            return await OpenWorkspace(chat: there.Id, cancellationToken: cancellationToken).ConfigureAwait(false); // it is on the Yard: to see it is all there is to do
+        }
+
+        var one = (await yard.EarlierChatsAsync(null, cancellationToken).ConfigureAwait(false)).Where(c => c.Id.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToList() switch
+        {
+            [var found] => found,
+            [] => throw new McpException($"There is no chat '{key}'. find_earlier_chats finds the earlier ones."),
+            _ => throw new McpException($"'{key}' fits more than one chat. Give more of its id."),
+        };
+        var window = (await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(w => w.Id == one.WorkspaceId)
+            ?? throw new McpException($"The workspace of chat '{key}' is not on the Yard any more.");
+        actions.ActedOn(scope?.Key, window.Id, one.Id);
+        return await Act(() => actions.ReopenChatAsync(window, one, cancellationToken)).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "close_idle_chats", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Closes every idle chat of one workspace, in CodeSwitchX and its VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
         + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that hold a message not sent. Their "

@@ -39,7 +39,8 @@ public sealed partial class RavenActionsTests
         _vsCode.Sequence = _sequence;
         _stops = new TurnStops(_bus, _time);
         _actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (id, workspace) => _sequence.Add($"claim {id} {workspace}"), () => _shell, new ImmediateDispatcher(),
-            (id, _) => Task.FromResult(_registered?.Id == id ? _registered : null), _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "here" ? _conversation : null);
+            (id, _) => Task.FromResult(_registered?.Id == id ? _registered : null), _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "here" ? _conversation : null,
+            move: new ChatMove(_vsCode, _hosted, _ => null, _ => _inTerminal, _ => null, NullLogger<ChatMove>.Instance));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -872,6 +873,14 @@ public sealed partial class RavenActionsTests
             PointingFor = ct;
             PointedAt.Add((workspaceId, chat, itemId, open));
             return Pointing ?? Task.FromResult(PointProblem);
+        }
+
+        public List<(Guid Workspace, string Chat)> ShownHere { get; } = [];
+
+        public string? ShowHere(Guid workspaceId, string chat)
+        {
+            ShownHere.Add((workspaceId, chat));
+            return OpenProblem;
         }
 
         /// <summary>The projects opened in VS Code whatever their place.</summary>

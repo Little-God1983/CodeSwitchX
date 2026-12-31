@@ -71,7 +71,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
 
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "get_chat", "list_chats", "list_workspaces"]);
+        tools.Select(t => t.Name).Order().ShouldBe(["find_earlier_chats", "find_workspace", "get_chat", "list_chats", "list_workspaces"]);
         tools.ShouldAllBe(t => t.ProtocolTool.Annotations!.ReadOnlyHint == true);
     }
 
@@ -213,8 +213,8 @@ public sealed class McpEndpointTests : IAsyncLifetime
             var start = await client.CallToolAsync("start_chat", new Dictionary<string, object?> { ["workspace"] = "CodeSwitchX" },
                 cancellationToken: TestContext.Current.CancellationToken);
 
-            tools.Select(t => t.Name).Order().ShouldBe(["answer_permission", "answer_question", "ask_about_chat", "back_to_yard", "change_follow_up", "close_chat", "close_idle_chats", "compact_chat", "find_workspace", "get_chat", "list_chats",
-                "list_workspaces", "look_up_issue", "mute_project", "next_question", "open_workspace", "read_chat_answer", "send_card", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "snooze_reminders", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "tell_chat", "watch_chat", "whats_new"]);
+            tools.Select(t => t.Name).Order().ShouldBe(["answer_permission", "answer_question", "ask_about_chat", "back_to_yard", "change_follow_up", "close_chat", "close_idle_chats", "compact_chat", "find_earlier_chats", "find_workspace", "get_chat", "list_chats",
+                "list_workspaces", "look_up_issue", "mute_project", "next_question", "open_workspace", "read_chat_answer", "reopen_chat", "send_card", "set_defaults", "set_window", "set_workspace_place", "show_in_chat", "snooze_reminders", "start_chat", "stop_chat", "summarize_chat", "summarize_last_session", "tell_chat", "watch_chat", "whats_new"]);
             tools.Where(t => t.ProtocolTool.Annotations!.DestructiveHint == true).Select(t => t.Name)
                 .ShouldBe(["close_chat", "compact_chat"], "closing or compacting a chat may cut off what it is doing; nothing else Raven does on the Yard destroys anything");
             start.IsError.ShouldBe(true);
@@ -256,7 +256,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
             var commits = await client.CallToolAsync("get_commits", new Dictionary<string, object?> { ["workspace"] = "CodeSwitchX" },
                 cancellationToken: TestContext.Current.CancellationToken);
 
-            tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "get_chat", "get_commits", "get_github", "get_pull_request", "get_repository", "get_usage",
+            tools.Select(t => t.Name).Order().ShouldBe(["find_earlier_chats", "find_workspace", "get_chat", "get_commits", "get_github", "get_pull_request", "get_repository", "get_usage",
                 "list_chats", "list_workspaces"]);
             tools.ShouldAllBe(t => t.ProtocolTool.Annotations!.ReadOnlyHint == true, "a read may run in a turn no question started");
             tools.Where(t => t.ProtocolTool.Annotations!.OpenWorldHint == true).Select(t => t.Name).ShouldBe(["get_github", "get_pull_request"], ignoreOrder: true, "they reach GitHub");
@@ -309,7 +309,7 @@ public sealed class McpEndpointTests : IAsyncLifetime
     {
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        tools.Select(t => t.Name).Order().ShouldBe(["find_workspace", "forget", "get_chat", "list_chats", "list_notes", "list_workspaces", "remember"]);
+        tools.Select(t => t.Name).Order().ShouldBe(["find_earlier_chats", "find_workspace", "forget", "get_chat", "list_chats", "list_notes", "list_workspaces", "remember"]);
         tools.Where(t => t.ProtocolTool.Annotations!.ReadOnlyHint != true).Select(t => t.Name)
             .ShouldBe(["remember", "forget"], ignoreOrder: true, "they change what goes along with every question");
     });

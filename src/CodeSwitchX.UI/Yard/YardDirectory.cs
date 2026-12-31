@@ -24,6 +24,7 @@ public sealed class YardDirectory : IYardDirectory
     private readonly Func<string, bool> _runsHere;
     private readonly Func<string, string?> _closingCosts;
     private readonly Func<string, bool> _isBusyHere;
+    private readonly EarlierChats? _earlier;
 
     /// <param name="sessionOf">The engine's snapshot of a chat (<see cref="SessionEngine.Get"/>).</param>
     /// <param name="isVoice">Whether Raven started the chat while the app runs; none did, without it.</param>
@@ -32,10 +33,12 @@ public sealed class YardDirectory : IYardDirectory
     /// <param name="runsHere">Whether the chat runs in CodeSwitchX (<see cref="Chats.IHostedChats.Has"/>); none does, without it.</param>
     /// <param name="closingCosts">What closing the chat loses (<see cref="YardChat.ClosingCosts"/>); nothing, without it.</param>
     /// <param name="isBusyHere">Whether a chat that runs here is at something (<see cref="YardChat.IsBusyHere"/>); none is, without it.</param>
+    /// <param name="earlier">The conversations that have no row any more (#548); there are none, without it.</param>
     public YardDirectory(YardViewModel yard, Func<string, SessionSnapshot?> sessionOf, IUiDispatcher ui, Func<string, IReadOnlyList<WorkspaceFolder>?> foldersOf,
         Func<string, bool>? isVoice = null, Func<string, string?>? sendNameOf = null, Func<string, bool>? isForIssues = null,
-        Func<string, bool>? runsHere = null, Func<string, string?>? closingCosts = null, Func<string, bool>? isBusyHere = null)
+        Func<string, bool>? runsHere = null, Func<string, string?>? closingCosts = null, Func<string, bool>? isBusyHere = null, EarlierChats? earlier = null)
     {
+        _earlier = earlier;
         _isVoice = isVoice ?? (_ => false);
         _sendNameOf = sendNameOf ?? (_ => null);
         _isForIssues = isForIssues ?? (_ => false);
@@ -69,6 +72,25 @@ public sealed class YardDirectory : IYardDirectory
                 t.Place is { } place ? ProjectPlaceChoice.LabelOf(place) : null,
                 t.OnScreen))
             .ToList();
+    }
+
+    public async Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct)
+    {
+        if (_earlier is null)
+        {
+            return [];
+        }
+
+        var (workspaces, shown) = await _ui.InvokeAsync(() => (
+            _yard.Tiles.Select(t => t.Id).Where(id => workspaceId is null || id == workspaceId).ToList(),
+            _yard.Tiles.SelectMany(t => t.Chats).Select(c => c.SessionId).ToList()), UiTimeout, ct).ConfigureAwait(false);
+        List<EarlierChat> found = [];
+        foreach (var workspace in workspaces)
+        {
+            found.AddRange(await _earlier.OfAsync(workspace, shown, ct).ConfigureAwait(false));
+        }
+
+        return [.. found.OrderByDescending(c => c.LastUsedAt)];
     }
 
     public async Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct)

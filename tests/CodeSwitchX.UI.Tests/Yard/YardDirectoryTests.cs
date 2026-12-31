@@ -290,6 +290,24 @@ public sealed class YardDirectoryTests
             .ShouldBe([("s-here", true, null, "a message is lost", true), ("s-code", false, "name-of-s-code", null, false)], ignoreOrder: true);
     }
 
+    /// <summary>#548: of one project, or of all with the latest used first; not those that have a row, on whatever tile.</summary>
+    [Fact]
+    public async Task The_earlier_chats_are_those_without_a_row()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Has a row");
+        var day = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        EarlierChat Of(string id, Workspace workspace, int day0) => new(id, id, workspace.Id, day.AddDays(day0), id + ".jsonl");
+        var store = Substitute.For<ISessionStore>();
+        store.GetConversationsOfAsync(_codeSwitchX.Id, Arg.Any<CancellationToken>()).Returns([Of("new", _codeSwitchX, 3), Of("old", _codeSwitchX, 1)]);
+        store.GetConversationsOfAsync(_diffusion.Id, Arg.Any<CancellationToken>()).Returns([Of("s-row", _diffusion, 4), Of("between", _diffusion, 2)]);
+        var directory = new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), _ => null, earlier: new EarlierChats(store, new FakeHostedChats(), _ => true));
+
+        (await directory.EarlierChatsAsync(_codeSwitchX.Id, CancellationToken.None)).Select(c => c.Id).ShouldBe(["new", "old"]);
+        (await directory.EarlierChatsAsync(null, CancellationToken.None)).Select(c => c.Id).ShouldBe(["new", "between", "old"]);
+        (await directory.EarlierChatsAsync(Guid.NewGuid(), CancellationToken.None)).ShouldBeEmpty("it left the Yard");
+    }
+
     /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
     [Fact]
     public async Task A_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()
