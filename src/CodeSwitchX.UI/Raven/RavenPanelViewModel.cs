@@ -415,6 +415,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _orders.Lapsed += card =>
         {
             AddEntry(RavenLogKind.Note, $"No yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds: nothing was {(card.IsOffer ? "closed" : "sent")}. The card stays open for a click.", ProjectOf(card));
+            if (card.IsOffer)
+            {
+                NoLongerOffered(card);
+            }
+
             ScheduleNews(); // what was held while it stood
             UpdateState();
         };
@@ -1171,6 +1176,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             _soundQueue?.Clear(); // muted, no chat's sound plays (#306)
             _requestedAloud = false; // a card asked for aloud and not read yet: muted now, it is only shown
+            _offerToClose = null; // unmuted later, it would come out of the blue (#539)
             _nextPutOff = _nextPutOff is { } next ? next with { Aloud = false } : null; // and what comes in place of a card is only written (#499)
             _readOuts = [.. _readOuts.Select(r => r with { Aloud = false })]; // and a chat's answer asked for aloud
             _mutes++;
@@ -3079,7 +3085,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 }
                 else if (!floor.IsCancellationRequested)
                 {
-                    _offerLooks.Add(LookForOfferAsync(floor));
+                    _offerLooks.Add(LookForOfferAsync(spoken, floor));
                 }
             }
         }
@@ -3894,6 +3900,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         _untold.Add(card);
+        if (_orders.Standing is { IsOffer: true } offer && _orders.IsHeard)
+        {
+            NoLongerOffered(offer); // the chat is stopped on its question, and the offer can wait (#539)
+        }
+
         if (PermissionLine.NeedsTeller(card) && !IsMuted)
         {
             WarmTeller();

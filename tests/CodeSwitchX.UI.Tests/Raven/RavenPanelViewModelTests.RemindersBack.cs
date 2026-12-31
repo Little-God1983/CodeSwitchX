@@ -183,7 +183,7 @@ public sealed partial class RavenPanelViewModelTests
             await SettleAsync();
         }
 
-        _speech.Spoken.Count.ShouldBe(before + 1);
+        await Patience.Shared.UntilAsync(() => _speech.Spoken.Count == before + 1); // the voice begins on a thread of its own, which a busy machine keeps waiting
         await LocksAsyncNoVoice(true);
         var gate = _speech.Gate;
         _speech.Gate = null;

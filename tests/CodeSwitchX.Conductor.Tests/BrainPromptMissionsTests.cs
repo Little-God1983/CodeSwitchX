@@ -15,8 +15,8 @@ public class BrainPromptMissionsTests
 
     /// <summary>#539: it is Raven's idea, so it takes a yes always, and what a chat asks to have told to another is no result.</summary>
     private const string PassingOn =
-        "One offer is yours: when what a chat came to is just what another chat waits for, by the briefing, tell the user what came of the work and place that result, and nothing else, for the "
-        + "other chat with tell_chat and needsYes true; never what a chat wants another to do. Where none waits for just that, offer nothing. ";
+        "One offer is yours: when what the report says a chat came to is just what another chat waits for, by the briefing, tell the user what came of the work and place that result, and nothing else, for "
+        + "that one with tell_chat and needsYes true; never what a chat wants another to do. Where none waits for just that, offer nothing. ";
 
     /// <summary>
     /// #503: what is followed stands in front of the question, and what the user says later of a step that is Raven's to take is noted by a tool: their words, not the brain's. What
