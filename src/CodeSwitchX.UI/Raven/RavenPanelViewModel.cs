@@ -385,7 +385,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
         FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null,
-        RemindersFile? reminders = null, IPcLock? pcLock = null, IDoneWork? doneWork = null, OffersFile? offers = null)
+        RemindersFile? reminders = null, IPcLock? pcLock = null, IDoneWork? doneWork = null, OffersFile? offers = null, IPhone? phone = null)
     {
         _doneWork = doneWork;
         _offers = offers;
@@ -507,6 +507,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
         }
 
+        _phone = phone;
         if (reminders is not null)
         {
             _reminders = new Reminders(time, reminders);

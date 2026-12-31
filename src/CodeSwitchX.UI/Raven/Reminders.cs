@@ -20,7 +20,9 @@ internal sealed record WaitingThing(string SessionId, DateTimeOffset Since, Guid
 /// <param name="Times">How often it was reminded of.</param>
 /// <param name="OnIt">The user has it in hand: no more of it until its chat has had another turn.</param>
 /// <param name="Anyway">It is reminded of though everything is snoozed: the user asked for this one again.</param>
-internal sealed record ReminderRecord(string SessionId, DateTimeOffset Since, int Times, DateTimeOffset Due, DateTimeOffset? SnoozedUntil = null, bool OnIt = false, bool Anyway = false);
+/// <param name="Phoned">The phone was told of it (#540), which it is once.</param>
+internal sealed record ReminderRecord(string SessionId, DateTimeOffset Since, int Times, DateTimeOffset Due, DateTimeOffset? SnoozedUntil = null, bool OnIt = false, bool Anyway = false,
+    bool Phoned = false);
 
 /// <param name="SnoozedUntil">Everything is.</param>
 internal sealed record RemindersState(DateTimeOffset? SnoozedUntil, IReadOnlyList<ReminderRecord> Things);
@@ -37,6 +39,9 @@ internal sealed class Reminders
     internal static readonly TimeSpan Second = TimeSpan.FromMinutes(30);
 
     internal static readonly TimeSpan Hourly = TimeSpan.FromHours(1);
+
+    /// <summary>With which reminder of a thing the phone is told of it (#540).</summary>
+    internal const int PhoneFrom = 3;
 
     /// <summary>How long a snooze is when no time is said.</summary>
     internal static readonly TimeSpan Snoozed = TimeSpan.FromHours(1);
@@ -136,12 +141,36 @@ internal sealed class Reminders
         Save();
     }
 
+    /// <summary>What the phone is to be told of now (#540), the longest waiting first; none when there is nothing new for it.</summary>
+    /// <param name="may">As for <see cref="Due"/>.</param>
+    /// <param name="lockedAt">Since when the PC is locked; null while it is not.</param>
+    public IReadOnlyList<WaitingThing> ForPhone(Func<WaitingThing, bool> may, DateTimeOffset? lockedAt)
+    {
+        var now = _time.GetUtcNow();
+        var open = _things.FindAll(t => !IsQuiet(t.At, now) && (!IsSnoozed || t.At.Anyway) && may(t.Thing));
+        return open.Exists(IsDue) ? [.. open.OrderBy(t => t.Thing.Since).Select(t => t.Thing)] : [];
+
+        // Where much comes up, each reminder names all of it, and three are soon over: the time counts too.
+        // What waited before the lock the user knew of as they left. Behind it nothing is said, so there it goes by the time and not by the reminders.
+        bool IsDue((WaitingThing Thing, ReminderRecord At) t) =>
+            !t.At.Phoned && (lockedAt is { } locked ? t.Thing.Since >= locked && now - t.Thing.Since >= First : t.At.Times >= PhoneFrom && now - t.Thing.Since >= First + Second + Hourly);
+    }
+
+    /// <summary>The phone was told of these.</summary>
+    public void Phoned(IReadOnlyList<WaitingThing> told)
+    {
+        if (Change(t => told.Any(w => IsSame(w, t.At)), at => at with { Phoned = true })) // one answered while its message was on its way is gone
+        {
+            Save();
+        }
+    }
+
     /// <summary>The last reminder was not heard: it is due as before.</summary>
     public void TakeBack()
     {
         if (_beforeTold is { } before)
         {
-            Change(t => before.Things.Exists(b => IsSame(t.Thing, b)), at => before.Things.Find(b => b.SessionId == at.SessionId && b.Since == at.Since)!);
+            Change(t => before.Things.Exists(b => IsSame(t.Thing, b)), at => before.Things.Find(b => b.SessionId == at.SessionId && b.Since == at.Since)! with { Phoned = at.Phoned });
             (_last, _back, _beforeTold) = (before.Last, before.Back, null);
             Save();
         }

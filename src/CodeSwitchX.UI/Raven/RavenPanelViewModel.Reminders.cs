@@ -151,12 +151,24 @@ public sealed partial class RavenPanelViewModel
     /// <summary>Looks what waits, and whether to remind of it. Never faults.</summary>
     private async Task LookWhatWaitsAsync(bool back = false)
     {
-        if (_reminders is null || _isLooking || (_isAway && !back))
+        if (_isLooking)
+        {
+            _backMissed |= back; // told at the next look
+            return;
+        }
+
+        if (_reminders is null || (_isAway && !back && !(_isLocked && HasPhone)))
         {
             return;
         }
 
         _isLooking = true;
+        if (_isLocked)
+        {
+            await LookBehindTheLockAsync();
+            return;
+        }
+
         back |= _backMissed;
         _backMissed = back;
         try
@@ -165,6 +177,7 @@ public sealed partial class RavenPanelViewModel
             {
                 _backMissed = false;
                 _reminders.See(waiting);
+                TakeSignAway(waiting);
                 if (back)
                 {
                     _reminders.Back(_heardSince.Contains);
@@ -180,11 +193,35 @@ public sealed partial class RavenPanelViewModel
                 {
                     BackIsOver();
                 }
+
+                _pendingReads.Add(TellPhoneAsync());
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Looking what waits for the user failed: it is looked at again in a moment");
+        }
+        finally
+        {
+            _isLooking = false;
+        }
+    }
+
+    /// <summary>Behind the lock nothing is said and nothing shown: only the phone is told (#540). Never faults.</summary>
+    private async Task LookBehindTheLockAsync()
+    {
+        try
+        {
+            if (await WaitingNowAsync(back: true) is { } waiting)
+            {
+                _reminders?.See(waiting);
+                TakeSignAway(waiting);
+                _pendingReads.Add(TellPhoneAsync());
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Looking what waits for the user behind the lock failed: it is looked at again in a moment");
         }
         finally
         {
@@ -280,7 +317,8 @@ public sealed partial class RavenPanelViewModel
                 _untold.RemoveAll(c => c != _requested && due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
             }
 
-            var text = ReminderWords.Of(due, reminders.Step(due), _time.GetUtcNow());
+            var step = reminders.Step(due);
+            var text = ReminderWords.Of(due, step, _time.GetUtcNow());
             if (_reminded is { } before)
             {
                 Drop(before);
@@ -295,6 +333,7 @@ public sealed partial class RavenPanelViewModel
             (_newsProject, _newsReply) = (due.DistinctBy(d => d.Project).Count() == 1 ? ChatOf(due[0].Project) : null, spoken); // its project muted, it stops
             _inMind = due is [var alone] ? alone.SessionId : null;
             reminders.Told(due);
+            ShowSign(due, step, text);
             _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, lockedAt, floor));
             Tell(ReminderWords.Fact(due));
         }
