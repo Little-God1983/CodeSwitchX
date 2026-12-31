@@ -17,9 +17,13 @@ public interface IYardDirectory
     /// <summary>The conversations that have no row any more and can be opened again (#548), the latest used first: a workspace's, or for null every one's.</summary>
     Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct);
 
-    /// <summary>The title of the chat the user has in front of them when the board has no row for it: an earlier one that they only read (#548). Null when there is none.</summary>
-    Task<string?> EarlierOnScreenAsync(CancellationToken ct);
+    /// <summary>The chat the user has in front of them when the board has no row for it: an earlier one that they only read (#548), or one it hides. Null when there is none.</summary>
+    Task<ChatRead?> EarlierOnScreenAsync(CancellationToken ct);
 }
+
+/// <summary>A chat that is read and has no row on the board (#548).</summary>
+/// <param name="Hidden">It is no earlier chat, and is not opened again as one: it is idle, and the Yard hides those after a while.</param>
+public sealed record ChatRead(string Id, string Title, bool Hidden = false);
 
 /// <param name="Folders">The folders a .code-workspace file lists, the root first; just the root for a folder workspace.</param>
 /// <param name="Git">One line per repository, as the tile shows them; the root's first.</param>

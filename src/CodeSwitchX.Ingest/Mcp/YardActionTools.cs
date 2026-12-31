@@ -198,7 +198,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.SummarizeChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
@@ -221,7 +221,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         }
 
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.AskAboutChatAsync(one, question.Trim(), cancellationToken)).ConfigureAwait(false);
     }
@@ -255,7 +255,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         }
 
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.ShowInChatAsync(one, place, cancellationToken)).ConfigureAwait(false);
 
@@ -271,7 +271,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.ReadAnswerAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
@@ -828,7 +828,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
         if (asSeen && !all.Any(c => c.OnScreen) && await yard.EarlierOnScreenAsync(ct).ConfigureAwait(false) is { } earlier)
         {
-            throw new McpException($"The user has {earlier} on screen, an earlier chat that does not run, so nothing was done. "
+            throw new McpException(NothingDoneWith(earlier)
                 + (chats.Count > 0 ? $"This {doing}: {Listed(chats)}. Ask the user whether they mean that." : $"No chat {doing}. Say so."));
         }
 
@@ -846,6 +846,19 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
         static string Listed(IEnumerable<YardChat> chats) => string.Join("; ", chats.Select(c => $"{c.Title} in {c.Workspace} (id {c.Id[..Math.Min(8, c.Id.Length)]})"));
     }
+
+    /// <summary>
+    /// The chat a question about "this chat" is asked of: the one on screen, or the only one there is. An earlier chat that is only read (#548) has to be opened again first, and that is
+    /// said instead of what else there is: they mean the one they read.
+    /// </summary>
+    private async Task<YardChat> ShownChatAsync(CancellationToken ct) => await yard.EarlierOnScreenAsync(ct).ConfigureAwait(false) is not { } earlier
+        ? await MeantChatAsync(_ => true, "is shown", ct, asSeen: true).ConfigureAwait(false)
+        : throw new McpException(NothingDoneWith(earlier) + (earlier.Hidden
+            ? "That works once it is back on the Yard: say so."
+            : $"reopen_chat with the id {earlier.Id[..Math.Min(8, earlier.Id.Length)]} opens it again, and then this works. Ask the user whether to."));
+
+    private static string NothingDoneWith(ChatRead read) =>
+        $"The user has {read.Title} on screen, {(read.Hidden ? "an idle chat that the Yard hides" : "an earlier chat that does not run")}, so nothing was done. ";
 
     /// <summary>Whether a chat waits on an ask of that kind in Raven's panel, from one look at the asks.</summary>
     private Func<YardChat, bool> Asking(ChatAskKind kind)

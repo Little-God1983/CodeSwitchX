@@ -80,6 +80,24 @@ public class SessionEngineTests
         _engine.Get("s1").ShouldBe(_changes[^1].Current);
     }
 
+    /// <summary>#548: it was put on its tile before, and what it was stored with may be a project that was removed since, or another one it ran in.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_chat_that_is_recalled_is_in_the_project_it_was_put_on(bool elsewhere)
+    {
+        var used = _time.GetUtcNow().AddDays(-20);
+        _engine.Claim("s1", AppId);
+
+        _engine.Recall("s1", new SessionSnapshot
+        {
+            SessionId = "s1", Title = "Fix the lamp", WorkspaceId = elsewhere ? Guid.NewGuid() : null, State = SessionState.Stale, StartedAt = used, LastEventAt = used, StateSince = used,
+        });
+
+        _engine.Get("s1").ShouldNotBeNull().WorkspaceId.ShouldBe(AppId);
+        _changes.ShouldAllBe(c => c.Current.WorkspaceId == AppId, "nobody is told of it on the other tile, not for a moment");
+    }
+
     [Fact]
     public void A_chat_nothing_is_known_of_is_not_recalled()
     {

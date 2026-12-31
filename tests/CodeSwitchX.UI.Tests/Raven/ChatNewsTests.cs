@@ -598,7 +598,7 @@ internal sealed class FakeYardDirectory : IYardDirectory
     /// <summary>The chat is one Raven started, in this run of the app.</summary>
     public void StartedByRaven(string id) => _chats[_chats.FindIndex(c => c.Id == id)] = _chats.Single(c => c.Id == id) with { Voice = true };
 
-    public Task<string?> EarlierOnScreenAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<ChatRead?> EarlierOnScreenAsync(CancellationToken ct) => Task.FromResult<ChatRead?>(null);
 
     public Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct) => Task.FromResult<IReadOnlyList<EarlierChat>>([]);
 

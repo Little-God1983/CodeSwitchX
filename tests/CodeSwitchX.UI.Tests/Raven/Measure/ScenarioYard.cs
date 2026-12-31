@@ -168,7 +168,7 @@ internal sealed class ScenarioYard : IYardDirectory
 
     public Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct) => Task.FromResult(Chats);
 
-    public Task<string?> EarlierOnScreenAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<ChatRead?> EarlierOnScreenAsync(CancellationToken ct) => Task.FromResult<ChatRead?>(null);
 
     public Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct)
     {

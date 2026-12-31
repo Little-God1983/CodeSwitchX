@@ -323,9 +323,22 @@ public sealed class YardDirectoryTests
         (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBeNull("it has its row");
 
         _yard.ChatShows(_codeSwitchX.Id, "old");
-        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe("Fix the lamp");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("old", "Fix the lamp"));
         _yard.ChatShows(_codeSwitchX.Id, "unknown");
-        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe("a closed chat");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("unknown", "a closed chat"));
+    }
+
+    /// <summary>#548: it is no earlier chat, and none of those lists has it: its tab is open, and it only has no row while nothing goes on in it.</summary>
+    [Fact]
+    public async Task An_idle_chat_the_Yard_hides_is_told_as_that_while_it_is_being_read()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Release notes");
+        _yard.FindTile(_codeSwitchX.Id)!.ShowTabs(new OpenChatTabs(Now, [new OpenChatTab("s-row", "Release notes")]), new Dictionary<string, TabConversation>());
+        _yard.HideIdleAfter = TimeSpan.Zero;
+        _yard.ChatShows(_codeSwitchX.Id, "s-row");
+
+        (await Directory().EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("s-row", "Release notes", Hidden: true));
     }
 
     /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
