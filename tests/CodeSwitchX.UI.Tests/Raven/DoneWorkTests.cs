@@ -65,10 +65,12 @@ public sealed class DoneWorkTests : IDisposable
     {
         var path = Transcript("main", "feature/lamp");
         List<(string?, string)[]> asked = [];
+        List<(string, int)[]> made = [];
         var merged = false;
         var repository = new RepositoryHere(@"C:\Atlas", new GitHubRepo("acme", "atlas"), "amy", "main");
-        var work = new DoneWork(id => id == "lamp" ? path : null, (id, _) => Task.FromResult<IReadOnlyList<RepositoryHere>>(id == Atlas ? [repository] : []), (branches, repositories, _) =>
+        var work = new DoneWork(id => id == "lamp" ? path : null, (id, _) => Task.FromResult<IReadOnlyList<RepositoryHere>>(id == Atlas ? [repository] : []), (branches, pullRequests, repositories, _) =>
         {
+            made.Add([.. pullRequests]);
             repositories.ShouldBe([repository]);
             asked.Add([.. branches]);
             return Task.FromResult(merged);
@@ -85,7 +87,9 @@ public sealed class DoneWorkTests : IDisposable
         (await work.IsDoneAsync(Lamp(), Ct)).ShouldBeFalse("a yes is asked for anew");
         merged = true;
         Transcript("main", "feature/lamp", "feature/switch");
+        File.AppendAllText(path, """{"type":"pr-link","prNumber":12,"prRepository":"acme/atlas"}""");
         (await work.IsDoneAsync(Lamp(), Ct)).ShouldBeTrue("something was said in it since the no");
+        made[^1].ShouldBe([("acme/atlas", 12)]);
     }
 
     [Fact]
@@ -93,7 +97,7 @@ public sealed class DoneWorkTests : IDisposable
     {
         var path = Transcript();
         IReadOnlyList<RepositoryHere> repositories = [new(@"C:\Atlas", new GitHubRepo("acme", "atlas"), "amy", "main")];
-        DoneWork Work() => new(id => id == "lamp" ? path : null, (_, _) => Task.FromResult(repositories), (_, _, _) => Task.FromResult(true), _time);
+        DoneWork Work() => new(id => id == "lamp" ? path : null, (_, _) => Task.FromResult(repositories), (_, _, _, _) => Task.FromResult(true), _time);
 
         (await Work().IsDoneAsync(Lamp() with { Id = "other" }, Ct)).ShouldBeFalse();
         (await Work().IsDoneAsync(Lamp(), Ct)).ShouldBeFalse("no branch");

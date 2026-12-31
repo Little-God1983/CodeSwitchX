@@ -6,7 +6,8 @@ namespace CodeSwitchX.Core.GitHub;
 /// <param name="Known">There is, or was, one.</param>
 /// <param name="Merged">The newest one is merged, and none is open.</param>
 /// <param name="HeadSha">The branch's commit as the newest one has it.</param>
-public sealed record BranchMerge(bool Known, bool Merged, string? HeadSha);
+/// <param name="Into">The branch the newest one goes into.</param>
+public sealed record BranchMerge(bool Known, bool Merged, string? HeadSha, string? Into);
 
 /// <summary>A repository of a project, as it is on this PC and on GitHub.</summary>
 public sealed record RepositoryHere(string Path, GitHubRepo Repo, string Account, string? DefaultBranch);
@@ -21,31 +22,76 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
     /// <summary>What Claude Code writes for a folder that is on no branch.</summary>
     private const string NoBranch = "HEAD";
 
-    /// <param name="branches">Each with the folder it was checked out in.</param>
+    /// <param name="branches">Each with the folder it was checked out in; null where that is not known.</param>
+    /// <param name="pullRequests">Those that were made, by their repository ("owner/name") and number.</param>
     /// <param name="repositories">Those of the project.</param>
     /// <returns>False also when there is none beside the default branch: nothing says then that the work is done.</returns>
-    public async Task<bool> AreAllMergedAsync(IReadOnlyList<(string? Folder, string Branch)> branches, IReadOnlyList<RepositoryHere> repositories, CancellationToken ct)
+    public async Task<bool> AreAllMergedAsync(IReadOnlyList<(string? Folder, string Branch)> branches, IReadOnlyList<(string Repository, int Number)> pullRequests,
+        IReadOnlyList<RepositoryHere> repositories, CancellationToken ct)
     {
-        var any = false;
-        foreach (var (folder, branch) in branches.Distinct())
+        List<(string? Folder, string Branch, IReadOnlyList<RepositoryHere> In)> all = [.. branches.Distinct().Select(b => (b.Folder, b.Branch, repositories))];
+        foreach (var (slug, number) in pullRequests.Distinct())
         {
-            if (branch == NoBranch || branch.StartsWith('-') || branch.AsSpan().IndexOfAny("\" \\\t") >= 0) // git takes no such name, and a command line would take it otherwise
+            if (repositories.FirstOrDefault(r => string.Equals(r.Repo.Slug, slug, StringComparison.OrdinalIgnoreCase)) is not { } repository
+                || await github.BranchOfAsync(repository.Repo, repository.Account, number, ct).ConfigureAwait(false) is not { } branch)
+            {
+                return false;
+            }
+
+            if (!all.Exists(b => b.Branch == branch))
+            {
+                all.Add((null, branch, [repository]));
+            }
+        }
+
+        var any = false;
+        foreach (var (folder, branch, among) in all)
+        {
+            if (!IsName(branch))
             {
                 return false;
             }
 
             var here = folder is not null && exists(folder) ? await repoOf(folder, ct).ConfigureAwait(false) : null;
-            List<RepositoryHere> of = [.. repositories.Where(r => here is null || r.Repo == here).DistinctBy(r => r.Repo)];
+            List<RepositoryHere> of = [.. among.Where(r => here is null || r.Repo == here).DistinctBy(r => r.Repo)];
             if (of.Count == 0 || of.Exists(r => r.DefaultBranch is null))
             {
                 return false;
             }
 
-            if (of.Exists(r => r.DefaultBranch == branch))
+            if (of.FindAll(r => r.DefaultBranch == branch) is { Count: > 0 } onDefault)
             {
+                foreach (var repository in onDefault)
+                {
+                    if (!await IsNothingLeftAsync(here is null ? repository.Path : folder!, branch, merged: null, ct).ConfigureAwait(false))
+                    {
+                        return false;
+                    }
+                }
+
                 continue;
             }
 
+            if (!await IsMergedAsync(here is null ? null : folder, branch, of, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>No name git takes, or none at all, is one whose work nobody can tell of; and a command line would take it otherwise.</summary>
+    private static bool IsName(string branch) => branch != NoBranch && !branch.StartsWith('-') && branch.AsSpan().IndexOfAny("\" \\\t\r\n") < 0;
+
+    /// <summary>Just one of the repositories knows the branch, and it is merged there with nothing left; into another than the default branch, that one must be merged in turn.</summary>
+    private async Task<bool> IsMergedAsync(string? folder, string branch, List<RepositoryHere> of, CancellationToken ct)
+    {
+        HashSet<string> passed = [];
+        while (IsName(branch) && passed.Add(branch)) // two that were merged into each other never come to an end
+        {
             List<(RepositoryHere In, BranchMerge Merge)> known = [];
             foreach (var repository in of)
             {
@@ -60,34 +106,72 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
                 }
             }
 
-            if (known is not [var (at, one)] || !one.Merged || !await IsNothingLeftAsync(here is null ? at.Path : folder!, branch, one.HeadSha, ct).ConfigureAwait(false))
+            if (known is not [var (at, one)] || !one.Merged || one.Into is not { } into || !await IsNothingLeftAsync(folder ?? at.Path, branch, one.HeadSha, ct).ConfigureAwait(false))
             {
                 return false;
             }
 
-            any = true;
+            if (into == at.DefaultBranch)
+            {
+                return true;
+            }
+
+            (branch, of) = (into, [at]);
         }
 
-        return any;
+        return false;
     }
 
-    /// <summary>The branch has no commit that was not merged, and the folder no change on it that was not committed.</summary>
+    /// <summary>The branch has no commit here that GitHub has not, and no folder that is on it a change that was not committed.</summary>
+    /// <param name="merged">The commit that was merged; null for the default branch, which has only to be pushed.</param>
     private async Task<bool> IsNothingLeftAsync(string folder, string branch, string? merged, CancellationToken ct)
     {
         // What GitHub sent goes on git's command line only as a full hash.
-        if (!GitInspector.IsFullHash(merged) || await git.RunAsync(folder, $"for-each-ref --format=%(objectname) \"refs/heads/{branch}\"", ct).ConfigureAwait(false) is not { } answer)
+        if ((merged is not null && !GitInspector.IsFullHash(merged)) || await git.RunAsync(folder, $"for-each-ref --format=%(objectname) \"refs/heads/{branch}\"", ct).ConfigureAwait(false) is not { } answer)
         {
             return false;
         }
 
-        // Taken away here, there is nothing left of it. A commit GitHub merged that is not here makes git fail: then nobody can tell.
+        // Taken away here, there is nothing left of it. A commit GitHub merged that is not here makes git fail: then nobody can tell. The same for a default branch GitHub's side of is not here.
         var tip = answer.Trim();
-        if (tip.Length > 0 && tip != merged && (await git.RunAsync(folder, $"merge-base {tip} {merged}", ct).ConfigureAwait(false))?.Trim() != tip)
+        if (tip.Length > 0 && tip != merged && !(merged is null
+            ? (await git.RunAsync(folder, $"rev-list --count \"refs/remotes/origin/{branch}..{tip}\"", ct).ConfigureAwait(false))?.Trim() == "0"
+            : (await git.RunAsync(folder, $"merge-base {tip} {merged}", ct).ConfigureAwait(false))?.Trim() == tip))
         {
             return false;
         }
 
-        var now = await git.InspectAsync(folder, ct).ConfigureAwait(false);
-        return now.Branch is { } on && (on != branch || now.DirtyCount == 0);
+        // The folder it was worked on in may be another than this one: a chat that works in a worktree beside its own folder does not say which.
+        if (await git.RunAsync(folder, "worktree list --porcelain", ct).ConfigureAwait(false) is not { } worktrees)
+        {
+            return false;
+        }
+
+        foreach (var path in FoldersOn(branch, worktrees).Where(exists))
+        {
+            if (await git.InspectAsync(path, ct).ConfigureAwait(false) is not { Branch: not null, DirtyCount: 0 })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A block for each worktree: "worktree path", then "HEAD hash" and "branch refs/heads/name".</summary>
+    private static IEnumerable<string> FoldersOn(string branch, string worktrees)
+    {
+        var path = "";
+        foreach (var line in worktrees.Split('\n', StringSplitOptions.TrimEntries))
+        {
+            if (line.StartsWith("worktree ", StringComparison.Ordinal))
+            {
+                path = line["worktree ".Length..];
+            }
+            else if (line == $"branch refs/heads/{branch}")
+            {
+                yield return path;
+            }
+        }
     }
 }

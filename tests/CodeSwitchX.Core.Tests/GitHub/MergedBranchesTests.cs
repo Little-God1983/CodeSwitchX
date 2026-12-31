@@ -31,6 +31,9 @@ public sealed class MergedBranchesTests : IDisposable
     {
         public Dictionary<string, string> Of { get; } = [];
 
+        /// <summary>The branch of each pull request.</summary>
+        public Dictionary<int, string> HeadOf { get; } = [];
+
         public bool Fails { get; set; }
 
         public List<IReadOnlyList<string>> Commands { get; } = [];
@@ -43,13 +46,18 @@ public sealed class MergedBranchesTests : IDisposable
         {
             login.ShouldBe("amy");
             Commands.Add(arguments);
+            if (arguments[1] == "view")
+            {
+                return Task.FromResult(new GhAnswer(!Fails && HeadOf.TryGetValue(int.Parse(arguments[2]), out var head) ? $$"""{"headRefName":"{{head}}","isCrossRepository":{{(head == "fork" ? "true" : "false")}}}""" : null));
+            }
+
             var (repo, branch) = (arguments[arguments.ToList().IndexOf("--repo") + 1], arguments[arguments.ToList().IndexOf("--head") + 1]);
             return Task.FromResult(new GhAnswer(Fails ? null : $"[{Of.GetValueOrDefault($"{repo} {branch}") ?? ""}]"));
         }
     }
 
-    private static string PullRequest(string state, string head, int day = 1, bool fork = false) =>
-        $$"""{"number":{{day}},"state":"{{state}}","headRefOid":"{{head}}","createdAt":"2026-12-{{day:00}}T10:00:00Z","isCrossRepository":{{(fork ? "true" : "false")}}}""";
+    private static string PullRequest(string state, string head, int day = 1, bool fork = false, string into = "main") =>
+        $$"""{"number":{{day}},"state":"{{state}}","headRefOid":"{{head}}","createdAt":"2026-12-{{day:00}}T10:00:00Z","isCrossRepository":{{(fork ? "true" : "false")}},"baseRefName":"{{into}}"}""";
 
     private async Task<string> GitAsync(string arguments) => (await GitInspector.RunGitAsync(_folder, "-c user.name=Amy -c user.email=amy@example.invalid " + arguments, Ct)).ShouldNotBeNull(arguments).Trim();
 
@@ -66,15 +74,18 @@ public sealed class MergedBranchesTests : IDisposable
     {
         await GitAsync("init -b main");
         await CommitAsync("first");
+        await GitAsync("update-ref refs/remotes/origin/main HEAD");
         await GitAsync("checkout -b feature/lamp");
         return await CommitAsync("the lamp");
     }
 
     private RepositoryHere Here(string? defaultBranch = "main") => new(_folder, Atlas, "amy", defaultBranch);
 
+    private readonly List<(string, int)> _made = [];
+
     private Task<bool> AskAsync(IReadOnlyList<RepositoryHere>? repositories = null, params (string? Folder, string Branch)[] branches) =>
         new MergedBranches(new GitHubReader(_gh), _git, (_, _) => Task.FromResult(_repoOfFolder), Directory.Exists)
-            .AreAllMergedAsync(branches.Length > 0 ? branches : [(_folder, "main"), (_folder, "feature/lamp")], repositories ?? [Here()], Ct);
+            .AreAllMergedAsync(branches.Length > 0 ? branches : [(_folder, "main"), (_folder, "feature/lamp")], _made, repositories ?? [Here()], Ct);
 
     [Fact]
     public async Task All_is_merged_when_the_newest_pull_request_of_each_branch_is()
@@ -84,7 +95,7 @@ public sealed class MergedBranchesTests : IDisposable
 
         (await AskAsync()).ShouldBeTrue();
         _gh.Commands.ShouldHaveSingleItem("the default branch is asked for nothing")
-            .ShouldBe(["pr", "list", "--repo", "acme/atlas", "--head", "feature/lamp", "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository"]);
+            .ShouldBe(["pr", "list", "--repo", "acme/atlas", "--head", "feature/lamp", "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName"]);
     }
 
     [Theory]
@@ -175,7 +186,71 @@ public sealed class MergedBranchesTests : IDisposable
         (await AskAsync()).ShouldBeFalse();
 
         await GitAsync("checkout main");
-        (await AskAsync()).ShouldBeTrue("the folder is at something else by now");
+        (await AskAsync(null, (_folder, "feature/lamp"))).ShouldBeTrue("the folder is at something else by now");
+        (await AskAsync()).ShouldBeFalse("it worked on main too, and the change is there now");
+
+        File.Delete(Path.Combine(_folder, "note.txt"));
+        (await AskAsync()).ShouldBeTrue();
+        await CommitAsync("straight on main");
+        (await AskAsync()).ShouldBeFalse("nobody has pushed that");
+        await GitAsync("update-ref refs/remotes/origin/main HEAD");
+        (await AskAsync()).ShouldBeTrue();
+        await GitAsync("update-ref -d refs/remotes/origin/main");
+        (await AskAsync()).ShouldBeFalse("nobody can tell what was pushed");
+    }
+
+    /// <summary>A chat that stays in the main folder and works in a worktree beside it: only the branch is known, not where it is.</summary>
+    [Fact]
+    public async Task Changes_in_a_worktree_nobody_named_are_left_behind_too()
+    {
+        var head = await LampAsync();
+        await GitAsync("checkout main");
+        var beside = Path.Combine(_folder, ".git", "beside");
+        await GitAsync($"worktree add \"{beside}\" feature/lamp");
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+        (await AskAsync(null, (_folder, "main"), (null, "feature/lamp"))).ShouldBeTrue();
+
+        await File.WriteAllTextAsync(Path.Combine(beside, "note.txt"), "not committed", Ct);
+        (await AskAsync(null, (_folder, "main"), (null, "feature/lamp"))).ShouldBeFalse();
+        (await AskAsync(null, (_folder, "main"), (_folder, "feature/lamp"))).ShouldBeFalse("the folder is on main by now, and the branch elsewhere");
+    }
+
+    [Fact]
+    public async Task What_was_merged_into_another_branch_is_merged_once_that_one_is()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head, into: "feature/house");
+        _gh.Of["acme/atlas feature/house"] = PullRequest("OPEN", head);
+        (await AskAsync()).ShouldBeFalse();
+
+        _gh.Of["acme/atlas feature/house"] = PullRequest("MERGED", head);
+        (await AskAsync()).ShouldBeTrue();
+        _gh.Of["acme/atlas feature/house"] = PullRequest("MERGED", head, into: "feature/lamp");
+        (await AskAsync()).ShouldBeFalse("a ring of two never came to main");
+    }
+
+    [Fact]
+    public async Task Each_pull_request_it_made_must_be_merged()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+        _gh.Of["acme/atlas feature/switch"] = PullRequest("OPEN", head);
+        (_gh.HeadOf[12], _gh.HeadOf[14], _gh.HeadOf[15]) = ("feature/lamp", "feature/switch", "fork");
+        await GitAsync("checkout main");
+        _made.Add(("Acme/Atlas", 12));
+        (await AskAsync(null, (_folder, "main"))).ShouldBeTrue("the transcript says nothing but main");
+
+        _made.Add(("acme/atlas", 14));
+        (await AskAsync(null, (_folder, "main"))).ShouldBeFalse("one is open");
+        _gh.Of["acme/atlas feature/switch"] = PullRequest("MERGED", head);
+        (await AskAsync(null, (_folder, "main"))).ShouldBeTrue();
+
+        foreach (var (repository, number, why) in new[] { ("acme/atlas", 15, "a fork's"), ("acme/atlas", 16, "GitHub knows none"), ("acme/other", 12, "no repository of the project") })
+        {
+            _made.Add((repository, number));
+            (await AskAsync(null, (_folder, "main"))).ShouldBeFalse(why);
+            _made.RemoveAt(2);
+        }
     }
 
     [Fact]
