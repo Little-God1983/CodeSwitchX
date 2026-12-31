@@ -188,7 +188,8 @@ public sealed class SessionEngine : IDisposable
         {
             if (stored is not null && !_sessions.ContainsKey(stored.SessionId))
             {
-                Restore([stored]);
+                // Before it is known, as that is told to all: it belongs where it was put, not where it was stored, which may be another project or one that was removed.
+                Restore([_claims.TryGetValue(sessionId, out var claimed) ? stored with { WorkspaceId = claimed } : stored]);
             }
 
             if (_sessions.TryGetValue(sessionId, out var known))
