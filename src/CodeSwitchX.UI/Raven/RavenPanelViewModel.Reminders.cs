@@ -158,7 +158,14 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>Every word of Raven's begins here: while the PC is locked it is only written.</summary>
-    private ISpokenReply BeginReply(ReplyOptions options) => _voice.Begin(options: _isLocked ? options with { Silent = true } : options);
+    private ISpokenReply BeginReply(ReplyOptions options)
+    {
+        _heardAsking = null; // what was offered before it is not what a yes after it is for (#552)
+        return _lastReply = _voice.Begin(options: _isLocked ? options with { Silent = true } : options);
+    }
+
+    /// <summary>The reply that was begun last (UI thread).</summary>
+    private ISpokenReply? _lastReply;
 
     private async Task IsBackAsync()
     {
@@ -445,7 +452,7 @@ public sealed partial class RavenPanelViewModel
             spoken.Complete(); // so it is known whether anything is left out
             if (report.Asks is { } asks && _orders.Standing is null && (IsTalkShown || !spoken.IsCut))
             {
-                StandsAsked(spoken, report.Lines, asks);
+                StandsAsked(spoken, report.Lines, asks, report.Text);
             }
         }
         catch (Exception ex)
