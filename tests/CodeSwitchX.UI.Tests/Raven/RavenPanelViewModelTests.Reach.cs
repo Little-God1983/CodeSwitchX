@@ -204,6 +204,63 @@ public sealed partial class RavenPanelViewModelTests
         _phone.Sent.ShouldHaveSingleItem();
     }
 
+    /// <summary>A single prompt is not named but read from its card: locked again before a sound of that, nobody has heard of it either.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_single_card_a_second_lock_cut_off_goes_to_the_phone_too_and_is_told_after_it(bool runsHere)
+    {
+        var (_, _, asks, _) = await ReachingVmAsync();
+        DocsAsks(false);
+        await LocksAsync(true);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _yard.Now("lamp", SessionState.Waiting, needsYou: true, since: _time.GetUtcNow());
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = runsHere }, CancellationToken.None);
+        await PassesAsync(5);
+        await LocksAsync(false);
+        _speech.Gate = new TaskCompletionSource();
+        var spoken = _speech.Spoken.Count;
+        for (var i = 0; i < 18 && _speech.Spoken.Count == spoken; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            await SettleAsync();
+        }
+
+        await LocksAsyncNoVoice(true);
+        var gate = _speech.Gate;
+        _speech.Gate = null;
+        gate.SetResult();
+        await SettleVoiceAsync();
+        _phone!.Sent.ShouldBeEmpty();
+
+        await PassesAsync(60);
+        _phone.Sent.ShouldHaveSingleItem();
+        var before = _speech.Spoken.Count;
+        await LocksAsync(false);
+        await PassesAsync(1);
+
+        SaidFrom(before).ShouldContain("Lamp timer");
+    }
+
+    /// <summary>Heard, or long ago: what the user was there for is not told to them as if they had been away.</summary>
+    [WpfFact]
+    public async Task A_lock_after_the_card_was_read_is_a_new_one()
+    {
+        var (_, _, asks, _) = await ReachingVmAsync();
+        DocsAsks(false);
+        await LocksAsync(true);
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = true }, CancellationToken.None);
+        await PassesAsync(5);
+        await LocksAsync(false);
+        await PassesAsync(1);
+        Said().ShouldContain("Lamp timer");
+
+        await LocksAsync(true);
+        await PassesAsync(60);
+
+        _phone!.Sent.ShouldBeEmpty("they know of it");
+    }
+
     /// <summary>A build restarts the app behind the lock: what came up before it, and since the lock, is told all the same.</summary>
     [WpfFact]
     public async Task After_a_restart_behind_the_lock_the_phone_hears_of_what_came_up_before_it()

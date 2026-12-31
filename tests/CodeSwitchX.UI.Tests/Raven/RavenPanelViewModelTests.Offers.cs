@@ -346,7 +346,7 @@ public sealed partial class RavenPanelViewModelTests
     {
         var (vm, _, _) = await OfferingVmAsync();
         await TalksAsync(vm);
-        _time.Advance(TimeSpan.FromSeconds(20));
+        _time.Advance(TimeSpan.FromSeconds(10)); // up to twelve have gone by since the offer
         var transcript = new TaskCompletionSource<LittleGod.Speech.Whisper.WhisperTranscript>();
         Transcribes(transcript.Task);
         vm.PressMic(TalkInput.MicButton);

@@ -47,6 +47,12 @@ public sealed partial class RavenPanelViewModel
 
     private ITimer? _backTimer;
 
+    /// <summary>The chat whose card is read in place of naming what waits, and from when: until then nobody has heard of it.</summary>
+    private (string SessionId, DateTimeOffset From)? _cardAsBack;
+
+    /// <summary>What waited as the user came back was not told yet. A card that is not heard within a minute will not be: it was answered, or Raven muted.</summary>
+    private bool IsBackUntold => _backDue || _backMissed || (_cardAsBack is { } card && !_heardSince.Contains(card.SessionId) && _time.GetUtcNow() - card.From < TimeSpan.FromMinutes(1));
+
     /// <summary>What was named as the user was back, and when: its news of before that is only written.</summary>
     private (DateTimeOffset At, string[] Chats) _toldAsBack = (default, []);
 
@@ -97,7 +103,7 @@ public sealed partial class RavenPanelViewModel
         if (locked)
         {
             // Locked again before what waits was told, it is still the first lock's. A PC that locks by itself was left before that (#540).
-            IsAwaySince(_isAway || _backDue || _backMissed ? _awayAt : _time.GetUtcNow() - (_pcLock?.Untouched ?? TimeSpan.Zero));
+            IsAwaySince(_isAway || IsBackUntold ? _awayAt : _time.GetUtcNow() - (_pcLock?.Untouched ?? TimeSpan.Zero));
             TakeSignAway(); // it would stand on the lock screen
 
             _isAway = true;
@@ -339,6 +345,7 @@ public sealed partial class RavenPanelViewModel
                 if (due is [{ OnCard: true } only] && _untold.Exists(c => c.Ask.SessionId == only.SessionId))
                 {
                     reminders.BackIsTold(due); // its card is read next, which says more
+                    _cardAsBack = (only.SessionId, _time.GetUtcNow());
                     return;
                 }
 

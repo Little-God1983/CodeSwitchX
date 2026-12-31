@@ -191,7 +191,7 @@ internal sealed class Reminders
     {
         if (_beforeTold is { } before)
         {
-            Change(t => before.Things.Exists(b => IsSame(t.Thing, b)), at => before.Things.Find(b => b.SessionId == at.SessionId && b.Since == at.Since)! with { Phoned = at.Phoned });
+            Change(t => before.Things.Exists(b => IsSame(b, t.At)), at => before.Things.Find(b => IsSame(b, at))! with { Phoned = at.Phoned });
             (_last, _back, _beforeTold) = (before.Last, before.Back, null);
             Save();
         }
@@ -293,7 +293,11 @@ internal sealed class Reminders
     private static bool IsQuiet(ReminderRecord at, DateTimeOffset now) => at.OnIt || at.SnoozedUntil > now;
 
     /// <summary>A prompt's card and the Yard's row have the time from two hooks, a moment apart: its card gone to VS Code, it is the same prompt still.</summary>
-    private static bool IsSame(WaitingThing thing, ReminderRecord at) => at.SessionId == thing.SessionId && (at.Since - thing.Since).Duration() <= ChatAsks.ExplainWindow;
+    private static bool IsSame((string SessionId, DateTimeOffset Since) one, ReminderRecord at) => at.SessionId == one.SessionId && (at.Since - one.Since).Duration() <= ChatAsks.ExplainWindow;
+
+    private static bool IsSame(WaitingThing thing, ReminderRecord at) => IsSame((thing.SessionId, thing.Since), at);
+
+    private static bool IsSame(ReminderRecord one, ReminderRecord at) => IsSame((one.SessionId, one.Since), at);
 
     private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset? other) => other > one ? other.Value : one;
 }

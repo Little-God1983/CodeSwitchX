@@ -69,6 +69,22 @@ public sealed class RemindersPhoneTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_reminder_taken_back_is_due_again_though_its_thing_was_seen_anew_a_moment_apart()
+    {
+        var card = Thing("lamp") with { OnCard = true };
+        _reminders.See([card]);
+        _time.Advance(Reminders.First);
+        _reminders.Told(_reminders.Due(_ => true));
+        _reminders.See([]);
+        var row = card with { Since = card.Since + TimeSpan.FromMilliseconds(300) };
+        _reminders.See([row]);
+
+        _reminders.TakeBack();
+
+        _reminders.Due(_ => true).ShouldBe([row]);
+    }
+
+    [Fact]
     public void One_message_names_all_that_waits_and_none_of_it_goes_again()
     {
         var lamp = Thing("lamp");

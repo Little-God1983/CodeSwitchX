@@ -49,7 +49,10 @@ public sealed partial class RavenPanelViewModelTests
     {
         for (var left = TimeSpan.FromMinutes(minutes); left > TimeSpan.Zero; left -= RavenPanelViewModel.RemindersLookEvery)
         {
-            _time.Advance(RavenPanelViewModel.RemindersLookEvery);
+            // In two steps: the test's clock calls what is due in a step at its end, and a look in the same step as the pause before Raven speaks would begin that pause anew, each time.
+            _time.Advance(TrafficWatcher.DefaultPause);
+            await SettleVoiceAsync();
+            _time.Advance(RavenPanelViewModel.RemindersLookEvery - TrafficWatcher.DefaultPause);
             await SettleVoiceAsync();
             await WithinAsync(_reminding?.PendingAnswers ?? Task.CompletedTask); // what it tells of may still be read on the pool: the next step would make it old
             await SettleVoiceAsync();
