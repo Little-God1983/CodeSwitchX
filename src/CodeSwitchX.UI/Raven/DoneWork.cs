@@ -52,6 +52,7 @@ public sealed class DoneWork(Func<string, string?> conversationOf, Func<Guid, Ca
         var done = ConversationBranches.Of(path, ct) is { Branches.Count: > 0 } work
             && await repositoriesOf(chat.WorkspaceId, ct).ConfigureAwait(false) is { Count: > 0 } repositories
             && await areAllMerged([.. work.Branches.Select(b => (b.Folder, b.Branch))], [.. work.PullRequests.Select(p => (p.Repository, p.Number))], repositories, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested(); // git and gh that were stopped gave no answer, which looks like a no here
         lock (_gate)
         {
             _no.Remove(chat.Id);

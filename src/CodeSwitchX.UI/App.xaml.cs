@@ -388,7 +388,10 @@ public partial class App : Application
                 return [.. folders.Select(f => (Path: f, On: sp.GetRequiredService<GitHubActivity>().ForFolder(f))).Where(f => f.On is not null)
                     .Select(f => new RepositoryHere(f.Path, f.On!.Repo, f.On.Account, f.On.DefaultBranch))];
             },
-            new MergedBranches(sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubActivity>().FindRepoAsync, System.IO.Directory.Exists).AreAllMergedAsync,
+            new MergedBranches(sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubActivity>().FindRepoAsync, System.IO.Directory.Exists,
+                async ct => await sp.GetRequiredService<IUiDispatcher>().InvokeAsync<string[]>(
+                    () => [.. sp.GetRequiredService<YardViewModel>().Tiles.SelectMany(t => t.GitLines).Where(l => l.IsRepository).Select(l => l.Path).OfType<string>()], RavenActions.UiTimeout, ct)
+                    .ConfigureAwait(false)).AreAllMergedAsync,
             sp.GetRequiredService<TimeProvider>()));
         // What was done, sent, answered and decided (#536): it fills itself, a new conversation of Raven's begins with today's, and a tool looks up the days before.
         services.AddSingleton<IDayRecord>(sp => new DayRecord(sp.GetRequiredService<IChatLedger>(), sp.GetRequiredService<ChatAsks>(), sp.GetRequiredService<IDayRecordStore>(),

@@ -383,6 +383,25 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
+    public async Task One_GitHub_takes_too_long_for_does_not_keep_the_others_from_their_turn()
+    {
+        var (vm, _, ledger) = await OfferingVmAsync();
+        await PassesAsync(1);
+        await EndsWithAsync(ledger, "crane", "the cranes are logged");
+        _doneWork!.Done.Add("crane");
+        var gate = _doneWork.Gate = new TaskCompletionSource();
+        await TypesAsync(vm, "how far is it");
+        _time.Advance(RavenPanelViewModel.OfferHolds + TimeSpan.FromSeconds(1));
+        gate.SetResult();
+        await PassesAsync(1);
+        _doneWork.Asked.ShouldBe(["docs"]);
+
+        await TalksAsync(vm);
+
+        SendCards(vm).ShouldHaveSingleItem().Orders.ShouldHaveSingleItem().ShouldBeOfType<CloseChatOrder>().Chat.Id.ShouldBe("crane");
+    }
+
+    [WpfFact]
     public async Task One_the_voice_could_not_say_is_not_tried_again_and_again()
     {
         var (vm, _, _) = await OfferingVmAsync();
