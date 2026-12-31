@@ -525,6 +525,7 @@ public class AppHostTests
             settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1", "s2"]);
             var builder = WithoutLedgerReads(Builder(new AppPaths(Path.Combine(root, "app"))));
             builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(store));
+            builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<IWorkspaceStore>())); // the record of the days looks up the entries' projects, in the background
             builder.Services.Replace(ServiceDescriptor.Singleton(settings));
             builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
             using var host = builder.Build();
