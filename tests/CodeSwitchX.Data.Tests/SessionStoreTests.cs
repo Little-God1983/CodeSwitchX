@@ -151,6 +151,32 @@ public class SessionStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_conversations_of_a_workspace_are_its_chats_in_which_something_was_said_the_latest_used_first()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (app, shop) = (Guid.NewGuid(), Guid.NewGuid());
+        SessionSnapshot In(Guid? workspace, string id, int daysAgo) =>
+            Snapshot(id, SessionState.Ended, _now.AddDays(-daysAgo)) with { WorkspaceId = workspace, TranscriptPath = $@"c:\chats\{id}.jsonl", LastUseAt = _now.AddDays(-daysAgo) };
+        await _store.UpsertAsync([.. new[]
+        {
+            In(app, "old", 40),
+            In(app, "new", 1),
+            In(app, "no use known", 0) with { LastEventAt = _now.AddDays(-3), LastUseAt = null },
+            In(app, "opened again, not used", 0) with { LastUseAt = _now.AddDays(-5) },
+            In(shop, "another's", 1),
+            In(null, "nowhere", 1),
+            In(app, "without a title", 1) with { Title = null },
+            In(app, "without a file", 1) with { TranscriptPath = null },
+        }.Select(SessionRecord.FromSnapshot)], ct);
+
+        var chats = await _store.GetConversationsOfAsync(app, ct);
+
+        chats.Select(c => c.Id).ShouldBe(["new", "no use known", "opened again, not used", "old"]);
+        chats[0].ShouldBe(new EarlierChat("new", "Title new", app, _now.AddDays(-1), @"c:\chats\new.jsonl"));
+        chats[1].LastUsedAt.ShouldBe(_now.AddDays(-3));
+    }
+
+    [Fact]
     public async Task Upsert_keeps_the_later_last_use_when_the_chat_comes_back_as_a_fresh_snapshot()
     {
         var ct = TestContext.Current.CancellationToken;
