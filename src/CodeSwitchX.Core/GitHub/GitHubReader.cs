@@ -211,7 +211,7 @@ public sealed class GitHubReader(IGhCli gh, ILogger<GitHubReader>? logger = null
     public async Task<BranchMerge?> BranchMergeAsync(GitHubRepo repo, string account, string branch, CancellationToken ct)
     {
         var answer = await gh.AnswerAsAsync(account,
-            ["pr", "list", "--repo", repo.Slug, "--head", branch, "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName"], ct).ConfigureAwait(false);
+            ["pr", "list", "--repo", repo.Slug, "--head", branch, "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName,mergedAt"], ct).ConfigureAwait(false);
         if (answer.Output is not { } output)
         {
             return null;
@@ -220,13 +220,14 @@ public sealed class GitHubReader(IGhCli gh, ILogger<GitHubReader>? logger = null
         try
         {
             using var doc = JsonDocument.Parse(output);
-            List<(string State, DateTimeOffset At, string? Head, string? Into)> own = [.. doc.RootElement.EnumerateArray()
+            List<(string State, DateTimeOffset At, string? Head, string? Into, DateTimeOffset? MergedAt)> own = [.. doc.RootElement.EnumerateArray()
                 .Where(p => !p.GetProperty("isCrossRepository").GetBoolean())
-                .Select(p => (p.GetProperty("state").GetString() ?? "", p.GetProperty("createdAt").GetDateTimeOffset(), TextOf(p, "headRefOid"), TextOf(p, "baseRefName")))
+                .Select(p => (p.GetProperty("state").GetString() ?? "", p.GetProperty("createdAt").GetDateTimeOffset(), TextOf(p, "headRefOid"), TextOf(p, "baseRefName"),
+                    p.TryGetProperty("mergedAt", out var merged) && merged.ValueKind == JsonValueKind.String ? merged.GetDateTimeOffset() : (DateTimeOffset?)null))
                 .OrderByDescending(p => p.Item2)];
             return own is [var newest, ..]
-                ? new BranchMerge(Known: true, Merged: newest.State == "MERGED" && !own.Exists(p => p.State == "OPEN"), newest.Head, newest.Into)
-                : new BranchMerge(Known: false, Merged: false, HeadSha: null, Into: null);
+                ? new BranchMerge(Known: true, Merged: newest.State == "MERGED" && !own.Exists(p => p.State == "OPEN"), newest.Head, newest.Into, newest.MergedAt)
+                : new BranchMerge(Known: false, Merged: false, HeadSha: null, Into: null, MergedAt: null);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {

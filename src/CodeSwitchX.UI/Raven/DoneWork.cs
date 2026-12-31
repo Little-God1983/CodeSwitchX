@@ -19,8 +19,9 @@ public interface IDoneWork
 public sealed class DoneWork(Func<string, string?> conversationOf, Func<Guid, CancellationToken, Task<IReadOnlyList<RepositoryHere>>> repositoriesOf,
     Func<IReadOnlyList<(string? Folder, string Branch)>, IReadOnlyList<(string Repository, int Number)>, IReadOnlyList<RepositoryHere>, CancellationToken, Task<bool>> areAllMerged, TimeProvider time) : IDoneWork
 {
-    /// <summary>For how long a no holds while nothing was said in the chat: it is asked after every answer of Raven's, and GitHub by a process of its own each time.</summary>
-    internal static readonly TimeSpan NoHolds = TimeSpan.FromMinutes(1);
+    /// <summary>For how long a no holds while nothing was said in the chat: it is asked after every answer of Raven's, and GitHub by a process of its own each time. No
+    /// shorter than from one offer to the next: a look takes the oldest first, and with many it would never come to the others.</summary>
+    internal static readonly TimeSpan NoHolds = TimeSpan.FromMinutes(10);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (long Length, DateTimeOffset At)> _no = new(StringComparer.Ordinal);

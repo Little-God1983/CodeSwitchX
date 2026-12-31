@@ -20,7 +20,9 @@ internal static partial class GitCommands
     /// <param name="isFolder">Whether a word names a folder where the command ran: git checkout puts that back then.</param>
     public static IEnumerable<string> BranchesIn(string commandLine, Func<string, bool> isFolder)
     {
-        foreach (var words in Commands(commandLine))
+        // A stray quote (the "week's" of a text for a file, "don't" in a comment) hides what comes after it, so each line is read by itself too. That may name one too many, which is none anywhere.
+        var lines = commandLine.Contains('\n') ? commandLine.Split('\n').Select(l => l.TrimEnd('\r', ' ', '\\', '`')) : [];
+        foreach (var words in lines.Prepend(commandLine).SelectMany(Commands))
         {
             var first = words.FindIndex(w => !Leading.Contains(w) && !Assignment().IsMatch(w));
             if (first < 0 || !Git().IsMatch(words[first]))
@@ -94,7 +96,7 @@ internal static partial class GitCommands
             {
                 words.Add(argument);
             }
-            else if (withValue.Contains(argument) && i + 1 < arguments.Count)
+            else if ((withValue.Contains(argument) || EndsWithOneOf(argument, withValue)) && i + 1 < arguments.Count)
             {
                 values.Add(arguments[++i]);
             }
@@ -110,6 +112,10 @@ internal static partial class GitCommands
 
         return (options, values, words);
     }
+
+    /// <summary>"-qb": short options in one word, the last of which takes the next word.</summary>
+    private static bool EndsWithOneOf(string argument, string[] withValue) =>
+        argument.Length > 2 && argument[1] != '-' && argument.Skip(1).All(char.IsAsciiLetter) && withValue.Contains("-" + argument[^1]);
 
     /// <summary>Not a commit, a place in the history, a tag, or a branch as the remote has it: git is on no branch then.</summary>
     private static bool IsBranch(string name) => name.Length > 0 && !NoBranch().IsMatch(name);
@@ -139,6 +145,12 @@ internal static partial class GitCommands
                     word.Append(c);
                 }
 
+                continue;
+            }
+
+            if (c == '#' && !inWord)
+            {
+                i = (commandLine.IndexOf('\n', i) is var end and >= 0 ? end : commandLine.Length) - 1; // a comment, to the end of the line
                 continue;
             }
 

@@ -17,7 +17,7 @@ internal sealed class OrderCards
     private DateTimeOffset? _heardAt;
 
     /// <summary>The one whose time is over, for a yes that was said in time and is transcribed only now.</summary>
-    private (OrderCard Card, DateTimeOffset HeardAt)? _lapsed;
+    private (OrderCard Card, DateTimeOffset HeardAt, DateTimeOffset Until)? _lapsed;
 
     public OrderCards(TimeProvider time, IUiDispatcher ui)
     {
@@ -68,7 +68,20 @@ internal sealed class OrderCards
     /// <summary>The card that words said then answer; null for none.</summary>
     public OrderCard? For(DateTimeOffset said) =>
         Standing is { } card && _heardAt is { } heard && IsInTime(said, heard) ? card
-        : _lapsed is { } lapsed && IsInTime(said, lapsed.HeardAt) ? lapsed.Card : null;
+        : _lapsed is { } lapsed && IsInTime(said, lapsed.HeardAt) && said <= lapsed.Until ? lapsed.Card : null;
+
+    /// <summary>Something else comes before it now: only a yes that is being said just then is still for it. It stays open.</summary>
+    public void GiveWay(OrderCard card)
+    {
+        if (ReferenceEquals(Standing, card) && _heardAt is { } heard)
+        {
+            LetGo();
+            _lapsed = (card, heard, _time.GetUtcNow() + BeingSaid);
+        }
+    }
+
+    /// <summary>How long a yes takes to be said.</summary>
+    private static readonly TimeSpan BeingSaid = TimeSpan.FromSeconds(2);
 
     /// <summary>No yes is for it any more; it stays open.</summary>
     public void Release(OrderCard card)
@@ -96,7 +109,7 @@ internal sealed class OrderCards
         }
 
         LetGo();
-        _lapsed = (card, heard);
+        _lapsed = (card, heard, heard + ChatAsks.ProposalLifetime);
         Lapsed?.Invoke(card);
     }
 

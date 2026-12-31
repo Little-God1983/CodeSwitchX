@@ -342,6 +342,47 @@ public sealed partial class RavenPanelViewModelTests
     }
 
     [WpfFact]
+    public async Task A_yes_said_in_time_closes_it_though_its_transcript_comes_late()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        await TalksAsync(vm);
+        _time.Advance(TimeSpan.FromSeconds(20));
+        var transcript = new TaskCompletionSource<LittleGod.Speech.Whisper.WhisperTranscript>();
+        Transcribes(transcript.Task);
+        vm.PressMic(TalkInput.MicButton);
+        await WithinAsync(vm.PendingStart);
+        Speak();
+        _time.Advance(Hold);
+        var release = vm.ReleaseMicAsync(TalkInput.MicButton);
+        await SettleAsync();
+        _time.Advance(TimeSpan.FromSeconds(20));
+        await SettleAsync();
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeFalse();
+
+        transcript.SetResult(Transcript("Yes.", TimeSpan.FromSeconds(1)));
+        await WithinAsync(release);
+        await WithinAsync(vm.PendingTranscriptions);
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+
+        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<CloseChatOrder>();
+    }
+
+    [WpfFact]
+    public async Task What_GitHub_took_long_to_tell_is_not_offered_any_more()
+    {
+        var (vm, _, _) = await OfferingVmAsync();
+        var gate = _doneWork!.Gate = new TaskCompletionSource();
+        await TypesAsync(vm, "how far is it");
+        _time.Advance(RavenPanelViewModel.OfferHolds + TimeSpan.FromSeconds(1));
+        gate.SetResult();
+
+        await PassesAsync(1);
+
+        SendCards(vm).ShouldBeEmpty();
+    }
+
+    [WpfFact]
     public async Task One_the_voice_could_not_say_is_not_tried_again_and_again()
     {
         var (vm, _, _) = await OfferingVmAsync();

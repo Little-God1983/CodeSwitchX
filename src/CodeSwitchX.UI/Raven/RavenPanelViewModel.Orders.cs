@@ -367,7 +367,7 @@ public sealed partial class RavenPanelViewModel
 
         if (card.IsOffer && _untold.Count > 0)
         {
-            NoLongerOffered(card); // a chat asked something while it was read (#539)
+            GiveWay(card); // a chat asked something while it was read (#539)
         }
 
         UpdateState();

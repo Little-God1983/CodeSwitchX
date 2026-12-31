@@ -79,6 +79,20 @@ public class OrderCardsTests
         _cards.For(said).ShouldBe(card);
     }
 
+    /// <summary>#539: an offer gives way to a chat's question, and the user may be saying yes to it just then. A yes after that is for the question.</summary>
+    [Fact]
+    public void One_that_gives_way_takes_only_a_yes_that_was_as_good_as_said()
+    {
+        var card = Heard();
+        In(5);
+        _cards.GiveWay(card);
+        (card.AwaitsYes, _cards.Standing).ShouldBe((false, null));
+
+        _cards.For(In(1)).ShouldBe(card);
+        _cards.For(In(3)).ShouldBeNull();
+        _lapsed.ShouldBeEmpty();
+    }
+
     [Fact]
     public void One_let_go_or_closed_is_answered_by_nothing()
     {
