@@ -41,5 +41,13 @@ public sealed record AnswerOrder(YardChat Chat, string AskId, string Asks, IRead
     public string? About { get; init; }
 }
 
+/// <summary>A chat all of whose work is merged is closed (#539): the app offered it, so it takes a yes always.</summary>
+/// <param name="DoneAt">When the turn ended after which it was found done: with a later one it is not.</param>
+public sealed record CloseChatOrder(YardChat Chat, DateTimeOffset DoneAt) : RavenOrder(NeedsYes: true)
+{
+    /// <summary>As <see cref="MessageOrder.About"/>.</summary>
+    public string? About { get; init; }
+}
+
 /// <summary>"Ask before sending" is turned off: a lock is taken away, so that takes a yes of its own.</summary>
 public sealed record StopAskingOrder() : RavenOrder(NeedsYes: true);

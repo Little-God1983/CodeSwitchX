@@ -113,6 +113,7 @@ public sealed partial class RavenPanelViewModel
         }
 
         _requested = null;
+        _offerToClose = null;
         DropNext();
         if (_asks?.Proposed is { } proposal && _asks.IsHeard(proposal))
         {

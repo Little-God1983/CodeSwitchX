@@ -396,6 +396,9 @@ public sealed class AppSettings : IAppSettings
                 + "is only written. What failed or needs the user is said either way.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
             Toggle("remind me of what waits", SettingsPage.Voice, "Raven comes back to a question, a permission prompt or a failure left lying: after ten minutes, again after thirty, then once an "
                 + "hour. For a while only, or for one chat: snooze_reminders.", () => S.RavenReminds, v => S.RavenReminds = v, "reminders", "remind me", "reminding", "nagging"),
+            Toggle("offer to close what is done", SettingsPage.Voice, "After an answer Raven asks whether to close a chat all of whose work is merged and that asks nothing; at most one in ten "
+                + "minutes, and each chat once. Never closed without the user's yes.", () => S.RavenOffersToClose, v => S.RavenOffersToClose = v, "offers to close", "offer to close", "closing offers",
+                "close what is done"),
             Seconds("pause between messages", "Seconds what Raven says on its own (news, a question read out) waits after Raven "
                     + "last spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 ["pause", "gap", "gap between messages", "pause between news", "time between messages"],

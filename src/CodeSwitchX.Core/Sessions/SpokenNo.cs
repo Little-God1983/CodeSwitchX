@@ -11,10 +11,19 @@ public static class SpokenNo
         "cancel", "cancel it", "cancel that", "never mind", "nevermind", "forget it", "forget that", "drop it", "drop that",
         "nein", "nicht schicken", "nicht senden", "schick es nicht", "schick es nicht ab", "vergiss es", "lass es");
 
+    /// <summary>A no to an offer to close a chat (#539), which may say what is to be with it instead.</summary>
+    private static readonly string[][] NotToClose = [.. No, .. Phrases("keep it", "keep it open", "keep that", "keep the chat", "leave it", "leave it open", "don't close it", "do not close it", "not yet", "not now",
+        "lass es offen", "lass ihn offen", "noch nicht")];
+
     /// <summary>What may stand beside it, and is none by itself.</summary>
     private static readonly string[][] Beside = Phrases("thanks", "thank you", "please", "raven", "danke", "bitte");
 
-    public static bool IsNo(string text)
+    public static bool IsNo(string text) => IsNo(text, No);
+
+    /// <summary>The same for an offer to close a chat: "keep it" is one there too.</summary>
+    public static bool IsNoToClose(string text) => IsNo(text, NotToClose);
+
+    private static bool IsNo(string text, string[][] phrases)
     {
         if (text.Contains('?'))
         {
@@ -25,7 +34,7 @@ public static class SpokenNo
         var found = false;
         for (var at = 0; at < words.Count;)
         {
-            var (no, other) = (Longest(No, words, at), Longest(Beside, words, at));
+            var (no, other) = (Longest(phrases, words, at), Longest(Beside, words, at));
             if (no + other == 0)
             {
                 return false;

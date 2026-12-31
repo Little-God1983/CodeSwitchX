@@ -27,7 +27,7 @@ internal static class OrderWords
         if (said.Count > 1)
         {
             said[^1] = "And " + char.ToLowerInvariant(said[^1][0]) + said[^1][1..];
-            said.Insert(0, $"{(orders.Count == 2 ? "Two" : orders.Count)} things{(orders.OfType<StopAskingOrder>().Any() ? "" : " to send")}.");
+            said.Insert(0, $"{(orders.Count == 2 ? "Two" : orders.Count)} things{(orders.Any(IsNotSent) ? "" : " to send")}.");
         }
 
         return string.Join(' ', said) + " " + Asks(orders);
@@ -37,17 +37,25 @@ internal static class OrderWords
     {
         [StopAskingOrder] => "Shall I?",
         [NewChatOrder] => "Shall I start it?",
+        [CloseChatOrder] => "Shall I close it?",
         [_] => "Shall I send it?",
-        _ when orders.OfType<StopAskingOrder>().Any() => orders.Count == 2 ? "Shall I do both?" : "Shall I do all of it?",
+        _ when orders.Any(IsNotSent) => orders.Count == 2 ? "Shall I do both?" : "Shall I do all of it?",
         [_, _] => "Shall I send both?",
         _ => "Shall I send all of them?",
     };
+
+    /// <summary>It goes to nobody: it is done, and not sent.</summary>
+    private static bool IsNotSent(RavenOrder order) => order is StopAskingOrder or CloseChatOrder;
+
+    /// <summary>All that is on the card is an offer of the app's to close a chat (#539), and nothing the user or a brain wants sent.</summary>
+    public static bool IsOffer(IReadOnlyList<RavenOrder> orders) => orders.All(o => o is CloseChatOrder);
 
     public static OrderLine OnCard(RavenOrder order) => order switch
     {
         MessageOrder o => new OrderLine($"{o.Chat.Workspace} · {Briefing.TitleOf(o.Chat)}", o.Message, o.Then),
         NewChatOrder o => new OrderLine($"{o.Workspace.Name} · new chat{With(o)}", o.Message, o.Then),
         AnswerOrder o => new OrderLine($"{o.Chat.Workspace} · {Briefing.TitleOf(o.Chat)}", string.Join("\n", o.Answers), [], o.Asks),
+        CloseChatOrder o => new OrderLine($"{o.Chat.Workspace} · {Briefing.TitleOf(o.Chat)}", "Close it: all it worked on is merged, and it asks nothing.", []),
         _ => new OrderLine("Raven", "Send at once from now on, without asking first.", []),
     };
 
@@ -69,7 +77,7 @@ internal static class OrderWords
     {
         List<string> said = [.. of.Where(d => d.Failure is not null).Select(NotSent)];
         var sent = of.Count - said.Count;
-        var done = of.Any(d => d.Order is StopAskingOrder) ? "done" : "sent"; // that one goes to nobody
+        var done = of.Any(d => IsNotSent(d.Order)) ? "done" : "sent"; // those go to nobody
         if (said.Count > 0)
         {
             return string.Join(' ', said) + (sent > 0 ? $" The rest is {done}." : "");
@@ -81,6 +89,7 @@ internal static class OrderWords
             [{ Order: NewChatOrder o }] => $"A new chat in {WorkNames.InSentence(o.Workspace.Name)} is on it.",
             [{ Order: AnswerOrder o }] => $"{Whom(o)}: the answer is given.",
             [{ Order: MessageOrder o }] => $"{Whom(o)}: it is sent.",
+            [{ Order: CloseChatOrder o }] => $"{Whom(o)} is closed. It is among the earlier chats if you need it again.",
             [_, _] => $"Both are {done}.",
             _ => $"All {of.Count} are {done}.",
         };
@@ -91,6 +100,7 @@ internal static class OrderWords
     {
         MessageOrder o => WorkNames.In(o.Chat.Workspace, o.About ?? Briefing.TitleOf(o.Chat)),
         AnswerOrder o => WorkNames.In(o.Chat.Workspace, o.About ?? Briefing.TitleOf(o.Chat)),
+        CloseChatOrder o => WorkNames.In(o.Chat.Workspace, o.About ?? Briefing.TitleOf(o.Chat)),
         NewChatOrder o => $"A new chat in {WorkNames.InSentence(o.Workspace.Name)}",
         _ => "Raven",
     };
@@ -99,6 +109,7 @@ internal static class OrderWords
     {
         NewChatOrder o => $"The new chat in {WorkNames.InSentence(o.Workspace.Name)} was not started.",
         StopAskingOrder => "The setting was not changed.",
+        CloseChatOrder o => $"{Whom(o)} was not closed.",
         var o => $"{Whom(o)} did not get it.",
     } + " " + of.Failure;
 
@@ -107,6 +118,7 @@ internal static class OrderWords
         AnswerOrder o => $"{Whom(o)} asks: {Quoted(o.Asks)} The answer: {Quoted(string.Join("; ", o.Answers))}",
         MessageOrder o => Message(Whom(o), o.Message, o.Then, summedUp),
         NewChatOrder o => Message(Whom(o) + With(o), o.Message, o.Then, summedUp),
+        CloseChatOrder o => $"{Whom(o)} is merged and done.",
         _ => StopsAsking,
     };
 

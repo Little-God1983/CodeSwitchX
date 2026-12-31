@@ -378,6 +378,9 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
                 return new Delivery(order, new YardChat(opened.Id, title, workspace.Id, workspace.Name, SessionState.Idle, NeedsYou: false, _time.GetUtcNow(), "", opened.Model,
                     LastTool: null, ContextFill: 0, LastNotification: null, opened.Folder, Voice: true, SendName: opened.SendTo, WorkspaceNumber: workspace.Number,
                     RunsHere: opened.SendTo is null), SendTo: opened.SendTo);
+            case CloseChatOrder { Chat: var done }:
+                await CloseChatAsync(done, ct).ConfigureAwait(false);
+                return new Delivery(order, done);
             default:
                 throw new InvalidOperationException($"{order.GetType().Name} is not sent to a chat.");
         }

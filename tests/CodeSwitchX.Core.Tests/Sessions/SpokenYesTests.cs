@@ -134,6 +134,37 @@ public sealed class SpokenYesTests
     [InlineData("Yes, allow it.")]
     public void One_that_says_more_is_no_yes_to_a_message(string said) => SpokenYes.IsYesToSend(said).ShouldBeFalse();
 
+    /// <summary>#539.</summary>
+    [Theory]
+    [InlineData("Yes.", true)]
+    [InlineData("Yes, close it.", true)]
+    [InlineData("Close it", true)]
+    [InlineData("Go ahead and close the chat, please", true)]
+    [InlineData("Ja, schließ ihn.", true)]
+    [InlineData("Yes, send it.", false)]
+    [InlineData("Allow it.", false)]
+    [InlineData("Close the other one", false)]
+    [InlineData("Close it?", false)]
+    [InlineData("Yes, but keep the notes", false)]
+    public void A_yes_to_closing_a_chat_may_say_close(string said, bool yes) => SpokenYes.IsYesToClose(said).ShouldBe(yes);
+
+    [Theory]
+    [InlineData("No.", true)]
+    [InlineData("No, keep it.", true)]
+    [InlineData("Leave it open, please", true)]
+    [InlineData("Not yet", true)]
+    [InlineData("Keep it?", false)]
+    [InlineData("Please", false)]
+    [InlineData("No, the other one", false)]
+    public void A_no_to_closing_a_chat_may_say_keep(string said, bool no) => SpokenNo.IsNoToClose(said).ShouldBe(no);
+
+    [Fact]
+    public void Close_and_keep_say_nothing_to_a_message()
+    {
+        SpokenYes.IsYesToSend("Yes, close it.").ShouldBeFalse();
+        SpokenNo.IsNo("Keep it.").ShouldBeFalse();
+    }
+
     [Fact]
     public void Send_it_allows_no_permission_prompt() => SpokenYes.IsYes("Send it").ShouldBeFalse();
 }

@@ -96,6 +96,20 @@ public class OrderWordsTests
         OrderWords.Sent([new Delivery(new MessageOrder(Docs, "Go.", []), Docs), new Delivery(new MessageOrder(Lamp, "Go.", []), Lamp, "It was closed.")])
             .ShouldBe("In Atlas, Lamp timer did not get it. It was closed. The rest is sent.");
 
+    /// <summary>#539.</summary>
+    [Fact]
+    public void An_offer_to_close_a_chat_says_that_it_is_done()
+    {
+        var close = new CloseChatOrder(Lamp, default) { About = "the lamp that flickers" };
+
+        ReadBack(close).ShouldBe("In Atlas, the lamp that flickers is merged and done. Shall I close it?");
+        OrderWords.Sent([new Delivery(close, Lamp)]).ShouldBe("Done. In Atlas, the lamp that flickers is closed. It is among the earlier chats if you need it again.");
+        OrderWords.Sent([new Delivery(close, Lamp, "It is at work again.")]).ShouldBe("In Atlas, the lamp that flickers was not closed. It is at work again.");
+        ReadBack(new MessageOrder(Docs, "Publish the pages.", []), close)
+            .ShouldBe("Two things. In Harbor, Docs pass: \"Publish the pages.\" And in Atlas, the lamp that flickers is merged and done. Shall I do both?");
+        OrderWords.Sent([new Delivery(new MessageOrder(Docs, "Go.", []), Docs), new Delivery(close, Lamp)]).ShouldBe("Done. Both are done.");
+    }
+
     [Fact]
     public void None_went_out() =>
         OrderWords.Sent([new Delivery(new NewChatOrder(Atlas, null, null, null, "Go.", []), null, "The host did not answer.")])

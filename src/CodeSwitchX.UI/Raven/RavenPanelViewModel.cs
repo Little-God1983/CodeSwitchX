@@ -385,8 +385,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
         FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null,
-        RemindersFile? reminders = null, IPcLock? pcLock = null)
+        RemindersFile? reminders = null, IPcLock? pcLock = null, IDoneWork? doneWork = null, OffersFile? offers = null)
     {
+        _doneWork = doneWork;
+        _offers = offers;
         Speakers = speakers;
         _ledger = ledger;
         _notes = notes;
@@ -412,7 +414,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _orders = new OrderCards(time, dispatcher);
         _orders.Lapsed += card =>
         {
-            AddEntry(RavenLogKind.Note, $"No yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds: nothing was sent. The card stays open for a click.", ProjectOf(card));
+            AddEntry(RavenLogKind.Note, $"No yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds: nothing was {(card.IsOffer ? "closed" : "sent")}. The card stays open for a click.", ProjectOf(card));
             ScheduleNews(); // what was held while it stood
             UpdateState();
         };
@@ -3024,6 +3026,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private CancellationToken TakeFloor()
     {
         _readOuts = []; // and what was to be read out after the answer before it
+        _offerToClose = null; // it goes with the answer it was found after
         _newsTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         HushVoice(); // a typed question silences Raven as a press does
         _floor.Cancel();
@@ -3073,6 +3076,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 if (asks is not null)
                 {
                     StandsAsked(spoken, question.After, asks);
+                }
+                else if (!floor.IsCancellationRequested)
+                {
+                    _offerLooks.Add(LookForOfferAsync(floor));
                 }
             }
         }
@@ -3642,7 +3649,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool HasSomethingToTell =>
         _news is { HasNews: true } || _untold.Count > 0 || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
-        || HasReminder || _cutReports.Count > 0 || Unsaid.Any();
+        || HasReminder || _cutReports.Count > 0 || Unsaid.Any() || HasOfferToClose;
 
     /// <summary>What came of something Raven handed out waits to be told (#489).</summary>
     private bool HasReport => _missions.NextDue() is not null;
@@ -3706,7 +3713,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool HasSomethingToSay =>
         _untold.Count > 0 || _nextOfferDue || _nextPutOff is not null || _readOuts.Length > 0 || HasReport
-        || HasReminder || (!IsMuted && HasNewsToSay);
+        || HasReminder || HasOfferToClose || (!IsMuted && HasNewsToSay);
 
     /// <summary>
     /// Whether a sound waits for the line Raven speaks for it, to play straight before it: with a voice there to say it, and the project not muted, while that line is still to
@@ -3832,6 +3839,10 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             else if (_nextOfferDue)
             {
                 _conversation = OfferNextAsync(_conversation, _digest.Token); // before the news: it answers what the user just did
+            }
+            else if (_news is not { HasNews: true } && !Unsaid.Any() && !HasReminder && HasOfferToClose)
+            {
+                _conversation = TellOfferAsync(_conversation, _digest.Token); // last of all: it can wait
             }
             else if (_news is not { HasNews: true } && !Unsaid.Any())
             {

@@ -378,6 +378,18 @@ public partial class App : Application
         services.AddSingleton(sp => new FollowUpsFile(Path.Combine(paths.RavenDirectory, "follow-ups.json"), sp.GetRequiredService<ILogger<FollowUpsFile>>()));
         services.AddSingleton(sp => new RemindersFile(Path.Combine(paths.RavenDirectory, "reminders.json"), sp.GetRequiredService<ILogger<RemindersFile>>()));
         services.AddSingleton<IPcLock, PcLock>();
+        // Which chats are done, for Raven to offer to close them (#539): all they worked on is merged, by git and GitHub.
+        services.AddSingleton(sp => new OffersFile(Path.Combine(paths.RavenDirectory, "offers.json"), sp.GetRequiredService<ILogger<OffersFile>>()));
+        services.AddSingleton<IDoneWork>(sp => new DoneWork(id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
+            async (workspaceId, ct) =>
+            {
+                var folders = await sp.GetRequiredService<IUiDispatcher>().InvokeAsync<string[]>(
+                    () => [.. sp.GetRequiredService<YardViewModel>().FindTile(workspaceId)?.GitLines.Select(l => l.Path).OfType<string>() ?? []], RavenActions.UiTimeout, ct).ConfigureAwait(false);
+                return [.. folders.Select(f => (Path: f, On: sp.GetRequiredService<GitHubActivity>().ForFolder(f))).Where(f => f.On is not null)
+                    .Select(f => new RepositoryHere(f.Path, f.On!.Repo, f.On.Account, f.On.DefaultBranch))];
+            },
+            new MergedBranches(sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubActivity>().FindRepoAsync, System.IO.Directory.Exists).AreAllMergedAsync,
+            sp.GetRequiredService<TimeProvider>()));
         // What was done, sent, answered and decided (#536): it fills itself, a new conversation of Raven's begins with today's, and a tool looks up the days before.
         services.AddSingleton<IDayRecord>(sp => new DayRecord(sp.GetRequiredService<IChatLedger>(), sp.GetRequiredService<ChatAsks>(), sp.GetRequiredService<IDayRecordStore>(),
             sp.GetRequiredService<SessionEngine>().Get,
@@ -603,6 +615,11 @@ public partial class App : Application
             if (_host?.Services.GetService<RemindersFile>() is { } reminders)
             {
                 await reminders.FlushAsync().WaitAsync(ct);
+            }
+
+            if (_host?.Services.GetService<OffersFile>() is { } offers)
+            {
+                await offers.FlushAsync().WaitAsync(ct);
             }
         }
         catch (Exception ex)

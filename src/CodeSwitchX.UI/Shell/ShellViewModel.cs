@@ -186,6 +186,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.IsMuted = Settings.RavenMuted;
         Raven.SpeakNews = Settings.RavenSpeakNews;
         Raven.Reminds = Settings.RavenReminds;
+        Raven.OffersToClose = Settings.RavenOffersToClose;
         Raven.AskBeforeSending = Settings.RavenAskBeforeSending;
         Raven.StopsAsking += () => Settings.RavenAskBeforeSending = false;
         Raven.BargeIn = Settings.RavenBargeIn;
@@ -249,6 +250,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             else if (e.PropertyName == nameof(SettingsViewModel.RavenReminds))
             {
                 Raven.Reminds = Settings.RavenReminds;
+            }
+            else if (e.PropertyName == nameof(SettingsViewModel.RavenOffersToClose))
+            {
+                Raven.OffersToClose = Settings.RavenOffersToClose;
             }
             else if (e.PropertyName == nameof(SettingsViewModel.RavenAskBeforeSending))
             {

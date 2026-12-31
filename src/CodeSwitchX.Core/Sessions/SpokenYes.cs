@@ -56,10 +56,19 @@ public static class SpokenYes
 
     private const int MaxAfterToSend = 6;
 
+    /// <summary>A yes to an offer to close a chat (#539): "send it" is none there, as nothing is to be sent.</summary>
+    private static readonly string[] ToClose = [.. Strong.Except(ToAllow), "close it", "close that", "close the chat", "schließ es", "schließ ihn", "schließen"];
+
+    private static readonly HashSet<string> AfterToClose = new(StringComparer.Ordinal) { "and", "it", "that", "please", "now", "thanks", "thank", "you", "raven", "go", "ahead", "do", "bitte", "jetzt", "es", "das",
+        "mach", "danke", "ok", "okay", "sure", "close", "the", "chat", "und", "schließ", "ihn", "schließen" };
+
     public static bool IsYes(string text) => IsYes(text, Strong, After.Contains, MaxAfter);
 
     /// <summary>The same for a message that was read back (#535): "yes, send it" is one there too.</summary>
     public static bool IsYesToSend(string text) => IsYes(text, ToSend, AfterToSend.Contains, MaxAfterToSend);
+
+    /// <summary>The same for an offer to close a chat (#539).</summary>
+    public static bool IsYesToClose(string text) => IsYes(text, ToClose, AfterToClose.Contains, MaxAfterToSend);
 
     private static bool IsYes(string text, IReadOnlyList<string> strong, Func<string, bool> mayFollow, int most)
     {

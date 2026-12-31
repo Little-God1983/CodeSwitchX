@@ -121,6 +121,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Raven comes back to what waits for the user (#538).</summary>
     [ObservableProperty] private bool _ravenReminds = true;
 
+    /// <summary>Raven offers to close a chat all of whose work is merged (#539).</summary>
+    [ObservableProperty] private bool _ravenOffersToClose = true;
+
     /// <summary>Whether Raven reads out what it is about to send and waits for a yes (#535); off, what the user ordered goes out at once. On by default.</summary>
     [ObservableProperty] private bool _ravenAskBeforeSending = true;
 
@@ -627,6 +630,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             RavenMuted = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenMuted, "whether Raven is muted", ct) ?? false;
             RavenSpeakNews = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenSpeakNews, "whether Raven speaks chat news", ct) ?? true;
             RavenReminds = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenReminds, "whether Raven reminds of what waits", ct) ?? true;
+            RavenOffersToClose = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenOffersToClose, "whether Raven offers to close what is done", ct) ?? true;
             RavenAskBeforeSending = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenAskBeforeSending, "whether Raven asks before it sends", ct) ?? true;
             RavenMicMode = await LoadOrDefaultAsync<string?>(SettingKeys.RavenMicMode, "Raven's mic mode", ct) ?? nameof(Raven.MicMode.PushToTalk);
             RavenBargeIn = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenBargeIn, "whether talking over Raven stops it", ct) ?? true;
@@ -904,6 +908,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnRavenSpeakNewsChanged(bool value) => Persist(SettingKeys.RavenSpeakNews, value);
 
     partial void OnRavenRemindsChanged(bool value) => Persist(SettingKeys.RavenReminds, value);
+
+    partial void OnRavenOffersToCloseChanged(bool value) => Persist(SettingKeys.RavenOffersToClose, value);
 
     partial void OnRavenAskBeforeSendingChanged(bool value) => Persist(SettingKeys.RavenAskBeforeSending, value);
 

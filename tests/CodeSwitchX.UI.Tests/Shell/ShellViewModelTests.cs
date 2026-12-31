@@ -1425,6 +1425,20 @@ public class ShellViewModelTests
         await _h.Settings.Received(1).SetAsync(SettingKeys.RavenSpeakNews, true, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>#539.</summary>
+    [Fact]
+    public async Task Offering_to_close_what_is_done_follows_the_setting_and_is_on_until_it_is_turned_off()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.Shell.Raven.OffersToClose.ShouldBeTrue();
+
+        _h.Shell.Settings.RavenOffersToClose = false;
+
+        _h.Shell.Raven.OffersToClose.ShouldBeFalse();
+        await _h.Shell.Settings.FlushSavesAsync(CancellationToken.None);
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenOffersToClose, false, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>#538.</summary>
     [Fact]
     public async Task Reminding_of_what_waits_follows_the_setting_and_is_on_until_it_is_turned_off()
