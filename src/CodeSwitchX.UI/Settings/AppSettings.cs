@@ -396,6 +396,8 @@ public sealed class AppSettings : IAppSettings
                 + "is only written. What failed or needs the user is said either way.", () => S.RavenSpeakNews, v => S.RavenSpeakNews = v, "chat news", "news"),
             Toggle("remind me of what waits", SettingsPage.Voice, "Raven comes back to a question, a permission prompt or a failure left lying: after ten minutes, again after thirty, then once an "
                 + "hour. For a while only, or for one chat: snooze_reminders.", () => S.RavenReminds, v => S.RavenReminds = v, "reminders", "remind me", "reminding", "nagging"),
+            Toggle("show reminders on the screen", SettingsPage.Voice, "From its second reminder of a thing on, Raven also shows it as a notification of Windows, unless CodeSwitchX is the window in front.",
+                () => S.RavenShowsSign, v => S.RavenShowsSign = v, "reminders on the screen", "screen notifications", "notifications"),
             Toggle("offer to close what is done", SettingsPage.Voice, "After an answer Raven asks whether to close a chat all of whose work is merged and that asks nothing; at most one in ten "
                 + "minutes, and each chat once. Never closed without the user's yes.", () => S.RavenOffersToClose, v => S.RavenOffersToClose = v, "offers to close", "offer to close", "closing offers",
                 "close what is done"),
@@ -601,6 +603,10 @@ public sealed class AppSettings : IAppSettings
             new(new("github browser", Title(SettingsPage.GitHub), "The browser each GitHub account opens its issues and pull requests in.", null,
                     NotByVoice: "the user pairs each account with a browser on the page."), SettingsPage.GitHub,
                 ["browser", "github browsers", "issues browser", "pull requests browser"], () => "set on the GitHub page", null),
+            // Not its address: whoever has it reads along.
+            new(new("phone", Title(SettingsPage.Voice), "What waits for hours is also sent to the user's phone.", null,
+                    NotByVoice: "what goes to the phone leaves the PC, so the user sets it up on the page."), SettingsPage.Voice,
+                ["my phone", "phone notifications", "ntfy"], () => NtfyPhone.AddressOf(S.RavenPhoneAddress) is null ? "off" : S.RavenPhoneNames ? "on, with what waits" : "on, only how much waits", null),
             new(new("data", Title(SettingsPage.Privacy), "What CodeSwitchX keeps, and where: its data folder and logs.", null,
                     NotByVoice: "Raven never deletes or moves data."), SettingsPage.Privacy,
                 ["delete data", "clear data", "data folder", "logs", "database", "delete logs"], () => S.DataFolder, null),

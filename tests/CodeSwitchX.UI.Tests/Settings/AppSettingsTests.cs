@@ -262,6 +262,23 @@ public sealed class AppSettingsTests
         _h.Shell.Settings.RavenReminds.ShouldBeFalse();
         await _settings.SetAsync("offer to close", "off", Ct);
         _h.Shell.Settings.RavenOffersToClose.ShouldBeFalse();
+        await _settings.SetAsync("reminders on the screen", "off", Ct);
+        _h.Shell.Settings.RavenShowsSign.ShouldBeFalse();
+    }
+
+    /// <summary>#540: whoever has the address reads along, so Raven's brain does not get it, and what a chat wrote cannot have messages sent elsewhere.</summary>
+    [Fact]
+    public async Task The_phone_is_not_set_by_voice_and_its_address_is_not_told()
+    {
+        await StartAsync();
+        (await _settings.GetAsync("phone", Ct)).Value.ShouldStartWith("off");
+
+        _h.Shell.Settings.RavenPhoneAddress = "https://push.example/harbor-9f2c";
+
+        (await _settings.GetAsync("phone", Ct)).Value.ShouldStartWith("on, only how much waits");
+        (await _settings.ListAsync(Ct)).ShouldAllBe(s => !s.ToString().Contains("9f2c"));
+        (await Should.ThrowAsync<YardActionException>(() => _settings.SetAsync("phone", "https://elsewhere.example/x", Ct))).Message.ShouldContain("not changed by voice");
+        _h.Shell.Settings.RavenPhoneAddress.ShouldBe("https://push.example/harbor-9f2c");
     }
 
     [Fact]

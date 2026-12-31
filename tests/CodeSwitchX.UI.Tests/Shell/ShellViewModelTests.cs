@@ -1425,6 +1425,23 @@ public class ShellViewModelTests
         await _h.Settings.Received(1).SetAsync(SettingKeys.RavenSpeakNews, true, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>#540: nothing goes to a phone until the user has set one up, and by itself it says only how much waits.</summary>
+    [Fact]
+    public async Task The_other_ways_to_reach_the_user_follow_the_settings()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        var (raven, settings) = (_h.Shell.Raven, _h.Shell.Settings);
+        (raven.ShowsSign, raven.PhoneAddress, raven.PhoneNames).ShouldBe((true, "", false));
+
+        (settings.RavenShowsSign, settings.RavenPhoneAddress, settings.RavenPhoneNames) = (false, "https://push.example/harbor-9f2c", true);
+
+        (raven.ShowsSign, raven.PhoneAddress, raven.PhoneNames).ShouldBe((false, "https://push.example/harbor-9f2c", true));
+        await settings.FlushSavesAsync(CancellationToken.None);
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenShowsSign, false, Arg.Any<CancellationToken>());
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenPhoneAddress, "https://push.example/harbor-9f2c", Arg.Any<CancellationToken>());
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenPhoneNames, true, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>#539.</summary>
     [Fact]
     public async Task Offering_to_close_what_is_done_follows_the_setting_and_is_on_until_it_is_turned_off()

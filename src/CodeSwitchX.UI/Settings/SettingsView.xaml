@@ -707,6 +707,34 @@
                              Text="A question, a permission prompt or a failure you leave lying: Raven comes back to it after ten minutes, again after thirty, then once an hour. &quot;Snooze that&quot; and &quot;I'm on it&quot; quiet it. Not while the PC is locked." />
                 </StackPanel>
               </DockPanel>
+              <!-- The other ways to reach the user (#540): they go with the reminders, and are off with them. -->
+              <StackPanel Margin="20,0,0,0" IsEnabled="{Binding RavenReminds}">
+                <DockPanel Margin="0,14,0,0">
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenShowsSign}" AutomationProperties.Name="Also show it on the screen" Margin="16,0,0,0" />
+                  <StackPanel>
+                    <TextBlock Text="Also show it on the screen" FontSize="14.5" FontWeight="SemiBold" />
+                    <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
+                               Text="From the second reminder on, a notification of Windows comes with Raven's voice, unless CodeSwitchX is the window in front. A click on it opens the chat." />
+                  </StackPanel>
+                </DockPanel>
+                <TextBlock Text="Also send it to my phone" FontSize="14.5" FontWeight="SemiBold" Margin="0,14,0,0" />
+                <TextBlock Style="{StaticResource Help}" Margin="0,3,0,8"
+                           Text="With the free app ntfy: in the app, subscribe to a topic with a name nobody can guess, and write its address here. Whoever knows the address can read along. Your phone hears once of each thing: after an hour and forty minutes, or, while the PC is locked, ten minutes after it came up. Empty, nothing is sent." />
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="Send a test" Command="{Binding TestPhoneCommand}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                  <TextBox Style="{StaticResource Field}" Text="{Binding RavenPhoneAddress, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Address of your ntfy topic" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="{Binding PhoneNote}" AutomationProperties.LiveSetting="Polite"
+                           Visibility="{Binding PhoneNote, Converter={StaticResource NullToCollapsed}}" />
+                <DockPanel Margin="0,14,0,0">
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenPhoneNames}" AutomationProperties.Name="Say on the phone what waits" Margin="16,0,0,0" />
+                  <StackPanel>
+                    <TextBlock Text="Say on the phone what waits" FontSize="14.5" FontWeight="SemiBold" />
+                    <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
+                               Text="Off, the message only says how many things wait. On, it names the project and the work, and these words go through ntfy's server." />
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
               <DockPanel Margin="0,16,0,0">
                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenOffersToClose}" AutomationProperties.Name="Offer to close what is done" Margin="16,0,0,0" />
                 <StackPanel>

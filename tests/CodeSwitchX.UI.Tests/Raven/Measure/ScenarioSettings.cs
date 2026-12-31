@@ -34,6 +34,8 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
         new(new AppSetting("remind me of what waits", "Voice", "Raven comes back to a question, a permission prompt or a failure left lying: after ten minutes, again after thirty, then once an "
                 + "hour. For a while only, or for one chat: snooze_reminders.", OnOff),
             "on", "reminders", "remind me", "reminding", "nagging"),
+        new(new AppSetting("show reminders on the screen", "Voice", "From its second reminder of a thing on, Raven also shows it as a notification of Windows, unless CodeSwitchX is the window in front.", OnOff),
+            "on", "reminders on the screen", "screen notifications", "notifications"),
         new(new AppSetting("offer to close what is done", "Voice", "After an answer Raven asks whether to close a chat all of whose work is merged and that asks nothing; at most one in ten "
                 + "minutes, and each chat once. Never closed without the user's yes.", OnOff),
             "on", "offers to close", "offer to close", "closing offers", "close what is done"),
