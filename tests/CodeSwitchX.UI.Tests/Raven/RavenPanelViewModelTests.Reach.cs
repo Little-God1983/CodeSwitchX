@@ -1,3 +1,4 @@
+using System.IO;
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.UI.Raven;
 
@@ -15,10 +16,14 @@ public sealed partial class RavenPanelViewModelTests
 
         public string? Fails { get; set; }
 
-        public Task<string?> SendAsync(Uri address, string text, CancellationToken ct)
+        /// <summary>While set, a message is on its way.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public async Task<string?> SendAsync(Uri address, string text, CancellationToken ct)
         {
             Sent.Add((address.AbsoluteUri, text));
-            return Task.FromResult(Fails);
+            await (Gate?.Task.WaitAsync(ct) ?? Task.CompletedTask);
+            return Fails;
         }
     }
 
@@ -64,6 +69,105 @@ public sealed partial class RavenPanelViewModelTests
 
         _signs.Count.ShouldBe(2);
         _signs[1].ShouldBeNull();
+    }
+
+    [WpfTheory]
+    [InlineData("on it")]
+    [InlineData("snoozed")]
+    [InlineData("muted")]
+    [InlineData("reminders off")]
+    [InlineData("turned off")]
+    [InlineData("locked")]
+    public async Task The_notification_goes_when_the_user_wants_no_more_of_it(string why)
+    {
+        var (vm, _, _, _) = await ReachingVmAsync();
+        await PassesAsync(45);
+        switch (why)
+        {
+            case "on it": await vm.SnoozeAsync(null, null); break;
+            case "snoozed": await vm.SnoozeAsync(null, TimeSpan.FromHours(1)); break;
+            case "muted": vm.IsMuted = true; break;
+            case "reminders off": vm.Reminds = false; break;
+            case "turned off": vm.ShowsSign = false; break;
+            default: _pcLock!.Now(true); break;
+        }
+
+        await PassesAsync(0.5);
+
+        _signs.Count.ShouldBe(2);
+        _signs[1].ShouldBeNull();
+    }
+
+    /// <summary>The user goes without locking, and Windows locks by itself later: what came up in between they do not know of.</summary>
+    [WpfFact]
+    public async Task The_phone_hears_of_what_came_up_since_the_user_last_touched_the_PC()
+    {
+        var (_, _, asks, _) = await ReachingVmAsync();
+        await PassesAsync(3);
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = true }, CancellationToken.None);
+        await PassesAsync(4);
+        _pcLock!.Untouched = TimeSpan.FromMinutes(6);
+        _pcLock.Now(true);
+
+        await PassesAsync(10);
+
+        _phone!.Sent.ShouldHaveSingleItem();
+    }
+
+    /// <summary>A build restarts the app behind the lock: what came up before it, and since the lock, is told all the same.</summary>
+    [WpfFact]
+    public async Task After_a_restart_behind_the_lock_the_phone_hears_of_what_came_up_before_it()
+    {
+        var folder = Directory.CreateTempSubdirectory("csx-reach-").FullName;
+        try
+        {
+            var file = new RemindersFile(Path.Combine(folder, "reminders.json"));
+            var before = new Reminders(_time, file) { AwaySince = _time.GetUtcNow() - TimeSpan.FromHours(2) };
+            before.AwaySince.ShouldNotBeNull();
+            await file.FlushAsync();
+            _lockedAtStart = true;
+            _remindersKept = file;
+            var (_, _, asks, _) = await ReachingVmAsync();
+            DocsAsks(false);
+            var ask = PermittingIn("lamp", "p1") with { RunsHere = true };
+            _ = asks.HoldAsync(ask with { Step = ask.Step with { At = _time.GetUtcNow() - TimeSpan.FromHours(1) } }, CancellationToken.None);
+
+            await PassesAsync(1);
+
+            _phone!.Sent.ShouldHaveSingleItem();
+            await file.FlushAsync();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [WpfFact]
+    public async Task One_answered_while_its_message_is_on_its_way_does_no_harm_and_only_one_is_on_its_way()
+    {
+        var (_, _, asks, _) = await ReachingVmAsync();
+        _pcLock!.Now(true);
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1") with { RunsHere = true }, CancellationToken.None);
+        _phone!.Gate = new TaskCompletionSource();
+        await PassesWhileHeldAsync(30);
+        _phone.Sent.Count.ShouldBe(1);
+
+        DocsAsks(false);
+        _phone.Gate.SetResult();
+        await PassesAsync(60);
+
+        _phone.Sent.Count.ShouldBe(1);
+    }
+
+    /// <summary>As <see cref="PassesAsync(double)"/>, but with something held that would not come to rest.</summary>
+    private async Task PassesWhileHeldAsync(int minutes)
+    {
+        for (var i = 0; i < minutes * 4; i++)
+        {
+            _time.Advance(RavenPanelViewModel.RemindersLookEvery);
+            await SettleAsync();
+        }
     }
 
     [WpfTheory]

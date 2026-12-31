@@ -94,6 +94,32 @@ public sealed class RemindersPhoneTests : IAsyncDisposable
         _reminders.ForPhone(_ => true, locked).ShouldBeEmpty();
     }
 
+    /// <summary>Its chat's window is closed and opened again, or its row hidden and shown.</summary>
+    [Fact]
+    public void One_that_is_gone_for_a_moment_does_not_go_again()
+    {
+        var lamp = Thing("lamp");
+        Run(20, [lamp], lamp.Since).ShouldBe([(10, "lamp")]);
+        Run(1, [], lamp.Since);
+
+        Run(240, [lamp], lamp.Since).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Since_when_the_user_is_away_is_known_after_a_restart()
+    {
+        var away = _time.GetUtcNow();
+        _reminders.AwaySince = away;
+        await _file.FlushAsync();
+        _time.Advance(TimeSpan.FromHours(1));
+
+        _reminders = new Reminders(_time, _file);
+        _reminders.AwaySince.ShouldBe(away);
+        _reminders.AwaySince = null;
+        await _file.FlushAsync();
+        new Reminders(_time, _file).AwaySince.ShouldBeNull();
+    }
+
     [Fact]
     public async Task A_restart_and_a_reminder_nobody_heard_do_not_send_it_again()
     {

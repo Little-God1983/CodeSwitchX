@@ -69,9 +69,11 @@ public partial class SettingsViewModelTests : IDisposable
     [Fact]
     public async Task A_test_goes_to_the_phone_and_its_outcome_is_said()
     {
-        _vm.TestPhoneCommand.CanExecute(null).ShouldBeFalse();
+        _vm.TestPhoneCommand.CanExecute(null).ShouldBeTrue("a click takes over what is still being typed");
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
+        _vm.PhoneNote.ShouldBe("Write the address of your ntfy topic first.");
         _vm.RavenPhoneAddress = "harbor";
-        _vm.TestPhoneCommand.CanExecute(null).ShouldBeFalse();
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
         _vm.PhoneNote.ShouldStartWith("This is no address of an ntfy topic.");
 
         _vm.RavenPhoneAddress = "push.example/harbor-9f2c";

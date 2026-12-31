@@ -4,10 +4,11 @@ using System.Windows.Controls;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Shell;
 using H.NotifyIcon;
+using Microsoft.Extensions.Logging;
 
 namespace CodeSwitchX.UI.Infrastructure;
 
-public sealed class TrayIconService
+public sealed class TrayIconService(ILogger<TrayIconService> logger)
 {
     private TaskbarIcon? _icon;
     private System.Drawing.Icon? _image;
@@ -36,30 +37,19 @@ public sealed class TrayIconService
         // Not the library's default: its efficiency mode runs the whole process at idle priority, where a build that keeps
         // the CPU busy can starve the Event API, and a VS Code that CodeSwitchX starts inherits that priority.
         _icon.ForceCreate(enablesEfficiencyMode: false);
-        shell.Raven.SignChanged += Show;
+        // Without a sound, as Raven says it, and not while the user wants quiet (a game, "do not disturb").
+        var sign = new TraySign((title, text) => _icon?.ShowNotification(title, text, sound: false, respectQuietTime: true), () => _icon?.ClearNotifications(),
+            () => _icon?.ForceCreate(enablesEfficiencyMode: false), logger);
+        shell.Raven.SignChanged += sign.Show;
         _icon.TrayBalloonTipClicked += (_, _) =>
         {
-            if (_sign is { Project: { } project, SessionId: { } chat })
+            if (sign.Last is { Project: { } project, SessionId: { } chat })
             {
                 shell.Yard.RequestOpenChat(project, chat);
             }
 
             WindowActivation.BringUp(window);
         };
-    }
-
-    /// <summary>The last notification shown: a click on it opens its chat.</summary>
-    private ScreenSign? _sign;
-
-    /// <summary>A notification of Windows for what waits (#540); null takes the last one away. Without a sound, as Raven says it, and not while the user wants quiet (a game, "do not disturb").</summary>
-    private void Show(ScreenSign? sign)
-    {
-        _icon?.ClearNotifications();
-        _sign = sign;
-        if (sign is not null)
-        {
-            _icon?.ShowNotification(sign.Title, sign.Text, sound: false, respectQuietTime: true);
-        }
     }
 
     public void Detach()

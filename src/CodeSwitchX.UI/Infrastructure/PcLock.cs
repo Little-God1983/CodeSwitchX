@@ -9,6 +9,9 @@ public interface IPcLock
     /// <summary>Now. False when Windows does not say.</summary>
     bool IsLocked { get; }
 
+    /// <summary>For how long nobody has touched the keyboard or the mouse. Zero when Windows does not say.</summary>
+    TimeSpan Untouched { get; }
+
     /// <summary>It was locked (true) or unlocked. Raised on any thread.</summary>
     event Action<bool>? Changed;
 }
@@ -21,6 +24,27 @@ public sealed class PcLock : IPcLock, IDisposable
     public event Action<bool>? Changed;
 
     public bool IsLocked => Session() is { Flags: Locked };
+
+    public TimeSpan Untouched
+    {
+        get
+        {
+            var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+            // Both count milliseconds in 32 bits, and begin anew after 49 days: the difference holds over that.
+            return GetLastInputInfo(ref last) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - last.Time)) : TimeSpan.Zero;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LastInput last);
 
     /// <summary>This process's session: its id, and whether it is locked. Null when Windows does not say.</summary>
     internal static (int Id, int Flags)? Session()

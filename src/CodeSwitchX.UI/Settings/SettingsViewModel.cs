@@ -127,7 +127,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _ravenShowsSign = true;
 
     /// <summary>The address of the ntfy topic the user's phone listens to (#540), as they wrote it; empty for no phone. As good as a password: not logged, and not told to Raven.</summary>
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(TestPhoneCommand))] private string _ravenPhoneAddress = "";
+    [ObservableProperty] private string _ravenPhoneAddress = "";
 
     /// <summary>The phone is told which work waits, and not only how many (#540). Off by default: it leaves the PC.</summary>
     [ObservableProperty] private bool _ravenPhoneNames;
@@ -937,15 +937,20 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnRavenPhoneNamesChanged(bool value) => Persist(SettingKeys.RavenPhoneNames, value);
 
-    private bool CanTestPhone() => _phone is not null && NtfyPhone.AddressOf(RavenPhoneAddress) is not null;
+    private bool CanTestPhone() => _phone is not null;
 
-    /// <summary>Sends a line to the phone now, and says what came of it.</summary>
+    /// <summary>Sends a line to the phone now, and says what came of it. Without an address too: the box hands over what was typed only as it is left, which the click on the button does.</summary>
     [RelayCommand(CanExecute = nameof(CanTestPhone))]
     private async Task TestPhoneAsync()
     {
         if (_phone is not { } phone || NtfyPhone.AddressOf(RavenPhoneAddress) is not { } address)
         {
-            return;
+            if (RavenPhoneAddress.Trim().Length == 0)
+            {
+                PhoneNote = "Write the address of your ntfy topic first.";
+            }
+
+            return; // what is wrong with one that is none is said already
         }
 
         PhoneNote = "Sending…";

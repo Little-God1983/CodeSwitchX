@@ -15,8 +15,8 @@ the tray icon shows the notification, and `NtfyPhone` sends one web request to t
 
 - **Three steps, by the reminders:** the first (ten minutes) is Raven's voice. From the second on (forty minutes) a notification of Windows comes with it, unless CodeSwitchX is the window in front.
   Once a thing was reminded of three times (after an hour and forty minutes) it also goes to the phone.
-- **While the PC is locked** there is no voice and no notification on the lock screen, as whoever is there need not be the user. The phone gets what came up since the lock, ten minutes after it began
-  to wait. What waited before the lock the user knew of as they left: it does not follow them.
+- **While the PC is locked** there is no voice and no notification on the lock screen, as whoever is there need not be the user. The phone gets what came up since the user last touched the PC, ten minutes after it began
+  to wait. What waited before that the user knew of as they left: it does not follow them.
 - **The phone gets a thing once,** and at most one message in ten minutes, which names all that waits. A phone that rings every hour of the night gets turned off for good.
 - **All that quiets the reminders quiets these too:** the switch "Remind me of what waits", muted, a muted project, a snooze, "I'm on it".
 - **The phone is off until the user enters an address.** It is the address of an ntfy topic. What is sent leaves the PC, so by default it says only how many things wait; "Say on the phone what waits" adds
@@ -54,7 +54,7 @@ the tray icon shows the notification, and `NtfyPhone` sends one web request to t
 **Files:** `src/CodeSwitchX.UI/Raven/RavenPanelViewModel.Reach.cs`, `RavenPanelViewModel.Reminders.cs`, `tests/CodeSwitchX.UI.Tests/Raven/RavenPanelViewModelTests.Reach.cs`
 
 - `ShowsSign`, `PhoneAddress`, `PhoneNames`, `event Action<ScreenSign?>? SignChanged` (null takes it away).
-- [x] Tests: each step in its time; the sign goes with the answer; none while the window is in front; behind the lock; muted, snoozed and turned off; a failure tried again; back during a look.
+- [x] Tests: each step in its time; the sign goes with the answer; none while the window is in front; behind the lock; muted, snoozed and turned off; a failure tried again; one message at a time. (Back during a look cannot be: a look takes two seconds at most, and the user counts as back ten seconds after the unlock.)
 
 ### Task 4: Settings and the tray
 

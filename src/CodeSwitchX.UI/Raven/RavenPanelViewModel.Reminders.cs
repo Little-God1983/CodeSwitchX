@@ -1,5 +1,6 @@
 using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
+using CodeSwitchX.UI.Infrastructure;
 using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +31,8 @@ public sealed partial class RavenPanelViewModel
 
     private bool _isLocked;
 
+    private readonly IPcLock? _pcLock;
+
     /// <summary>How often the PC was locked: what began before one was cut off by it.</summary>
     private int _locks;
 
@@ -59,7 +62,18 @@ public sealed partial class RavenPanelViewModel
     private bool WasToldAsBack(ChatNewsLine line) => line.At <= _toldAsBack.At && _toldAsBack.Chats.Contains(line.SessionId);
 
     /// <summary>Raven reminds the user of what waits ("Remind me of what waits" in Settings).</summary>
-    public bool Reminds { get; set; } = true;
+    public bool Reminds
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value)
+            {
+                TakeSignAway();
+            }
+        }
+    } = true;
 
     /// <summary>The app's own window is the active one: the project it shows is in front of the user.</summary>
     public bool IsWindowActive { get; set; }
@@ -82,7 +96,13 @@ public sealed partial class RavenPanelViewModel
             if (!_isAway && !_backDue && !_backMissed) // locked again before what waits was told, it is still the first lock's
             {
                 _lockedAt = _time.GetUtcNow();
+                if (_reminders is not null)
+                {
+                    _reminders.AwaySince = _lockedAt - (_pcLock?.Untouched ?? TimeSpan.Zero); // a PC that locks by itself was left before that (#540)
+                }
             }
+
+            TakeSignAway(); // it would stand on the lock screen
 
             _isAway = true;
             _locks++;
@@ -144,6 +164,11 @@ public sealed partial class RavenPanelViewModel
         if (!_isLocked)
         {
             _isAway = false;
+            if (_reminders is not null)
+            {
+                _reminders.AwaySince = null;
+            }
+
             ScheduleNews(); // what came while the PC was locked, too
         }
     }
@@ -153,7 +178,7 @@ public sealed partial class RavenPanelViewModel
     {
         if (_isLooking)
         {
-            _backMissed |= back; // told at the next look
+            _backMissed |= back; // told at the next look. Only on a stalled UI thread: a look is over long before the user counts as back
             return;
         }
 
@@ -177,13 +202,13 @@ public sealed partial class RavenPanelViewModel
             {
                 _backMissed = false;
                 _reminders.See(waiting);
-                TakeSignAway(waiting);
                 if (back)
                 {
                     _reminders.Back(_heardSince.Contains);
                     _backDue = true;
                 }
 
+                TakeSignAwayOnceOver(waiting);
                 _remindOf = _reminders.Due(MayRemindOf);
                 if (HasReminder)
                 {
@@ -215,7 +240,6 @@ public sealed partial class RavenPanelViewModel
             if (await WaitingNowAsync(back: true) is { } waiting)
             {
                 _reminders?.See(waiting);
-                TakeSignAway(waiting);
                 _pendingReads.Add(TellPhoneAsync());
             }
         }
@@ -334,9 +358,9 @@ public sealed partial class RavenPanelViewModel
             (_newsProject, _newsReply) = (due.DistinctBy(d => d.Project).Count() == 1 ? ChatOf(due[0].Project) : null, spoken); // its project muted, it stops
             _inMind = due is [var alone] ? alone.SessionId : null;
             reminders.Told(due);
-            ShowSign(due, step, text);
             _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, lockedAt, floor));
             Tell(ReminderWords.Fact(due));
+            ShowSign(due, step, text);
         }
         catch (Exception ex)
         {

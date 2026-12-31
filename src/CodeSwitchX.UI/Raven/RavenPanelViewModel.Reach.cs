@@ -12,7 +12,18 @@ public sealed partial class RavenPanelViewModel
     private readonly IPhone? _phone;
 
     /// <summary>A reminder that was not reacted to is shown as a notification too ("Also show it on the screen" in Settings).</summary>
-    public bool ShowsSign { get; set; } = true;
+    public bool ShowsSign
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value)
+            {
+                TakeSignAway();
+            }
+        }
+    } = true;
 
     /// <summary>The address of the user's ntfy topic as they wrote it; empty for no phone.</summary>
     public string PhoneAddress { get; set; } = "";
@@ -48,10 +59,18 @@ public sealed partial class RavenPanelViewModel
         SignChanged?.Invoke(new ScreenSign("Raven", text, only?.Project, only?.SessionId));
     }
 
-    /// <summary>The notification goes once nothing of what it names waits any more.</summary>
-    private void TakeSignAway(IReadOnlyList<WaitingThing> waiting)
+    /// <summary>The notification goes once nothing of what it names waits any more, or the user wants to hear no more of it.</summary>
+    private void TakeSignAwayOnceOver(IReadOnlyList<WaitingThing> waiting)
     {
-        if (_signed.Count > 0 && !_signed.Any(s => waiting.Any(w => w.SessionId == s.SessionId && w.Since == s.Since)))
+        if (!_signed.Any(s => waiting.Any(w => w.SessionId == s.SessionId && w.Since == s.Since) && _reminders?.Follows(s) == true && !ChatOf(s.Project).IsMuted))
+        {
+            TakeSignAway();
+        }
+    }
+
+    private void TakeSignAway()
+    {
+        if (_signed.Count > 0)
         {
             _signed = [];
             SignChanged?.Invoke(null);
@@ -71,7 +90,7 @@ public sealed partial class RavenPanelViewModel
         }
 
         // What is on screen behind the lock is in front of nobody.
-        var due = reminders.ForPhone(t => _isLocked ? !ChatOf(t.Project).IsMuted : MayRemindOf(t), _isLocked ? _lockedAt : null);
+        var due = reminders.ForPhone(t => _isLocked ? !ChatOf(t.Project).IsMuted : MayRemindOf(t), _isLocked ? reminders.AwaySince ?? _lockedAt : null);
         if (due.Count == 0)
         {
             return;

@@ -13,11 +13,17 @@ public sealed partial class RavenPanelViewModelTests
     private RemindersFile? _remindersFile;
     private FakePcLock? _pcLock;
     private bool _lockedAtStart;
+
+    /// <summary>What the app before this one has left; null for nothing.</summary>
+    private RemindersFile? _remindersKept;
     private RavenPanelViewModel? _reminding;
 
     private sealed class FakePcLock(bool locked = false) : IPcLock
     {
         public bool IsLocked => locked;
+
+        /// <summary>For how long nobody has touched the keyboard or the mouse.</summary>
+        public TimeSpan Untouched { get; set; }
 
         public event Action<bool>? Changed;
 
@@ -28,7 +34,7 @@ public sealed partial class RavenPanelViewModelTests
     private async Task<(RavenPanelViewModel Vm, FakeBrain Raven, ChatAsks Asks, ChatLedger Ledger)> RemindingVmAsync(bool openMic = false, bool news = false)
     {
         // A folder that is none: the reminders are kept in memory alone.
-        _remindersFile = new RemindersFile(Path.Combine(Path.GetTempPath(), $"csx-none-{Guid.NewGuid():N}?", "reminders.json"));
+        _remindersFile = _remindersKept ?? new RemindersFile(Path.Combine(Path.GetTempPath(), $"csx-none-{Guid.NewGuid():N}?", "reminders.json"));
         _pcLock = new FakePcLock(_lockedAtStart);
         var (vm, raven, asks, ledger) = await BriefedVmAsync(openMic: openMic, news: news);
         _reminding = vm;
