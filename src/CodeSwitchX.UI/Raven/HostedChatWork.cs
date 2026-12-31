@@ -16,6 +16,8 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
     /// <summary>How long a compaction that is over may take to be in the chat's conversation, which tells whether there was one.</summary>
     internal static readonly TimeSpan WrittenWait = TimeSpan.FromSeconds(3);
 
+    internal const string AmongTheEarlier = "It is among the project's earlier chats now, and can be opened again.";
+
     private static readonly TimeSpan BetweenLooks = TimeSpan.FromMilliseconds(250);
 
     private enum Stop
@@ -32,7 +34,7 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
     /// <returns>Where it can be opened again, as Raven says it; empty when nothing was said in it.</returns>
     public async Task<string> CloseAsync(string id, CancellationToken ct)
     {
-        var where = hosted.IsUnused(id) ? "" : "It is among the project's earlier chats now, and can be opened again.";
+        var where = hosted.IsUnused(id) || conversationOf(id) is null ? "" : AmongTheEarlier;
         await hosted.CloseAsync(id, ct).ConfigureAwait(false);
         return where;
     }

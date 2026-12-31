@@ -21,6 +21,7 @@ public sealed class ProjectEarlierChatsTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
     private readonly OneAtATimeDispatcher _ui = new();
     private int _posts;
+    private ConversationStart? _began = new(Listed: true, @"c:\repo\shop");
     private readonly FakeHostedChats _hosted = new();
     private readonly ISessionStore _store = Substitute.For<ISessionStore>();
     private readonly WorkspaceTileViewModel _shop = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
@@ -32,7 +33,7 @@ public sealed class ProjectEarlierChatsTests : IDisposable
     {
         _asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time);
         _project = new ProjectViewModel(id => new ChatViewModel(id, new ConversationFile(() => null), _ => false, _ui, _time, NullLogger<ChatViewModel>.Instance), _asks, new Counting(this), _hosted,
-            time: _time, move: new ChatMove(Substitute.For<IVsCodeChats>(), _hosted, _ => null, _ => false, _ => null, NullLogger<ChatMove>.Instance),
+            time: _time, move: new ChatMove(Substitute.For<IVsCodeChats>(), _hosted, _ => _began, _ => false, _ => null, NullLogger<ChatMove>.Instance, _ => true),
             earlier: new EarlierChats(_store, _hosted, _ => true)) { IsOnScreen = true };
         Has(_shop, ("lamp", "Fix the lamp that flickers", 1), ("sign", "Paint the sign", 30));
         Has(_harbor, ("boat", "Count the boats", 2));
@@ -94,6 +95,62 @@ public sealed class ProjectEarlierChatsTests : IDisposable
         _ui.Post(() => Earlier.Search = "");
         Earlier.Rows.Count.ShouldBe(2);
         Earlier.Message.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task One_whose_conversation_was_deleted_meanwhile_says_so_and_leaves_the_list()
+    {
+        _ui.Post(() => Earlier.IsOpen = true);
+        await ShowsAsync("lamp", "sign");
+        _ui.Post(() => Earlier.Rows[0].OpenCommand.Execute(null));
+        _began = null;
+        Has(_shop, ("sign", "Paint the sign", 30));
+
+        _ui.Post(() => _project.ContinueHereCommand.Execute(null));
+
+        await ShowsAsync("sign");
+        _project.Footer.ShouldBe("Its conversation is no longer on this PC.");
+        _hosted.Has("lamp").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Typed_into_while_it_still_looks_or_after_it_failed_it_does_not_say_that_there_are_none()
+    {
+        var slow = new TaskCompletionSource<IReadOnlyList<EarlierChat>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.GetConversationsOfAsync(_shop.Id, Arg.Any<CancellationToken>()).Returns(slow.Task);
+        _ui.Post(() => Earlier.IsOpen = true);
+        _ui.Post(() => Earlier.Search = "lamp");
+        Earlier.Message.ShouldBe(EarlierChatsViewModel.Looking);
+
+        slow.SetException(new InvalidOperationException("locked"));
+        await Patience.Shared.UntilAsync(() => Earlier.Message == EarlierChatsViewModel.Failed);
+        _ui.Post(() => Earlier.Search = "sign");
+        Earlier.Message.ShouldBe(EarlierChatsViewModel.Failed);
+    }
+
+    [Fact]
+    public async Task What_was_typed_while_it_looked_narrows_what_it_finds()
+    {
+        _ui.Post(() =>
+        {
+            Earlier.IsOpen = true;
+            Earlier.Search = "sign";
+        });
+
+        await ShowsAsync("sign");
+    }
+
+    /// <summary>Raven opened it again (#548): the list it is on is the project's own now.</summary>
+    [Fact]
+    public async Task Shown_at_a_chat_that_runs_here_the_list_of_chats_is_back()
+    {
+        _ui.Post(() => Earlier.IsOpen = true);
+        await ShowsAsync("lamp", "sign");
+        await _hosted.ContinueAsync("lamp", _shop.Id, @"c:\repo\shop", [], TestContext.Current.CancellationToken);
+
+        _ui.Post(() => _project.Show(_shop, "lamp"));
+
+        Earlier.IsOpen.ShouldBeFalse();
     }
 
     [Fact]

@@ -389,7 +389,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
     /// <param name="chat">A chat's session id, to open it at that chat; null for the project alone.</param>
     public Task OpenProjectAsync(Guid workspaceId, string? chat = null)
     {
-        if (Settings.PlaceOf(workspaceId) == ProjectPlace.VsCode && !(chat is not null && Project.RunsHere(chat)))
+        if (!OpensHere(workspaceId, chat))
         {
             return EnterCabAsync(workspaceId, chat);
         }
@@ -932,7 +932,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         _ = OpenProjectAsync(line.WorkspaceId, line.SessionId);
     }
 
-    bool IRavenShell.OpensHere(Guid workspaceId) => Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX;
+    bool IRavenShell.OpensHere(Guid workspaceId, string? chat) => OpensHere(workspaceId, chat);
+
+    /// <summary>By the project's place; a chat that runs in CodeSwitchX has no other than the app's own view (#530).</summary>
+    private bool OpensHere(Guid workspaceId, string? chat) => Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX || (chat is not null && Project.RunsHere(chat));
 
     string? IRavenShell.SetPlace(Guid workspaceId, ProjectPlace? place)
     {
@@ -953,7 +956,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             return "it is not on the Yard any more.";
         }
 
-        if (!inVsCode && Settings.PlaceOf(workspaceId) == ProjectPlace.CodeSwitchX)
+        if (!inVsCode && OpensHere(workspaceId, chat))
         {
             ShowProject(workspaceId, chat);
             ForwardRequested?.Invoke();

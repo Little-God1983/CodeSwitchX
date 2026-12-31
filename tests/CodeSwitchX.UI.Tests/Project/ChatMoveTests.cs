@@ -22,6 +22,7 @@ public sealed class ChatMoveTests
     private ChatTabStatus? _tab = ChatTabStatus.Idle;
     private bool _inTerminal;
     private Exception? _closeFails;
+    private string? _gone;
 
     public ChatMoveTests()
     {
@@ -35,7 +36,7 @@ public sealed class ChatMoveTests
             _hosted.Asked.Add($"close {call.ArgAt<string>(0)} in {call.ArgAt<Workspace?>(1)?.Name ?? "no window"}");
             return Task.CompletedTask;
         });
-        _move = new ChatMove(_vsCode, _hosted, _ => _start, _ => _inTerminal, _ => _tab is { } status ? new ChatTab(status, null) : null, _log);
+        _move = new ChatMove(_vsCode, _hosted, _ => _start, _ => _inTerminal, _ => _tab is { } status ? new ChatTab(status, null) : null, _log, folder => folder != _gone);
     }
 
     private Task MoveAsync(bool hasTab = true) => _move.ContinueAsync("a", _shop, hasTab, Folders, TestContext.Current.CancellationToken);
@@ -95,6 +96,28 @@ public sealed class ChatMoveTests
         (await Should.ThrowAsync<YardActionException>(MoveAsync())).Message.ShouldBe(why);
 
         _hosted.Asked.ShouldBeEmpty();
+    }
+
+    /// <summary>#548: a worktree is taken away once its work is merged. Taken over all the same, the chat stood on the list and never ran.</summary>
+    [Fact]
+    public async Task One_whose_folder_is_gone_stays_where_it_is()
+    {
+        (_start, _gone) = (new ConversationStart(Listed: true, @"C:\shop-worktree"), @"C:\shop-worktree");
+
+        (await Should.ThrowAsync<YardActionException>(MoveAsync())).Message.ShouldBe(@"The folder it worked in, C:\shop-worktree, no longer exists, so it can only be read.");
+
+        _hosted.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task One_whose_conversation_was_deleted_is_not_begun_anew_but_one_nothing_was_said_in_yet_is()
+    {
+        (_start, _tab) = (null, null);
+        (await Should.ThrowAsync<YardActionException>(MoveAsync(hasTab: false))).Message.ShouldBe("Its conversation is no longer on this PC.");
+        _hosted.Asked.ShouldBeEmpty();
+
+        await MoveAsync(hasTab: true);
+        _hosted.Asked[^1].ShouldBe(@"continue a in C:\shop [C:\shelf]");
     }
 
     [Fact]

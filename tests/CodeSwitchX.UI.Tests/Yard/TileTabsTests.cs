@@ -421,6 +421,22 @@ public sealed class TileTabsTests
         App.Chats[0].Title.ShouldBe("Voice setup");
     }
 
+    /// <summary>#548: it is no earlier chat, though "hide idle chats" took its row away.</summary>
+    [Fact]
+    public async Task A_chat_with_a_tab_is_on_the_Yard_also_when_its_row_is_hidden()
+    {
+        _yard.HideIdleAfter = TimeSpan.FromHours(1);
+        await _yard.InitializeAsync(CancellationToken.None);
+        await VsCodeWrites(Tab("a"));
+        Says(Chat("a", SessionState.Idle));
+        await Pass(TimeSpan.FromHours(2));
+        _yard.Tick(Now);
+        Rows.ShouldBeEmpty();
+
+        App.ListedOnYard.ShouldBe(["a"]);
+        _yard.Tiles.ShouldAllBe(t => t.ListedOnYard.Contains("a"), "whichever tile asks");
+    }
+
     [Fact]
     public async Task A_row_made_for_a_chat_Raven_started_has_its_voice_mark_whenever_it_is_made()
     {

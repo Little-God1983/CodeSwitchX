@@ -41,6 +41,9 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
     private IReadOnlyList<EarlierChatRow> _all = [];
     private string? _shown;
 
+    /// <summary>What there is is known: before that, and when it could not be read, the message says so whatever is searched for.</summary>
+    private bool _isKnown;
+
     /// <summary>Which look at the chats is the latest: what an older one found is not the project's any more, or not what is there now.</summary>
     private int _look;
 
@@ -92,7 +95,7 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
     partial void OnIsOpenChanged(bool value)
     {
         _look++;
-        _all = [];
+        (_all, _isKnown) = ([], false);
         Search = "";
         Narrow();
         if (value)
@@ -113,7 +116,7 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
         }
 
         var look = ++_look;
-        var listed = tile.Chats.Select(c => c.SessionId).ToList();
+        var listed = tile.ListedOnYard;
         IReadOnlyList<EarlierChat>? found = null;
         try
         {
@@ -133,10 +136,11 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
 
             if (found is null)
             {
-                (_all, Rows, Message) = ([], [], Failed);
+                (_all, _isKnown, Rows, Message) = ([], false, [], Failed);
                 return;
             }
 
+            _isKnown = true;
             var now = time.GetUtcNow();
             _all = [.. found.Select(c => new EarlierChatRow(c, now, open))];
             Mark(_shown);
@@ -147,7 +151,10 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
     private void Narrow()
     {
         Rows = [.. _all.Where(r => r.Chat.Fits(Search))];
-        Message = Rows.Count > 0 ? null : _all.Count > 0 ? NoneFits : None;
+        if (_isKnown)
+        {
+            Message = Rows.Count > 0 ? null : _all.Count > 0 ? NoneFits : None;
+        }
     }
 
     private bool IsRead(EarlierChatRow row) => string.Equals(row.Chat.Id, _shown, StringComparison.OrdinalIgnoreCase);

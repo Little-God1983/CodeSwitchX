@@ -78,6 +78,17 @@ public sealed class EarlierChatToolsTests
         _actions.Reopened.ShouldBeNull();
     }
 
+    /// <summary>"Keep a closed chat" has its row stay for a while (#164): opened again it is to run, not only to be looked at.</summary>
+    [Fact]
+    public async Task One_that_is_closed_and_only_kept_on_the_Yard_goes_on()
+    {
+        _yard.Chats.Add(_yard.Chats[0] with { Id = "dddddddd-0004", Title = "Boats", State = SessionState.Ended });
+
+        (await Acting.ReopenChat("dddddddd", Ct)).ShouldBe("reopened");
+
+        _actions.Reopened.ShouldNotBeNull().Chat.Id.ShouldBe("dddddddd-0004");
+    }
+
     [Theory]
     [InlineData("ffffffff", "'ffffffff' fits more than one chat. Give more of its id.")]
     [InlineData("zzzz", "There is no chat 'zzzz'. find_earlier_chats finds the earlier ones.")]

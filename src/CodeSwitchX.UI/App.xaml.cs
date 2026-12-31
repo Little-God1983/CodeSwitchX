@@ -212,7 +212,8 @@ public partial class App : Application
             var elsewhere = new ChatsElsewhere(id => live.RunningNow().Any(c => c.SessionId.Equals(id, StringComparison.OrdinalIgnoreCase)), live.RunsOutsideVsCode);
             return new HostedChats(sp.GetRequiredService<IChatHostClient>(), sp.GetRequiredService<IHostedChatStore>(), () => sp.GetRequiredService<SessionEngine>(), elsewhere,
                 () => ClaudeCliLocator.Default().Find(), id => VsCodeChats.HasConversation(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
-                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter);
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter,
+                async (id, ct) => (await sp.GetRequiredService<ISessionStore>().FindAsync(id, ct).ConfigureAwait(false))?.ToSnapshot());
         });
         services.AddSingleton<IHostedChats>(sp => sp.GetRequiredService<HostedChats>());
         services.AddHostedService(sp => sp.GetRequiredService<HostedChats>());

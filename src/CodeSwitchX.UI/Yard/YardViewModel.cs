@@ -160,6 +160,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// Whether the chat was closed on purpose and has not run since: its tab, still in a list VS Code has not written
     /// again, brings no row back.
     /// </summary>
+    /// <summary>Every chat that is on the Yard, hidden as idle or not (#548): what is none of these is an earlier one.</summary>
+    internal IReadOnlyList<string> ListedChats => [.. Tiles.SelectMany(t => t.Listed)];
+
     internal bool ClosedOnPurpose(string sessionId) => _closed.ContainsKey(sessionId);
 
     /// <summary>The read of the tabs that runs, or the last one; tests await it.</summary>

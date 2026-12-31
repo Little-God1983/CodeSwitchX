@@ -83,7 +83,7 @@ public sealed class YardDirectory : IYardDirectory
 
         var (workspaces, shown) = await _ui.InvokeAsync(() => (
             _yard.Tiles.Select(t => t.Id).Where(id => workspaceId is null || id == workspaceId).ToList(),
-            _yard.Tiles.SelectMany(t => t.Chats).Select(c => c.SessionId).ToList()), UiTimeout, ct).ConfigureAwait(false);
+            _yard.ListedChats), UiTimeout, ct).ConfigureAwait(false);
         List<EarlierChat> found = [];
         foreach (var workspace in workspaces)
         {

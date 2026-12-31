@@ -139,6 +139,7 @@ public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> ac
             var title = (await FindAsync(sessionId).ConfigureAwait(true))?.Title ?? ChatRowViewModel.NewChatTitle;
             var lost = string.IsNullOrWhiteSpace(hosted.DraftOf(sessionId)) ? null : "What you wrote in it and did not send is gone then.";
             var question = chat.Status is { AtWork: true } ? $"The {title} chat is still working. Closing it stops it. {(lost is null ? "" : lost + " ")}Close it anyway?"
+                : chat.IsBusy ? $"A message to the {title} chat is on its way. Closing it stops that. {(lost is null ? "" : lost + " ")}Close it anyway?"
                 : lost is not null ? $"Close the {title} chat? {lost}"
                 : null; // the earlier chats have it (#548)
             if (question is null || dialogs.Confirm(question))

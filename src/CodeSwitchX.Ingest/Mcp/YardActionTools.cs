@@ -407,12 +407,15 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
             throw new McpException("Give the id of the chat, from find_earlier_chats.");
         }
 
-        if (await ShownAsync(key, cancellationToken).ConfigureAwait(false) is { } there)
+        var there = await ShownAsync(key, cancellationToken).ConfigureAwait(false);
+        var isOver = there is { State: SessionState.Ended, RunsHere: false, HasTab: false }; // "keep a closed chat" has its row stay for a while
+        if (there is not null && !isOver)
         {
             return await OpenWorkspace(chat: there.Id, cancellationToken: cancellationToken).ConfigureAwait(false); // it is on the Yard: to see it is all there is to do
         }
 
-        var one = (await yard.EarlierChatsAsync(null, cancellationToken).ConfigureAwait(false)).Where(c => c.Id.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToList() switch
+        var one = there is not null ? new EarlierChat(there.Id, there.Title, there.WorkspaceId, there.LastUsedAt ?? there.StateSince, TranscriptPath: "")
+            : (await yard.EarlierChatsAsync(null, cancellationToken).ConfigureAwait(false)).Where(c => c.Id.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToList() switch
         {
             [var found] => found,
             [] => throw new McpException($"There is no chat '{key}'. find_earlier_chats finds the earlier ones."),

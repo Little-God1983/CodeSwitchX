@@ -222,7 +222,7 @@ public sealed class BrainSettings
         + "in one sentence what it answers. Stopping "
         + "keeps the chat; to carry on, the user asks you to tell it to continue. "
         + "Closing (\"close the issues chat\"): name it and ask (\"In Harbor, close the docs pass?\"), and call close_chat only when the user's next words are a yes; "
-        + "anything else closes nothing. If close_chat refuses (the chat is still working, or no list has it afterwards), tell the user what closing it costs and "
+        + "anything else closes nothing. If close_chat refuses (the chat is still working, or something written in it was not sent), tell the user what closing it costs and "
         + "ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true. Then say in one sentence what it returns: where the "
         + "chat can be opened again, without reading out an id. "
         + "Compacting (\"compact the issues chat\", \"/compact\", \"sum it up so it has room again\") goes the same way with compact_chat: ask "

@@ -130,6 +130,7 @@ public sealed class HostedChats : IHostedChats, IHostedService
     private readonly TimeProvider _time;
     private readonly ILogger<HostedChats> _logger;
     private readonly TimeSpan _restAfter;
+    private readonly Func<string, CancellationToken, Task<SessionSnapshot?>>? _stored;
 
     /// <summary>One thing at a time is done with a chat, so that two messages start one Claude Code.</summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.OrdinalIgnoreCase);
@@ -161,9 +162,12 @@ public sealed class HostedChats : IHostedChats, IHostedService
     /// <param name="findClaude">The <c>claude.exe</c> to start, null when there is none.</param>
     /// <param name="hasConversation">Whether there is a transcript to go on with.</param>
     /// <param name="restAfter"><see cref="RestAfter"/> by default.</param>
+    /// <param name="stored">What is stored of a chat the engine does not know: it holds only the last day's.</param>
     public HostedChats(IChatHostClient host, IHostedChatStore store, Func<SessionEngine> engine, ChatsElsewhere elsewhere, Func<string?> findClaude,
-        Func<string, bool> hasConversation, TimeProvider time, ILogger<HostedChats> logger, TimeSpan? restAfter = null)
+        Func<string, bool> hasConversation, TimeProvider time, ILogger<HostedChats> logger, TimeSpan? restAfter = null,
+        Func<string, CancellationToken, Task<SessionSnapshot?>>? stored = null)
     {
+        _stored = stored;
         _restAfter = restAfter ?? RestAfter;
         _host = host;
         _store = store;
@@ -247,6 +251,11 @@ public sealed class HostedChats : IHostedChats, IHostedService
         if (!Has(sessionId))
         {
             RefuseElsewhere(sessionId);
+            if (_stored is not null && _engine().Get(sessionId) is null && await _stored(sessionId, ct).ConfigureAwait(false) is { } stored)
+            {
+                _engine().Recall(stored);
+            }
+
             await ListAsync(NewRecord(sessionId, workspaceId, folder, otherFolders), ct).ConfigureAwait(false);
             _engine().Rest(sessionId); // it ended in VS Code, and goes on here
         }

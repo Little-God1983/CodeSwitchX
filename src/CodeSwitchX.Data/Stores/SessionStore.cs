@@ -42,6 +42,12 @@ public sealed class SessionStore : ISessionStore
             .ToDictionaryAsync(s => s.Id, s => s.WorkspaceId!.Value, ct);
     }
 
+    public async Task<SessionRecord?> FindAsync(string sessionId, CancellationToken ct = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        return await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+    }
+
     public async Task<IReadOnlyList<EarlierChat>> GetConversationsOfAsync(Guid workspaceId, CancellationToken ct = default)
     {
         await using var db = await _factory.CreateDbContextAsync(ct);

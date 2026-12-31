@@ -40,7 +40,7 @@ public sealed partial class RavenActionsTests
         _stops = new TurnStops(_bus, _time);
         _actions = new RavenActions(_vsCode, _hosted, _chats, _bus, (id, workspace) => _sequence.Add($"claim {id} {workspace}"), () => _shell, new ImmediateDispatcher(),
             (id, _) => Task.FromResult(_registered?.Id == id ? _registered : null), _stops, _time, NullLogger<RavenActions>.Instance, conversationOf: id => id == "here" ? _conversation : null,
-            move: new ChatMove(_vsCode, _hosted, _ => null, _ => _inTerminal, _ => null, NullLogger<ChatMove>.Instance));
+            move: new ChatMove(_vsCode, _hosted, _ => _began, _ => _inTerminal, _ => null, NullLogger<ChatMove>.Instance, _ => true));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -243,7 +243,7 @@ public sealed partial class RavenActionsTests
     }
 
     [Fact]
-    public async Task A_close_whose_naming_takes_too_long_says_how_to_go_on_from_a_terminal()
+    public async Task A_close_whose_naming_takes_too_long_is_said_to_be_among_the_earlier_chats()
     {
         await StartAsync();
         _vsCode.NameHold = new TaskCompletionSource();
@@ -252,8 +252,7 @@ public sealed partial class RavenActionsTests
         (await _vsCode.Tried.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
         _time.Advance(RavenActions.NameWait);
 
-        (await closing).ShouldBe(@"In Diffusion-Full, Fix the upload is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
-            + "claude --resume new-chat goes on with it.");
+        (await closing).ShouldBe("In Diffusion-Full, Fix the upload is closed. It is among the project's earlier chats now, and can be opened again.");
     }
 
     [Fact]
@@ -278,15 +277,14 @@ public sealed partial class RavenActionsTests
     }
 
     [Fact]
-    public async Task A_closed_chat_that_could_not_be_named_is_said_to_go_on_from_a_terminal()
+    public async Task A_closed_chat_that_could_not_be_named_is_said_to_be_among_the_earlier_chats()
     {
         await StartAsync();
         _vsCode.NameFailure = "Claude Code did not name the chat: it broke.";
 
         var said = await _actions.CloseChatAsync(Chat("new-chat", "Fix the upload") with { Cwd = @"E:\Repos\DiffusionNexus" }, Ct);
 
-        said.ShouldBe(@"In Diffusion-Full, Fix the upload is closed. VS Code does not list it, as it has no name: in a terminal in E:\Repos\DiffusionNexus, "
-            + "claude --resume new-chat goes on with it.");
+        said.ShouldBe("In Diffusion-Full, Fix the upload is closed. It is among the project's earlier chats now, and can be opened again.");
     }
 
     /// <summary>#226: compacted in the folder it runs in, with what to keep; its tab closing for that is no end of the chat.</summary>
@@ -820,7 +818,10 @@ public sealed partial class RavenActionsTests
         /// <summary>The projects that open in the app itself.</summary>
         public HashSet<Guid> Here { get; } = [];
 
-        public bool OpensHere(Guid workspaceId) => Here.Contains(workspaceId);
+        public bool OpensHere(Guid workspaceId, string? chat = null) => Here.Contains(workspaceId) || (chat is not null && ChatsHere.Contains(chat));
+
+        /// <summary>The chats that run in the app itself, wherever their project opens.</summary>
+        public HashSet<string> ChatsHere { get; } = [];
 
         public List<string> Orders { get; } = [];
 
