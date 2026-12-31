@@ -198,12 +198,16 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The question of Raven's that was heard to its end last, when, and the lock count then (<see cref="_locks"/>). UI thread.</summary>
     private (string Asked, DateTimeOffset At, int Locks)? _heardAsking;
 
+    /// <summary>The question that is being read out, until it was heard to its end; null once it was cut short. The voice itself takes one for heard whose last sentence had begun (UI thread).</summary>
+    private ISpokenReply? _askingAloud;
+
     /// <summary>From when Raven's question was heard to its end, or was there to be read while muted, a yes may take what it offers (#552), as with a card.</summary>
-    private async Task OfferHeardAsync(ISpokenReply spoken, string asks)
+    private async Task QuestionHeardAsync(ISpokenReply spoken, string asks)
     {
-        if (SpokenOffer.In(asks) is null)
+        _askingAloud = null;
+        if (_isLocked)
         {
-            return;
+            return; // written behind the lock: nobody was there (#538)
         }
 
         var locks = _locks;
@@ -213,10 +217,17 @@ public sealed partial class RavenPanelViewModel
             return;
         }
 
+        _askingAloud = spoken;
         var heard = await spoken.HeardWholeAsync().ConfigureAwait(false);
         await OnUiAsync(() =>
         {
-            if (heard && _brainAsked && ReferenceEquals(_exchange.Asked, asks))
+            if (!ReferenceEquals(_askingAloud, spoken))
+            {
+                return; // cut short: the end of an offer is the message itself
+            }
+
+            _askingAloud = null;
+            if (heard && locks == _locks && _brainAsked && ReferenceEquals(_exchange.Asked, asks))
             {
                 _heardAsking = (asks, _time.GetUtcNow(), locks);
             }
@@ -233,21 +244,21 @@ public sealed partial class RavenPanelViewModel
     /// </summary>
     private string TakenOffer(Question question, IReadOnlyList<YardChat>? chats)
     {
-        if (question.Takes is not { } asked || chats is null || SpokenOffer.In(asked) is not { } offer || SpokenOffer.ChatIn(asked, chats, AboutOf) is not { } chat)
+        if (question.Takes is not { } asked || chats is null || SpokenOffer.In(asked, chats, AboutOf) is not { } offer)
         {
             return "";
         }
 
-        question.Taken = (chat, offer);
+        question.Taken = offer;
         return $"[That is a plain yes to what you have just offered. Is it to be sent, call tell_chat for the chat you meant, with exactly these words as the message: \"{Unframed(offer.Message)}\" "
             + "It then goes out at once; in other words it is read to the user, and they are asked again.]\n";
     }
 
-    /// <summary>The order that is just what the user has said yes to in Raven's own offer; null for none. A job for GitHub is always read back, and so is what the offer said nothing of.</summary>
+    /// <summary>The order that is just what the user has said yes to in Raven's own offer; null for none. What the offer said nothing of, as a step for afterwards, is read back.</summary>
     private static RavenOrder? TakeOffered(IReadOnlyList<RavenOrder> orders, Question? question)
     {
         if (question?.Taken is not { } taken
-            || orders.OfType<MessageOrder>().FirstOrDefault(m => m.Chat.Id == taken.Chat.Id && m.Then.Count == 0 && !IssueChats.IsJob(m.Message) && taken.Offer.Says(m.Message)) is not { } order)
+            || orders.OfType<MessageOrder>().FirstOrDefault(m => m.Chat.Id == taken.Chat.Id && m.Then.Count == 0 && taken.Says(m.Message)) is not { } order)
         {
             return null;
         }

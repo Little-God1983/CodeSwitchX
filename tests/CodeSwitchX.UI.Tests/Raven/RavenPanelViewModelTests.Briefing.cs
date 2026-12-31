@@ -4,6 +4,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Ingest.Transcripts;
 using CodeSwitchX.UI.Raven;
+using LittleGod.Speech.Speaking;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -37,6 +38,9 @@ public sealed partial class RavenPanelViewModelTests
     /// <summary>What the window chats were summed up by before: it stands ready, and is not asked.</summary>
     private readonly FakeBrain _idleSummarizer = new() { Answer = _ => [new BrainText("A summary.")] };
 
+    /// <summary>The voice of the test's own, over a player that does not play at once; null for the one every test has.</summary>
+    private ReplyVoice? _ownVoice;
+
     /// <summary>Three windows, each with an idle chat; the user is in chat 0.</summary>
     /// <param name="stopped">Whether Raven stopped the chat's turn; it stopped none, without it.</param>
     /// <param name="openMic">Open mic can be switched to (<see cref="ToOpenMicAsync"/>).</param>
@@ -62,7 +66,7 @@ public sealed partial class RavenPanelViewModelTests
         var raven = again ? new FakeBrain() : _brain; // the app started once more has a brain of its own
         raven.Answer = _ => [new BrainText("An answer.")];
         var told = news ? new ChatNews(_bus, _yard, _time, _ => new LastTurn(null, "Done.", null)) : null;
-        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, raven, _voice, _speech, new PanelThreadDispatcher(), _time,
+        var vm = new RavenPanelViewModel(_catalog, _recorder, _dictation, _models, _vocabulary, raven, _ownVoice ?? _voice, _speech, new PanelThreadDispatcher(), _time,
             log ?? NullLogger<RavenPanelViewModel>.Instance, told, _teller, asks: asks, yard: _yard,
             sounds: sounds ? _sounds : null, picks: _picks, cues: sounds && told is not null ? new ChatSoundCues(_bus, told, _time) : null,
             ledger: given?.Invoke(ledger) ?? ledger, notes: notes, openMic: openMic ? _openMic : null, followUps: followUps, issueChats: _issueChats, unasked: unasked, delivery: _delivery, day: _day, talk: _talk, reminders: _remindersFile, pcLock: _pcLock, reports: _reports, doneWork: _doneWork, offers: _offers, phone: _phone);

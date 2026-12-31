@@ -10,42 +10,95 @@ public class SpokenOfferTests
     private static readonly YardChat Docs = Chat("Docs pass", "Harbor");
     private static readonly YardChat Links = Chat("Link check", "Harbor");
     private static readonly YardChat Lamp = Chat("Lamp timer", "Lighthouse");
+    private static readonly YardChat[] All = [Docs, Links, Lamp];
 
-    private static YardChat Chat(string title, string workspace) => new(title, title, new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(workspace))),
-        workspace, SessionState.Idle, NeedsYou: false, default, "", null, null, 0, null, null, RunsHere: true);
+    private static YardChat Chat(string title, string workspace) => new($"{title} in {workspace}", title, FakeYardDirectory.WorkspaceOf(workspace), workspace, SessionState.Idle, NeedsYou: false,
+        default, "", null, null, 0, null, null, RunsHere: true);
+
+    private static SpokenOffer? In(string? asked, params YardChat[] chats) =>
+        SpokenOffer.In(asked, chats is [] ? All : chats, c => c == Docs ? "the pages about the upload" : null);
+
+    private const string Through = "In Harbor, the docs pass is through. ";
 
     [Theory]
-    [InlineData("In Harbor, the docs pass is through. Shall I tell it to publish the pages?", "Publish the pages.")]
+    [InlineData(Through + "Shall I tell it to publish the pages?", "Publish the pages.")]
     [InlineData("In Harbor, the docs pass is through; shall I tell it to publish the pages?", "Publish the pages.")]
-    [InlineData("Shall I tell the docs pass to run the link check again?", "Run the link check again.")]
-    [InlineData("Should I ask it to look at the log?", "Look at the log.")]
-    [InlineData("It found two errors. Shall I have it fix them?", "Fix them.")]
-    [InlineData("Do you want me to tell it to go ahead?", "Go ahead.")]
-    public void The_message_is_what_the_question_says_it_would_be_told(string asked, string message) => SpokenOffer.In(asked).ShouldNotBeNull().Message.ShouldBe(message);
+    [InlineData("In Harbor, the docs pass is through, and it asks whether to publish the pages. So shall I tell it to publish them?", "Publish them.")]
+    [InlineData("Its tests have not run yet. Shall I tell the docs pass to run the tests now?", "Run the tests now.")]
+    [InlineData("The pages are written. In Harbor, shall I tell the docs pass to go ahead?", "Go ahead.")]
+    [InlineData("Should I ask the docs pass to look at the log again?", "Look at the log again.")]
+    [InlineData(Through + "Do you want me to tell it to merge pull request 12?", "Merge pull request 12.")]
+    public void The_message_is_what_the_question_says_it_would_be_told(string asked, string message)
+    {
+        var offer = In(asked).ShouldNotBeNull();
 
-    /// <summary>No message in it, or not one a plain yes settles.</summary>
+        (offer.Message, offer.Chat).ShouldBe((message, Docs));
+    }
+
+    /// <summary>No message in it, or not one a plain yes settles. Each names the chat, so that is not why.</summary>
     [Theory]
-    [InlineData(null)]
     [InlineData("The pages are online.")]
-    [InlineData("It asks whether to publish the pages. Shall I tell it to?")]
+    [InlineData("Shall I tell it to?")]
     [InlineData("Shall I close it?")]
-    [InlineData("Shall I look into why it failed?")]
-    [InlineData("Shall I ask the docs pass whether the publish went through?")]
+    [InlineData("Shall I ask it whether the publish went through?")]
     [InlineData("Shall I ask it why it failed to publish?")]
+    [InlineData("Shall I have it fix them?")]
+    [InlineData("Shall I have it closed?")]
+    // The opposite, in front of the message or of the offer.
     [InlineData("Shall I tell it not to publish the pages?")]
+    [InlineData("Shall I tell it to not publish the pages?")]
+    [InlineData("Shall I tell it there's no need to publish the pages?")]
+    [InlineData("Shall I tell it it's too early to merge?")]
+    [InlineData("Shall I tell it you refuse to merge?")]
+    [InlineData("You don't want me to tell it to publish the pages?")]
+    [InlineData("You do not want me to tell it to publish the pages?")]
+    [InlineData("So I should not, or shall I tell it to publish the pages?")]
+    // One of several things.
     [InlineData("Shall I tell it to publish the pages or to wait?")]
     [InlineData("Shall I tell it to wait, or do you want to look first?")]
-    [InlineData("Shall I tell it to publish? Or shall I tell it to wait?")]
     [InlineData("Shall I tell it to wait? Shall I tell it to publish?")]
+    [InlineData("Shall I close it, or shall I tell it to publish?")]
+    [InlineData("Shall I look into it, or do you want me to tell it to publish?")]
+    [InlineData("Shall I tell it to commit, and then close it?")]
+    [InlineData("Shall I tell it to wait and the other one to go on?")]
+    [InlineData("Shall I tell the others to go on?")]
+    // Not now, wherever that is said.
     [InlineData("Shall I tell it to run the link check once the pages are online?")]
-    [InlineData("Shall I tell it to run the link check when that is done?")]
     [InlineData("Shall I tell it to merge if the tests pass?")]
     [InlineData("Shall I tell it to merge after that?")]
-    [InlineData("Shall I close the docs pass, or shall I tell it to publish?")]
-    [InlineData("Shall I look into it, or do you want me to tell it to publish?")]
-    [InlineData("Shall I close the docs pass and tell the lamp timer to go on?")]
-    [InlineData("It asked: \"Shall I tell it to merge?\"")]
-    public void Anything_else_is_no_offer_a_yes_can_send(string? asked) => SpokenOffer.In(asked).ShouldBeNull();
+    [InlineData("If the tests pass, shall I tell it to merge?")]
+    [InlineData("If the tests pass; shall I tell it to merge?")]
+    [InlineData("Once the tests pass. Shall I tell it to merge?")]
+    [InlineData("When that is done, shall I tell it to publish the pages?")]
+    [InlineData("After the backup, shall I tell it to delete the old pages?")]
+    [InlineData("With the tests green, shall I tell it to merge?")]
+    [InlineData("Shall I tell it to publish the pages tomorrow?")]
+    [InlineData("Shall I tell it to go on in an hour?")]
+    [InlineData("Shall I tell it to go on at five?")]
+    [InlineData("Shall I tell it to go on tonight?")]
+    // Words that mean somebody else once the chat reads them.
+    [InlineData("Shall I tell it to keep your changes?")]
+    [InlineData("Shall I tell it to discard its changes?")]
+    [InlineData("Shall I tell it to send you the link?")]
+    // What the voice leaves out or says otherwise, and words of somebody else's.
+    [InlineData("Shall I tell it to delete *.log?")]
+    [InlineData("Shall I tell it to push --force?")]
+    [InlineData("Shall I tell it to write \"yes\"?")]
+    [InlineData("It asks: shall I tell it to publish the pages?")]
+    [InlineData("It asked \"Shall I tell it to merge?\"")]
+    // It goes out in the user's name.
+    [InlineData("Shall I tell it to run gh issue close 12 here?")]
+    public void Anything_else_is_no_offer_a_yes_can_send(string question) => In(Through + question).ShouldBeNull();
+
+    [Fact]
+    public void Nothing_asked_is_no_offer() => In(null).ShouldBeNull();
+
+    [Fact]
+    public void A_message_too_long_to_keep_in_mind_is_read_back()
+    {
+        In($"{Through}Shall I tell it to {string.Join(' ', Enumerable.Repeat("word", 20))}?").ShouldNotBeNull();
+        In($"{Through}Shall I tell it to {string.Join(' ', Enumerable.Repeat("word", 21))}?").ShouldBeNull();
+    }
 
     [Theory]
     [InlineData("Publish the pages.", true)]
@@ -55,40 +108,51 @@ public class SpokenOfferTests
     [InlineData("Publish the pages now.", false)]
     [InlineData("Publish the old pages.", false)]
     [InlineData("Don't publish the pages.", false)]
+    [InlineData("Publish the /pages.", false)]
     [InlineData("Yes.", false)]
     [InlineData("", false)]
     public void What_is_sent_is_word_for_word_what_was_offered(string message, bool says) =>
-        SpokenOffer.In("Shall I tell it to publish the pages?")!.Says(message).ShouldBe(says);
+        In(Through + "Shall I tell it to publish the pages?")!.Says(message).ShouldBe(says);
 
-    /// <summary>What is written and not said counts too: nobody hears a star.</summary>
-    [Theory]
-    [InlineData("Delete *.log.", false)]
-    [InlineData("Delete .log.", true)]
-    public void A_sign_within_a_word_makes_it_another_one(string message, bool says) => SpokenOffer.In("Shall I tell it to delete .log?")!.Says(message).ShouldBe(says);
-
-    private static string? For(string asked, params YardChat[] chats) => SpokenOffer.ChatIn(asked, chats, c => c == Docs ? "the pages about the upload" : null)?.Title;
+    private static string? For(string asked, params YardChat[] chats) => In(asked, chats)?.Chat.Id;
 
     [Fact]
     public void The_chat_is_the_one_the_question_names()
     {
-        For("In Harbor, the docs pass is through. Shall I tell it to publish?", Docs, Links, Lamp).ShouldBe("Docs pass");
-        For("In Harbor, the pages about the upload: they are written. Shall I tell it to publish?", Docs, Links, Lamp).ShouldBe("Docs pass", "by what it is about");
-        For("Shall I tell the lamp timer to go ahead?", Docs, Links, Lamp).ShouldBe("Lamp timer", "its title is enough where no other chat has it");
-        For("In Lighthouse, it is through. Shall I tell it to go ahead?", Docs, Links, Lamp).ShouldBe("Lamp timer", "the only one of its project");
+        For("In Harbor, the docs pass is through. Shall I tell it to publish?").ShouldBe(Docs.Id);
+        For("In Harbor, the pages about the upload: they are written. Shall I tell it to publish?").ShouldBe(Docs.Id, "by what it is about");
+        For("Shall I tell the lamp timer to go ahead?").ShouldBe(Lamp.Id, "its title is enough where no other chat has it");
+        For("Shall I tell the docs pass in Harbor to publish?").ShouldBe(Docs.Id);
+        For("Shall I tell Harbor's docs pass to publish?").ShouldBe(Docs.Id);
+        For("In Lighthouse, it is through. Shall I tell it to go ahead?").ShouldBe(Lamp.Id, "the only one of its project");
+        For("The timer is in. Shall I tell Lighthouse to go ahead?").ShouldBe(Lamp.Id, "the only one of its project");
+        For("In Harbor, the docs pass is through. Shall I tell it to publish?", Docs, Chat("Docs pass", "Quay")).ShouldBe(Docs.Id, "of two with that title the one of the project it was said with");
+        For("In Quay, the test is through. Shall I tell it to go on?", Chat("Test", "Quay"), Chat("Crane", "Quay")).ShouldBe("Test in Quay", "one word is a name beside its project");
     }
 
     [Fact]
     public void With_any_doubt_which_it_is_there_is_none()
     {
         For("It is through. Shall I tell it to publish?", Docs).ShouldBeNull("nothing is named");
-        For("In Harbor, it is through. Shall I tell it to publish?", Docs, Links, Lamp).ShouldBeNull("Harbor has two");
-        For("In Harbor, the docs pass is through. Shall I tell the link check to run?", Docs, Links, Lamp).ShouldBeNull("two are named");
-        For("The docs pass asks for the one in Lighthouse to go on. Shall I tell it to go on?", Docs, Links, Lamp).ShouldBeNull("another project is named");
+        For("In Harbor, it is through. Shall I tell it to publish?").ShouldBeNull("Harbor has two");
+        For("Shall I tell Harbor to publish?").ShouldBeNull("Harbor has two");
+        For("In Harbor, the docs pass is through. Shall I tell the link check to run?").ShouldBeNull("two are named");
+        For("The docs pass asks for the one in Lighthouse to go on. Shall I tell it to go on?").ShouldBeNull("another project is named");
         For("The docs pass is through. Shall I tell it to publish?", Docs, Chat("Docs pass", "Quay")).ShouldBeNull("two projects have one of that title");
+        For("In Harbor, the docs pass is through. Shall I tell it to publish?", Docs, Docs with { Id = "another" }).ShouldBeNull("so has one project");
         For("Shall I tell the test to run?", Chat("Test", "Quay"), Lamp).ShouldBeNull("one common word names nothing by itself");
+        For("The notes are written. Shall I tell it to go on?", Chat("Crane", "Notes")).ShouldBeNull("a project is named by \"in Notes\"");
+        For("In Harbor, the docs pass is through. Shall I tell the writer to publish?").ShouldBeNull("whoever that is");
     }
 
-    /// <summary>One word that the talk is full of anyway is a name only beside its project.</summary>
+    /// <summary>A task may be called as a chat is.</summary>
     [Fact]
-    public void A_title_of_one_word_counts_beside_its_project() => For("In Quay, the test is through. Shall I tell it to run again?", Chat("Test", "Quay"), Chat("Crane", "Quay")).ShouldBe("Test");
+    public void A_chat_s_name_in_the_message_names_no_chat()
+    {
+        For("The pages are online. Shall I tell it to go through the lamp timer?").ShouldBeNull();
+        For("In Harbor, the pages are written. Shall I tell it to run the link check?").ShouldBeNull();
+        For("In Quay, the log is sorted. Shall I tell it to run the test again?", Chat("Test", "Quay"), Chat("Crane", "Quay")).ShouldBeNull();
+        For("The pages are written. Shall I tell it to update the docs?", Chat("Crane", "Docs")).ShouldBeNull();
+        For("In Harbor, the docs pass is through. Shall I tell it to run the link check?").ShouldBeNull("nor is it told for sure whom it is for then");
+    }
 }

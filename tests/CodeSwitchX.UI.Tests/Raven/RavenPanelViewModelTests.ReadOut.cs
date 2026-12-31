@@ -441,7 +441,10 @@ public sealed partial class RavenPanelViewModelTests
 
         public TimeSpan Queued => TimeSpan.FromTicks(Volatile.Read(ref _queued));
 
-        public TimeSpan Position => Through ? Queued : TimeSpan.Zero;
+        /// <summary>How much of what it was given is played while it is not through.</summary>
+        public double Share { get; init; }
+
+        public TimeSpan Position => Through ? Queued : Queued * Share;
 
         public event EventHandler<float>? LevelChanged
         {

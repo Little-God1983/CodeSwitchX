@@ -128,12 +128,116 @@ public sealed partial class RavenPanelViewModelTests
         SendCards(vm).ShouldBeEmpty();
     }
 
-    /// <summary>The words go out in the user's name on GitHub: they are always read back (#535).</summary>
+    /// <summary>The end of an offer is the message itself: "…, and delete the old branches" was not heard. The voice alone would say it was, as its last sentence had begun.</summary>
+    [WpfTheory]
+    [InlineData(0.5)]
+    [InlineData(0.8)]
+    [InlineData(0.99)]
+    public async Task An_offer_cut_short_by_the_user_s_yes_is_read_back(double played)
+    {
+        using var voice = _speech.NewVoice(new EndingPlayer { Share = played });
+        _ownVoice = voice;
+        var (vm, _) = await OrdersVmAsync();
+        _brain.Answer = _ => Says(OffersToPublish);
+        Type(vm, "how far is it?");
+        await WithinAsync(vm.PendingAnswers);
+        await Until(() => voice.IsSpeaking);
+        await SettleAsync();
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+
+        await SayAloudAsync(vm, "Yes.");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
     [WpfFact]
-    public async Task A_job_for_a_GitHub_issue_is_read_back_however_it_was_offered()
+    public async Task A_yes_said_aloud_once_it_was_heard_is_enough()
     {
         var (vm, _) = await OrdersVmAsync();
-        await OffersAsync(vm, "In Harbor, the docs pass is through. Shall I tell it to run gh issue close 12 here?", ToDocs("Run gh issue close 12 here."));
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        await SayAloudAsync(vm, "Yes.");
+
+        _delivery.Given.ShouldHaveSingleItem();
+        SendCards(vm).ShouldBeEmpty();
+    }
+
+    /// <summary>The answer was still on its way as the PC was locked: it was written, and nobody was there.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_offer_written_behind_the_lock_takes_no_yes(bool muted)
+    {
+        _pcLock = new FakePcLock();
+        var (vm, _) = await OrdersVmAsync(muted);
+        await LocksAsync(true);
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        await LocksAsync(false);
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+    }
+
+    /// <summary>What was read out after the offer has the next yes: a card here.</summary>
+    [WpfFact]
+    public async Task A_yes_to_a_card_that_came_after_the_offer_is_for_the_card()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToLamp());
+        await TypesAsync(vm, "have the lamp tried again");
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBe([ToLamp()]);
+    }
+
+    /// <summary>A yes right after the offer, and a word more before the brain has it: no plain yes any more.</summary>
+    [WpfFact]
+    public async Task A_yes_that_goes_on_is_read_back()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+        _yard.Gate = new TaskCompletionSource();
+
+        Type(vm, "yes");
+        Type(vm, "but wait for the link check");
+        _yard.Gate.SetResult();
+        _yard.Gate = null;
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>The yes is for this turn: what the brain does with other words later has none.</summary>
+    [WpfFact]
+    public async Task A_yes_the_brain_did_nothing_with_is_none_later()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish);
+        _brain.Answer = _ => Says("All right.");
+        await TypesAsync(vm, "yes");
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+
+        await TypesAsync(vm, "go on with the pages");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>The words go out in the user's name on GitHub: they are always read back (#535).</summary>
+    [WpfTheory]
+    [InlineData("Run gh issue close 12 here.")]
+    [InlineData("Please run gh issue close 12 here.")]
+    [InlineData("Yes, run gh issue close 12 here.")]
+    public async Task A_job_for_a_GitHub_issue_is_read_back_however_it_was_offered(string message)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, "In Harbor, the docs pass is through. Shall I tell it to run gh issue close 12 here?", ToDocs(message));
 
         await TypesAsync(vm, "yes");
 
