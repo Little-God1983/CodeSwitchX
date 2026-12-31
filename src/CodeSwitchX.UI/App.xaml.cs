@@ -447,6 +447,7 @@ public partial class App : Application
         services.AddSingleton(sp => new ChatMove(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<IHostedChats>(),
             id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<ClaudeLiveSessions>().RunsOutsideVsCode,
             sp.GetRequiredService<ClaudeLiveSessions>().TabOf, sp.GetRequiredService<ILogger<ChatMove>>()));
+        services.AddSingleton(sp => new EarlierChats(sp.GetRequiredService<ISessionStore>(), sp.GetRequiredService<IHostedChats>(), System.IO.File.Exists));
         services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();
