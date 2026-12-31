@@ -607,10 +607,10 @@
           <StackPanel x:Name="Buttons" Orientation="Horizontal" Margin="0,7,0,0">
             <Button Style="{StaticResource CardButton}" Content="{Binding YesText, Mode=OneWay}"
                     Command="{Binding DataContext.SendOrdersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                    ToolTip="Exactly as it stands here" />
-            <Button Style="{StaticResource CardButton}" Content="Don't send"
+                    ToolTip="{Binding YesToolTip, Mode=OneWay}" />
+            <Button Style="{StaticResource CardButton}" Content="{Binding NoText, Mode=OneWay}"
                     Command="{Binding DataContext.DropOrdersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                    ToolTip="Nothing of it goes out" />
+                    ToolTip="{Binding NoToolTip, Mode=OneWay}" />
           </StackPanel>
           <TextBlock x:Name="Outcome" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Text="{Binding Outcome, Mode=OneWay}" Margin="0,6,0,0" Visibility="Collapsed" />
         </StackPanel>

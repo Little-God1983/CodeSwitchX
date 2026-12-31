@@ -78,6 +78,18 @@ public sealed partial class RavenActionsTests
         (sent.Chat!.Id, sent.Chat.RunsHere, sent.Chat.SendName).ShouldBe(("new-chat", false, "diffusionnexus-4f"));
     }
 
+    /// <summary>#539.</summary>
+    [Fact]
+    public async Task A_chat_that_is_done_is_closed()
+    {
+        var chat = Hosted() with { RunsHere = true };
+
+        var closed = await _actions.DeliverAsync(new CloseChatOrder(chat, default), Ct);
+
+        (closed.Chat, closed.Failure, closed.SendTo).ShouldBe((chat, null, null));
+        _hosted.Has(chat.Id).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Orders_and_cards_are_the_panels()
     {

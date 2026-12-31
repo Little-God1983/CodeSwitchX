@@ -113,6 +113,7 @@ public sealed partial class RavenPanelViewModel
         }
 
         _requested = null;
+        _offerToClose = null;
         DropNext();
         if (_asks?.Proposed is { } proposal && _asks.IsHeard(proposal))
         {
@@ -279,6 +280,7 @@ public sealed partial class RavenPanelViewModel
                 _untold.RemoveAll(c => c != _requested && due.Any(d => d.SessionId == c.Ask.SessionId)); // named here; "next question" has each read
             }
 
+            _offerToClose = null; // that would be two in a row (#539)
             var text = ReminderWords.Of(due, reminders.Step(due), _time.GetUtcNow());
             if (_reminded is { } before)
             {

@@ -288,6 +288,8 @@ public sealed partial class RavenPanelViewModelTests
         await PassSecondsAsync(20);
         SaidFrom(cut).ShouldNotContain("failed", customMessage: "nothing comes between a question and its answer");
         await PassSecondsAsync(20);
+        await WithinAsync(vm.PendingAnswers); // it is being told by now, and what it tells of is read on the pool
+        await SettleVoiceAsync();
         SaidFrom(cut).ShouldContain("failed");
     }
 

@@ -260,6 +260,8 @@ public sealed class AppSettingsTests
 
         await _settings.SetAsync("nagging", "off", Ct);
         _h.Shell.Settings.RavenReminds.ShouldBeFalse();
+        await _settings.SetAsync("offer to close", "off", Ct);
+        _h.Shell.Settings.RavenOffersToClose.ShouldBeFalse();
     }
 
     [Fact]

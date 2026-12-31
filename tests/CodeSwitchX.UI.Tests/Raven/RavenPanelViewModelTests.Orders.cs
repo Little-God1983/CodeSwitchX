@@ -42,6 +42,8 @@ public sealed partial class RavenPanelViewModelTests
                 MessageOrder o => new Delivery(o, o.Chat, SendTo: o.Chat.RunsHere ? null : o.Chat.SendName),
                 NewChatOrder o => new Delivery(o, new YardChat("new", "New", o.Workspace.Id, o.Workspace.Name, SessionState.Idle, false, default, "", null, null, 0, null, null,
                     Voice: true, RunsHere: true)),
+                CloseChatOrder o when Failures.TryGetValue(o.Chat.Id, out var why) => throw new YardActionException(why),
+                CloseChatOrder o => new Delivery(o, o.Chat),
                 _ => throw new InvalidOperationException("The panel does this itself."),
             };
         }

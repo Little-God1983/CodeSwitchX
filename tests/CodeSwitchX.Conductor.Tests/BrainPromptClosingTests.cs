@@ -13,6 +13,7 @@ public class BrainPromptClosingTests
 
         prompt.ShouldContain("name it and ask (\"In Harbor, close the docs pass?\"), and call close_chat only when the user's next words are a yes; anything else closes nothing. If close_chat refuses (the chat is "
             + "still working, or something written in it was not sent), tell the user what closing it costs and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true. ");
+        prompt.ShouldContain("A chat whose work is all merged the app itself offers to close: you do not.");
         prompt.ShouldContain("goes the same way with compact_chat: ask (\"In Harbor, compact the docs pass?\"), call it only after a yes, and for a chat that is still working ask \"Compact it "
             + "anyway?\" and call it again with anyway true only after a yes. ");
     }

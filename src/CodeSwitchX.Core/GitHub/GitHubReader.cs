@@ -205,6 +205,57 @@ public sealed class GitHubReader(IGhCli gh, ILogger<GitHubReader>? logger = null
     }
 
     /// <summary>
+    /// Whether what was done on the branch is merged (#539), by the pull requests it had, as that account; null when the read failed. One of a fork that has a branch of that name is another
+    /// one's work, and does not count.
+    /// </summary>
+    public async Task<BranchMerge?> BranchMergeAsync(GitHubRepo repo, string account, string branch, CancellationToken ct)
+    {
+        var answer = await gh.AnswerAsAsync(account,
+            ["pr", "list", "--repo", repo.Slug, "--head", branch, "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName,mergedAt"], ct).ConfigureAwait(false);
+        if (answer.Output is not { } output)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(output);
+            List<(string State, DateTimeOffset At, string? Head, string? Into, DateTimeOffset? MergedAt)> own = [.. doc.RootElement.EnumerateArray()
+                .Where(p => !p.GetProperty("isCrossRepository").GetBoolean())
+                .Select(p => (p.GetProperty("state").GetString() ?? "", p.GetProperty("createdAt").GetDateTimeOffset(), TextOf(p, "headRefOid"), TextOf(p, "baseRefName"),
+                    p.TryGetProperty("mergedAt", out var merged) && merged.ValueKind == JsonValueKind.String ? merged.GetDateTimeOffset() : (DateTimeOffset?)null))
+                .OrderByDescending(p => p.Item2)];
+            return own is [var newest, ..]
+                ? new BranchMerge(Known: true, Merged: newest.State == "MERGED" && !own.Exists(p => p.State == "OPEN"), newest.Head, newest.Into, newest.MergedAt)
+                : new BranchMerge(Known: false, Merged: false, HeadSha: null, Into: null, MergedAt: null);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return null; // one that cannot be read whole could hide an open one
+        }
+    }
+
+    /// <summary>The branch a pull request is of (#539), as that account; null when it cannot be told, and for one of a fork.</summary>
+    public async Task<string?> BranchOfAsync(GitHubRepo repo, string account, int number, CancellationToken ct)
+    {
+        var answer = await gh.AnswerAsAsync(account, ["pr", "view", number.ToString(CultureInfo.InvariantCulture), "--repo", repo.Slug, "--json", "headRefName,isCrossRepository"], ct).ConfigureAwait(false);
+        if (answer.Output is not { } output)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(output);
+            return doc.RootElement.GetProperty("isCrossRepository").GetBoolean() ? null : TextOf(doc.RootElement, "headRefName");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// A pull request's checks as <c>gh pr checks --json</c> gives them; null when the answer cannot be read. It gives a check that ran again
     /// once, by its last run, where the pull request's own list keeps every run: one that failed or was cancelled would count as failing after
     /// a later one passed (review of #488). That list is not folded here instead: by the names in it, the runs of one check for two events look

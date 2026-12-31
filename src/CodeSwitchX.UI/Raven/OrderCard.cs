@@ -22,9 +22,19 @@ public sealed partial class OrderCard(int number, IReadOnlyList<RavenOrder> orde
     public string Asks { get; } = OrderWords.Asks(orders);
 
     /// <summary>What the button that says yes to it is called.</summary>
-    public string YesText { get; } = orders is [NewChatOrder] ? "Start" : orders is [StopAskingOrder] ? "Yes" : "Send";
+    public string YesText { get; } = orders switch { [NewChatOrder] => "Start", [StopAskingOrder] => "Yes", [CloseChatOrder] => "Close it", _ => "Send" };
 
-    public string AwaitsYesLine { get; } = orders is [NewChatOrder or StopAskingOrder] ? "Say yes, or click." : "Say yes to send it, or click.";
+    /// <summary>What the one that says no is called.</summary>
+    public string NoText { get; } = orders is [CloseChatOrder] ? "Keep it" : "Don't send";
+
+    public string YesToolTip { get; } = orders is [CloseChatOrder] ? "It stays among the project's earlier chats, and can be opened again" : "Exactly as it stands here";
+
+    public string NoToolTip { get; } = orders is [CloseChatOrder] ? "It stays open, and Raven does not offer it again" : "Nothing of it goes out";
+
+    /// <summary>Raven offered to close a chat (#539): nothing is sent by it, and nothing the user asked for is lost with it.</summary>
+    internal bool IsOffer { get; } = OrderWords.IsOffer(orders);
+
+    public string AwaitsYesLine { get; } = orders is [NewChatOrder or StopAskingOrder or CloseChatOrder] ? "Say yes, or click." : "Say yes to send it, or click.";
 
     /// <summary>What its orders are for, to be followed up on; what the user said for them and how.</summary>
     internal OrderSource Source { get; init; } = new([], Aloud: false, Mutes: null);

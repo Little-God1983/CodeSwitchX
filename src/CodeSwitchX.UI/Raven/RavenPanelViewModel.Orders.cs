@@ -137,6 +137,7 @@ public sealed partial class RavenPanelViewModel
     {
         MessageOrder m => m with { About = AboutOf(m.Chat) },
         AnswerOrder a => a with { About = AboutOf(a.Chat) },
+        CloseChatOrder c => c with { About = AboutOf(c.Chat) },
         _ => order,
     };
 
@@ -144,14 +145,15 @@ public sealed partial class RavenPanelViewModel
         && !_ledger.Entries.Any(e => e.SessionId != chat.Id && e.WorkspaceId == chat.WorkspaceId && string.Equals(e.Subject, subject, StringComparison.OrdinalIgnoreCase)) ? subject : null;
 
     /// <summary>Has an open card read again, or takes it away (send_card). Returns what the brain is told. UI thread.</summary>
-    /// <param name="number">Null for the only one there is.</param>
+    /// <param name="number">Null for the only one there is; an offer to close a chat counts only beside no other, or where the user's words went on from it (#539).</param>
     public Task<string> SendCardAsync(string? askedIn, int? number, bool drop)
     {
         try
         {
             var turn = TurnOf(askedIn, "");
             var open = _orders.Open;
-            var card = number is { } n ? open.FirstOrDefault(c => c.Number == n) : open.Count == 1 ? open[0] : null;
+            var meant = turn.Question?.AnswersCard is { IsOffer: true, IsOpen: true } || open.All(c => c.IsOffer) ? open : [.. open.Where(c => !c.IsOffer)];
+            var card = number is { } n ? open.FirstOrDefault(c => c.Number == n) : meant.Count == 1 ? meant[0] : null;
             if (card is null)
             {
                 var numbers = string.Join(", ", open.Select(c => c.Number));
@@ -161,9 +163,9 @@ public sealed partial class RavenPanelViewModel
 
             if (drop)
             {
-                _orders.Close(card, NotSent);
+                _orders.Close(card, card.IsOffer ? KeptOpen : NotSent);
                 ScheduleNews();
-                return Task.FromResult($"Card {card.Number} is gone, and nothing of it was sent.");
+                return Task.FromResult($"Card {card.Number} is gone, and {(card.IsOffer ? "the chat stays open" : "nothing of it was sent")}.");
             }
 
             if (!turn.Again.Contains(card))
@@ -180,6 +182,7 @@ public sealed partial class RavenPanelViewModel
     }
 
     private const string NotSent = "Not sent.";
+    private const string KeptOpen = "Kept open.";
 
     private BrainTurn TurnOf(string? askedIn, string nothing) => askedIn != YardMcp.RavenChat ? throw new YardActionException("Only Raven has something sent." + nothing)
         : _turn is { Floor.IsCancellationRequested: false, HasBegun: true } turn ? turn : throw new YardActionException("The user has gone on meanwhile." + nothing);
@@ -267,15 +270,18 @@ public sealed partial class RavenPanelViewModel
 
     /// <summary>
     /// The card the turn's question had answered goes, where the brain has put something else on a card: that is instead of it. So it is of what went out at once to a chat that is on it; what went
-    /// to another chat has nothing to do with it, and it would go without a word. Not one that is to be read again.
+    /// to another chat has nothing to do with it, and it would go without a word. An offer to close a chat goes only for what is for that chat too: the user has asked for something else, and not
+    /// instead. Not one that is to be read again.
     /// </summary>
     private void ReplaceAnswered(BrainTurn turn)
     {
         if (turn.Question?.AnswersCard is { IsOpen: true } before && !turn.Again.Contains(before)
-            && (turn.Placed.Count > 0 || turn.Sent.Exists(s => before.Orders.Any(o => IsForTheSame(s, o)))))
+            && (before.IsOffer ? turn.Placed.Concat(turn.Sent).Any(IsForOneOnIt) : turn.Placed.Count > 0 || turn.Sent.Exists(IsForOneOnIt)))
         {
             _orders.Close(before, Replaced);
         }
+
+        bool IsForOneOnIt(RavenOrder order) => turn.Question!.AnswersCard!.Orders.Any(o => IsForTheSame(order, o));
     }
 
     private static bool IsForTheSame(RavenOrder one, RavenOrder other) => (one, other) switch
@@ -284,13 +290,14 @@ public sealed partial class RavenPanelViewModel
         _ => ChatIdOf(one) is { } id && id == ChatIdOf(other),
     };
 
-    private static string? ChatIdOf(RavenOrder order) => order switch { MessageOrder m => m.Chat.Id, AnswerOrder a => a.Chat.Id, _ => null };
+    private static string? ChatIdOf(RavenOrder order) => order switch { MessageOrder m => m.Chat.Id, AnswerOrder a => a.Chat.Id, CloseChatOrder c => c.Chat.Id, _ => null };
 
     private static bool IsSame(RavenOrder one, RavenOrder other) => (one, other) switch
     {
         (MessageOrder a, MessageOrder b) => a.Chat.Id == b.Chat.Id && a.Message == b.Message,
         (NewChatOrder a, NewChatOrder b) => a.Workspace.Id == b.Workspace.Id && a.Message == b.Message,
         (AnswerOrder a, AnswerOrder b) => a.AskId == b.AskId,
+        (CloseChatOrder a, CloseChatOrder b) => a.Chat.Id == b.Chat.Id,
         (StopAskingOrder, StopAskingOrder) => true,
         _ => false,
     };
@@ -303,6 +310,7 @@ public sealed partial class RavenPanelViewModel
     {
         MessageOrder m => m.Chat.WorkspaceId,
         AnswerOrder a => a.Chat.WorkspaceId,
+        CloseChatOrder c => c.Chat.WorkspaceId,
         NewChatOrder n => n.Workspace.Id,
         _ => (Guid?)null,
     }).Distinct().ToList() is [{ } one] ? ChatOf(one) : YardChat;
@@ -311,6 +319,7 @@ public sealed partial class RavenPanelViewModel
     /// <param name="aloud">What it answers was said aloud: muted, it is read all the same (#242).</param>
     private async Task ReadCardAsync(OrderCard card, bool aloud, CancellationToken floor)
     {
+        var said = _floor.Token;
         var summedUp = new List<string?>();
         foreach (var order in card.Orders)
         {
@@ -335,25 +344,38 @@ public sealed partial class RavenPanelViewModel
             return;
         }
 
-        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud });
+        var sounded = false;
+        var spoken = BeginReply(new ReplyOptions { Silent = _openSpeech, Whole = true, EvenMuted = aloud, OnFirstAudio = _ => Volatile.Write(ref sounded, true) });
+        if (card.IsOffer)
+        {
+            (_newsProject, _newsReply) = (ProjectOf(card), spoken); // its project muted, it stops
+        }
+
         _cardReading = _openSpeech || _isLocked ? null : (card, spoken.Played);
         spoken.Add(line);
         spoken.Complete();
-        _followUpWaits.Add(CardHeardAsync(card, spoken.Played));
+        _followUpWaits.Add(CardHeardAsync(card, spoken.Played, () => Volatile.Read(ref sounded), said));
     }
 
     private void HeardCard(OrderCard card)
     {
+        NoteOffered(card);
         if (_orders.MarkHeard(card))
         {
             _followUpFrom = _time.GetUtcNow(); // a bare yes may answer it (#217)
+        }
+
+        if (card.IsOffer && _untold.Count > 0)
+        {
+            GiveWay(card); // a chat asked something while it was read (#539)
         }
 
         UpdateState();
     }
 
     /// <summary>One not heard to its end asked for a yes that cannot answer it: it waits for a click, and the user is told. Not where they went on with other words: those let it go.</summary>
-    private async Task CardHeardAsync(OrderCard card, Task<bool> played)
+    /// <param name="floor">Cancelled once the user talks over it.</param>
+    private async Task CardHeardAsync(OrderCard card, Task<bool> played, Func<bool> hasSounded, CancellationToken floor)
     {
         var heard = await played.ConfigureAwait(false);
         await OnUiAsync(() =>
@@ -361,11 +383,23 @@ public sealed partial class RavenPanelViewModel
             if (heard && !_isLocked)
             {
                 HeardCard(card);
+                return;
             }
-            else if (ReferenceEquals(_orders.Standing, card) && !_orders.IsHeard)
+
+            if (hasSounded())
+            {
+                NoteOffered(card);
+            }
+            else if (TakeOfferBack(card, floor.IsCancellationRequested))
+            {
+                return;
+            }
+
+            if (ReferenceEquals(_orders.Standing, card) && !_orders.IsHeard)
             {
                 LetGo(card);
-                AddEntry(RavenLogKind.Note, "That was not read out to its end, so a yes cannot send it. Ask for it again, or click.", ProjectOf(card));
+                AddEntry(RavenLogKind.Note, card.IsOffer ? "That was not read out to its end, so a yes cannot close it. Click if it is to be closed."
+                    : "That was not read out to its end, so a yes cannot send it. Ask for it again, or click.", ProjectOf(card));
             }
         }).ConfigureAwait(false);
     }
@@ -403,18 +437,18 @@ public sealed partial class RavenPanelViewModel
             return cut;
         }
 
-        if (SpokenYes.IsYesToSend(text) && !(card.Orders.Count == 1 && _orders.Open.Count > 1 && IsForSeveral(text)))
+        if (IsYesTo(card, text) && !(card.Orders.Count == 1 && _orders.Open.Count(c => c.IsOffer == card.IsOffer) > 1 && IsForSeveral(text)))
         {
             settled = true;
             TakeFloorForApp(ended);
             _ = SendAsync(card, text, ended, aloud, bySaying: true);
         }
-        else if (SpokenNo.IsNo(text))
+        else if (IsNoTo(card, text))
         {
             settled = true;
             TakeFloorForApp(ended);
             Drop(card);
-            SayOfCard(NotSent, card, aloud);
+            SayOfCard(card.IsOffer ? "Fine, it stays open." : NotSent, card, aloud);
         }
         else
         {
@@ -424,16 +458,22 @@ public sealed partial class RavenPanelViewModel
         return settled ? null : card;
     }
 
+    private static bool IsYesTo(OrderCard card, string text) => card.IsOffer ? SpokenYes.IsYesToClose(text) : SpokenYes.IsYesToSend(text);
+
+    private static bool IsNoTo(OrderCard card, string text) => card.IsOffer ? SpokenNo.IsNoToClose(text) : SpokenNo.IsNo(text);
+
     /// <summary>"Send both", with another card open beside the one that was read: which they mean is the brain's to find out, and it has them read together.</summary>
     private static bool IsForSeveral(string text) =>
         text.Split([' ', '.', ',', '!', '?'], StringSplitOptions.RemoveEmptyEntries).Any(w => w.ToLowerInvariant() is "both" or "all" or "them" or "everything" or "beide" or "beides" or "alle" or "alles");
 
     /// <summary>A word on its own that answers the card the user has heard: a short no, or "send it".</summary>
-    private bool AnswersCardInShort(string text, DateTimeOffset ended) => _orders.For(ended) is not null && (SpokenYes.IsYesToSend(text) || SpokenNo.IsNo(text));
+    private bool AnswersCardInShort(string text, DateTimeOffset ended) => _orders.For(ended) is { } card && (IsYesTo(card, text) || IsNoTo(card, text));
 
     /// <summary>What the brain is told in front of words that answer a card with neither yes nor no.</summary>
-    internal static string GoesOnFrom(OrderCard card) =>
-        $"[You had put on card {card.Number}: {ForBrain(card)} The user was read it, and what they say now is no plain yes: nothing was sent. Do they change what is to be sent, call tell_chat anew "
+    internal static string GoesOnFrom(OrderCard card) => card.IsOffer
+        ? $"[You had offered on card {card.Number}: {ForBrain(card)} What the user says now is no plain yes: nothing was closed. Do they want it closed after all: send_card. Do they want it kept: "
+        + "send_card with drop. Is it about something else, leave the card be, and say nothing of it.]\n"
+        : $"[You had put on card {card.Number}: {ForBrain(card)} The user was read it, and what they say now is no plain yes: nothing was sent. Do they change what is to be sent, call tell_chat anew "
         + "with all that is still to go out: that takes the card's place. Do they call it off: send_card with drop. Otherwise the card stays open.]\n";
 
     /// <summary>The cards that wait, for the brain; "" for none.</summary>
@@ -453,6 +493,7 @@ public sealed partial class RavenPanelViewModel
         MessageOrder m => $"to {Briefing.TitleOf(m.Chat)} in {m.Chat.Workspace}: \"{m.Message}\"",
         NewChatOrder n => $"a new chat in {n.Workspace.Name}: \"{n.Message}\"",
         AnswerOrder a => $"the answer to {Briefing.TitleOf(a.Chat)} in {a.Chat.Workspace}: \"{string.Join("; ", a.Answers)}\"",
+        CloseChatOrder c => $"closing {Briefing.TitleOf(c.Chat)} in {c.Chat.Workspace}, as all it worked on is merged.",
         _ => "to send at once from now on, without asking first",
     }).Select(line => TextCut.OneLine(line).Replace('[', '(').Replace(']', ')')));
 
@@ -503,8 +544,9 @@ public sealed partial class RavenPanelViewModel
 
     private void Drop(OrderCard card)
     {
-        _orders.Close(card, NotSent);
-        Tell($"the user said no to card {card.Number} ({Whom(card)}): nothing was sent");
+        _orders.Close(card, card.IsOffer ? KeptOpen : NotSent);
+        NoteOffered(card);
+        Tell($"the user said no to card {card.Number} ({Whom(card)}): nothing was {(card.IsOffer ? "closed" : "sent")}");
         ScheduleNews();
         UpdateState();
     }
@@ -518,19 +560,19 @@ public sealed partial class RavenPanelViewModel
     {
         try
         {
-            _orders.Close(card, "Sending…");
+            _orders.Close(card, card.IsOffer ? "Closing…" : "Sending…");
             UpdateState();
             var sending = DeliverAsync(card.Orders, card.Source);
             if (bySaying && await Task.WhenAny(sending, Task.Delay(SilentWhileSending, _time)) != sending)
             {
-                SayOfCard("I am sending it.", card, aloud);
+                SayOfCard(card.IsOffer ? "I am closing it." : "I am sending it.", card, aloud);
             }
 
             var sent = await sending;
             var byBrain = sent.Where(d => d.SendTo is not null).ToList();
             List<Delivery> byApp = [.. sent.Where(d => d.SendTo is null)];
             var said = byApp.Count == 0 ? "" : OrderWords.Sent(byApp);
-            card.Outcome = said.StartsWith("Done. ", StringComparison.Ordinal) && byApp.TrueForAll(d => d.Failure is null) ? byApp.Count == 1 ? byApp[0].Order is StopAskingOrder ? "Done." : "Sent." : said["Done. ".Length..]
+            card.Outcome = said.StartsWith("Done. ", StringComparison.Ordinal) && byApp.TrueForAll(d => d.Failure is null) ? byApp.Count == 1 ? byApp[0].Order switch { StopAskingOrder => "Done.", CloseChatOrder => "Closed.", _ => "Sent." } : said["Done. ".Length..]
                 : said.Length > 0 ? said : "Sent by Raven.";
             Tell($"the user said yes to card {card.Number} ({Whom(card)}): {(said.Length > 0 ? said : "you were given it to send").TrimEnd('.')}");
             if (byBrain.Count > 0)
@@ -673,7 +715,7 @@ public sealed partial class RavenPanelViewModel
     private async Task<IReadOnlyList<Delivery>> DeliverAsync(IReadOnlyList<RavenOrder> orders, OrderSource source)
     {
         var sent = new Delivery[orders.Count];
-        await Task.WhenAll(orders.Select((order, i) => (order, i)).GroupBy(o => o.order is MessageOrder m ? m.Chat.Id : $"{o.i}").Select(async group =>
+        await Task.WhenAll(orders.Select((order, i) => (order, i)).GroupBy(o => o.order is AnswerOrder ? $"{o.i}" : ChatIdOf(o.order) ?? $"{o.i}").Select(async group =>
         {
             foreach (var (order, i) in group)
             {
@@ -708,6 +750,8 @@ public sealed partial class RavenPanelViewModel
                 case StopAskingOrder:
                     StopsAsking?.Invoke();
                     return new Delivery(order, null);
+                case CloseChatOrder close:
+                    return await CloseDoneAsync(close);
             }
 
             // From before it goes out: a chat may be through with it before the sending is back.
