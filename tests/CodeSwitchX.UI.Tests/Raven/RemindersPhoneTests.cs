@@ -56,6 +56,18 @@ public sealed class RemindersPhoneTests : IAsyncDisposable
     [Fact]
     public void It_goes_there_once_after_the_third_reminder() => Run(400, [Thing("lamp")]).ShouldBe([(100, "lamp")]);
 
+    /// <summary>A prompt's card goes to VS Code, and the Yard's row says since when it waits by another hook's time.</summary>
+    [Fact]
+    public void The_same_prompt_told_by_the_Yard_a_moment_apart_does_not_go_again()
+    {
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var card = Thing("lamp") with { OnCard = true };
+        Run(20, [card], lockedAt: card.Since).ShouldBe([(10, "lamp")]);
+
+        Run(400, [card with { Since = card.Since - TimeSpan.FromMilliseconds(300), OnCard = false }], lockedAt: card.Since - TimeSpan.FromMinutes(1)).ShouldBeEmpty();
+        Run(20, [card with { Since = _time.GetUtcNow(), OnCard = false }], lockedAt: card.Since).ShouldBe([(10, "lamp")], "it asks something else");
+    }
+
     [Fact]
     public void One_message_names_all_that_waits_and_none_of_it_goes_again()
     {

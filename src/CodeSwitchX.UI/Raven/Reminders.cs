@@ -1,3 +1,5 @@
+using CodeSwitchX.Core.Sessions;
+
 namespace CodeSwitchX.UI.Raven;
 
 /// <summary>What a piece of work waits for the user with.</summary>
@@ -290,7 +292,8 @@ internal sealed class Reminders
 
     private static bool IsQuiet(ReminderRecord at, DateTimeOffset now) => at.OnIt || at.SnoozedUntil > now;
 
-    private static bool IsSame(WaitingThing thing, ReminderRecord at) => at.SessionId == thing.SessionId && at.Since == thing.Since;
+    /// <summary>A prompt's card and the Yard's row have the time from two hooks, a moment apart: its card gone to VS Code, it is the same prompt still.</summary>
+    private static bool IsSame(WaitingThing thing, ReminderRecord at) => at.SessionId == thing.SessionId && (at.Since - thing.Since).Duration() <= ChatAsks.ExplainWindow;
 
     private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset? other) => other > one ? other.Value : one;
 }

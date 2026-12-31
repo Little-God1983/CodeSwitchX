@@ -527,9 +527,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             {
                 var away = _reminders?.AwaySince;
                 SetLocked(true); // started by a build while nobody was there
-                if (away is not null)
+                if (away is { } since)
                 {
-                    _reminders!.AwaySince = away; // since the lock the app before this one saw
+                    IsAwaySince(since); // the lock the app before this one saw
                 }
             }
             else if (_reminders is not null)

@@ -36,7 +36,10 @@ public sealed partial class RavenPanelViewModel
     /// <summary>How often the PC was locked: what began before one was cut off by it.</summary>
     private int _locks;
 
-    private DateTimeOffset _lockedAt;
+
+    /// <summary>Since when the user is away, or was until what waits is told to them: what came up after it nobody has heard of.</summary>
+    private DateTimeOffset _awayAt;
+
     private bool _isLooking;
 
     /// <summary>What waits is told as the user is back: before the cards that came meanwhile, as it names them all.</summary>
@@ -93,15 +96,8 @@ public sealed partial class RavenPanelViewModel
         _backTimer = null;
         if (locked)
         {
-            if (!_isAway && !_backDue && !_backMissed) // locked again before what waits was told, it is still the first lock's
-            {
-                _lockedAt = _time.GetUtcNow();
-                if (_reminders is not null)
-                {
-                    _reminders.AwaySince = _lockedAt - (_pcLock?.Untouched ?? TimeSpan.Zero); // a PC that locks by itself was left before that (#540)
-                }
-            }
-
+            // Locked again before what waits was told, it is still the first lock's. A PC that locks by itself was left before that (#540).
+            IsAwaySince(_isAway || _backDue || _backMissed ? _awayAt : _time.GetUtcNow() - (_pcLock?.Untouched ?? TimeSpan.Zero));
             TakeSignAway(); // it would stand on the lock screen
 
             _isAway = true;
@@ -119,6 +115,15 @@ public sealed partial class RavenPanelViewModel
         }
 
         _backTimer = _time.CreateTimer(_ => _dispatcher.Post(() => _ = IsBackAsync()), null, BackAfter, Timeout.InfiniteTimeSpan);
+    }
+
+    private void IsAwaySince(DateTimeOffset at)
+    {
+        _awayAt = at;
+        if (_reminders is not null)
+        {
+            _reminders.AwaySince = at;
+        }
     }
 
     /// <summary>
@@ -263,7 +268,7 @@ public sealed partial class RavenPanelViewModel
     /// What waits for the user now: the open cards, the chats that ended their turn on a question, and those that failed, one thing a chat. Null when the Yard cannot be read. A chat that waits
     /// with no card here is VS Code's to show, and one Raven keeps for GitHub issues is its own.
     /// </summary>
-    /// <param name="back">The user is back at the PC: also the chats that began to wait while it was locked, and whose card has gone to VS Code since. Nobody has heard of those.</param>
+    /// <param name="back">The user is back at the PC: also the chats that began to wait while they were away, and whose card has gone to VS Code since. Nobody has heard of those.</param>
     private async Task<List<WaitingThing>?> WaitingNowAsync(bool back = false)
     {
         if (_ledger is not { } ledger || await ChatsNowAsync() is not { } chats)
@@ -285,7 +290,7 @@ public sealed partial class RavenPanelViewModel
             .Select(c => new WaitingThing(c.Id, ledger.Of(c.Id) is { Kind: LedgerKind.Failed } failed ? failed.At : c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Failed)));
         if (back)
         {
-            waiting.AddRange(chatsLeft.Where(c => c.NeedsYou && c.StateSince >= _lockedAt)
+            waiting.AddRange(chatsLeft.Where(c => c.NeedsYou && c.StateSince >= _awayAt)
                 .Select(c => new WaitingThing(c.Id, c.StateSince, c.WorkspaceId, c.Workspace, WorkOf(c.Id), WaitingFor.Answer)));
         }
 
@@ -327,7 +332,7 @@ public sealed partial class RavenPanelViewModel
                 return;
             }
 
-            var (asBack, lockedAt) = (_backDue, _lockedAt);
+            var (asBack, awayAt) = (_backDue, _awayAt);
             if (asBack)
             {
                 _backDue = false;
@@ -358,7 +363,7 @@ public sealed partial class RavenPanelViewModel
             (_newsProject, _newsReply) = (due.DistinctBy(d => d.Project).Count() == 1 ? ChatOf(due[0].Project) : null, spoken); // its project muted, it stops
             _inMind = due is [var alone] ? alone.SessionId : null;
             reminders.Told(due);
-            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, lockedAt, floor));
+            _pendingReads.Add(TellAgainUnheardAsync(spoken, () => Volatile.Read(ref sounded), asBack, awayAt, floor));
             Tell(ReminderWords.Fact(due));
             ShowSign(due, step, text);
         }
@@ -449,7 +454,7 @@ public sealed partial class RavenPanelViewModel
     }
 
     /// <summary>A reminder the user talked over before a sound of it came was none: it is due again.</summary>
-    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, bool asBack, DateTimeOffset lockedAt, CancellationToken floor)
+    private async Task TellAgainUnheardAsync(ISpokenReply spoken, Func<bool> hasSounded, bool asBack, DateTimeOffset awayAt, CancellationToken floor)
     {
         await spoken.Played.ConfigureAwait(false);
         await OnUiAsync(() =>
@@ -459,7 +464,11 @@ public sealed partial class RavenPanelViewModel
                 _reminders?.TakeBack();
                 if (asBack)
                 {
-                    (_backDue, _toldAsBack, _lockedAt) = (true, (default, []), lockedAt);
+                    (_backDue, _toldAsBack, _awayAt) = (true, (default, []), awayAt);
+                    if (_isLocked)
+                    {
+                        IsAwaySince(awayAt);
+                    }
                 }
             }
         }).ConfigureAwait(false);

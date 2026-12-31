@@ -114,6 +114,96 @@ public sealed partial class RavenPanelViewModelTests
         _phone!.Sent.ShouldHaveSingleItem();
     }
 
+    /// <summary>
+    /// A chat in VS Code: its card is let go after ten minutes, which is when the phone is due, and only the Yard's row tells of the prompt then. Claude Code's own hook may have begun that row a
+    /// moment before the card.
+    /// </summary>
+    [WpfTheory]
+    [InlineData(0)]
+    [InlineData(6)] // the PC locked by itself
+    public async Task The_phone_hears_of_a_prompt_that_went_to_VS_Code_and_it_is_named_as_the_user_is_back(int untouched)
+    {
+        var (_, _, asks, _) = await ReachingVmAsync();
+        DocsAsks(false);
+        await PassesAsync(3);
+        _pcLock!.Untouched = TimeSpan.FromMinutes(untouched);
+        if (untouched == 0)
+        {
+            _pcLock.Now(true);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(5)); // not in step with the looks
+        _yard.Now("lamp", SessionState.Waiting, needsYou: true, since: _time.GetUtcNow());
+        _time.Advance(TimeSpan.FromMilliseconds(200));
+        _ = asks.HoldAsync(PermittingIn("lamp", "p1"), CancellationToken.None);
+        await PassesAsync(4);
+        _pcLock.Now(true);
+        await PassesAsync(60);
+        _phone!.Sent.ShouldHaveSingleItem();
+        var before = _speech.Spoken.Count;
+
+        await LocksAsync(false);
+        await PassesAsync(1);
+
+        SaidFrom(before).ShouldContain("Lamp timer");
+    }
+
+    /// <summary>The same, and a build restarts the app while the card is still held.</summary>
+    [WpfFact]
+    public async Task After_a_restart_behind_the_lock_the_phone_hears_of_a_prompt_in_VS_Code_too()
+    {
+        var folder = Directory.CreateTempSubdirectory("csx-reach-").FullName;
+        try
+        {
+            var file = new RemindersFile(Path.Combine(folder, "reminders.json"));
+            var asked = _time.GetUtcNow() - TimeSpan.FromMinutes(5);
+            var before = new Reminders(_time, file) { AwaySince = _time.GetUtcNow() - TimeSpan.FromHours(2) };
+            before.See([new WaitingThing("lamp", asked, Lighthouse, "Lighthouse", "Lamp timer", WaitingFor.Permission, OnCard: true)]);
+            await file.FlushAsync();
+            _lockedAtStart = true;
+            _remindersKept = file;
+            await ReachingVmAsync();
+            DocsAsks(false);
+            _yard.Now("lamp", SessionState.Waiting, needsYou: true, since: asked - TimeSpan.FromMilliseconds(200));
+
+            await PassesAsync(60);
+
+            _phone!.Sent.ShouldHaveSingleItem();
+            await LocksAsync(false);
+            await PassesAsync(1);
+            Said().ShouldContain("Lamp timer");
+            await file.FlushAsync();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>A short look at the PC, and it is locked again before a sound of what waits came: nobody has heard of it.</summary>
+    [WpfFact]
+    public async Task What_a_second_lock_cut_off_goes_to_the_phone_too()
+    {
+        var (vm, _, _, _) = await ReachingVmAsync();
+        DocsAsks(false);
+        await LocksAsync(true);
+        _yard.Now("lamp", SessionState.Waiting, needsYou: true, since: _time.GetUtcNow());
+        await PassesAsync(5);
+        await LocksAsync(false);
+        _speech.Gate = new TaskCompletionSource();
+        await UntilSaidAsync(vm);
+        await LocksAsyncNoVoice(true);
+        var gate = _speech.Gate;
+        _speech.Gate = null;
+        gate.SetResult();
+        await SettleVoiceAsync();
+        _phone!.Sent.ShouldBeEmpty();
+
+        await PassesAsync(10);
+
+        _phone.Sent.ShouldHaveSingleItem();
+    }
+
     /// <summary>A build restarts the app behind the lock: what came up before it, and since the lock, is told all the same.</summary>
     [WpfFact]
     public async Task After_a_restart_behind_the_lock_the_phone_hears_of_what_came_up_before_it()

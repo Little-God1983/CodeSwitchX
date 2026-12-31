@@ -90,7 +90,7 @@ public sealed partial class RavenPanelViewModel
         }
 
         // What is on screen behind the lock is in front of nobody.
-        var due = reminders.ForPhone(t => _isLocked ? !ChatOf(t.Project).IsMuted : MayRemindOf(t), _isLocked ? reminders.AwaySince ?? _lockedAt : null);
+        var due = reminders.ForPhone(t => _isLocked ? !ChatOf(t.Project).IsMuted : MayRemindOf(t), _isLocked ? _awayAt : null);
         if (due.Count == 0)
         {
             return;
