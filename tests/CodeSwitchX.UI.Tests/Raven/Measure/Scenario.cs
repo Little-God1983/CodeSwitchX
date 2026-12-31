@@ -32,6 +32,9 @@ internal sealed record Scenario
     /// <summary>The reports there are (#537).</summary>
     public IReadOnlyList<ScenarioReport> Reports { get; init; } = [];
 
+    /// <summary>The chats, by their titles, that Raven has just reminded the user of (#538): each has ended its turn on a question.</summary>
+    public IReadOnlyList<string> Reminded { get; init; } = [];
+
     /// <summary>What Raven follows for the user, in the order they asked for it (#503). In a report's case not the one that is reported: the panel leaves that out.</summary>
     public IReadOnlyList<ScenarioFollowUp> Followed { get; init; } = [];
 

@@ -185,6 +185,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.PreferredMicrophone = Settings.RavenMicrophone;
         Raven.IsMuted = Settings.RavenMuted;
         Raven.SpeakNews = Settings.RavenSpeakNews;
+        Raven.Reminds = Settings.RavenReminds;
         Raven.AskBeforeSending = Settings.RavenAskBeforeSending;
         Raven.StopsAsking += () => Settings.RavenAskBeforeSending = false;
         Raven.BargeIn = Settings.RavenBargeIn;
@@ -244,6 +245,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             if (e.PropertyName == nameof(SettingsViewModel.RavenSpeakNews))
             {
                 Raven.SpeakNews = Settings.RavenSpeakNews;
+            }
+            else if (e.PropertyName == nameof(SettingsViewModel.RavenReminds))
+            {
+                Raven.Reminds = Settings.RavenReminds;
             }
             else if (e.PropertyName == nameof(SettingsViewModel.RavenAskBeforeSending))
             {
@@ -1013,6 +1018,8 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
 
     string? IRavenShell.MuteChat(int number, bool muted) =>
         Raven.MuteChat(number, muted) is { } chat ? RavenPanelViewModel.MuteLine(chat, Raven.IsMuted) : null;
+
+    Task<string> IRavenShell.SnoozeAsync(YardChat? chat, TimeSpan? time) => Raven.SnoozeAsync(chat, time);
 
     void IRavenShell.SetChatDefaults(ChatDefaults defaults) => Settings.SetChatDefaults(defaults);
 

@@ -1425,6 +1425,20 @@ public class ShellViewModelTests
         await _h.Settings.Received(1).SetAsync(SettingKeys.RavenSpeakNews, true, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>#538.</summary>
+    [Fact]
+    public async Task Reminding_of_what_waits_follows_the_setting_and_is_on_until_it_is_turned_off()
+    {
+        await _h.Shell.InitializeAsync(CancellationToken.None);
+        _h.Shell.Raven.Reminds.ShouldBeTrue();
+
+        _h.Shell.Settings.RavenReminds = false;
+
+        _h.Shell.Raven.Reminds.ShouldBeFalse();
+        await _h.Shell.Settings.FlushSavesAsync(CancellationToken.None);
+        await _h.Settings.Received(1).SetAsync(SettingKeys.RavenReminds, false, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task The_mic_mode_is_restored_and_stored()
     {

@@ -118,6 +118,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Whether Raven tells what the chats did; off, its digest cards are only written. On by default.</summary>
     [ObservableProperty] private bool _ravenSpeakNews = true;
 
+    /// <summary>Raven comes back to what waits for the user (#538).</summary>
+    [ObservableProperty] private bool _ravenReminds = true;
+
     /// <summary>Whether Raven reads out what it is about to send and waits for a yes (#535); off, what the user ordered goes out at once. On by default.</summary>
     [ObservableProperty] private bool _ravenAskBeforeSending = true;
 
@@ -623,6 +626,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             RavenChatEffort = OrDefault(await LoadOrDefaultAsync<string>(SettingKeys.RavenChatEffort, "the chat effort", ct));
             RavenMuted = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenMuted, "whether Raven is muted", ct) ?? false;
             RavenSpeakNews = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenSpeakNews, "whether Raven speaks chat news", ct) ?? true;
+            RavenReminds = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenReminds, "whether Raven reminds of what waits", ct) ?? true;
             RavenAskBeforeSending = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenAskBeforeSending, "whether Raven asks before it sends", ct) ?? true;
             RavenMicMode = await LoadOrDefaultAsync<string?>(SettingKeys.RavenMicMode, "Raven's mic mode", ct) ?? nameof(Raven.MicMode.PushToTalk);
             RavenBargeIn = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenBargeIn, "whether talking over Raven stops it", ct) ?? true;
@@ -898,6 +902,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnRavenMutedChanged(bool value) => Persist(SettingKeys.RavenMuted, value);
 
     partial void OnRavenSpeakNewsChanged(bool value) => Persist(SettingKeys.RavenSpeakNews, value);
+
+    partial void OnRavenRemindsChanged(bool value) => Persist(SettingKeys.RavenReminds, value);
 
     partial void OnRavenAskBeforeSendingChanged(bool value) => Persist(SettingKeys.RavenAskBeforeSending, value);
 

@@ -375,6 +375,8 @@ public partial class App : Application
             sp.GetRequiredService<ILogger<RavenNotesFile>>()));
         // What Raven follows for the user (#503): the panel saves it as it changes, and follows it again after a restart.
         services.AddSingleton(sp => new FollowUpsFile(Path.Combine(paths.RavenDirectory, "follow-ups.json"), sp.GetRequiredService<ILogger<FollowUpsFile>>()));
+        services.AddSingleton(sp => new RemindersFile(Path.Combine(paths.RavenDirectory, "reminders.json"), sp.GetRequiredService<ILogger<RemindersFile>>()));
+        services.AddSingleton<IPcLock, PcLock>();
         // What was done, sent, answered and decided (#536): it fills itself, a new conversation of Raven's begins with today's, and a tool looks up the days before.
         services.AddSingleton<IDayRecord>(sp => new DayRecord(sp.GetRequiredService<IChatLedger>(), sp.GetRequiredService<ChatAsks>(), sp.GetRequiredService<IDayRecordStore>(),
             sp.GetRequiredService<SessionEngine>().Get,
@@ -594,6 +596,11 @@ public partial class App : Application
             if (_host?.Services.GetService<FollowUpsFile>() is { } followUps)
             {
                 await followUps.FlushAsync().WaitAsync(ct);
+            }
+
+            if (_host?.Services.GetService<RemindersFile>() is { } reminders)
+            {
+                await reminders.FlushAsync().WaitAsync(ct);
             }
         }
         catch (Exception ex)

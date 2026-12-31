@@ -142,7 +142,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
         await using var client = await ConnectAsync(YardMcp.RavenChat);
         var acting = await ToolsAsync(client, acting: true);
         string[] some = ["remember", "forget", "set_setting", "set_defaults", "close_chat", "close_idle_chats", "compact_chat", "stop_chat", "answer_question",
-            "answer_permission", "mute_project", "watch_chat", "change_follow_up", "whats_new", "start_chat"];
+            "answer_permission", "mute_project", "snooze_reminders", "watch_chat", "change_follow_up", "whats_new", "start_chat"];
         some.ShouldBeSubsetOf(acting);
         _asked.BeginReport(YardMcp.RavenChat);
 

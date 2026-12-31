@@ -31,6 +31,9 @@ internal sealed class ScenarioSettings(ActLog acts) : IAppSettings
         new(new AppSetting("speak chat news", "Voice", "Raven also says what merely finished in the project last talked about; off, that is only "
                 + "written. What failed or needs the user is said either way.", OnOff),
             "on", "chat news", "news"),
+        new(new AppSetting("remind me of what waits", "Voice", "Raven comes back to a question, a permission prompt or a failure left lying: after ten minutes, again after thirty, then once an "
+                + "hour. For a while only, or for one chat: snooze_reminders.", OnOff),
+            "on", "reminders", "remind me", "reminding", "nagging"),
         new(new AppSetting("pause between messages", "Voice", "Seconds what Raven says on its own (news, a question read out) waits after Raven last "
                 + "spoke or a chat made its sound. The chats' sounds never wait for it, and Raven's answers to the user never do.",
                 [.. TrafficWatcher.PauseChoices.Select(s => $"{s} seconds")]),

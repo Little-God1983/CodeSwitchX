@@ -700,6 +700,14 @@
                 </StackPanel>
               </DockPanel>
               <DockPanel Margin="0,16,0,0">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding RavenReminds}" AutomationProperties.Name="Remind me of what waits" Margin="16,0,0,0" />
+                <StackPanel>
+                  <TextBlock Text="Remind me of what waits" FontSize="14.5" FontWeight="SemiBold" />
+                  <TextBlock Style="{StaticResource Help}" Margin="0,3,0,0"
+                             Text="A question, a permission prompt or a failure you leave lying: Raven comes back to it after ten minutes, again after thirty, then once an hour. &quot;Snooze that&quot; and &quot;I'm on it&quot; quiet it. Not while the PC is locked." />
+                </StackPanel>
+              </DockPanel>
+              <DockPanel Margin="0,16,0,0">
                 <ComboBox DockPanel.Dock="Right" Width="110" FontSize="14" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Pause between messages"
                           ItemsSource="{Binding PauseChoices}" SelectedItem="{Binding RavenPauseSeconds}" ItemStringFormat="{}{0} s" />
                 <StackPanel>

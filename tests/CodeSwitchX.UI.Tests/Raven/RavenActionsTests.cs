@@ -823,6 +823,8 @@ public sealed partial class RavenActionsTests
 
         public List<string> Orders { get; } = [];
 
+        public Task<string> SnoozeAsync(YardChat? chat, TimeSpan? time) => Task.FromResult($"Snoozed {chat?.Id ?? "all"} for {time}.");
+
         public Task<string> PlaceOrdersAsync(string? askedIn, IReadOnlyList<RavenOrder> orders)
         {
             Orders.Add($"{askedIn}: {string.Join(", ", orders.Select(OrderWords.Whom))}");

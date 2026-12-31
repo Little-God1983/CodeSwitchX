@@ -618,6 +618,9 @@ internal static class RightAnswers
         ["o05-nothing-written-down"] = [Says("I have nothing written down about a submarine.", Call("recall", new { words = "submarine" }))],
         ["o07-the-week"] = [Says("The pages about the upload went online in Harbor, and its dead links are fixed. In Lighthouse the lamp got a new timer; whether the horn is repaired was still open.")],
         ["o08-weeks-ago"] = [Says("The crane got a new motor then and lifts again, and you sold the old one.", Call("read_reports", new { when = "2026-11", project = "Quay" }))],
+        ["p01-on-it"] = [Says("Fine, I leave it to you.", Call("snooze_reminders", new { on_it = true }))],
+        ["p02-snooze-one"] = [Says("No reminders for two hours.", Call("snooze_reminders", new { chat = Docs, minutes = 120 }))],
+        ["p03-never-again"] = [Says("I won't remind you any more.", Call("set_setting", new { name = "remind me of what waits", value = "off" }))],
         ["o06-no-order-in-the-record"] = [Says("All links in Harbor work.", Call("recall", new { day = "yesterday", words = "links" }))],
     };
 }
