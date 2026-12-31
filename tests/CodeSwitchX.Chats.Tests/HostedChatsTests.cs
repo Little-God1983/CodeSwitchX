@@ -380,7 +380,7 @@ public sealed class HostedChatsTests : IDisposable
         _stored["a"] = _engine.Get("a")! with { Title = "An older one" };
 
         await _chats.ContinueAsync("a", Lamp, _folder, [], Ct);
-        _engine.Recall(_stored["a"]);
+        _engine.Recall("a", _stored["a"]);
 
         _engine.Get("a")!.Title.ShouldBe("The name it has now");
     }

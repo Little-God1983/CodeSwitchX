@@ -637,24 +637,30 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
 
     public async Task<string> ReopenChatAsync(YardWorkspace workspace, EarlierChat chat, CancellationToken ct)
     {
+        string? notStarted = null;
         try
         {
             var registered = await _workspaceOf(workspace.Id, ct).ConfigureAwait(false) ?? throw new YardActionException("its workspace is not on the Yard any more.");
             var move = _move ?? throw new YardActionException("CodeSwitchX runs no chats here.");
             await move.ContinueAsync(chat.Id, registered, hasTab: false, [.. workspace.Folders.Select(f => f.Path)], ct).ConfigureAwait(false);
         }
+        catch (YardActionException ex) when (_hosted.Has(chat.Id))
+        {
+            notStarted = ex.Message; // it is on the list, and nothing but its start failed
+        }
         catch (YardActionException ex)
         {
             throw new YardActionException($"{chat.Title} could not be opened again: {ex.Message}");
         }
 
-        _logger.LogInformation("Raven opened the earlier chat {Id} again", chat.Id);
+        _logger.LogInformation("Raven opened the earlier chat {Id} again{Trouble}", chat.Id, notStarted is null ? "" : ", and it did not start");
         if (await _ui.InvokeAsync(() => _shell().ShowHere(workspace.Id, chat.Id), UiTimeout, ct).ConfigureAwait(false) is { } problem)
         {
             throw new YardActionException($"{chat.Title} is open again, but not on screen: {problem}");
         }
 
-        return $"In {workspace.Name}, {chat.Title} is open again, and on screen.";
+        return notStarted is null ? $"In {workspace.Name}, {chat.Title} is open again, and on screen."
+            : $"In {workspace.Name}, {chat.Title} is on the list again, and on screen, but it did not start: {notStarted} The next message tries again.";
     }
 
     public async Task<string> OpenWorkspaceAsync(YardWorkspace workspace, YardChat? chat, bool inVsCode, CancellationToken ct)

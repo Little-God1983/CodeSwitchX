@@ -21,7 +21,7 @@ public sealed class ChatMove(IVsCodeChats vsCode, IHostedChats hosted, Func<stri
 
     internal const string AtWork = "This chat is at work in VS Code. You can continue it here once it is done.";
     internal const string Waits = "This chat waits for your answer in VS Code.";
-    internal const string NoConversation = "Its conversation is no longer on this PC.";
+    internal const string NoConversation = "Its conversation could not be found or read on this PC.";
     internal const string InTerminal = "This chat runs in a terminal. Close it there to continue it here.";
 
     /// <summary>Reads Claude Code's records: not for the UI thread.</summary>

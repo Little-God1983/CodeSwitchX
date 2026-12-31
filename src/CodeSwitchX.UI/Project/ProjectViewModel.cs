@@ -103,7 +103,6 @@ public sealed partial class ProjectViewModel : ObservableObject
         {
             hosted.Changed += id => ui.Post(() =>
             {
-                Earlier.Refresh();
                 if (IsShown(id))
                 {
                     if (Writer?.SessionId == id && !RunsHere(id) && Chat is { IsLoading: false, Items.Count: 0 })

@@ -141,6 +141,7 @@ public sealed class TileTabsTests
         await VsCodeWrites(Tab("a"));
 
         Rows.ShouldBeEmpty();
+        App.ListedOnYard.ShouldBeEmpty("it is an earlier chat now (#548)");
 
         await Pass(TimeSpan.FromMinutes(4));
         _yard.Tick(Now);

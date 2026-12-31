@@ -6,9 +6,6 @@
              xmlns:project="clr-namespace:CodeSwitchX.UI.Project"
              mc:Ignorable="d" Focusable="False"
              d:DataContext="{d:DesignInstance project:EarlierChatsViewModel}">
-  <UserControl.Resources>
-    <BooleanToVisibilityConverter x:Key="Visible" />
-  </UserControl.Resources>
   <DockPanel>
     <Grid DockPanel.Dock="Top" Margin="12,0,12,8">
       <TextBox x:Name="Words" x:FieldModifier="internal" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" FontSize="12.5"

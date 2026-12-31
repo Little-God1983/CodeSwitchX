@@ -113,7 +113,7 @@ public sealed class ChatMoveTests
     public async Task One_whose_conversation_was_deleted_is_not_begun_anew_but_one_nothing_was_said_in_yet_is()
     {
         (_start, _tab) = (null, null);
-        (await Should.ThrowAsync<YardActionException>(MoveAsync(hasTab: false))).Message.ShouldBe("Its conversation is no longer on this PC.");
+        (await Should.ThrowAsync<YardActionException>(MoveAsync(hasTab: false))).Message.ShouldBe("Its conversation could not be found or read on this PC.");
         _hosted.Asked.ShouldBeEmpty();
 
         await MoveAsync(hasTab: true);

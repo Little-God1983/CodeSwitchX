@@ -71,6 +71,22 @@ public sealed class HostedTileTests
         App.Chats.Select(c => c.SessionId).ShouldBe(["a", "old"], "it would be under the fold of a tile that shows few");
     }
 
+    /// <summary>#548: closed by Raven, and opened again: nothing of it is newer than its closing.</summary>
+    [Fact]
+    public async Task One_that_was_closed_and_goes_on_has_its_title_and_stands_first()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Says("old", SessionState.Idle, Now - TimeSpan.FromHours(1));
+        Says("a", SessionState.Idle, Now - TimeSpan.FromDays(20));
+        _yard.ForgetChat("a");
+        App.Chats.ShouldHaveSingleItem().SessionId.ShouldBe("old");
+
+        _hosted.Put(Chat("a"));
+        Says("a", SessionState.Stale, Now - TimeSpan.FromDays(20));
+
+        App.Chats.Select(c => c.Title).ShouldBe(["Lamp a", "Lamp old"]);
+    }
+
     [Theory]
     [InlineData(SessionState.Idle)]
     [InlineData(SessionState.Stale)]

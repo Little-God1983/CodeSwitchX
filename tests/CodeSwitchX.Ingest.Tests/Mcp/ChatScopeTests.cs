@@ -113,6 +113,19 @@ public sealed class ChatScopeTests
         _actions.Stopped.ShouldNotBeNull().Title.ShouldBe("Installer icons");
     }
 
+    /// <summary>#548: they mean what they look at, which does not run, and no word of theirs was of the one that does.</summary>
+    [Fact]
+    public async Task Stop_it_stops_none_while_the_user_reads_an_earlier_chat()
+    {
+        _yard.EarlierOnScreen = "Fix the lamp";
+
+        var error = await Should.ThrowAsync<McpException>(() => RavensTools().StopChat(cancellationToken: Ct));
+
+        error.Message.ShouldStartWith("The user has Fix the lamp on screen, an earlier chat that does not run, so nothing was done.");
+        error.Message.ShouldContain("Speech gate in CodeSwitchX (id aaaaaaaa)");
+        _actions.Stopped.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Stop_it_asks_which_of_two()
     {

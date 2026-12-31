@@ -308,6 +308,26 @@ public sealed class YardDirectoryTests
         (await directory.EarlierChatsAsync(Guid.NewGuid(), CancellationToken.None)).ShouldBeEmpty("it left the Yard");
     }
 
+    /// <summary>#548: "this chat" is that one then, and none of those on the board.</summary>
+    [Fact]
+    public async Task An_earlier_chat_that_is_being_read_is_told_by_its_title()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Release notes");
+        var store = Substitute.For<ISessionStore>();
+        store.GetConversationsOfAsync(_codeSwitchX.Id, Arg.Any<CancellationToken>()).Returns([new EarlierChat("old", "Fix the lamp", _codeSwitchX.Id, default, "old.jsonl")]);
+        var directory = new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), _ => null, earlier: new EarlierChats(store, new FakeHostedChats(), _ => true));
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBeNull("nothing is on screen");
+
+        _yard.ChatShows(_codeSwitchX.Id, "s-row");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBeNull("it has its row");
+
+        _yard.ChatShows(_codeSwitchX.Id, "old");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe("Fix the lamp");
+        _yard.ChatShows(_codeSwitchX.Id, "unknown");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe("a closed chat");
+    }
+
     /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
     [Fact]
     public async Task A_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()

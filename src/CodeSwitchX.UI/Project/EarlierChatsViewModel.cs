@@ -140,6 +140,11 @@ public sealed partial class EarlierChatsViewModel(EarlierChats? source, Action<s
                 return;
             }
 
+            if (_isKnown && _all.Select(r => r.Chat).SequenceEqual(found))
+            {
+                return; // a click on a row that is made anew between its press and its release does nothing
+            }
+
             _isKnown = true;
             var now = time.GetUtcNow();
             _all = [.. found.Select(c => new EarlierChatRow(c, now, open))];

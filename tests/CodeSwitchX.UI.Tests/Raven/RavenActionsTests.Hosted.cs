@@ -55,8 +55,23 @@ public sealed partial class RavenActionsTests : IDisposable
         _began = null;
 
         (await Should.ThrowAsync<YardActionException>(() => _actions.ReopenChatAsync(Diffusion, Earlier, Ct))).Message
-            .ShouldBe("Fix the lamp could not be opened again: Its conversation is no longer on this PC.");
+            .ShouldBe("Fix the lamp could not be opened again: Its conversation could not be found or read on this PC.");
         _hosted.Asked.ShouldBeEmpty();
+    }
+
+    /// <summary>It is on the list by then, and the next message starts it.</summary>
+    [Fact]
+    public async Task An_earlier_chat_that_is_on_the_list_and_did_not_start_is_shown_and_said_as_that()
+    {
+        _hosted.On = what =>
+        {
+            _hosted.Put(new HostedChat("lamp", Diffusion.Id, @"E:\Repos\App", default, null));
+            throw new YardActionException("Claude Code could not be started.");
+        };
+
+        (await _actions.ReopenChatAsync(Diffusion, Earlier, Ct))
+            .ShouldBe("In Diffusion-Full, Fix the lamp is on the list again, and on screen, but it did not start: Claude Code could not be started. The next message tries again.");
+        _shell.ShownHere.ShouldBe([(Diffusion.Id, "lamp")]);
     }
 
     /// <summary>#548: opened again by Raven, it runs here, though its project opens in VS Code.</summary>
