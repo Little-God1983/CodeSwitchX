@@ -57,7 +57,7 @@ public sealed class MergedBranchesTests : IDisposable
     }
 
     private static string PullRequest(string state, string head, int day = 1, bool fork = false, string into = "main") =>
-        $$"""{"number":{{day}},"state":"{{state}}","headRefOid":"{{head}}","createdAt":"2026-12-{{day:00}}T10:00:00Z","isCrossRepository":{{(fork ? "true" : "false")}},"baseRefName":"{{into}}"}""";
+        $$"""{"number":{{day}},"state":"{{state}}","headRefOid":"{{head}}","createdAt":"2026-12-{{day:00}}T10:00:00Z","isCrossRepository":{{(fork ? "true" : "false")}},"baseRefName":"{{into}}","mergedAt":{{(state == "MERGED" ? $"\"2026-12-{day:00}T12:00:00Z\"" : "null")}}}""";
 
     private async Task<string> GitAsync(string arguments) => (await GitInspector.RunGitAsync(_folder, "-c user.name=Amy -c user.email=amy@example.invalid " + arguments, Ct)).ShouldNotBeNull(arguments).Trim();
 
@@ -95,7 +95,7 @@ public sealed class MergedBranchesTests : IDisposable
 
         (await AskAsync()).ShouldBeTrue();
         _gh.Commands.ShouldHaveSingleItem("the default branch is asked for nothing")
-            .ShouldBe(["pr", "list", "--repo", "acme/atlas", "--head", "feature/lamp", "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName"]);
+            .ShouldBe(["pr", "list", "--repo", "acme/atlas", "--head", "feature/lamp", "--state", "all", "--limit", "20", "--json", "number,state,headRefOid,createdAt,isCrossRepository,baseRefName,mergedAt"]);
     }
 
     [Theory]
@@ -227,6 +227,66 @@ public sealed class MergedBranchesTests : IDisposable
         (await AskAsync()).ShouldBeTrue();
         _gh.Of["acme/atlas feature/house"] = PullRequest("MERGED", head, into: "feature/lamp");
         (await AskAsync()).ShouldBeFalse("a ring of two never came to main");
+    }
+
+    /// <summary>Two pull requests on top of each other, merged from below: the upper one went into a branch that was done with, and is in no release.</summary>
+    [Fact]
+    public async Task What_was_merged_into_another_branch_after_that_one_was_merged_is_not()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/house"] = PullRequest("MERGED", head, day: 2);
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head, day: 3, into: "feature/house");
+        (await AskAsync()).ShouldBeFalse();
+
+        _gh.Of["acme/atlas feature/house"] = PullRequest("MERGED", head, day: 2) + "," + PullRequest("MERGED", head, day: 4);
+        (await AskAsync()).ShouldBeTrue("the house was brought to main once more");
+    }
+
+    [Fact]
+    public async Task GitHub_is_asked_for_a_branch_once_however_many_folders_were_on_it()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+
+        (await AskAsync(null, (_folder, "feature/lamp"), (Path.Combine(_folder, "gone"), "feature/lamp"), (null, "feature/lamp"))).ShouldBeTrue();
+
+        _gh.Commands.Count.ShouldBe(1);
+    }
+
+    /// <summary>A command names many a branch: one of a try in a folder of its own, one a reviewer made up. What neither git here nor GitHub has is no work left behind.</summary>
+    [Fact]
+    public async Task A_branch_only_a_command_named_counts_only_if_it_is_anywhere()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "fix-a"))).ShouldBeTrue();
+        (await AskAsync(null, (null, "fix-a"))).ShouldBeFalse("nothing says then that anything was done");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "$BRANCH"))).ShouldBeFalse("which one it was nobody can tell");
+
+        await GitAsync($"update-ref refs/remotes/origin/fix-a {head}");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "fix-a"))).ShouldBeFalse("it was pushed, and never merged");
+        await GitAsync("update-ref -d refs/remotes/origin/fix-a");
+        await GitAsync("branch fix-a");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "fix-a"))).ShouldBeFalse("it is here");
+    }
+
+    /// <summary>A project may be a folder that only holds repositories: Claude Code writes "HEAD" there.</summary>
+    [Fact]
+    public async Task A_folder_in_no_repository_was_on_no_branch()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+        var above = Directory.CreateTempSubdirectory("csx-above-").FullName;
+        try
+        {
+            (await AskAsync(null, (above, "HEAD"), (_folder, "feature/lamp"))).ShouldBeTrue();
+        }
+        finally
+        {
+            Directory.Delete(above);
+        }
+
+        (await AskAsync(null, (above, "HEAD"), (_folder, "feature/lamp"))).ShouldBeFalse("it is gone, and may have been one");
     }
 
     [Fact]

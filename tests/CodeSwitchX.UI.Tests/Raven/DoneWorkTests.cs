@@ -61,7 +61,7 @@ public sealed class DoneWorkTests : IDisposable
     }
 
     [Fact]
-    public async Task It_is_done_when_all_it_worked_on_is_merged_and_a_no_holds_for_a_minute()
+    public async Task It_is_done_when_all_it_worked_on_is_merged_and_a_no_holds_for_a_while()
     {
         var path = Transcript("main", "feature/lamp");
         List<(string?, string)[]> asked = [];

@@ -26,11 +26,11 @@ public sealed partial class RavenPanelViewModel
     /// <summary>Completes once every look for a chat that is done is over.</summary>
     internal Task PendingOfferLooks => _offerLooks.All;
 
-    /// <summary>For how long a chat that was found done may be offered: later it would come out of the blue.</summary>
+    /// <summary>How long after the answer a chat that is done may be offered: later it would come out of the blue.</summary>
     internal static readonly TimeSpan OfferHolds = TimeSpan.FromMinutes(1);
 
-    /// <summary>The chat found done after the last answer, when its last turn ended, and when it was found; looked at again as it is offered.</summary>
-    private (string Id, DateTimeOffset DoneAt, DateTimeOffset FoundAt)? _offerToClose;
+    /// <summary>The chat found done after the last answer, when its last turn ended, and when that answer was at its end; looked at again as it is offered.</summary>
+    private (string Id, DateTimeOffset DoneAt, DateTimeOffset AnsweredAt)? _offerToClose;
 
     private DateTimeOffset? _offeredAt;
 
@@ -45,7 +45,7 @@ public sealed partial class RavenPanelViewModel
         }
     } = true;
 
-    private bool HasOfferToClose => _offerToClose is { } offer && _time.GetUtcNow() - offer.FoundAt <= OfferHolds;
+    private bool HasOfferToClose => _offerToClose is { } offer && _time.GetUtcNow() - offer.AnsweredAt <= OfferHolds;
 
     /// <summary>
     /// Something waits for a yes, a no or an answer of the user's: an offer beside it, and their words could be for either. A card of a muted project counts too, as they see it.
@@ -62,6 +62,7 @@ public sealed partial class RavenPanelViewModel
         }
 
         using var ends = CancellationTokenSource.CreateLinkedTokenSource(floor, _closing.Token);
+        var answered = AnsweredAtAsync(answer);
         try
         {
             if (await ChatsNowAsync() is not { } chats)
@@ -81,19 +82,20 @@ public sealed partial class RavenPanelViewModel
 
             foreach (var (chat, at) in chats.Where(MayBeOffered).Select(c => (c, ledger.Of(c.Id)?.At ?? default)).OrderBy(c => c.Item2).ToList())
             {
+                if (answered.IsCompleted && _time.GetUtcNow() - await answered > OfferHolds)
+                {
+                    return; // the no of those it has looked at holds for a while, so the next look comes further
+                }
+
                 if (!await doneWork.IsDoneAsync(chat, ends.Token))
                 {
                     continue;
                 }
 
-                if (answer is not null)
-                {
-                    await answer.Played.WaitAsync(ends.Token); // a long one is no reason to let the offer be
-                }
-
+                var answeredAt = await answered.WaitAsync(ends.Token); // however long it is, the offer comes after it
                 if (!ends.IsCancellationRequested && !_isAway && !IsMuted && OffersToClose)
                 {
-                    _offerToClose = (chat.Id, at, _time.GetUtcNow());
+                    _offerToClose = (chat.Id, at, answeredAt);
                     ScheduleNews();
                 }
 
@@ -108,6 +110,17 @@ public sealed partial class RavenPanelViewModel
         {
             _logger.LogWarning(ex, "Looking which chat is done failed: it is looked at again after the next answer");
         }
+    }
+
+    /// <summary>When the answer was said to its end, or cut off; now without one.</summary>
+    private async Task<DateTimeOffset> AnsweredAtAsync(ISpokenReply? answer)
+    {
+        if (answer is not null)
+        {
+            await answer.Played;
+        }
+
+        return _time.GetUtcNow();
     }
 
     private const string NoLongerOpen = "It is not open any more.";
@@ -154,10 +167,18 @@ public sealed partial class RavenPanelViewModel
         }
     }
 
-    /// <summary>No yes is for the offer any more, and the user's next words are for nothing Raven asked, unless something else was asked since.</summary>
-    private void NoLongerOffered(OrderCard offer)
+    /// <summary>A chat asks something, and its question goes before the offer: that stays open for a click.</summary>
+    private void GiveWay(OrderCard offer)
     {
-        LetGo(offer);
+        _orders.GiveWay(offer);
+        NoLongerAskedOf(offer);
+        ScheduleNews();
+        UpdateState();
+    }
+
+    /// <summary>The user's next words are for nothing Raven asked, unless something else was asked since.</summary>
+    private void NoLongerAskedOf(OrderCard offer)
+    {
         if (_exchange.Asked == OfferLine(offer))
         {
             NoLongerAsked();
@@ -185,7 +206,7 @@ public sealed partial class RavenPanelViewModel
             return false;
         }
 
-        NoLongerOffered(card);
+        NoLongerAskedOf(card);
         _orders.Close(card, KeptOpen);
         if (Log.FirstOrDefault(e => ReferenceEquals(e.Order, card)) is { } entry)
         {

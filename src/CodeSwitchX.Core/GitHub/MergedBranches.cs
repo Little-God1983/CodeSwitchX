@@ -7,7 +7,7 @@ namespace CodeSwitchX.Core.GitHub;
 /// <param name="Merged">The newest one is merged, and none is open.</param>
 /// <param name="HeadSha">The branch's commit as the newest one has it.</param>
 /// <param name="Into">The branch the newest one goes into.</param>
-public sealed record BranchMerge(bool Known, bool Merged, string? HeadSha, string? Into);
+public sealed record BranchMerge(bool Known, bool Merged, string? HeadSha, string? Into, DateTimeOffset? MergedAt);
 
 /// <summary>A repository of a project, as it is on this PC and on GitHub.</summary>
 public sealed record RepositoryHere(string Path, GitHubRepo Repo, string Account, string? DefaultBranch);
@@ -44,9 +44,18 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
             }
         }
 
+        Dictionary<(GitHubRepo, string), Task<BranchMerge?>> asked = []; // a chat was often on one branch in many folders, and GitHub takes a second each time
+        Task<BranchMerge?> MergeOf(RepositoryHere of, string branch) =>
+            asked.TryGetValue((of.Repo, branch), out var known) ? known : asked[(of.Repo, branch)] = github.BranchMergeAsync(of.Repo, of.Account, branch, ct);
+
         var any = false;
         foreach (var (folder, branch, among) in all)
         {
+            if (branch == NoBranch && folder is not null && exists(folder) && !(await git.InspectAsync(folder, ct).ConfigureAwait(false)).IsRepository)
+            {
+                continue; // a project may be a folder that only holds repositories
+            }
+
             if (!IsName(branch))
             {
                 return false;
@@ -72,30 +81,53 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
                 continue;
             }
 
-            if (!await IsMergedAsync(here is null ? null : folder, branch, of, ct).ConfigureAwait(false))
+            if (await IsMergedAsync(here is null ? null : folder, branch, of, MergeOf, ct).ConfigureAwait(false))
+            {
+                any = true;
+            }
+            else if (folder is not null || !await IsNowhereAsync(branch, of, MergeOf, ct).ConfigureAwait(false))
             {
                 return false;
             }
-
-            any = true;
         }
 
         return any;
     }
 
     /// <summary>No name git takes, or none at all, is one whose work nobody can tell of; and a command line would take it otherwise.</summary>
-    private static bool IsName(string branch) => branch != NoBranch && !branch.StartsWith('-') && branch.AsSpan().IndexOfAny("\" \\\t\r\n") < 0;
+    private static bool IsName(string branch) => branch != NoBranch && !branch.StartsWith('-') && branch.AsSpan().IndexOfAny("\" \\\t\r\n$`") < 0;
 
-    /// <summary>Just one of the repositories knows the branch, and it is merged there with nothing left; into another than the default branch, that one must be merged in turn.</summary>
-    private async Task<bool> IsMergedAsync(string? folder, string branch, List<RepositoryHere> of, CancellationToken ct)
+    /// <summary>
+    /// Neither git here nor GitHub knows the branch, which a command alone named: it was made in a repository of its own for a try, or in words that only look like a command. Nothing is left
+    /// behind on it.
+    /// </summary>
+    private async Task<bool> IsNowhereAsync(string branch, List<RepositoryHere> of, Func<RepositoryHere, string, Task<BranchMerge?>> mergeOf, CancellationToken ct)
     {
+        foreach (var repository in of)
+        {
+            if (await mergeOf(repository, branch).ConfigureAwait(false) is not { Known: false }
+                || await git.RunAsync(repository.Path, $"for-each-ref --format=%(objectname) \"refs/heads/{branch}\" \"refs/remotes/origin/{branch}\"", ct).ConfigureAwait(false) is not { } refs
+                || refs.Trim().Length > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Just one of the repositories knows the branch, and it is merged there with nothing left; into another than the default branch, that one must have been merged in turn, after it: one that was done
+    /// with by then took it nowhere, as happens with pull requests on top of each other.</summary>
+    private async Task<bool> IsMergedAsync(string? folder, string branch, List<RepositoryHere> of, Func<RepositoryHere, string, Task<BranchMerge?>> mergeOf, CancellationToken ct)
+    {
+        DateTimeOffset? before = null;
         HashSet<string> passed = [];
         while (IsName(branch) && passed.Add(branch)) // two that were merged into each other never come to an end
         {
             List<(RepositoryHere In, BranchMerge Merge)> known = [];
             foreach (var repository in of)
             {
-                if (await github.BranchMergeAsync(repository.Repo, repository.Account, branch, ct).ConfigureAwait(false) is not { } merge)
+                if (await mergeOf(repository, branch).ConfigureAwait(false) is not { } merge)
                 {
                     return false;
                 }
@@ -106,7 +138,8 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
                 }
             }
 
-            if (known is not [var (at, one)] || !one.Merged || one.Into is not { } into || !await IsNothingLeftAsync(folder ?? at.Path, branch, one.HeadSha, ct).ConfigureAwait(false))
+            if (known is not [var (at, one)] || !one.Merged || one.Into is not { } into || one.MergedAt is not { } mergedAt || mergedAt < before
+                || !await IsNothingLeftAsync(folder ?? at.Path, branch, one.HeadSha, ct).ConfigureAwait(false))
             {
                 return false;
             }
@@ -116,7 +149,7 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
                 return true;
             }
 
-            (branch, of) = (into, [at]);
+            (branch, of, before) = (into, [at], mergedAt);
         }
 
         return false;

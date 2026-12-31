@@ -417,7 +417,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             AddEntry(RavenLogKind.Note, $"No yes within {ChatAsks.ProposalLifetime.TotalSeconds:0} seconds: nothing was {(card.IsOffer ? "closed" : "sent")}. The card stays open for a click.", ProjectOf(card));
             if (card.IsOffer)
             {
-                NoLongerOffered(card);
+                NoLongerAskedOf(card); // a yes said in time, and transcribed only now, is still for it
             }
 
             ScheduleNews(); // what was held while it stood
@@ -3914,7 +3914,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         _untold.Add(card);
         if (_orders.Standing is { IsOffer: true } offer && _orders.IsHeard)
         {
-            NoLongerOffered(offer); // the chat is stopped on its question, and the offer can wait (#539)
+            GiveWay(offer); // the chat is stopped on its question, and the offer can wait (#539)
         }
 
         if (PermissionLine.NeedsTeller(card) && !IsMuted)
