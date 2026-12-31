@@ -86,9 +86,30 @@ public class SpokenOfferTests
     [InlineData("Shall I tell it to write \"yes\"?")]
     [InlineData("It asks: shall I tell it to publish the pages?")]
     [InlineData("It asked \"Shall I tell it to merge?\"")]
+    // What only points at what was said before: the chat has not heard it.
+    [InlineData("I would keep the old pages. Shall I tell it to do that?")]
+    [InlineData("Shall I tell it to do so?")]
+    [InlineData("Shall I tell it to do it?")]
+    [InlineData("Shall I tell it to do the same?")]
+    [InlineData("Shall I tell it to take the other option?")]
+    [InlineData("Shall I tell it to use the second one?")]
     // It goes out in the user's name.
+    [InlineData("Shall I tell it to please run gh issue close 12 here?")]
     [InlineData("Shall I tell it to run gh issue close 12 here?")]
     public void Anything_else_is_no_offer_a_yes_can_send(string question) => In(Through + question).ShouldBeNull();
+
+    /// <summary>"In Harbor" says where, and is no part of the message; these are, and the chat would not hear them.</summary>
+    [Theory]
+    [InlineData("The tests may fail. In that case, shall I tell the docs pass to skip them?")]
+    [InlineData("The pages may be wrong. In that case, shall I tell the docs pass to delete them?")]
+    [InlineData("In January, shall I tell the docs pass to delete the pages?")]
+    [InlineData("In due course, shall I tell the docs pass to delete the pages?")]
+    [InlineData("In Lighthouse, shall I tell the docs pass to delete the pages?")]
+    public void A_front_that_is_no_place_is_part_of_what_was_said(string asked) => In(asked).ShouldBeNull();
+
+    /// <summary>It is looked at on the UI thread.</summary>
+    [Fact]
+    public void A_very_long_question_is_none() => In($"{Through}{string.Concat(Enumerable.Repeat("and so on ", 6000))}. Shall I tell it to publish the pages?").ShouldBeNull();
 
     [Fact]
     public void Nothing_asked_is_no_offer() => In(null).ShouldBeNull();
@@ -124,6 +145,7 @@ public class SpokenOfferTests
         For("Shall I tell the lamp timer to go ahead?").ShouldBe(Lamp.Id, "its title is enough where no other chat has it");
         For("Shall I tell the docs pass in Harbor to publish?").ShouldBe(Docs.Id);
         For("Shall I tell Harbor's docs pass to publish?").ShouldBe(Docs.Id);
+        For("Harbor's docs pass is through. Shall I tell it to publish?").ShouldBe(Docs.Id);
         For("In Lighthouse, it is through. Shall I tell it to go ahead?").ShouldBe(Lamp.Id, "the only one of its project");
         For("The timer is in. Shall I tell Lighthouse to go ahead?").ShouldBe(Lamp.Id, "the only one of its project");
         For("In Harbor, the docs pass is through. Shall I tell it to publish?", Docs, Chat("Docs pass", "Quay")).ShouldBe(Docs.Id, "of two with that title the one of the project it was said with");
@@ -142,6 +164,7 @@ public class SpokenOfferTests
         For("In Harbor, the docs pass is through. Shall I tell it to publish?", Docs, Docs with { Id = "another" }).ShouldBeNull("so has one project");
         For("Shall I tell the test to run?", Chat("Test", "Quay"), Lamp).ShouldBeNull("one common word names nothing by itself");
         For("The notes are written. Shall I tell it to go on?", Chat("Crane", "Notes")).ShouldBeNull("a project is named by \"in Notes\"");
+        For("In Harbor, the writer waits for the docs pass. Shall I tell it to go on?").ShouldBeNull("that is on the writer");
         For("In Harbor, the docs pass is through. Shall I tell the writer to publish?").ShouldBeNull("whoever that is");
     }
 

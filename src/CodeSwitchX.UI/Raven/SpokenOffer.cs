@@ -18,26 +18,30 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
     /// <summary>The most words of a message that are kept in mind from hearing them once in a question.</summary>
     private const int MostWords = 20;
 
+    /// <summary>The most characters of a question that is looked at: Raven speaks in short sentences, and a long one is no plain offer.</summary>
+    private const int Longest = 600;
+
     /// <summary>The offer in what Raven asked; null where it holds none, or one that a yes alone does not settle.</summary>
     /// <param name="asked">The question, with the sentence in front of it (<see cref="UserLine.AskedOf"/>).</param>
     /// <param name="chats">Every chat of the Yard.</param>
     /// <param name="about">What a chat's work is about; null when that is not known.</param>
     public static SpokenOffer? In(string? asked, IReadOnlyList<YardChat> chats, Func<YardChat, string?> about)
     {
-        if (asked is null || Question().Match(asked) is not { Success: true } question)
+        if (asked is not { Length: <= Longest } || Question().Match(asked) is not { Success: true } question)
         {
             return null;
         }
 
         var (front, whom, message) = (question.Groups["front"].Value, question.Groups["whom"].Value, question.Groups["message"].Value.Trim());
-        if (front.Contains('?') || !FrontEnds().IsMatch(front) || Conditional().IsMatch(front) || Unsettled().IsMatch(OwnSentence().Match(front).Value)
-            || message.Length == 0 || Unsettled().IsMatch(message) || OfSomebody().IsMatch(message) || WordsOf(message).Count > MostWords)
+        if (front.Contains('?') || FrontEnds().Match(front) is not { Success: true } lead || Conditional().IsMatch(front) || Unsettled().IsMatch(SentencesOf(front, '.', '!')[^1])
+            || Unsettled().IsMatch(message) || SaysOnlyWhich().IsMatch(message) || OfSomebody().IsMatch(message) || WordsOf(message).Count > MostWords)
         {
             return null;
         }
 
-        var sentence = char.ToUpperInvariant(message[0]) + message[1..] + ".";
-        return IssueChats.IsJob(sentence) || ChatOf(asked, front, whom, chats, about) is not { } chat ? null : new SpokenOffer(chat, sentence);
+        // "In Harbor, shall I …": where it is. "In that case, shall I …" is a condition, and "In January, …" a time.
+        return ChatOf(asked, front, whom, chats, about) is { } chat && (!lead.Groups["project"].Success || PlainWordsOf(lead.Groups["project"].Value).SequenceEqual(PlainWordsOf(chat.Workspace)))
+            ? new SpokenOffer(chat, char.ToUpperInvariant(message[0]) + message[1..] + ".") : null;
     }
 
     /// <summary>The message is word for word the one that was offered, but for a "Yes," or "Please" in front of it.</summary>
@@ -51,9 +55,10 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
     private static YardChat? ChatOf(string asked, string front, string whom, IReadOnlyList<YardChat> chats, Func<YardChat, string?> about)
     {
         var (all, before, named) = (PlainWordsOf(asked), PlainWordsOf(front), PlainWordsOf(whom));
+        var sentences = SentencesOf(front, '.', '!', ';').ConvertAll(PlainWordsOf);
         named = named is ["the", ..] ? named[1..] : named;
         List<YardChat> meant = named is ["it"]
-            ? [.. chats.Where(c => NamesOf(c).Any(n => IsIn(before, n) && (n.Count > 1 || IsIn(before, ["in", .. PlainWordsOf(c.Workspace)]))))]
+            ? [.. chats.Where(c => NamesOf(c).Any(n => sentences.Exists(s => BeginsWith(s, c, n))))]
             : [.. chats.Where(c => NamesOf(c).Any(n => Named(c, n).Any(named.SequenceEqual)))];
         if (meant.Count > 1)
         {
@@ -69,6 +74,17 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
         return meant is [var chat] && !chats.Any(c => c.WorkspaceId != chat.WorkspaceId && IsIn(all, PlainWordsOf(c.Workspace)))
             && !chats.Any(c => c.Id != chat.Id && NamesOf(c).Any(n => IsIn(all, n) && !NamesOf(chat).Any(n.SequenceEqual) && (n.Count > 1 || c.WorkspaceId == chat.WorkspaceId))) ? chat : null;
 
+        // "It" is what a sentence before it is about, and so begins with: "the writer waits for the docs pass" is on the writer. A title of one word only with its project.
+        static bool BeginsWith(List<string> sentence, YardChat chat, List<string> name)
+        {
+            var project = PlainWordsOf(chat.Workspace);
+            var (inProject, ofProject) = (After(sentence, ["in", .. project]), After(sentence, [.. project, "s"]));
+            var rest = inProject ?? ofProject ?? (name.Count > 1 ? sentence : null);
+            return rest is not null && After(After(rest, ["the"]) ?? rest, name) is not null;
+        }
+
+        static List<string>? After(List<string> words, List<string> start) => words.Count >= start.Count && words.Take(start.Count).SequenceEqual(start) ? words[start.Count..] : null;
+
         IEnumerable<List<string>> NamesOf(YardChat chat) => new[] { PlainWordsOf(Briefing.TitleOf(chat)), PlainWordsOf(about(chat) ?? "") }.Where(n => n.Count > 0).Select(n => n is ["the", _, ..] ? n[1..] : n);
 
         // "Docs pass", "docs pass chat", "docs pass in Harbor", "Harbor's docs pass"; a title of one word, as "test", only with its project.
@@ -78,6 +94,23 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
             List<List<string>> with = [[.. name, "in", .. project], [.. name, "chat", "in", .. project], [.. project, "s", .. name]];
             return name.Count > 1 ? [name, [.. name, "chat"], .. with] : with;
         }
+    }
+
+    /// <summary>What the text is made of, cut behind each of these signs that a blank follows. The last is what goes on into the offer; "" for nothing.</summary>
+    private static List<string> SentencesOf(string text, params ReadOnlySpan<char> ends)
+    {
+        List<string> sentences = [];
+        var from = 0;
+        for (var at = 0; at < text.Length - 1; at++)
+        {
+            if (ends.Contains(text[at]) && text[at + 1] == ' ')
+            {
+                sentences.Add(text[from..at]);
+                from = at + 2;
+            }
+        }
+
+        return [.. sentences, text[from..]];
     }
 
     private static bool IsIn(List<string> words, List<string> name) =>
@@ -95,12 +128,8 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
     private static partial Regex Question();
 
     /// <summary>In front of the offer stands nothing, or something that is said to its end; between the two at most "so" or "In Harbor,".</summary>
-    [GeneratedRegex(@"(?:^|[.!;] )(?:so,? |and |now,? )?(?:in [\p{L}\p{Nd}' -]+, )?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|[.!;] )(?:so,? |and |now,? )?(?:in (?<project>[\p{L}\p{Nd}' -]+), )?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FrontEnds();
-
-    /// <summary>What of the front is in one sentence with the offer.</summary>
-    [GeneratedRegex(@"(?:[^.!]|[.!](?! ))*$")]
-    private static partial Regex OwnSentence();
 
     /// <summary>The front begins with a condition or a time, though a full stop ends it: "Once the tests pass."</summary>
     [GeneratedRegex(@"(?:^|[.!;,] )(?:and |but |so |only )?(?:if|unless|once|when|whenever|until|till|after|before|while|as soon as|provided|assuming|in case)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -111,6 +140,13 @@ internal sealed partial record SpokenOffer(YardChat Chat, string Message)
         + @"|today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mornings?|afternoons?|evenings?|nights?|noon|midnight|weekends?|weeks?|months?|hours?|minutes?"
         + @"|(?:in|at|by) (?:a|an|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter))\b|n['’]t\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Unsettled();
+
+    /// <summary>
+    /// A message that holds no more than which of the things said before is meant: "do that". The user has heard them, and the chat has not. A job for a GitHub issue neither: it goes out in the
+    /// user's name, and is always read back (#535).
+    /// </summary>
+    [GeneratedRegex(@"\b(?:this|that|these|those|so|same|other|others|another|one|ones|former|latter|second|third|last|do it|gh)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SaysOnlyWhich();
 
     /// <summary>Words that mean somebody else once the chat reads them: "keep your changes" are the user's as Raven says it.</summary>
     [GeneratedRegex(@"\b(?:you|your|yours|yourself|I|me|my|mine|myself|we|us|our|ours|its|itself|he|him|his|she|her|hers|they|their|theirs)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

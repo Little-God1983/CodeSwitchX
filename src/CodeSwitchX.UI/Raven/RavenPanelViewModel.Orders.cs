@@ -198,40 +198,42 @@ public sealed partial class RavenPanelViewModel
     /// <summary>The question of Raven's that was heard to its end last, when, and the lock count then (<see cref="_locks"/>). UI thread.</summary>
     private (string Asked, DateTimeOffset At, int Locks)? _heardAsking;
 
-    /// <summary>The question that is being read out, until it was heard to its end; null once it was cut short. The voice itself takes one for heard whose last sentence had begun (UI thread).</summary>
-    private ISpokenReply? _askingAloud;
-
-    /// <summary>From when Raven's question was heard to its end, or was there to be read while muted, a yes may take what it offers (#552), as with a card.</summary>
+    /// <summary>
+    /// From when Raven's question was heard to its end, or was there to be read while muted, a yes may take what it offers (#552), as with a card. Only while nothing else was said since: a chat's
+    /// answer read out after it may end on a question of its own.
+    /// </summary>
+    /// <remarks>
+    /// Hushed, it was not heard, however late: the voice takes one for heard whose last sentence had begun, and the last sentence of an offer is the message itself. It speaks before the turn is
+    /// over, so that may have been before this is called.
+    /// </remarks>
     private async Task QuestionHeardAsync(ISpokenReply spoken, string asks)
     {
-        _askingAloud = null;
-        if (_isLocked)
-        {
-            return; // written behind the lock: nobody was there (#538)
-        }
-
         var locks = _locks;
-        if ((IsMuted && spoken.IsStopped) || !TtsReady)
+        if (IsMuted && spoken.IsSilent)
         {
-            _heardAsking = (asks, _time.GetUtcNow(), locks); // Raven only writes: it is there to be read, as a card is
+            Heard(); // Raven only writes: it is there to be read, as a card is
             return;
         }
 
-        _askingAloud = spoken;
-        var heard = await spoken.HeardWholeAsync().ConfigureAwait(false);
-        await OnUiAsync(() =>
+        if (await spoken.HeardWholeAsync().ConfigureAwait(false))
         {
-            if (!ReferenceEquals(_askingAloud, spoken))
+            await OnUiAsync(() =>
             {
-                return; // cut short: the end of an offer is the message itself
-            }
+                if (!spoken.IsStopped)
+                {
+                    Heard();
+                }
+            }).ConfigureAwait(false);
+        }
 
-            _askingAloud = null;
-            if (heard && locks == _locks && _brainAsked && ReferenceEquals(_exchange.Asked, asks))
+        void Heard()
+        {
+            // Behind the lock nobody was there (#538).
+            if (!_isLocked && locks == _locks && ReferenceEquals(_lastReply, spoken) && _brainAsked && ReferenceEquals(_exchange.Asked, asks))
             {
                 _heardAsking = (asks, _time.GetUtcNow(), locks);
             }
-        }).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The words are a plain yes to the question Raven has just asked, by the rules of a card: said within 30 seconds of having heard it, and not behind a lock (#552).</summary>

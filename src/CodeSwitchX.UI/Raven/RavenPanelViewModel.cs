@@ -1180,8 +1180,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             HeardCard(reading.Card);
         }
 
-        _askingAloud = null;
-
         // Muted, the voice says nothing: what it says now stops, and only a reply begun evenMuted is said, an answer to
         // words said aloud (#242).
         _voice.Muted = value;
@@ -6794,7 +6792,6 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
         }
 
-        _askingAloud = null;
         _voice.Hush();
         ReadingEnds();
     }

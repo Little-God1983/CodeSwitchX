@@ -151,6 +151,85 @@ public sealed partial class RavenPanelViewModelTests
         SendCards(vm).ShouldHaveSingleItem();
     }
 
+    /// <summary>The voice speaks before the brain's turn is over, and the user may talk over it then already.</summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task So_is_one_cut_short_before_the_brain_was_through(bool muted)
+    {
+        using var voice = _speech.NewVoice(new EndingPlayer { Share = 0.9 });
+        _ownVoice = voice;
+        var (vm, _) = await OrdersVmAsync(muted);
+        _brain.Answer = _ => [new BrainText(OffersToPublish), new BrainTextEnded()];
+        _brain.Ending = new TaskCompletionSource();
+        await SayAloudAsync(vm, "how far is it?", waitForAnswer: false);
+        await Until(() => voice.IsSpeaking);
+
+        Transcribes(Task.FromResult(Transcript("Yes.", TimeSpan.FromSeconds(1))));
+        vm.PressMic(TalkInput.MicButton);
+        await WithinAsync(vm.PendingStart);
+        _brain.Ending.SetResult();
+        _brain.Ending = null;
+        await WithinAsync(vm.PendingAnswers);
+        await SettleAsync();
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+        Speak();
+        _time.Advance(Hold);
+        await WithinAsync(vm.ReleaseMicAsync(TalkInput.MicButton));
+        await WithinAsync(vm.PendingTranscriptions);
+        await WithinAsync(vm.PendingAnswers);
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>The chat's answer may end on a question too: "Should I delete the old ones?"</summary>
+    [WpfFact]
+    public async Task After_a_chat_s_answer_was_read_out_a_yes_is_not_for_the_offer_before_it()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _brain.Answer = _ => ReadsOut();
+        await TypesAsync(vm, "read me what it wrote");
+        Said().ShouldEndWith("Should I delete the old ones?");
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+
+        IEnumerable<BrainEvent> ReadsOut()
+        {
+            yield return new BrainToolCall("r1", "read_chat_answer", "{}");
+            vm.ReadOut(YardMcp.RavenChat, _yard.Find("docs")!, "The pages are written. Should I delete the old ones?");
+            yield return new BrainToolResult("r1", false);
+            yield return new BrainText(OffersToPublish);
+        }
+    }
+
+    /// <summary>"Send it" allows no command, and what Raven asked last was whether to allow one.</summary>
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_a_prompt_was_read_back_a_yes_is_not_for_the_offer_before_it(bool muted)
+    {
+        var (vm, _, asks, _) = await BriefedVmAsync(news: true);
+        _yard.RunsHere("docs");
+        vm.IsMuted = muted;
+        var prompt = Permitting();
+        _ = asks.HoldAsync(prompt with { Step = prompt.Step with { SessionId = "lamp" } }, CancellationToken.None);
+        await SettleVoiceAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+        asks.Propose("p1", true);
+        await SettleVoiceAsync();
+        asks.Proposed.ShouldNotBeNull();
+
+        await TypesAsync(vm, "send it");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
     [WpfFact]
     public async Task A_yes_said_aloud_once_it_was_heard_is_enough()
     {
