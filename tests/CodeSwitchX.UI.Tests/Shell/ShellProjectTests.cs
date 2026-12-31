@@ -176,6 +176,21 @@ public sealed class ShellProjectTests
     }
 
     [Fact]
+    public async Task A_chat_that_runs_here_is_opened_here_by_Raven_too()
+    {
+        await StartAsync(ProjectPlace.VsCode);
+        _h.Hosted.Put(new HostedChat("mine", _h.App.Id, _h.App.RootPath, _h.Time.GetUtcNow(), null));
+        IRavenShell shell = _h.Shell;
+
+        shell.OpensHere(_h.App.Id, "mine").ShouldBeTrue();
+        shell.OpensHere(_h.App.Id, "another").ShouldBeFalse();
+        (await shell.OpenProjectAsync(_h.App.Id, "mine")).ShouldBeNull();
+
+        ShouldShowHere(_h.App);
+        Project.ChatId.ShouldBe("mine");
+    }
+
+    [Fact]
     public async Task A_chat_that_runs_here_is_not_asked_for_in_VS_Code()
     {
         await StartAsync(ProjectPlace.VsCode);

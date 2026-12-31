@@ -25,6 +25,7 @@ public sealed class HostedChatsTests : IDisposable
     private readonly FakeChatHost _host;
     private readonly SessionEngine _engine;
     private readonly HostedChats _chats;
+    private readonly Dictionary<string, SessionSnapshot> _stored = [];
     private bool _inVsCode;
     private bool _inTerminal;
     private string? _claude = @"C:\claude.exe";
@@ -33,7 +34,8 @@ public sealed class HostedChatsTests : IDisposable
     {
         _host = new FakeChatHost(_time);
         SessionEngine? engine = null;
-        _chats = new HostedChats(_host, _store, () => engine!, new ChatsElsewhere(_ => _inVsCode, _ => _inTerminal), () => _claude, _conversations.Contains, _time, _log);
+        _chats = new HostedChats(_host, _store, () => engine!, new ChatsElsewhere(_ => _inVsCode, _ => _inTerminal), () => _claude, _conversations.Contains, _time, _log,
+            stored: (id, _) => Task.FromResult(_stored.GetValueOrDefault(id)));
         engine = new SessionEngine(new EventBus(NullLogger<EventBus>.Instance), new WorkspaceResolver(), _time, NullLogger<SessionEngine>.Instance,
             tabs: new HostedChatTabs(_chats, _vsCode));
         _engine = engine;
@@ -350,6 +352,37 @@ public sealed class HostedChatsTests : IDisposable
         _host.Asked.ShouldHaveSingleItem().ShouldBeOfType<StartChat>().Resume.ShouldBeTrue();
         _chats.Has("a").ShouldBeTrue();
         (_engine.Get("a")!.State, _engine.Get("a")!.WorkspaceId).ShouldBe((SessionState.Idle, Lamp));
+    }
+
+    /// <summary>#548: the engine holds the last day's chats. The row was called "New chat" until something was said in it.</summary>
+    [Fact]
+    public async Task One_too_old_for_the_engine_goes_on_under_its_title()
+    {
+        await StartAsync();
+        var used = _time.GetUtcNow().AddDays(-20);
+        _stored["a"] = new SessionSnapshot { SessionId = "a", Title = "Fix the lamp", WorkspaceId = Lamp, State = SessionState.Ended, StartedAt = used, LastEventAt = used, StateSince = used, LastUseAt = used };
+
+        await _chats.ContinueAsync("a", Lamp, _folder, [], Ct);
+        Hook("SessionStart", SessionSignal.SessionStart);
+
+        var chat = _engine.Get("a").ShouldNotBeNull();
+        (chat.Title, chat.LastUseAt).ShouldBe(("Fix the lamp", used));
+        chat.State.ShouldBeOneOf(SessionState.Idle, SessionState.Starting, SessionState.Stale);
+    }
+
+    [Fact]
+    public async Task What_the_engine_knows_of_one_is_not_replaced_by_what_was_stored()
+    {
+        await StartAsync();
+        Hook("UserPromptSubmit", SessionSignal.PromptSubmit);
+        _engine.Rename("a", "The name it has now");
+        Hook("SessionEnd", SessionSignal.SessionEnd);
+        _stored["a"] = _engine.Get("a")! with { Title = "An older one" };
+
+        await _chats.ContinueAsync("a", Lamp, _folder, [], Ct);
+        _engine.Recall(_stored["a"]);
+
+        _engine.Get("a")!.Title.ShouldBe("The name it has now");
     }
 
     [Fact]

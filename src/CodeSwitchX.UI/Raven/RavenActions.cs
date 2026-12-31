@@ -18,7 +18,8 @@ namespace CodeSwitchX.UI.Raven;
 public interface IRavenShell
 {
     /// <summary>Whether this project opens in the app's own view (#516), which shows the chat itself; else in the Cab, where VS Code is asked to.</summary>
-    bool OpensHere(Guid workspaceId);
+    /// <param name="chat">The chat it is opened at; null for the project alone.</param>
+    bool OpensHere(Guid workspaceId, string? chat = null);
 
     /// <summary>Gives the project a place of its own to open in, or takes it back with null (#520); what Raven says of it, or null when it is not on the Yard.</summary>
     string? SetPlace(Guid workspaceId, ProjectPlace? place);
@@ -453,8 +454,7 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Naming closed chat {Id} failed", chat.Id);
-            var where = chat.Cwd is { Length: > 0 } folder ? $"in a terminal in {folder}" : "in a terminal in its folder";
-            return $"VS Code does not list it, as it has no name: {where}, claude --resume {chat.Id} goes on with it.";
+            return HostedChatWork.AmongTheEarlier; // VS Code does not list it, as it has no name
         }
         finally
         {
@@ -700,7 +700,7 @@ public sealed class RavenActions : IYardActions, IOrderDelivery
             (shown, here) = await _ui.InvokeAsync(() =>
             {
                 var shell = _shell();
-                var opensHere = !inVsCode && shell.OpensHere(workspaceId);
+                var opensHere = !inVsCode && shell.OpensHere(workspaceId, chat);
                 return (shell.OpenProjectAsync(workspaceId, opensHere ? chat : null, inVsCode), opensHere);
             }, UiTimeout, ct).ConfigureAwait(false);
         }

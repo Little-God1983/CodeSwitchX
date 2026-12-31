@@ -177,6 +177,18 @@ public sealed class SessionEngine : IDisposable
         }
     }
 
+    /// <summary>A chat the app takes over is known again as it was stored (#548), its title above all; one the engine knows already stays as it is.</summary>
+    public void Recall(SessionSnapshot stored)
+    {
+        lock (_gate)
+        {
+            if (!_sessions.ContainsKey(stored.SessionId))
+            {
+                Restore([stored]);
+            }
+        }
+    }
+
     public void Start()
     {
         _subscriptions.Add(_bus.Subscribe<HookEventReceived>(m => Apply(m.Event)));

@@ -89,7 +89,7 @@
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button Content="Answer" Command="{Binding AnswerCommand}" Padding="12,4" ToolTip="Opens Raven's panel, where the question is"
                     Visibility="{Binding CanAnswerHere, Converter={StaticResource BoolVisible}}" />
-            <Button Content="Continue here" Command="{Binding ContinueHereCommand}" Padding="12,4" Margin="0,0,6,0" ToolTip="Closes the chat's tab in VS Code and goes on with it here"
+            <Button Content="Continue here" Command="{Binding ContinueHereCommand}" Padding="12,4" Margin="0,0,6,0" ToolTip="Goes on with the chat in CodeSwitchX. A tab it has in VS Code closes."
                     Visibility="{Binding CanContinueHere, Converter={StaticResource BoolVisible}}" />
             <Button Content="Open in VS Code" Command="{Binding OpenInVsCodeCommand}" Padding="12,4" Visibility="{Binding CanOpenThere, Converter={StaticResource BoolVisible}}" />
           </StackPanel>

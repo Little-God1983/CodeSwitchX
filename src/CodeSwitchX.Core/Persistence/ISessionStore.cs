@@ -15,6 +15,9 @@ public interface ISessionStore
     /// <summary>The workspace each of these chats was in last, as stored (#522); a chat not stored, or on no workspace, is left out.</summary>
     Task<IReadOnlyDictionary<string, Guid>> GetWorkspacesOfAsync(IReadOnlyCollection<string> sessionIds, CancellationToken ct = default);
 
+    /// <summary>What is stored of a chat, however long ago it was used; null for one never stored.</summary>
+    Task<SessionRecord?> FindAsync(string sessionId, CancellationToken ct = default);
+
     /// <summary>
     /// The conversations of a workspace (#548), the latest used first: every chat stored of it that has a title and in which something was said, however long ago. Whether its transcript is
     /// still there is not looked at.

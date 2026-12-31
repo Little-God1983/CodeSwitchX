@@ -9,7 +9,7 @@ namespace CodeSwitchX.UI.Project;
 public sealed class EarlierChats(ISessionStore store, IHostedChats hosted, Func<string, bool> exists)
 {
     /// <summary>The latest used first. Looks at the disk, so not for the UI thread.</summary>
-    /// <param name="shown">The chats that have a row on the project's tile.</param>
+    /// <param name="shown">The chats that are on the Yard.</param>
     public async Task<IReadOnlyList<EarlierChat>> OfAsync(Guid workspaceId, IReadOnlyCollection<string> shown, CancellationToken ct)
     {
         var rows = shown.ToHashSet(StringComparer.OrdinalIgnoreCase);

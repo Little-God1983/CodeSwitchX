@@ -19,6 +19,9 @@ public sealed partial class RavenActionsTests : IDisposable
     /// <summary>Whether an earlier chat runs in a terminal now.</summary>
     private bool _inTerminal;
 
+    /// <summary>How the conversation of an earlier chat began; null when it is no longer on this PC.</summary>
+    private ConversationStart? _began = new(Listed: true, @"E:\Repos\App");
+
     public void Dispose() => File.Delete(_conversation);
 
     private static EarlierChat Earlier => new("lamp", "Fix the lamp", Diffusion.Id, DateTimeOffset.MinValue, "lamp.jsonl");
@@ -44,6 +47,27 @@ public sealed partial class RavenActionsTests : IDisposable
             .ShouldBe("Fix the lamp could not be opened again: This chat runs in a terminal. Close it there to continue it here.");
         _hosted.Has("lamp").ShouldBeFalse();
         _shell.ShownHere.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_earlier_chat_whose_conversation_was_deleted_is_not_begun_anew()
+    {
+        _began = null;
+
+        (await Should.ThrowAsync<YardActionException>(() => _actions.ReopenChatAsync(Diffusion, Earlier, Ct))).Message
+            .ShouldBe("Fix the lamp could not be opened again: Its conversation is no longer on this PC.");
+        _hosted.Asked.ShouldBeEmpty();
+    }
+
+    /// <summary>#548: opened again by Raven, it runs here, though its project opens in VS Code.</summary>
+    [Fact]
+    public async Task A_chat_that_runs_here_is_shown_here_also_in_a_project_that_opens_in_VS_Code()
+    {
+        _shell.ChatsHere.Add("lamp");
+
+        (await _actions.OpenWorkspaceAsync(Diffusion, Chat("lamp", "Fix the lamp"), inVsCode: false, Ct)).ShouldBe("Diffusion-Full is open, with the chat \"Fix the lamp\" in front.");
+
+        _shell.OpenedAt.ShouldBe(["lamp"], "the app shows the chat itself, and VS Code is not asked for it");
     }
 
     [Fact]
@@ -133,6 +157,16 @@ public sealed partial class RavenActionsTests : IDisposable
         _hosted.Put(new HostedChat("here", Diffusion.Id, @"E:\Repos\App", _time.GetUtcNow(), null, BeganHere: true));
         _hosted.Used.Clear();
         (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is closed.", "nothing was said in it");
+    }
+
+    [Fact]
+    public async Task One_that_held_a_draft_alone_is_not_said_to_be_among_the_earlier_chats()
+    {
+        _hosted.Put(new HostedChat("drafted", Diffusion.Id, @"E:\Repos\App", _time.GetUtcNow(), null, BeganHere: true));
+        await _hosted.SaveDraftAsync("drafted", "Fix the");
+        _hosted.IsUnused("drafted").ShouldBeFalse();
+
+        (await _actions.CloseChatAsync(Chat("drafted", "Docs"), Ct)).ShouldBe("In Diffusion-Full, Docs is closed.");
     }
 
     [Fact]

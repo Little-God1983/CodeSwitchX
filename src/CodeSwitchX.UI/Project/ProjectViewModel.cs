@@ -183,6 +183,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     public void Show(WorkspaceTileViewModel tile, string? chat)
     {
         Tile = tile;
+        if (chat is not null && RunsHere(chat))
+        {
+            Earlier.IsOpen = false; // the list has it
+        }
+
         Folders = YardDirectory.FoldersOf(tile.Workspace, WorkspaceProbe.FoldersOf);
         ShowChat(chat
             ?? (_lastShown.GetValueOrDefault(tile.Id) is { } last && RowOf(last) is not null ? last : null)
@@ -272,6 +277,7 @@ public sealed partial class ProjectViewModel : ObservableObject
             else if (why is not null)
             {
                 _notMoved = (chat, why);
+                Earlier.Refresh(); // it may be gone
             }
 
             TellWhereToAnswer();

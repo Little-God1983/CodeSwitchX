@@ -169,6 +169,8 @@ public class SessionStoreTests : IAsyncLifetime
             In(app, "without a file", 1) with { TranscriptPath = null },
         }.Select(SessionRecord.FromSnapshot)], ct);
 
+        (await _store.FindAsync("old", ct)).ShouldNotBeNull().TranscriptPath.ShouldBe(@"c:\chats\old.jsonl");
+        (await _store.FindAsync("never stored", ct)).ShouldBeNull();
         var chats = await _store.GetConversationsOfAsync(app, ct);
 
         chats.Select(c => c.Id).ShouldBe(["new", "no use known", "opened again, not used", "old"]);

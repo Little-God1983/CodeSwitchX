@@ -59,6 +59,20 @@ public sealed class ChatRowMenuTests
         _hosted.Has("a").ShouldBeFalse();
     }
 
+    /// <summary>A chat at rest takes seconds to wake for what it is sent.</summary>
+    [Fact]
+    public async Task One_with_a_message_on_its_way_is_closed_only_after_a_yes()
+    {
+        Host("a", beganHere: false);
+        _hosted.Put(_hosted.Get("a")! with { Sending = [new WaitingMessage("m-1", "Brighter, please", Start)] });
+        _dialogs.Answer = false;
+
+        await _menu.CloseAsync("a");
+
+        _dialogs.Asked.ShouldBe(["A message to the Fix the upload chat is on its way. Closing it stops that. Close it anyway?"]);
+        _hosted.Has("a").ShouldBeTrue();
+    }
+
     [Fact]
     public async Task One_with_a_message_not_sent_says_that_it_is_lost()
     {
