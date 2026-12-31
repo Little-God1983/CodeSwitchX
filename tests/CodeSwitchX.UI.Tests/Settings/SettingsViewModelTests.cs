@@ -1,3 +1,4 @@
+using CodeSwitchX.UI.Raven;
 using System.Text.Json.Nodes;
 using CodeSwitchX.Conductor;
 using CodeSwitchX.Core;
@@ -59,7 +60,30 @@ public partial class SettingsViewModelTests : IDisposable
         _voice = new VoiceStatusViewModel(engines, _speech, _dictation, new ImmediateDispatcher());
         _vm = new SettingsViewModel(new ClaudeHookInstaller(_claude, NullLogger<ClaudeHookInstaller>.Instance), _store, _writerOptions, _brain, _chats,
             _speech, engines, _whisper, _voice, _paths, _claude, new FakeVoiceSamples(), new ImmediateDispatcher(), NullLogger<SettingsViewModel>.Instance,
-            sounds: _sounds, levels: _levels, picks: _picks, library: _library, soundFiles: _files);
+            sounds: _sounds, levels: _levels, picks: _picks, library: _library, soundFiles: _files, phone: _phone);
+    }
+
+    private readonly IPhone _phone = Substitute.For<IPhone>();
+
+    /// <summary>#540.</summary>
+    [Fact]
+    public async Task A_test_goes_to_the_phone_and_its_outcome_is_said()
+    {
+        _vm.TestPhoneCommand.CanExecute(null).ShouldBeTrue("a click takes over what is still being typed");
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
+        _vm.PhoneNote.ShouldBe("Write the address of your ntfy topic first.");
+        _vm.RavenPhoneAddress = "harbor";
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
+        _vm.PhoneNote.ShouldStartWith("This is no address of an ntfy topic.");
+
+        _vm.RavenPhoneAddress = "push.example/harbor-9f2c";
+        _vm.PhoneNote.ShouldBeNull();
+        _phone.SendAsync(new Uri("https://push.example/harbor-9f2c"), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns("The server could not be reached.", (string?)null);
+
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
+        _vm.PhoneNote.ShouldBe("Not sent. The server could not be reached.");
+        await _vm.TestPhoneCommand.ExecuteAsync(null);
+        _vm.PhoneNote.ShouldStartWith("Sent.");
     }
 
     public void Dispose()

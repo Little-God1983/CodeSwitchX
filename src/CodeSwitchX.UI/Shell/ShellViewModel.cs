@@ -187,6 +187,7 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
         Raven.SpeakNews = Settings.RavenSpeakNews;
         Raven.Reminds = Settings.RavenReminds;
         Raven.OffersToClose = Settings.RavenOffersToClose;
+        (Raven.ShowsSign, Raven.PhoneAddress, Raven.PhoneNames) = (Settings.RavenShowsSign, Settings.RavenPhoneAddress, Settings.RavenPhoneNames);
         Raven.AskBeforeSending = Settings.RavenAskBeforeSending;
         Raven.StopsAsking += () => Settings.RavenAskBeforeSending = false;
         Raven.BargeIn = Settings.RavenBargeIn;
@@ -250,6 +251,10 @@ public sealed partial class ShellViewModel : ObservableObject, IRavenShell
             else if (e.PropertyName == nameof(SettingsViewModel.RavenReminds))
             {
                 Raven.Reminds = Settings.RavenReminds;
+            }
+            else if (e.PropertyName is nameof(SettingsViewModel.RavenShowsSign) or nameof(SettingsViewModel.RavenPhoneAddress) or nameof(SettingsViewModel.RavenPhoneNames))
+            {
+                (Raven.ShowsSign, Raven.PhoneAddress, Raven.PhoneNames) = (Settings.RavenShowsSign, Settings.RavenPhoneAddress, Settings.RavenPhoneNames);
             }
             else if (e.PropertyName == nameof(SettingsViewModel.RavenOffersToClose))
             {

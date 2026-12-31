@@ -523,8 +523,9 @@ public class AppHostTests
             store.Stored.AddRange([Entry("s1", "Fix it, and run the tests."), Entry("s2", "Run gh issue view 12 here."), Entry("last", "Mend the footer.")]);
             var settings = Substitute.For<ISettingsStore>();
             settings.GetAsync<string[]>(SettingKeys.RavenIssueChats, Arg.Any<CancellationToken>()).Returns(["s1", "s2"]);
-            var builder = Builder(new AppPaths(Path.Combine(root, "app")));
+            var builder = WithoutLedgerReads(Builder(new AppPaths(Path.Combine(root, "app"))));
             builder.Services.Replace(ServiceDescriptor.Singleton<IChatLedgerStore>(store));
+            builder.Services.Replace(ServiceDescriptor.Singleton(Substitute.For<IWorkspaceStore>())); // the record of the days looks up the entries' projects, in the background
             builder.Services.Replace(ServiceDescriptor.Singleton(settings));
             builder.Services.Replace(ServiceDescriptor.Singleton(new ClaudeCodePaths(Path.Combine(root, "home"))));
             using var host = builder.Build();

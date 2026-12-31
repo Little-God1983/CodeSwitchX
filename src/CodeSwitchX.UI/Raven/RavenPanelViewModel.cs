@@ -385,7 +385,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         IChatSounds? sounds = null, SoundPicks? picks = null,
         SpeakerChoice? speakers = null, UnaskedTurns? unasked = null, ChatSoundCues? cues = null, IChatLedger? ledger = null, IRavenNotes? notes = null,
         FollowUpsFile? followUps = null, IssueChats? issueChats = null, IOrderDelivery? delivery = null, IDayRecord? day = null, RavenTalk? talk = null, IDayReports? reports = null,
-        RemindersFile? reminders = null, IPcLock? pcLock = null, IDoneWork? doneWork = null, OffersFile? offers = null)
+        RemindersFile? reminders = null, IPcLock? pcLock = null, IDoneWork? doneWork = null, OffersFile? offers = null, IPhone? phone = null)
     {
         _doneWork = doneWork;
         _offers = offers;
@@ -512,18 +512,29 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
         }
 
+        _phone = phone;
         if (reminders is not null)
         {
             _reminders = new Reminders(time, reminders);
             _remindersLook = time.CreateTimer(_ => _dispatcher.Post(() => _ = LookWhatWaitsAsync()), null, RemindersLookEvery, RemindersLookEvery);
         }
 
+        _pcLock = pcLock;
         if (pcLock is not null)
         {
             pcLock.Changed += locked => _dispatcher.Post(() => SetLocked(locked));
             if (pcLock.IsLocked)
             {
+                var away = _reminders?.AwaySince;
                 SetLocked(true); // started by a build while nobody was there
+                if (away is { } since)
+                {
+                    IsAwaySince(since); // the lock the app before this one saw
+                }
+            }
+            else if (_reminders is not null)
+            {
+                _reminders.AwaySince = null;
             }
         }
     }
@@ -1176,6 +1187,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         {
             _soundQueue?.Clear(); // muted, no chat's sound plays (#306)
             _requestedAloud = false; // a card asked for aloud and not read yet: muted now, it is only shown
+            TakeSignAway();
             _offerToClose = null; // unmuted later, it would come out of the blue (#539)
             _nextPutOff = _nextPutOff is { } next ? next with { Aloud = false } : null; // and what comes in place of a card is only written (#499)
             _readOuts = [.. _readOuts.Select(r => r with { Aloud = false })]; // and a chat's answer asked for aloud

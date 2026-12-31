@@ -491,6 +491,7 @@ public partial class App : Application
             sp.GetRequiredService<IRavenNotes>(), sp.GetRequiredService<SessionEngine>().Get));
         services.AddSingleton<ChatSoundCues>();
         services.AddSingleton<SpeakerChoice>();
+        services.AddSingleton<IPhone>(_ => new NtfyPhone(NtfyPhone.CreateClient())); // what waits for hours, on the user's phone (#540)
         services.AddSingleton<RavenPanelViewModel>();
         services.AddSingleton<LastVisits>();
         services.AddSingleton<ShellViewModel>();

@@ -24,7 +24,7 @@ public sealed class RemindersFile(string file, ILogger<RemindersFile>? logger = 
         try
         {
             var saved = File.Exists(file) ? JsonSerializer.Deserialize<RemindersState>(File.ReadAllText(file)) : null;
-            return new RemindersState(saved?.SnoozedUntil, [.. (saved?.Things ?? []).Where(t => t is { SessionId.Length: > 0 })]);
+            return new RemindersState(saved?.SnoozedUntil, [.. (saved?.Things ?? []).Where(t => t is { SessionId.Length: > 0 })], saved?.AwaySince);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {

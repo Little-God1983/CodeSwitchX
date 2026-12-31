@@ -16,7 +16,7 @@ public class TrayIconServiceTests
             await StaThread.RunAsync(() =>
             {
                 var window = new Window { ShowInTaskbar = false, ShowActivated = false };
-                var tray = new TrayIconService();
+                var tray = new TrayIconService(Microsoft.Extensions.Logging.Abstractions.NullLogger<TrayIconService>.Instance);
                 tray.Attach(window, shell);
                 tray.Detach();
             });

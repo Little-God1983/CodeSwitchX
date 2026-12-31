@@ -10,6 +10,7 @@ using CodeSwitchX.Data;
 using CodeSwitchX.Ingest.ClaudeSettings;
 using CodeSwitchX.Ingest.Hooks;
 using CodeSwitchX.UI.Infrastructure;
+using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Voice;
 using CodeSwitchX.Voice.Audio;
 using CodeSwitchX.Voice.Speech;
@@ -38,6 +39,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ChatSettings _chats;
     private readonly IUiDispatcher _ui;
     private readonly ILogger<SettingsViewModel> _logger;
+    private readonly IPhone? _phone;
     private readonly IChatSounds? _sounds;
     private readonly SoundPicks _picks;
     private readonly SoundLibrary _library;
@@ -120,6 +122,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Raven comes back to what waits for the user (#538).</summary>
     [ObservableProperty] private bool _ravenReminds = true;
+
+    /// <summary>A reminder that was not reacted to is shown as a notification of Windows too (#540).</summary>
+    [ObservableProperty] private bool _ravenShowsSign = true;
+
+    /// <summary>The address of the ntfy topic the user's phone listens to (#540), as they wrote it; empty for no phone. As good as a password: not logged, and not told to Raven.</summary>
+    [ObservableProperty] private string _ravenPhoneAddress = "";
+
+    /// <summary>The phone is told which work waits, and not only how many (#540). Off by default: it leaves the PC.</summary>
+    [ObservableProperty] private bool _ravenPhoneNames;
+
+    /// <summary>What came of the last test, or what is wrong with the address; null for nothing.</summary>
+    [ObservableProperty] private string? _phoneNote;
 
     /// <summary>Raven offers to close a chat all of whose work is merged (#539).</summary>
     [ObservableProperty] private bool _ravenOffersToClose = true;
@@ -370,8 +384,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         ClaudeCodePaths claude, IVoiceSamples samples, IUiDispatcher ui, ILogger<SettingsViewModel> logger, ChatHotkeys? shortcuts = null,
         IChatSounds? sounds = null, AudioLevels? levels = null, SoundPicks? picks = null, SoundLibrary? library = null,
         ISoundFilePicker? soundFiles = null, GitHubPageViewModel? gitHub = null, IdleCompactionSetting? idleCompaction = null,
-        StableBuildsFolderViewModel? stableBuilds = null, ChatHostViewModel? chatHost = null)
+        StableBuildsFolderViewModel? stableBuilds = null, ChatHostViewModel? chatHost = null, IPhone? phone = null)
     {
+        _phone = phone;
         ChatHost = chatHost;
         GitHub = gitHub;
         StableBuilds = stableBuilds;
@@ -630,6 +645,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             RavenMuted = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenMuted, "whether Raven is muted", ct) ?? false;
             RavenSpeakNews = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenSpeakNews, "whether Raven speaks chat news", ct) ?? true;
             RavenReminds = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenReminds, "whether Raven reminds of what waits", ct) ?? true;
+            RavenShowsSign = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenShowsSign, "whether reminders are shown on the screen", ct) ?? true;
+            RavenPhoneAddress = await LoadOrDefaultAsync<string>(SettingKeys.RavenPhoneAddress, "the phone's address", ct) ?? "";
+            RavenPhoneNames = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenPhoneNames, "whether the phone is told what waits", ct) ?? false;
             RavenOffersToClose = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenOffersToClose, "whether Raven offers to close what is done", ct) ?? true;
             RavenAskBeforeSending = await LoadOrDefaultAsync<bool?>(SettingKeys.RavenAskBeforeSending, "whether Raven asks before it sends", ct) ?? true;
             RavenMicMode = await LoadOrDefaultAsync<string?>(SettingKeys.RavenMicMode, "Raven's mic mode", ct) ?? nameof(Raven.MicMode.PushToTalk);
@@ -908,6 +926,37 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnRavenSpeakNewsChanged(bool value) => Persist(SettingKeys.RavenSpeakNews, value);
 
     partial void OnRavenRemindsChanged(bool value) => Persist(SettingKeys.RavenReminds, value);
+
+    partial void OnRavenShowsSignChanged(bool value) => Persist(SettingKeys.RavenShowsSign, value);
+
+    partial void OnRavenPhoneAddressChanged(string value)
+    {
+        PhoneNote = value.Trim().Length > 0 && NtfyPhone.AddressOf(value) is null ? "This is no address of an ntfy topic. It looks like https://ntfy.sh/your-topic. Nothing is sent." : null;
+        Persist(SettingKeys.RavenPhoneAddress, value);
+    }
+
+    partial void OnRavenPhoneNamesChanged(bool value) => Persist(SettingKeys.RavenPhoneNames, value);
+
+    private bool CanTestPhone() => _phone is not null;
+
+    /// <summary>Sends a line to the phone now, and says what came of it. Without an address too: the box hands over what was typed only as it is left, which the click on the button does.</summary>
+    [RelayCommand(CanExecute = nameof(CanTestPhone))]
+    private async Task TestPhoneAsync()
+    {
+        if (_phone is not { } phone || NtfyPhone.AddressOf(RavenPhoneAddress) is not { } address)
+        {
+            if (RavenPhoneAddress.Trim().Length == 0)
+            {
+                PhoneNote = "Write the address of your ntfy topic first.";
+            }
+
+            return; // what is wrong with one that is none is said already
+        }
+
+        PhoneNote = "Sending…";
+        var failed = await phone.SendAsync(address, "A test: this is how Raven reaches you.", CancellationToken.None);
+        PhoneNote = failed is null ? "Sent. If nothing shows up on your phone, check that it listens to this very topic." : $"Not sent. {failed}";
+    }
 
     partial void OnRavenOffersToCloseChanged(bool value) => Persist(SettingKeys.RavenOffersToClose, value);
 

@@ -33,6 +33,9 @@ public static class SettingKeys
     public const string RavenMuted = "raven.muted";
     public const string RavenSpeakNews = "raven.speakNews";
     public const string RavenReminds = "raven.remind";
+    public const string RavenShowsSign = "raven.remindOnScreen";
+    public const string RavenPhoneAddress = "raven.phoneAddress";
+    public const string RavenPhoneNames = "raven.phoneNames";
     public const string RavenOffersToClose = "raven.offerToClose";
     public const string RavenAskBeforeSending = "raven.askBeforeSending";
     public const string RavenMicMode = "raven.micMode";
