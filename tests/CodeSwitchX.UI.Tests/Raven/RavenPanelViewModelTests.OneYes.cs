@@ -1,0 +1,190 @@
+using CodeSwitchX.Conductor;
+using CodeSwitchX.Core.Sessions;
+using CodeSwitchX.Core.Yard;
+using CodeSwitchX.UI.Raven;
+
+namespace CodeSwitchX.UI.Tests.Raven;
+
+/// <summary>One yes is enough for a message that stood word for word in Raven's own offer (#552).</summary>
+public sealed partial class RavenPanelViewModelTests
+{
+    private const string OffersToPublish = "In Harbor, the docs pass is through. Shall I tell it to publish the pages?";
+
+    /// <summary>Raven offers something, and has these orders placed for whatever the user says to it.</summary>
+    private async Task OffersAsync(RavenPanelViewModel vm, string offer, params RavenOrder[] orders)
+    {
+        _brain.Answer = _ => Says(offer);
+        await TypesAsync(vm, "how far is it?");
+        _brain.Answer = _ => Places(vm, orders).SkipLast(1).Append(new BrainText("It is under way."));
+    }
+
+    [WpfTheory]
+    [InlineData("Yes.", false)]
+    [InlineData("Go ahead.", true)]
+    public async Task A_yes_to_Raven_s_own_offer_sends_what_it_said_with_no_second_question(string yes, bool needsYes)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs("Yes, publish the pages.") with { NeedsYes = needsYes });
+
+        await TypesAsync(vm, yes);
+
+        SendCards(vm).ShouldBeEmpty();
+        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>().Message.ShouldBe("Yes, publish the pages.");
+        (await _placed.Single()).ShouldStartWith("Done. In Harbor, Docs pass: it is sent.");
+        LastSaid(vm).Text.ShouldBe("It is under way.");
+        Following(vm).Count.ShouldBe(1);
+        _brain.Asked[^1].ShouldContain("exactly these words as the message: \"Publish the pages.\"");
+    }
+
+    /// <summary>What the offer did not say, the user has not heard: the card, as ever.</summary>
+    [WpfTheory]
+    [InlineData("Yes.", "Publish the old pages.", null)]
+    [InlineData("Yes.", "Publish the pages.", "Run the link check.")]
+    [InlineData("Yes, but only the new ones.", "Publish the pages.", null)]
+    [InlineData("Yes, run it.", "Publish the pages.", null)]
+    public async Task Anything_but_a_plain_yes_to_just_that_is_read_back(string words, string message, string? then)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs(message, then is null ? [] : [then]));
+
+        await TypesAsync(vm, words);
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+    }
+
+    [WpfFact]
+    public async Task Another_chat_than_the_one_named_is_asked_for()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToLamp("Publish the pages."));
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>One yes, one message: whatever else the brain places with it, or places twice, is asked for.</summary>
+    [WpfTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_yes_is_for_one_message(bool twice)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish);
+        _brain.Answer = _ => Places(vm, [ToDocs()], [twice ? ToDocs() : ToLamp()]);
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBe([ToDocs()]);
+        SendCards(vm).ShouldHaveSingleItem().Orders.ShouldHaveSingleItem().ShouldBe(twice ? ToDocs() : ToLamp());
+    }
+
+    [WpfFact]
+    public async Task An_offer_heard_too_long_ago_takes_no_yes()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        _time.Advance(TimeSpan.FromSeconds(31));
+        await SettleAsync();
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+        _brain.Asked[^1].ShouldNotContain("exactly these words");
+    }
+
+    [WpfFact]
+    public async Task A_yes_said_into_the_offer_is_none_to_its_end()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        _speech.Gate = new TaskCompletionSource();
+        _brain.Answer = _ => Says(OffersToPublish);
+        Type(vm, "how far is it?");
+        await WithinAsync(vm.PendingAnswers);
+        _brain.Answer = _ => Places(vm, [ToDocs()]);
+
+        Type(vm, "yes");
+        _speech.Gate.SetResult();
+        await WithinAsync(vm.PendingAnswers);
+        await SettleVoiceAsync();
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>Muted, the offer is written, and the user answers what they read, as with a card.</summary>
+    [WpfFact]
+    public async Task Muted_a_typed_yes_to_the_written_offer_is_enough()
+    {
+        var (vm, _) = await OrdersVmAsync(muted: true);
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldHaveSingleItem();
+        SendCards(vm).ShouldBeEmpty();
+    }
+
+    /// <summary>The words go out in the user's name on GitHub: they are always read back (#535).</summary>
+    [WpfFact]
+    public async Task A_job_for_a_GitHub_issue_is_read_back_however_it_was_offered()
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, "In Harbor, the docs pass is through. Shall I tell it to run gh issue close 12 here?", ToDocs("Run gh issue close 12 here."));
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
+    }
+
+    /// <summary>What a chat in a VS Code tab is to get the brain sends, as after the yes to a card.</summary>
+    [WpfFact]
+    public async Task For_a_chat_in_a_VS_Code_tab_the_brain_is_given_it_to_send()
+    {
+        var (vm, _, _) = await MissionsVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        await TypesAsync(vm, "yes");
+
+        SendCards(vm).ShouldBeEmpty();
+        (await _placed.Single()).ShouldContain("to \"docs-1a\" with SendMessage, letter for letter and with nothing added: <<Publish the pages.>>.");
+    }
+
+    /// <summary>The offer that a report ends on is one too, and its chat the one it tells of.</summary>
+    [WpfFact]
+    public async Task An_offer_at_the_end_of_a_report_takes_the_one_yes_too()
+    {
+        var (vm, ledger) = await OrdersVmAsync();
+        await AskedToSendAsync(vm, [ToDocs("Rewrite the pages.")]);
+        await TypesAsync(vm, "yes");
+        _delivery.Given.Clear();
+        _brain.Answer = _ => Says("In Harbor, the docs pass has rewritten the pages. Shall I tell it to publish them?");
+        await EndsAskedAsync(ledger, "docs", "Rewrite the pages.", "the pages are rewritten | it asks whether to publish them");
+        await TellsAllAsync(vm);
+        _brain.Answer = _ => Places(vm, [ToDocs("Publish them.")]).SkipLast(1);
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>().Message.ShouldBe("Publish them.");
+        SendCards(vm).Count.ShouldBe(1, "the one of the first order");
+    }
+
+    /// <summary>Somebody else may be at the PC after the lock (#538).</summary>
+    [WpfFact]
+    public async Task After_the_lock_the_offer_takes_no_yes()
+    {
+        _pcLock = new FakePcLock();
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, OffersToPublish, ToDocs());
+
+        await LocksAsync(true);
+        await LocksAsync(false);
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+    }
+}

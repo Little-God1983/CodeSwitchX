@@ -84,7 +84,8 @@ public sealed partial class RavenPanelViewModel
     {
         var turn = TurnOf(askedIn, " Nothing was put on a card.");
         orders = [.. orders.Select(WithWhatItIsAbout)];
-        List<RavenOrder> now = [.. orders.Where(o => GoesAtOnce(o, turn))];
+        var taken = TakeOffered(orders, turn.Question);
+        List<RavenOrder> now = [.. orders.Where(o => ReferenceEquals(o, taken) || GoesAtOnce(o, turn))];
         turn.Placed.AddRange(orders.Except(now, ReferenceEqualityComparer.Instance).Cast<RavenOrder>());
         if (now.Count == 0)
         {
@@ -193,6 +194,67 @@ public sealed partial class RavenPanelViewModel
     /// </summary>
     private bool GoesAtOnce(RavenOrder order, BrainTurn turn) => order is MessageOrder { IsLookUp: true } or NewChatOrder { IsLookUp: true }
         || (!AskBeforeSending && turn.Question is not null && !order.NeedsYes && !ThenOf(order).Prepend(MessageOf(order)).Any(IssueChats.IsJob));
+
+    /// <summary>The question of Raven's that was heard to its end last, when, and the lock count then (<see cref="_locks"/>). UI thread.</summary>
+    private (string Asked, DateTimeOffset At, int Locks)? _heardAsking;
+
+    /// <summary>From when Raven's question was heard to its end, or was there to be read while muted, a yes may take what it offers (#552), as with a card.</summary>
+    private async Task OfferHeardAsync(ISpokenReply spoken, string asks)
+    {
+        if (SpokenOffer.In(asks) is null)
+        {
+            return;
+        }
+
+        var locks = _locks;
+        if ((IsMuted && spoken.IsStopped) || !TtsReady)
+        {
+            _heardAsking = (asks, _time.GetUtcNow(), locks); // Raven only writes: it is there to be read, as a card is
+            return;
+        }
+
+        var heard = await spoken.HeardWholeAsync().ConfigureAwait(false);
+        await OnUiAsync(() =>
+        {
+            if (heard && _brainAsked && ReferenceEquals(_exchange.Asked, asks))
+            {
+                _heardAsking = (asks, _time.GetUtcNow(), locks);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>The words are a plain yes to the question Raven has just asked, by the rules of a card: said within 30 seconds of having heard it, and not behind a lock (#552).</summary>
+    private bool TakesOffer(string text, DateTimeOffset ended) => _heardAsking is { } heard && ReferenceEquals(heard.Asked, _exchange.Asked) && !_isLocked && heard.Locks == _locks
+        && ended >= heard.At && ended - heard.At <= ChatAsks.ProposalLifetime && SpokenYes.IsYesToSend(text);
+
+    /// <summary>
+    /// What the brain is told of a yes to an offer to tell a chat something: worded anew, the message would be read back once more. It names no chat, as the brain has to come to the same one by
+    /// itself. "" where the app cannot tell the message or the chat.
+    /// </summary>
+    private string TakenOffer(Question question, IReadOnlyList<YardChat>? chats)
+    {
+        if (question.Takes is not { } asked || chats is null || SpokenOffer.In(asked) is not { } offer || SpokenOffer.ChatIn(asked, chats, AboutOf) is not { } chat)
+        {
+            return "";
+        }
+
+        question.Taken = (chat, offer);
+        return $"[That is a plain yes to what you have just offered. Is it to be sent, call tell_chat for the chat you meant, with exactly these words as the message: \"{Unframed(offer.Message)}\" "
+            + "It then goes out at once; in other words it is read to the user, and they are asked again.]\n";
+    }
+
+    /// <summary>The order that is just what the user has said yes to in Raven's own offer; null for none. A job for GitHub is always read back, and so is what the offer said nothing of.</summary>
+    private static RavenOrder? TakeOffered(IReadOnlyList<RavenOrder> orders, Question? question)
+    {
+        if (question?.Taken is not { } taken
+            || orders.OfType<MessageOrder>().FirstOrDefault(m => m.Chat.Id == taken.Chat.Id && m.Then.Count == 0 && !IssueChats.IsJob(m.Message) && taken.Offer.Says(m.Message)) is not { } order)
+        {
+            return null;
+        }
+
+        question.Taken = null;
+        return order;
+    }
 
     /// <summary>Raven reads out what it is about to send and waits for the yes; off, what the user ordered goes out at once. The setting's (UI thread).</summary>
     public bool AskBeforeSending { get; set; } = true;

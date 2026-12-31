@@ -2424,6 +2424,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var answered = goesOnFrom is null && _brainAsked;
         var before = goesOnFrom?.After ?? (answered ? _exchange.Lines : []);
         var answers = answered ? _exchange.Asked : null; // the rest of a request a pause split goes on with that, and not from what Raven asked in between (#511)
+        var takes = answered && TakesOffer(text, ended) ? _exchange.Asked : null;
         (_brainAsked, _questionStands) = (false, null); // these words answer it, whatever they are
         // "Next?" after an answer (#230): these words answer it or let it go, and one not said yet is not said any more.
         var offered = _nextOffered;
@@ -2442,12 +2443,14 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             }
 
             _asks.Cancel(proposal); // the brain is told (OnProposalEnded)
+            takes = null;
         }
         else if (_asks?.Proposed is { } standing)
         {
             // Said before its read-back was heard to its end, these words take the floor from it: the brain's answer to
             // them comes after the read-back, and a yes to that answer must not allow the prompt.
             _asks.Cancel(standing);
+            takes = null;
         }
 
         // What was read back to be sent waits on these words in the same way (#535).
@@ -2467,7 +2470,8 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         }
 
         var earlier = goesOnFrom is null ? "" : $"[After a pause the user goes on from what they asked just before: \"{goesOnFrom.Text}\"]\n";
-        return AskBrain(text, ended, aloud, (card is null ? "" : GoesOnFrom(card)) + earlier, asked: asked, openMic: openMic, before: before, answers: answers, answersCard: card);
+        return AskBrain(text, ended, aloud, (card is null ? "" : GoesOnFrom(card)) + earlier, asked: asked, openMic: openMic, before: before, answers: answers, answersCard: card,
+            takes: card is null ? takes : null);
     }
 
     /// <summary>The words go to Raven as the next question, with any not sent yet in front of them (UI thread).</summary>
@@ -2477,8 +2481,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     /// <param name="before">The user's lines of the exchange these words go on with (<see cref="Question.Before"/>).</param>
     /// <param name="answers">What Raven had asked right before these words (<see cref="Question.Answers"/>).</param>
     /// <param name="answersCard">As for <see cref="Question.AnswersCard"/>.</param>
+    /// <param name="takes">As for <see cref="Question.Takes"/>.</param>
     private Question AskBrain(string text, DateTimeOffset ended, bool aloud, string earlier = "", RavenLogEntry? asked = null, bool openMic = false,
-        IReadOnlyList<ExchangeLine>? before = null, string? answers = null, OrderCard? answersCard = null)
+        IReadOnlyList<ExchangeLine>? before = null, string? answers = null, OrderCard? answersCard = null, string? takes = null)
     {
         _inMind = null; // it may be of another work, which only the brain can tell: a tool of its turn says which
         NoteTalkedAboutIn(text);
@@ -2506,7 +2511,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         var question = new Question(takenText + text, takenEarlier + earlier)
         {
             OpenMic = openMic, Aloud = aloud, Mutes = _mutes, Before = [.. takenBefore, .. before ?? []], Answers = takenAnswers ?? answers,
-            AnswersCard = answersCard,
+            AnswersCard = answersCard, Takes = takenText.Length == 0 ? takes : null, // with words before it, it is no plain yes
         };
         question.Entries.AddRange(takenEntries);
         question.ToSend.AddRange(takenToSend);
@@ -2970,6 +2975,15 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
 
         /// <summary>What Raven had asked right before it (<see cref="UserLine.Answers"/>, #511); null where it had asked nothing.</summary>
         public string? Answers { get; init; }
+
+        /// <summary>
+        /// The question of Raven's that its words are a plain yes to, in time (<see cref="TakesOffer"/>, #552): a message that was offered in it goes out without being read back. Null for any other
+        /// words.
+        /// </summary>
+        public string? Takes { get; init; }
+
+        /// <summary>What Raven had offered in it to tell that chat, until it is sent: one yes is for one message.</summary>
+        public (YardChat Chat, SpokenOffer Offer)? Taken { get; set; }
 
         /// <summary>
         /// The user's lines of the exchange up to and with it: what a mission of its turn's is for (<see cref="Missions.Mission.UserLines"/>). "Have the docs published and then tell the
@@ -5218,7 +5232,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
         question.Told = [.. _toldNews];
         var news = question.Told.Count == 0 ? ""
             : "[News the user was given since their last question: " + string.Join("; ", question.Told.Select(t => Unframed(t.Fact))) + ".]\n";
-        return InFront(chats, anew) + news + question.Earlier + question.Text;
+        return InFront(chats, anew) + news + question.Earlier + TakenOffer(question, chats) + question.Text;
     }
 
     /// <summary>In one line and with no square bracket, so that no title and no command in it can end the frame it stands in.</summary>
@@ -6147,6 +6161,11 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     {
         _brainAsked = true;
         _exchange = (lines, asks);
+        if (!isQuiet)
+        {
+            _followUpWaits.Add(OfferHeardAsync(spoken, asks));
+        }
+
         if (!IsMuted && !isQuiet) // muted, nothing is said that could come in between; and what was only written holds up nothing
         {
             _questionStands = spoken;
