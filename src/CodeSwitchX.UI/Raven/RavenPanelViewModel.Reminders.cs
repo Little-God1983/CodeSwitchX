@@ -452,7 +452,7 @@ public sealed partial class RavenPanelViewModel
             spoken.Complete(); // so it is known whether anything is left out
             if (report.Asks is { } asks && _orders.Standing is null && (IsTalkShown || !spoken.IsCut))
             {
-                StandsAsked(spoken, report.Lines, asks);
+                StandsAsked(spoken, report.Lines, asks, report.Text);
             }
         }
         catch (Exception ex)

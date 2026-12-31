@@ -238,7 +238,8 @@ public sealed partial class RavenPanelViewModel
 
     /// <summary>The words are a plain yes to the question Raven has just asked, by the rules of a card: said within 30 seconds of having heard it, and not behind a lock (#552).</summary>
     private bool TakesOffer(string text, DateTimeOffset ended) => _heardAsking is { } heard && ReferenceEquals(heard.Asked, _exchange.Asked) && !_isLocked && heard.Locks == _locks
-        && ended >= heard.At && ended - heard.At <= ChatAsks.ProposalLifetime && SpokenYes.IsYesToSend(text);
+        && ended >= heard.At && ended - heard.At <= ChatAsks.ProposalLifetime && SpokenYes.IsYesToSend(text)
+        && !IsForSeveral(text); // "yes, all of them", where one was offered, is more than what was
 
     /// <summary>
     /// What the brain is told of a yes to an offer to tell a chat something: worded anew, the message would be read back once more. It names no chat, as the brain has to come to the same one by

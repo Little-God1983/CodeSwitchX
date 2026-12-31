@@ -3107,7 +3107,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 (_brainAsked, _questionStands) = (false, null);
                 if (asks is not null)
                 {
-                    StandsAsked(spoken, question.After, asks);
+                    StandsAsked(spoken, question.After, asks, TextOf(question.Replies));
                 }
                 else if (!floor.IsCancellationRequested)
                 {
@@ -3138,6 +3138,9 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             UpdateState();
         }
     }
+
+    /// <summary>All that the brain itself said in a turn.</summary>
+    private static string TextOf(IReadOnlyList<RavenLogEntry> written) => string.Join(" ", written.Select(e => e.Text));
 
     /// <summary>What Raven asked with the last of what it wrote in a turn; null for nothing.</summary>
     /// <param name="written">What the brain itself said in the turn, in its order: a tool call in between begins a new entry.</param>
@@ -6156,12 +6159,13 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
     private ITimer? _questionTimer;
 
     /// <summary>The user was asked something, with the last words of the reply.</summary>
+    /// <param name="said">The whole reply: with another question in it, a yes may be for that one, and takes no offer (#552).</param>
     /// <param name="isQuiet">It was only written, as its project is muted.</param>
-    private void StandsAsked(ISpokenReply spoken, IReadOnlyList<ExchangeLine> lines, string asks, bool isQuiet = false)
+    private void StandsAsked(ISpokenReply spoken, IReadOnlyList<ExchangeLine> lines, string asks, string said, bool isQuiet = false)
     {
         _brainAsked = true;
         _exchange = (lines, asks);
-        if (!isQuiet)
+        if (!isQuiet && said.Count(c => c == '?') == 1)
         {
             _followUpWaits.Add(QuestionHeardAsync(spoken, asks));
         }
@@ -6521,7 +6525,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
                 TellNotSent(toSend);
                 _missions.Told(mission);
                 HeardOf(mission.SessionId);
-                if (!isQuiet && string.Join(" ", answer.Select(a => a.Text)) is { Length: > 0 } text)
+                if (!isQuiet && TextOf(answer) is { Length: > 0 } text)
                 {
                     _followUpWaits.Add(KeepReportAsync(spoken, new CutReport(mission.SessionId, project, text, mission.Aloud, userLines, AskedWith(answer)), locks, () => Volatile.Read(ref sounded)));
                 }
@@ -6536,7 +6540,7 @@ public sealed partial class RavenPanelViewModel : ObservableObject, IDisposable
             // Locked meanwhile, it was not heard: it is asked as the report is said.
             if (_orders.Standing is null && !floor.IsCancellationRequested && locks == _locks && (IsTalkShown || !(spoken.IsCut || spoken.IsStopped)) && AskedWith(answer) is { } asks)
             {
-                StandsAsked(spoken, userLines, asks, isQuiet);
+                StandsAsked(spoken, userLines, asks, TextOf(answer), isQuiet);
             }
         }
         catch (Exception ex)

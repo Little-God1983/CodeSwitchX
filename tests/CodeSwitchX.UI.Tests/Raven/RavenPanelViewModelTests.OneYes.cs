@@ -42,6 +42,8 @@ public sealed partial class RavenPanelViewModelTests
     [InlineData("Yes.", "Publish the pages.", "Run the link check.")]
     [InlineData("Yes, but only the new ones.", "Publish the pages.", null)]
     [InlineData("Yes, run it.", "Publish the pages.", null)]
+    [InlineData("Yes, all of them.", "Publish the pages.", null)]
+    [InlineData("Yes, both.", "Publish the pages.", null)]
     public async Task Anything_but_a_plain_yes_to_just_that_is_read_back(string words, string message, string? then)
     {
         var (vm, _) = await OrdersVmAsync();
@@ -51,6 +53,21 @@ public sealed partial class RavenPanelViewModelTests
 
         _delivery.Given.ShouldBeEmpty();
         SendCards(vm).ShouldHaveSingleItem().AwaitsYes.ShouldBeTrue();
+    }
+
+    /// <summary>Two things were asked, and the yes may be for the first: "yes, let me look".</summary>
+    [WpfTheory]
+    [InlineData("Do you want to look at the pages first? " + OffersToPublish)]
+    [InlineData("Shall I tell the lamp timer to stop? The docs pass is through. Shall I tell it to publish the pages?")]
+    public async Task An_offer_behind_another_question_is_read_back(string offer)
+    {
+        var (vm, _) = await OrdersVmAsync();
+        await OffersAsync(vm, offer, ToDocs());
+
+        await TypesAsync(vm, "yes");
+
+        _delivery.Given.ShouldBeEmpty();
+        SendCards(vm).ShouldHaveSingleItem();
     }
 
     [WpfFact]
@@ -337,23 +354,25 @@ public sealed partial class RavenPanelViewModelTests
         (await _placed.Single()).ShouldContain("to \"docs-1a\" with SendMessage, letter for letter and with nothing added: <<Publish the pages.>>.");
     }
 
-    /// <summary>The offer that a report ends on is one too, and its chat the one it tells of.</summary>
-    [WpfFact]
-    public async Task An_offer_at_the_end_of_a_report_takes_the_one_yes_too()
+    /// <summary>The offer that a report ends on is one too, and its chat the one it tells of; behind another question it is none there either.</summary>
+    [WpfTheory]
+    [InlineData("", true)]
+    [InlineData("Do you want to look at them first? ", false)]
+    public async Task An_offer_at_the_end_of_a_report_takes_the_one_yes_too(string before, bool goes)
     {
         var (vm, ledger) = await OrdersVmAsync();
         await AskedToSendAsync(vm, [ToDocs("Rewrite the pages.")]);
         await TypesAsync(vm, "yes");
         _delivery.Given.Clear();
-        _brain.Answer = _ => Says("In Harbor, the docs pass has rewritten the pages. Shall I tell it to publish them?");
+        _brain.Answer = _ => Says(before + "In Harbor, the docs pass has rewritten the pages. Shall I tell it to publish them?");
         await EndsAskedAsync(ledger, "docs", "Rewrite the pages.", "the pages are rewritten | it asks whether to publish them");
         await TellsAllAsync(vm);
         _brain.Answer = _ => Places(vm, [ToDocs("Publish them.")]).SkipLast(1);
 
         await TypesAsync(vm, "yes");
 
-        _delivery.Given.ShouldHaveSingleItem().ShouldBeOfType<MessageOrder>().Message.ShouldBe("Publish them.");
-        SendCards(vm).Count.ShouldBe(1, "the one of the first order");
+        _delivery.Given.OfType<MessageOrder>().Select(m => m.Message).ShouldBe(goes ? ["Publish them."] : []);
+        SendCards(vm).Count.ShouldBe(goes ? 1 : 2, "the one of the first order is there anyway");
     }
 
     /// <summary>Somebody else may be at the PC after the lock (#538).</summary>
