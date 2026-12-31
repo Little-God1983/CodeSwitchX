@@ -57,7 +57,7 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
 /// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.PlaceOrdersAsync"/>), not SendMessage.</param>
 /// <param name="ClosingCosts">
-/// What is lost when it is closed, which the user is to say yes to first: "only a terminal can open it again". Null for one that can be opened again from a list.
+/// What is lost when it is closed, which the user is to say yes to first: a message written in it and not sent. Null for nothing: it can be opened again (#548).
 /// </param>
 /// <param name="IsBusyHere">
 /// It runs in CodeSwitchX, and has something at work or a message on its way, whatever its state on the Yard: that is told by its hooks, which come later, and

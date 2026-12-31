@@ -60,28 +60,30 @@ public sealed class ChatRowMenuTests
     }
 
     [Fact]
-    public async Task A_chat_that_began_here_says_how_it_is_opened_again()
+    public async Task One_with_a_message_not_sent_says_that_it_is_lost()
     {
-        const string Again = "Until CodeSwitchX has its list of earlier chats, it can only be opened again in a terminal.";
+        const string Lost = "What you wrote in it and did not send is gone then.";
         Host("a", beganHere: true);
         _hosted.Used.Add("a");
+        await _hosted.SaveDraftAsync("a", "Brighter, please");
         _dialogs.Answer = false;
 
         await _menu.CloseAsync("a");
-        _dialogs.Asked.ShouldBe(["Close the Fix the upload chat? " + Again]);
+        _dialogs.Asked.ShouldBe(["Close the Fix the upload chat? " + Lost]);
         _hosted.Has("a").ShouldBeTrue();
 
         Host("a", beganHere: true, HostedState.Working);
         await _menu.CloseAsync("a");
-        _dialogs.Asked[1].ShouldBe($"The Fix the upload chat is still working. Closing it stops it. {Again} Close it anyway?");
+        _dialogs.Asked[1].ShouldBe($"The Fix the upload chat is still working. Closing it stops it. {Lost} Close it anyway?");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task One_VS_Code_still_lists_and_one_nobody_wrote_in_are_closed_without_a_question(bool isNew)
+    public async Task An_idle_one_is_closed_without_a_question_as_the_earlier_chats_have_it(bool beganHere)
     {
-        Host("a", beganHere: isNew);
+        Host("a", beganHere);
+        _hosted.Used.Add("a");
 
         await _menu.CloseAsync("a");
 

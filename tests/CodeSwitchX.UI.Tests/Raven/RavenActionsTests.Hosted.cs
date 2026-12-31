@@ -66,19 +66,19 @@ public sealed partial class RavenActionsTests : IDisposable
     {
         var said = await _actions.CloseChatAsync(Hosted(), Ct);
 
-        said.ShouldBe("In Diffusion-Full, Docs is closed. Its conversation stays in VS Code's session list, where the user can open it again.");
+        said.ShouldBe("In Diffusion-Full, Docs is closed. It is among the project's earlier chats now, and can be opened again.");
         _hosted.Asked.ShouldBe(["close here"]);
         _sequence.ShouldBeEmpty("VS Code has nothing to do with it");
         _shell.Forgotten.ShouldBe(["here"]);
     }
 
     [Fact]
-    public async Task Of_one_that_began_here_it_is_said_that_only_a_terminal_opens_it_again()
+    public async Task Of_one_that_began_here_it_is_said_where_it_is_opened_again()
     {
         var chat = Hosted();
         _hosted.Put(_hosted.Get("here")! with { BeganHere = true });
         _hosted.Used.Add("here");
-        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is closed. Only a terminal can open it again.");
+        (await _actions.CloseChatAsync(chat, Ct)).ShouldBe("In Diffusion-Full, Docs is closed. It is among the project's earlier chats now, and can be opened again.");
 
         _hosted.Put(new HostedChat("here", Diffusion.Id, @"E:\Repos\App", _time.GetUtcNow(), null, BeganHere: true));
         _hosted.Used.Clear();

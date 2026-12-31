@@ -367,11 +367,11 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
     [McpServerTool(Name = "close_chat", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description("Closes a chat (\"close the … chat\"), in CodeSwitchX or its tab in VS Code; its row leaves the tile. Any chat that runs in CodeSwitchX "
-        + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: one from VS Code stays in its "
-        + "session list and can be opened again. Never call "
+        + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: find_earlier_chats has it, and reopen_chat "
+        + "opens it again. Never call "
         + "it before you have asked the user \"Close the <title> chat?\" and they said yes in their next words. A chat that is working or "
-        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost. So is one that no list "
-        + "has once it is closed, or that holds a message not sent.")]
+        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost. So is one "
+        + "that holds a message not sent.")]
     public async Task<string> CloseChat(
         [Description("The chat's id from list_chats or start_chat; its start is enough.")] string chat,
         [Description("True only once the user, told why it was refused and asked \"Close it anyway?\", said yes.")] bool anyway = false,
@@ -397,8 +397,8 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
     [McpServerTool(Name = "close_idle_chats", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Closes every idle chat of one workspace, in CodeSwitchX and its VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
-        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that no list has once they are closed, or that hold a message not sent. Their "
-        + "conversations are not deleted: those from VS Code stay in its session list. Do not ask first: say \"I close all idle chats in "
+        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that hold a message not sent. Their "
+        + "conversations are not deleted: find_earlier_chats has them. Do not ask first: say \"I close all idle chats in "
         + "<workspace>\" and call it, then say in one sentence what it returns. The project always has to be "
         + "named: what is on screen is not enough, and it never closes chats of every project at once.")]
     public async Task<string> CloseIdleChats(

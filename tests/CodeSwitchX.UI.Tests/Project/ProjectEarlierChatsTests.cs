@@ -5,6 +5,7 @@ using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Workspaces;
 using CodeSwitchX.Core.Yard;
 using CodeSwitchX.Tests;
+using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Project;
 using CodeSwitchX.UI.Raven;
 using CodeSwitchX.UI.Yard;
@@ -19,6 +20,7 @@ public sealed class ProjectEarlierChatsTests : IDisposable
 {
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
     private readonly OneAtATimeDispatcher _ui = new();
+    private int _posts;
     private readonly FakeHostedChats _hosted = new();
     private readonly ISessionStore _store = Substitute.For<ISessionStore>();
     private readonly WorkspaceTileViewModel _shop = new(new Workspace { Name = "Shop", RootPath = @"c:\repo\shop" }, null!);
@@ -29,7 +31,7 @@ public sealed class ProjectEarlierChatsTests : IDisposable
     public ProjectEarlierChatsTests()
     {
         _asks = new ChatAsks(new EventBus(NullLogger<EventBus>.Instance), _time);
-        _project = new ProjectViewModel(id => new ChatViewModel(id, new ConversationFile(() => null), _ => false, _ui, _time, NullLogger<ChatViewModel>.Instance), _asks, _ui, _hosted,
+        _project = new ProjectViewModel(id => new ChatViewModel(id, new ConversationFile(() => null), _ => false, _ui, _time, NullLogger<ChatViewModel>.Instance), _asks, new Counting(this), _hosted,
             time: _time, move: new ChatMove(Substitute.For<IVsCodeChats>(), _hosted, _ => null, _ => false, _ => null, NullLogger<ChatMove>.Instance),
             earlier: new EarlierChats(_store, _hosted, _ => true)) { IsOnScreen = true };
         Has(_shop, ("lamp", "Fix the lamp that flickers", 1), ("sign", "Paint the sign", 30));
@@ -42,6 +44,18 @@ public sealed class ProjectEarlierChatsTests : IDisposable
         _ui.Post(_project.Clear);
         _asks.Dispose();
         _ui.Failure?.Throw();
+    }
+
+    /// <summary>Counts what the project posted, once it has run.</summary>
+    private sealed class Counting(ProjectEarlierChatsTests test) : IUiDispatcher
+    {
+        public void Post(Action action) => test._ui.Post(() =>
+        {
+            action();
+            Interlocked.Increment(ref test._posts);
+        });
+
+        public void Post<T>(Action<T> action, T state) => Post(() => action(state));
     }
 
     private EarlierChatsViewModel Earlier => _project.Earlier;
@@ -113,11 +127,11 @@ public sealed class ProjectEarlierChatsTests : IDisposable
         Earlier.IsOpen.ShouldBeFalse();
         _ui.Post(() => Earlier.IsOpen = true);
         await ShowsAsync("boat");
+        var before = Volatile.Read(ref _posts);
         slow.SetResult([new EarlierChat("lamp", "Fix the lamp", _shop.Id, _time.GetUtcNow(), "lamp.jsonl")]);
-        await slow.Task;
-        await Task.Run(() => _ui.Post(() => { }), TestContext.Current.CancellationToken);
 
-        await ShowsAsync("boat");
+        await Patience.Shared.UntilAsync(() => Volatile.Read(ref _posts) > before);
+        Earlier.Rows.ShouldHaveSingleItem().Chat.Id.ShouldBe("boat");
     }
 
     [Fact]

@@ -323,12 +323,12 @@ public sealed partial class YardActionToolsTests
     }
 
     [Fact]
-    public async Task One_that_cannot_be_opened_from_a_list_again_is_closed_only_anyway()
+    public async Task One_with_a_message_not_sent_is_closed_only_anyway()
     {
-        _yard.Chats[2] = _yard.Chats[2] with { RunsHere = true, ClosingCosts = "only a terminal can open it again" };
+        _yard.Chats[2] = _yard.Chats[2] with { RunsHere = true, ClosingCosts = "the message written in it that was not sent is gone" };
 
         (await Should.ThrowAsync<McpException>(() => Tools.CloseChat("cccccccc", cancellationToken: Ct))).Message
-            .ShouldBe("Once the Installer icons chat is closed, only a terminal can open it again. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; "
+            .ShouldBe("Once the Installer icons chat is closed, the message written in it that was not sent is gone. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; "
                 + "only after a yes call close_chat again with anyway true.");
         _actions.Calls.ShouldBeEmpty();
 
@@ -340,13 +340,13 @@ public sealed partial class YardActionToolsTests
     [Theory]
     [InlineData(SessionState.Working, false)]
     [InlineData(SessionState.Idle, true)] // a message on its way to it, or a command it left running
-    public async Task One_at_work_that_cannot_be_opened_from_a_list_again_says_both(SessionState state, bool busyHere)
+    public async Task One_at_work_with_a_message_not_sent_says_both(SessionState state, bool busyHere)
     {
-        _yard.Chats[2] = _yard.Chats[2] with { State = state, RunsHere = true, IsBusyHere = busyHere, ClosingCosts = "only a terminal can open it again" };
+        _yard.Chats[2] = _yard.Chats[2] with { State = state, RunsHere = true, IsBusyHere = busyHere, ClosingCosts = "the message written in it that was not sent is gone" };
 
         (await Should.ThrowAsync<McpException>(() => Tools.CloseChat("cccccccc", cancellationToken: Ct))).Message
             .ShouldBe("The Installer icons chat is still working: closing it now cuts that off, and what it is writing is lost. Once it is closed, "
-                + "only a terminal can open it again. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.");
+                + "the message written in it that was not sent is gone. Nothing was closed. Tell the user so and ask \"Close it anyway?\"; only after a yes call close_chat again with anyway true.");
         _actions.Calls.ShouldBeEmpty();
     }
 

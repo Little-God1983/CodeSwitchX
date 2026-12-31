@@ -23,7 +23,7 @@
         </MenuItem>
         <MenuItem Header="Stop keeping warm" Command="{Binding StopKeepingWarmCommand}"
                   Visibility="{Binding IsKeptWarm, Converter={StaticResource BoolVisible}}" />
-        <MenuItem Header="Close chat" Command="{Binding CloseCommand}" ToolTip="Takes it off the list. Its conversation stays on disk."
+        <MenuItem Header="Close chat" Command="{Binding CloseCommand}" ToolTip="Takes it off the list. You find it again under Earlier chats."
                   Visibility="{Binding IsHosted, Converter={StaticResource BoolVisible}}" />
       </ContextMenu>
     </Button.ContextMenu>
