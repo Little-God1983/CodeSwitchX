@@ -47,7 +47,7 @@ as every card is (#535), and no brain takes part. Passing on is the brain's: a r
 
 **Produces:** `record WorkedOn(string? Folder, string Branch)`; `static IReadOnlyList<WorkedOn>? ConversationBranches.Of(string path)`, each pair once, null when the file cannot be read.
 
-- [ ] Tests: each pair once and in order; lines without a branch, broken lines and a "gitBranch" inside a message or a tool's input are passed over; a file that is not there gives null.
+- [x] Tests: each pair once and in order; lines without a branch, broken lines and a "gitBranch" inside a message or a tool's input are passed over; a file that is not there gives null.
 
 ### Task 2: What GitHub and git say of a branch
 
@@ -56,26 +56,26 @@ as every card is (#535), and no brain takes part. Passing on is the brain's: a r
 **Produces:** `Task<BranchMerge?> GitHubReader.BranchMergeAsync(GitHubRepo repo, string account, string branch, CancellationToken ct)`, `record BranchMerge(bool Merged, string? HeadSha)`, null when it could not be
 read; `MergedBranches.AreAllMergedAsync(IReadOnlyList<(string? Folder, string Branch)>, IReadOnlyList<RepositoryHere>, ct)` with `record RepositoryHere(string Path, GitHubRepo Repo, string Account, string? DefaultBranch)`.
 
-- [ ] Tests: newest merged; an open one beside it; closed without a merge; none at all; a pull request of a fork is passed over; gh fails; the default branch is left out; only the default branch: no;
+- [x] Tests: newest merged; an open one beside it; closed without a merge; none at all; a pull request of a fork is passed over; gh fails; the default branch is left out; only the default branch: no;
   `HEAD`: no; a local branch ahead of the merge: no; a folder on it with changes: no; a folder that is gone.
 
 ### Task 3: What may be done, and what was offered
 
 **Files:** `src/CodeSwitchX.UI/Raven/DoneWork.cs`, `OffersFile.cs`; tests beside.
 
-- [ ] Tests: one for each condition of "May be done"; the longest done first; one offered is left out, also after a restart; a file that cannot be read offers nothing twice in this run.
+- [x] Tests: one for each condition of "May be done"; the longest done first; one offered is left out, also after a restart; a file that cannot be read offers nothing twice in this run.
 
 ### Task 4: The offer
 
 **Files:** `RavenOrders.cs` (`CloseChatOrder(YardChat Chat)`), `OrderWords.cs`, `OrderCard.cs`, `RavenPanelViewModel.Offers.cs`, `RavenActions.cs`, `App.xaml.cs`, settings; tests `RavenPanelViewModelTests.Offers.cs`, `OrderWordsTests`.
 
-- [ ] Tests: after an answer it is offered, not after one that asked something; not while muted, locked, or within ten minutes; yes closes, no keeps and says so; other words go to the brain and close nothing; a
+- [x] Tests: after an answer it is offered, not after one that asked something; not while muted, locked, or within ten minutes; yes closes, no keeps and says so; other words go to the brain and close nothing; a
   chat at work by then is not closed; not repeated; the brain is told what became of it; news goes first; the switch.
 
 ### Task 5: Passing on
 
 **Files:** `BrainSettings.cs`, measuring cases in `MeasureCases.Closing.cs` or a group of their own.
 
-- [ ] Cases: a result another chat waits for is offered on a card with `needsYes`; a result nobody waits for is not.
+- [x] Cases: a result another chat waits for is offered on a card with `needsYes`; a result nobody waits for is not.
 
 ### Task 6: Docs, on screen, review

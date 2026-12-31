@@ -41,9 +41,11 @@ public class BrainPromptOrderTests
     /// CodeSwitchX, and no other sentence says which chat is told in which. And by 101 more, as closing one of those can cost what no list brings back.
     /// And #534 made one prompt of the two, which is longer than the window's was by about 2,000 characters: what "that" means across projects, that what is on screen is never enough to act on, how a decision is
     /// explained, the offer at the end, and how the work is named. Chat 0's went, 16,989 characters.
+    /// And by 380 (#539): that a result another chat waits for is offered to be passed on is the one step Raven takes on its own idea, against the sentence before it, and that the app offers to
+    /// close what is merged keeps a brain from offering it a second time.
     /// </remarks>
     [Fact]
-    public void It_does_not_grow_past_its_limit() => BrainSettings.SystemPrompt.Length.ShouldBeLessThanOrEqualTo(21_350);
+    public void It_does_not_grow_past_its_limit() => BrainSettings.SystemPrompt.Length.ShouldBeLessThanOrEqualTo(21_730);
 
     /// <summary>A prompt is put together from many strings, and a blank too many or too few where two of them meet is not seen there.</summary>
     [Fact]
