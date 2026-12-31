@@ -122,6 +122,13 @@ public sealed class GitHubActivity(IGhCli gh, GitHubReader reader, Func<string, 
         }
     }
 
+    /// <summary>The repository of any folder, a worktree beside the tiles too (#539); null for none, or when git or ssh gave no answer. Keeps nothing of it.</summary>
+    public async Task<GitHubRepo?> FindRepoAsync(string folder, CancellationToken ct)
+    {
+        var origin = await originOf(folder, ct).ConfigureAwait(false);
+        return origin.Failed ? null : (await RepoOfRemoteAsync(origin.Url, ct).ConfigureAwait(false)).Item1;
+    }
+
     /// <summary>Works out the repository of each folder, reads each repository once and raises <see cref="Changed"/> once at the end if a result differs.</summary>
     public async Task<GitHubRoundResult> RefreshAsync(IReadOnlyCollection<string> folders, CancellationToken ct)
     {

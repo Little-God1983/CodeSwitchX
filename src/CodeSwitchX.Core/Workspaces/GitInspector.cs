@@ -508,7 +508,7 @@ public sealed partial class GitInspector
         int.TryParse(output?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var count) ? count : null;
 
     /// <summary>A commit's full hash: 40 hex digits, or 64 in a SHA-256 repository.</summary>
-    private static bool IsFullHash([NotNullWhen(true)] string? text) =>
+    internal static bool IsFullHash([NotNullWhen(true)] string? text) =>
         text is { Length: 40 or 64 } && text.All(char.IsAsciiHexDigit);
 
     /// <summary>
