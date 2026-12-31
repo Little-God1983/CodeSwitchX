@@ -251,12 +251,9 @@ public sealed class HostedChats : IHostedChats, IHostedService
         if (!Has(sessionId))
         {
             RefuseElsewhere(sessionId);
-            if (_stored is not null && _engine().Get(sessionId) is null && await _stored(sessionId, ct).ConfigureAwait(false) is { } stored)
-            {
-                _engine().Recall(stored);
-            }
-
+            var stored = _stored is not null && _engine().Get(sessionId) is null ? await _stored(sessionId, ct).ConfigureAwait(false) : null;
             await ListAsync(NewRecord(sessionId, workspaceId, folder, otherFolders), ct).ConfigureAwait(false);
+            _engine().Recall(sessionId, stored); // once it is on the list: before that, one that was closed on purpose has no row to be told of
             _engine().Rest(sessionId); // it ended in VS Code, and goes on here
         }
 

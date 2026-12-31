@@ -55,6 +55,40 @@ public class SessionEngineTests
         _changes[0].Current.ShouldBe(snapshot);
     }
 
+    /// <summary>#548: a chat the app takes over has its row made anew, whatever it was stored as, and whatever is known of it.</summary>
+    [Theory]
+    [InlineData(SessionState.Ended, false)]
+    [InlineData(SessionState.Stale, false)]
+    [InlineData(SessionState.Errored, false)]
+    [InlineData(SessionState.Stale, true)]
+    public void A_chat_that_is_recalled_is_told_to_all(SessionState state, bool known)
+    {
+        var used = _time.GetUtcNow().AddDays(-20);
+        var stored = new SessionSnapshot { SessionId = "s1", Title = "Fix the lamp", WorkspaceId = AppId, State = state, StartedAt = used, LastEventAt = used, StateSince = used, LastUseAt = used };
+        if (known)
+        {
+            _engine.Restore([stored]);
+        }
+
+        _changes.Clear();
+        _engine.Recall("s1", known ? null : stored);
+        _engine.Rest("s1");
+
+        _changes.ShouldNotBeEmpty();
+        (_changes[0].Previous, _changes[0].Current.Title).ShouldBe((null, "Fix the lamp"));
+        _changes[^1].Current.State.ShouldBe(state == SessionState.Ended ? SessionState.Idle : state);
+        _engine.Get("s1").ShouldBe(_changes[^1].Current);
+    }
+
+    [Fact]
+    public void A_chat_nothing_is_known_of_is_not_recalled()
+    {
+        _engine.Recall("s1", null);
+
+        _changes.ShouldBeEmpty();
+        _engine.Get("s1").ShouldBeNull();
+    }
+
     [Fact]
     public void Prompt_submit_sets_the_title_once_trimmed_to_60_characters()
     {

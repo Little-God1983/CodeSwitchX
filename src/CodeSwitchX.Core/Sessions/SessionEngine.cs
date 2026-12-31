@@ -177,14 +177,23 @@ public sealed class SessionEngine : IDisposable
         }
     }
 
-    /// <summary>A chat the app takes over is known again as it was stored (#548), its title above all; one the engine knows already stays as it is.</summary>
-    public void Recall(SessionSnapshot stored)
+    /// <summary>
+    /// A chat the app takes over is known again as it was stored (#548), its title above all; one the engine knows already stays as it is. All are told of it either way: its row is made anew,
+    /// and nothing else may be heard of it for a while.
+    /// </summary>
+    /// <param name="stored">Null when nothing is stored of it, or it is known.</param>
+    public void Recall(string sessionId, SessionSnapshot? stored)
     {
         lock (_gate)
         {
-            if (!_sessions.ContainsKey(stored.SessionId))
+            if (stored is not null && !_sessions.ContainsKey(stored.SessionId))
             {
                 Restore([stored]);
+            }
+
+            if (_sessions.TryGetValue(sessionId, out var known))
+            {
+                Commit(null, known);
             }
         }
     }

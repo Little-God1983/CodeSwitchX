@@ -93,6 +93,22 @@ public sealed class YardDirectory : IYardDirectory
         return [.. found.OrderByDescending(c => c.LastUsedAt)];
     }
 
+    public async Task<string?> EarlierOnScreenAsync(CancellationToken ct)
+    {
+        if (await _ui.InvokeAsync(() => _yard.ReadWithNoRow, UiTimeout, ct).ConfigureAwait(false) is not { } shown)
+        {
+            return null;
+        }
+
+        if (_sessionOf(shown.Chat)?.Title is { Length: > 0 } title)
+        {
+            return title;
+        }
+
+        var earlier = _earlier is null ? [] : await _earlier.OfAsync(shown.Workspace, [], ct).ConfigureAwait(false);
+        return earlier.FirstOrDefault(c => string.Equals(c.Id, shown.Chat, StringComparison.OrdinalIgnoreCase))?.Title ?? "a closed chat";
+    }
+
     public async Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct)
     {
         var rows = await _ui.InvokeAsync(() => _yard.Tiles

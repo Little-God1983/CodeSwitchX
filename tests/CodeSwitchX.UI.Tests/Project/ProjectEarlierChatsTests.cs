@@ -109,8 +109,27 @@ public sealed class ProjectEarlierChatsTests : IDisposable
         _ui.Post(() => _project.ContinueHereCommand.Execute(null));
 
         await ShowsAsync("sign");
-        _project.Footer.ShouldBe("Its conversation is no longer on this PC.");
+        _project.Footer.ShouldBe("Its conversation could not be found or read on this PC.");
         _hosted.Has("lamp").ShouldBeFalse();
+    }
+
+    /// <summary>A click whose press and release fall on either side of a new list would do nothing.</summary>
+    [Fact]
+    public async Task What_the_chats_of_the_app_do_leaves_the_list_as_it_is()
+    {
+        _ui.Post(() => Earlier.IsOpen = true);
+        await ShowsAsync("lamp", "sign");
+        var rows = Earlier.Rows;
+        _store.ClearReceivedCalls();
+
+        _hosted.Put(new HostedChat("crane", _shop.Id, @"c:\repo\shop", _time.GetUtcNow(), FakeHostedChats.Status("crane")));
+        _hosted.Show(FakeHostedChats.Status("crane"));
+        await _store.DidNotReceive().GetConversationsOfAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+
+        var posts = Volatile.Read(ref _posts);
+        _ui.Post(Earlier.Refresh);
+        await Patience.Shared.UntilAsync(() => Volatile.Read(ref _posts) > posts);
+        Earlier.Rows.ShouldBeSameAs(rows, "nothing came to it or left it");
     }
 
     [Fact]

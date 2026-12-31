@@ -156,13 +156,13 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>The one tile of each chat whose tab more than one window lists (#522), as the last read of the tabs has it (UI thread).</summary>
     private IReadOnlyDictionary<string, Guid> _tabHomes = new Dictionary<string, Guid>();
 
+    /// <summary>Every chat that is on the Yard, hidden as idle or not (#548): what is none of these is an earlier one.</summary>
+    internal IReadOnlyList<string> ListedChats => [.. Tiles.SelectMany(t => t.Listed)];
+
     /// <summary>
     /// Whether the chat was closed on purpose and has not run since: its tab, still in a list VS Code has not written
     /// again, brings no row back.
     /// </summary>
-    /// <summary>Every chat that is on the Yard, hidden as idle or not (#548): what is none of these is an earlier one.</summary>
-    internal IReadOnlyList<string> ListedChats => [.. Tiles.SelectMany(t => t.Listed)];
-
     internal bool ClosedOnPurpose(string sessionId) => _closed.ContainsKey(sessionId);
 
     /// <summary>The read of the tabs that runs, or the last one; tests await it.</summary>
@@ -605,7 +605,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Whether the snapshot is of a chat closed on purpose that has not run since, and gets no row. One that runs again
-    /// after the close is forgotten no more.
+    /// after the close is forgotten no more, nor is one that goes on in CodeSwitchX (#548): that is known before anything new is heard of it.
     /// </summary>
     private bool IsClosed(SessionSnapshot snapshot)
     {
@@ -614,7 +614,7 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        if (!SessionStateMachine.IsLive(snapshot.State) || snapshot.LastEventAt <= closed)
+        if (!IsHosted(snapshot.SessionId) && (!SessionStateMachine.IsLive(snapshot.State) || snapshot.LastEventAt <= closed))
         {
             return true;
         }
@@ -854,6 +854,9 @@ public sealed partial class YardViewModel : ObservableObject, IDisposable
     /// <summary>Whether the project view shows this very chat now (#517). What the Cab shows of a VS Code window's chats the app does not know. UI thread.</summary>
     internal bool IsOnScreen(Guid workspaceId, string chat) =>
         _chatShowing is { } shown && shown.Workspace == workspaceId && string.Equals(shown.Chat, chat, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The chat the project view shows while the Yard has no row for it: an earlier one that is only read (#548). UI thread.</summary>
+    internal (Guid Workspace, string Chat)? ReadWithNoRow => _chatShowing is { } shown && !Tiles.Any(t => t.HasRowOf(shown.Chat)) ? shown : null;
 
     public void RequestOpenChat(Guid workspaceId, string sessionId) => OpenChatRequested?.Invoke(workspaceId, sessionId);
 

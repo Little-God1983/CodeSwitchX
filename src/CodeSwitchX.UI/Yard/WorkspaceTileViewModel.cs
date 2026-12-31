@@ -372,17 +372,18 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
     /// <summary>Whether the tile shows the chat, be it for a tab alone.</summary>
     internal bool HasRowOf(string sessionId) => Chats.Any(c => Same(c.SessionId, sessionId));
 
+    /// <summary>The chats that are on the Yard, on any tile (#548): those with a row, and those VS Code has a tab of, though the tile hides it.</summary>
+    internal IReadOnlyList<string> ListedOnYard => _owner is null ? Listed : _owner.ListedChats;
+
+    /// <summary>Those of this tile. A tab the user closed is still in VS Code's list for a while (<see cref="InTab"/>), and is none.</summary>
+    internal IReadOnlyList<string> Listed => [.. Chats.Select(c => c.SessionId), .. (_tabs?.Tabs ?? []).Select(t => t.SessionId)
+        .Where(id => !_owner.ClosedOnPurpose(id) && (!_sessions.TryGetValue(id, out var session) || InTab(session)))];
+
     /// <summary>
     /// The chat tabs VS Code lists for the workspace, null when it keeps no list; with when the chats of tabs the app
     /// knows no chat of were last written in.
     /// </summary>
     /// <param name="running">The chats whose Claude Code runs in a VS Code tab right now, with whether the tab waits on the user.</param>
-    /// <summary>The chats that are on the Yard, on any tile (#548): those with a row, and those VS Code has a tab of, though the tile hides it.</summary>
-    internal IReadOnlyList<string> ListedOnYard => _owner is null ? Listed : _owner.ListedChats;
-
-    /// <summary>Those of this tile.</summary>
-    internal IReadOnlyList<string> Listed => [.. Chats.Select(c => c.SessionId), .. (_tabs?.Tabs ?? []).Select(t => t.SessionId).Where(id => !_owner.ClosedOnPurpose(id))];
-
     public void ShowTabs(OpenChatTabs? tabs, IReadOnlyDictionary<string, TabConversation> lastActivity, IReadOnlyDictionary<string, bool>? running = null)
     {
         _tabs = tabs;
@@ -482,10 +483,10 @@ public sealed partial class WorkspaceTileViewModel : ObservableObject
         Recompute();
     }
 
-    /// <summary>The latest turn first; rows of the same time keep their places.</summary>
+    /// <summary>The latest turn first; rows of the same time keep their places. One that came to CodeSwitchX after its last turn counts from then (#548): the user has just gone on with it.</summary>
     private void Order()
     {
-        var ordered = Chats.OrderByDescending(c => c.LastTurnAt).ToList();
+        var ordered = Chats.OrderByDescending(c => HostedChatOf(c.SessionId) is { } here && here.AddedAt > c.LastTurnAt ? here.AddedAt : c.LastTurnAt).ToList();
         for (var i = 0; i < ordered.Count; i++)
         {
             var current = Chats.IndexOf(ordered[i]);

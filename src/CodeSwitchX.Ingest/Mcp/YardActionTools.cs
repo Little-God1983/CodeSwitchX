@@ -826,6 +826,12 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
                 + $"This {doing}: {Listed(chats)}. Ask the user whether they mean that.");
         }
 
+        if (asSeen && !all.Any(c => c.OnScreen) && await yard.EarlierOnScreenAsync(ct).ConfigureAwait(false) is { } earlier)
+        {
+            throw new McpException($"The user has {earlier} on screen, an earlier chat that does not run, so nothing was done. "
+                + (chats.Count > 0 ? $"This {doing}: {Listed(chats)}. Ask the user whether they mean that." : $"No chat {doing}. Say so."));
+        }
+
         if (sooner is not null && chats.Where(sooner).ToList() is { Count: > 0 } meant)
         {
             chats = meant;
