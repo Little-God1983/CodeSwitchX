@@ -1,3 +1,4 @@
+using CodeSwitchX.Core.Sessions;
 using CodeSwitchX.Core.Yard;
 
 namespace CodeSwitchX.Ingest.Tests.Mcp;
@@ -93,6 +94,15 @@ internal sealed class FakeActions : IYardActions
         Closed = chat;
         ClosedAll.Add(chat);
         return Task.FromResult("closed");
+    }
+
+    public (YardWorkspace Workspace, EarlierChat Chat)? Reopened { get; private set; }
+
+    public Task<string> ReopenChatAsync(YardWorkspace workspace, EarlierChat chat, CancellationToken ct)
+    {
+        Act("reopen_chat");
+        Reopened = (workspace, chat);
+        return Task.FromResult("reopened");
     }
 
     public (YardChat Chat, string? Keep)? Compacted { get; private set; }

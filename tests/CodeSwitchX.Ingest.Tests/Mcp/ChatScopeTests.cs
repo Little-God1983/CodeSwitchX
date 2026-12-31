@@ -113,6 +113,48 @@ public sealed class ChatScopeTests
         _actions.Stopped.ShouldNotBeNull().Title.ShouldBe("Installer icons");
     }
 
+    /// <summary>#548: a question about it is asked of the one being read, and that can be opened again; the others are not offered in its place.</summary>
+    [Theory]
+    [InlineData(false, "an earlier chat that does not run", "reopen_chat with the id old-lamp opens it again")]
+    [InlineData(true, "an idle chat that the Yard hides", "once it is back on the Yard")]
+    public async Task What_is_asked_of_this_chat_is_not_asked_of_another_while_the_user_reads_an_earlier_one(bool hidden, string what, string way)
+    {
+        _yard.EarlierOnScreen = new ChatRead("old-lamp-0001", "Fix the lamp", hidden);
+        var tools = RavensTools();
+
+        foreach (var ask in new Func<Task>[] { () => tools.SummarizeChat(cancellationToken: Ct), () => tools.AskAboutChat("Did the tests pass?", cancellationToken: Ct),
+            () => tools.ShowInChat("last_change", cancellationToken: Ct), () => tools.ReadChatAnswer(cancellationToken: Ct) })
+        {
+            var said = (await Should.ThrowAsync<McpException>(ask)).Message;
+            said.ShouldStartWith($"The user has Fix the lamp on screen, {what}, so nothing was done.");
+            said.ShouldContain(way);
+            said.ShouldNotContain("Installer icons");
+        }
+    }
+
+    /// <summary>#548: it is not said to be gone, as it cannot be opened again: it is still there.</summary>
+    [Fact]
+    public async Task Stop_it_stops_none_while_the_user_reads_an_idle_chat_the_Yard_hides()
+    {
+        _yard.EarlierOnScreen = new ChatRead("old-lamp-0001", "Fix the lamp", Hidden: true);
+
+        (await Should.ThrowAsync<McpException>(() => RavensTools().StopChat(cancellationToken: Ct))).Message
+            .ShouldStartWith("The user has Fix the lamp on screen, an idle chat that the Yard hides, so nothing was done.");
+    }
+
+    /// <summary>#548: they mean what they look at, which does not run, and no word of theirs was of the one that does.</summary>
+    [Fact]
+    public async Task Stop_it_stops_none_while_the_user_reads_an_earlier_chat()
+    {
+        _yard.EarlierOnScreen = new ChatRead("old-lamp-0001", "Fix the lamp");
+
+        var error = await Should.ThrowAsync<McpException>(() => RavensTools().StopChat(cancellationToken: Ct));
+
+        error.Message.ShouldStartWith("The user has Fix the lamp on screen, an earlier chat that does not run, so nothing was done.");
+        error.Message.ShouldContain("Speech gate in CodeSwitchX (id aaaaaaaa)");
+        _actions.Stopped.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Stop_it_asks_which_of_two()
     {

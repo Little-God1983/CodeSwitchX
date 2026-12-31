@@ -92,7 +92,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
     {
         await using var client = await ConnectAsync(YardMcp.RavenChat);
 
-        (await ToolsAsync(client, acting: false)).ShouldBe(["list_workspaces", "find_workspace", "list_chats", "get_chat", "get_repository", "get_commits", "get_github",
+        (await ToolsAsync(client, acting: false)).ShouldBe(["list_workspaces", "find_workspace", "list_chats", "find_earlier_chats", "get_chat", "get_repository", "get_commits", "get_github",
             "get_pull_request", "get_usage", "list_notes", "recall", "read_reports", "list_settings", "get_setting"], ignoreOrder: true);
     }
 
@@ -141,7 +141,7 @@ public sealed class AskedOnlyTests : IAsyncLifetime
     {
         await using var client = await ConnectAsync(YardMcp.RavenChat);
         var acting = await ToolsAsync(client, acting: true);
-        string[] some = ["remember", "forget", "set_setting", "set_defaults", "close_chat", "close_idle_chats", "compact_chat", "stop_chat", "answer_question",
+        string[] some = ["remember", "forget", "set_setting", "set_defaults", "close_chat", "reopen_chat", "close_idle_chats", "compact_chat", "stop_chat", "answer_question",
             "answer_permission", "mute_project", "snooze_reminders", "watch_chat", "change_follow_up", "whats_new", "start_chat"];
         some.ShouldBeSubsetOf(acting);
         _asked.BeginReport(YardMcp.RavenChat);

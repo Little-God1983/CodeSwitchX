@@ -32,4 +32,15 @@ internal sealed class FakeYard : IYardDirectory
     public Task<IReadOnlyList<YardWorkspace>> WorkspacesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<YardWorkspace>>(Workspaces);
 
     public Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<YardChat>>(Chats);
+
+    /// <summary>An earlier chat that is being read.</summary>
+    public ChatRead? EarlierOnScreen { get; set; }
+
+    public Task<ChatRead?> EarlierOnScreenAsync(CancellationToken ct) => Task.FromResult(EarlierOnScreen);
+
+    /// <summary>The latest used first.</summary>
+    public List<EarlierChat> Earlier { get; } = [];
+
+    public Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<EarlierChat>>([.. Earlier.Where(c => workspaceId is null || c.WorkspaceId == workspaceId)]);
 }

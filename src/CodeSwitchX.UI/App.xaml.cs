@@ -212,7 +212,8 @@ public partial class App : Application
             var elsewhere = new ChatsElsewhere(id => live.RunningNow().Any(c => c.SessionId.Equals(id, StringComparison.OrdinalIgnoreCase)), live.RunsOutsideVsCode);
             return new HostedChats(sp.GetRequiredService<IChatHostClient>(), sp.GetRequiredService<IHostedChatStore>(), () => sp.GetRequiredService<SessionEngine>(), elsewhere,
                 () => ClaudeCliLocator.Default().Find(), id => VsCodeChats.HasConversation(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id),
-                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter);
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<HostedChats>>(), restAfter,
+                async (id, ct) => (await sp.GetRequiredService<ISessionStore>().FindAsync(id, ct).ConfigureAwait(false))?.ToSnapshot());
         });
         services.AddSingleton<IHostedChats>(sp => sp.GetRequiredService<HostedChats>());
         services.AddHostedService(sp => sp.GetRequiredService<HostedChats>());
@@ -324,7 +325,7 @@ public partial class App : Application
             sp.GetRequiredService<IUiDispatcher>(), WorkspaceProbe.FoldersOf, id => sp.GetRequiredService<IYardActions>().StartedByRaven(id),
             sp.GetRequiredService<ClaudeLiveSessions>().NameOf, sp.GetRequiredService<IssueChats>().Has, sp.GetRequiredService<IHostedChats>().Has,
             id => HostedChatWork.ClosingCosts(sp.GetRequiredService<IHostedChats>(), id),
-            id => sp.GetRequiredService<IHostedChats>().Get(id) is { IsBusy: true }));
+            id => sp.GetRequiredService<IHostedChats>().Get(id) is { IsBusy: true }, sp.GetRequiredService<EarlierChats>()));
         // What the tiles and the bar show beyond the board (#488), for the tools the Event API serves only when it is given this.
         services.AddSingleton<IYardInsight>(sp => new YardInsight(sp.GetRequiredService<YardViewModel>(), sp.GetRequiredService<IUiDispatcher>(),
             sp.GetRequiredService<GitInspector>(), sp.GetRequiredService<GitHubReader>(), sp.GetRequiredService<PlanLimitsViewModel>(),
@@ -362,7 +363,7 @@ public partial class App : Application
             async (id, ct) => (await sp.GetRequiredService<IWorkspaceStore>().GetAllAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == id),
             sp.GetRequiredService<TurnStops>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RavenActions>>(),
             sp.GetRequiredService<IChatSummaries>(), sp.GetRequiredService<ISessionRecaps>(), sp.GetRequiredService<IChatAnswers>(),
-            id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id)));
+            id => VsCodeChats.ConversationPathOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<ChatMove>()));
         // Sends what the user said yes to (#535): the panel says when.
         services.AddSingleton<IOrderDelivery>(sp => (RavenActions)sp.GetRequiredService<IYardActions>());
 
@@ -447,6 +448,7 @@ public partial class App : Application
         services.AddSingleton(sp => new ChatMove(sp.GetRequiredService<IVsCodeChats>(), sp.GetRequiredService<IHostedChats>(),
             id => VsCodeChats.StartOf(sp.GetRequiredService<ClaudeCodePaths>().ProjectsDirectory, id), sp.GetRequiredService<ClaudeLiveSessions>().RunsOutsideVsCode,
             sp.GetRequiredService<ClaudeLiveSessions>().TabOf, sp.GetRequiredService<ILogger<ChatMove>>()));
+        services.AddSingleton(sp => new EarlierChats(sp.GetRequiredService<ISessionStore>(), sp.GetRequiredService<IHostedChats>(), System.IO.File.Exists));
         services.AddSingleton<ProjectViewModel>();
         services.AddSingleton<ISoundFilePicker, SoundFilePicker>(); // "Add sound…" on the Sounds page (#307)
         services.AddSingleton<IFolderPicker, FolderPicker>();

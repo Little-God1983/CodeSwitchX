@@ -198,7 +198,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.SummarizeChatAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
@@ -221,7 +221,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         }
 
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.AskAboutChatAsync(one, question.Trim(), cancellationToken)).ConfigureAwait(false);
     }
@@ -255,7 +255,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         }
 
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.ShowInChatAsync(one, place, cancellationToken)).ConfigureAwait(false);
 
@@ -271,7 +271,7 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         CancellationToken cancellationToken = default)
     {
         var one = On(string.IsNullOrWhiteSpace(chat)
-            ? await MeantChatAsync(_ => true, "is shown", cancellationToken, asSeen: true).ConfigureAwait(false)
+            ? await ShownChatAsync(cancellationToken).ConfigureAwait(false)
             : await OneChatAsync(chat, "", cancellationToken).ConfigureAwait(false));
         return await Act(() => actions.ReadAnswerAsync(one, scope?.Key, cancellationToken)).ConfigureAwait(false);
     }
@@ -367,11 +367,11 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
     [McpServerTool(Name = "close_chat", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description("Closes a chat (\"close the … chat\"), in CodeSwitchX or its tab in VS Code; its row leaves the tile. Any chat that runs in CodeSwitchX "
-        + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: one from VS Code stays in its "
-        + "session list and can be opened again. Never call "
+        + "or is open in a VS Code tab can be closed, not only ones you started. Its conversation is not deleted: find_earlier_chats has it, and reopen_chat "
+        + "opens it again. Never call "
         + "it before you have asked the user \"Close the <title> chat?\" and they said yes in their next words. A chat that is working or "
-        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost. So is one that no list "
-        + "has once it is closed, or that holds a message not sent.")]
+        + "waiting for the user is refused unless anyway is true: closing it cuts its turn off, and what it is writing is lost. So is one "
+        + "that holds a message not sent.")]
     public async Task<string> CloseChat(
         [Description("The chat's id from list_chats or start_chat; its start is enough.")] string chat,
         [Description("True only once the user, told why it was refused and asked \"Close it anyway?\", said yes.")] bool anyway = false,
@@ -395,10 +395,42 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
         return await Act(() => actions.CloseChatAsync(one, cancellationToken)).ConfigureAwait(false);
     }
 
+    [McpServerTool(Name = "reopen_chat", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Opens a chat from find_earlier_chats again, in CodeSwitchX, with all that was said in it, and shows it to the user (\"open the chat about … again\", "
+        + "\"go on with that one\"). Nothing is sent to it: tell_chat does that afterwards, with the same id. Returns what you say.")]
+    public async Task<string> ReopenChat(
+        [Description("The chat's id from find_earlier_chats; its start is enough.")] string chat, CancellationToken cancellationToken = default)
+    {
+        var key = (chat ?? "").Trim();
+        if (key.Length == 0)
+        {
+            throw new McpException("Give the id of the chat, from find_earlier_chats.");
+        }
+
+        var there = await ShownAsync(key, cancellationToken).ConfigureAwait(false);
+        var isOver = there is { State: SessionState.Ended, RunsHere: false, HasTab: false }; // "keep a closed chat" has its row stay for a while
+        if (there is not null && !isOver)
+        {
+            return await OpenWorkspace(chat: there.Id, cancellationToken: cancellationToken).ConfigureAwait(false); // it is on the Yard: to see it is all there is to do
+        }
+
+        var one = there is not null ? new EarlierChat(there.Id, there.Title, there.WorkspaceId, there.LastUsedAt ?? there.StateSince, TranscriptPath: "")
+            : (await yard.EarlierChatsAsync(null, cancellationToken).ConfigureAwait(false)).Where(c => c.Id.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToList() switch
+        {
+            [var found] => found,
+            [] => throw new McpException($"There is no chat '{key}'. find_earlier_chats finds the earlier ones."),
+            _ => throw new McpException($"'{key}' fits more than one chat. Give more of its id."),
+        };
+        var window = (await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault(w => w.Id == one.WorkspaceId)
+            ?? throw new McpException($"The workspace of chat '{key}' is not on the Yard any more.");
+        actions.ActedOn(scope?.Key, window.Id, one.Id);
+        return await Act(() => actions.ReopenChatAsync(window, one, cancellationToken)).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "close_idle_chats", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Closes every idle chat of one workspace, in CodeSwitchX and its VS Code window (\"close all idle chats in …\", \"clean up the chats\"): the ones done "
-        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that no list has once they are closed, or that hold a message not sent. Their "
-        + "conversations are not deleted: those from VS Code stay in its session list. Do not ask first: say \"I close all idle chats in "
+        + "with their turn, and tabs VS Code brought back that do not run. Chats that work or wait for the user are left open, and so are those that hold a message not sent. Their "
+        + "conversations are not deleted: find_earlier_chats has them. Do not ask first: say \"I close all idle chats in "
         + "<workspace>\" and call it, then say in one sentence what it returns. The project always has to be "
         + "named: what is on screen is not enough, and it never closes chats of every project at once.")]
     public async Task<string> CloseIdleChats(
@@ -794,6 +826,12 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
                 + $"This {doing}: {Listed(chats)}. Ask the user whether they mean that.");
         }
 
+        if (asSeen && !all.Any(c => c.OnScreen) && await yard.EarlierOnScreenAsync(ct).ConfigureAwait(false) is { } earlier)
+        {
+            throw new McpException(NothingDoneWith(earlier)
+                + (chats.Count > 0 ? $"This {doing}: {Listed(chats)}. Ask the user whether they mean that." : $"No chat {doing}. Say so."));
+        }
+
         if (sooner is not null && chats.Where(sooner).ToList() is { Count: > 0 } meant)
         {
             chats = meant;
@@ -808,6 +846,19 @@ public sealed partial class YardActionTools(IYardDirectory yard, IYardActions ac
 
         static string Listed(IEnumerable<YardChat> chats) => string.Join("; ", chats.Select(c => $"{c.Title} in {c.Workspace} (id {c.Id[..Math.Min(8, c.Id.Length)]})"));
     }
+
+    /// <summary>
+    /// The chat a question about "this chat" is asked of: the one on screen, or the only one there is. An earlier chat that is only read (#548) has to be opened again first, and that is
+    /// said instead of what else there is: they mean the one they read.
+    /// </summary>
+    private async Task<YardChat> ShownChatAsync(CancellationToken ct) => await yard.EarlierOnScreenAsync(ct).ConfigureAwait(false) is not { } earlier
+        ? await MeantChatAsync(_ => true, "is shown", ct, asSeen: true).ConfigureAwait(false)
+        : throw new McpException(NothingDoneWith(earlier) + (earlier.Hidden
+            ? "That works once it is back on the Yard: say so."
+            : $"reopen_chat with the id {earlier.Id[..Math.Min(8, earlier.Id.Length)]} opens it again, and then this works. Ask the user whether to."));
+
+    private static string NothingDoneWith(ChatRead read) =>
+        $"The user has {read.Title} on screen, {(read.Hidden ? "an idle chat that the Yard hides" : "an earlier chat that does not run")}, so nothing was done. ";
 
     /// <summary>Whether a chat waits on an ask of that kind in Raven's panel, from one look at the asks.</summary>
     private Func<YardChat, bool> Asking(ChatAskKind kind)

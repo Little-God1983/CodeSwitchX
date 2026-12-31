@@ -1,4 +1,5 @@
 using CodeSwitchX.Core.Persistence;
+using CodeSwitchX.Core.Sessions;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeSwitchX.Data.Stores;
@@ -39,6 +40,22 @@ public sealed class SessionStore : ISessionStore
         return await db.Sessions.AsNoTracking()
             .Where(s => sessionIds.Contains(s.Id) && s.WorkspaceId != null)
             .ToDictionaryAsync(s => s.Id, s => s.WorkspaceId!.Value, ct);
+    }
+
+    public async Task<SessionRecord?> FindAsync(string sessionId, CancellationToken ct = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        return await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+    }
+
+    public async Task<IReadOnlyList<EarlierChat>> GetConversationsOfAsync(Guid workspaceId, CancellationToken ct = default)
+    {
+        await using var db = await _factory.CreateDbContextAsync(ct);
+        return await db.Sessions.AsNoTracking()
+            .Where(s => s.WorkspaceId == workspaceId && s.Title != null && s.TranscriptPath != null)
+            .OrderByDescending(s => s.LastUseAt ?? s.LastEventAt)
+            .Select(s => new EarlierChat(s.Id, s.Title!, workspaceId, s.LastUseAt ?? s.LastEventAt, s.TranscriptPath!))
+            .ToListAsync(ct);
     }
 
     /// <summary>

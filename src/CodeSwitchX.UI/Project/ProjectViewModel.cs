@@ -8,6 +8,8 @@ using CodeSwitchX.UI.Infrastructure;
 using CodeSwitchX.UI.Yard;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodeSwitchX.UI.Project;
 
@@ -37,7 +39,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     /// <summary>Why a chat did not come here.</summary>
     private (string Chat, string Why)? _notMoved;
 
-    /// <summary>The chat shown ran here and was closed while the user looked at it: it has no tab in VS Code to close.</summary>
+    /// <summary>The chat shown is closed: it ran here and was closed while the user looked at it, or it is an earlier one. It has no tab in VS Code to close.</summary>
     private bool _closedHere;
 
     /// <summary>From when to when the app was closed (#530); null when that is not known. What a chat wrote meanwhile is marked the first time it is opened.</summary>
@@ -86,7 +88,7 @@ public sealed partial class ProjectViewModel : ObservableObject
     private bool _isOnScreen;
 
     public ProjectViewModel(Func<string, ChatViewModel> open, ChatAsks asks, IUiDispatcher ui, IHostedChats? hosted = null,
-        HostedPrompts? prompts = null, TimeProvider? time = null, ChatMove? move = null)
+        HostedPrompts? prompts = null, TimeProvider? time = null, ChatMove? move = null, EarlierChats? earlier = null, ILogger<EarlierChatsViewModel>? logger = null)
     {
         _open = open;
         _asks = asks;
@@ -95,6 +97,7 @@ public sealed partial class ProjectViewModel : ObservableObject
         _prompts = prompts;
         _time = time ?? TimeProvider.System;
         _move = move;
+        Earlier = new EarlierChatsViewModel(earlier, ShowEarlier, ui, _time, logger ?? NullLogger<EarlierChatsViewModel>.Instance);
         _looksElsewhere = _time.CreateTimer(_ => ui.Post(LookElsewhere), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         if (hosted is not null)
         {
@@ -128,6 +131,9 @@ public sealed partial class ProjectViewModel : ObservableObject
         asks.Opened += _ => ui.Post(TellWhereToAnswer);
         asks.Closed += _ => ui.Post(TellWhereToAnswer);
     }
+
+    /// <summary>The project's conversations that are not on its list any more (#548).</summary>
+    public EarlierChatsViewModel Earlier { get; }
 
     /// <summary>The user goes back to the Yard.</summary>
     public event Action? BackRequested;
@@ -176,6 +182,11 @@ public sealed partial class ProjectViewModel : ObservableObject
     public void Show(WorkspaceTileViewModel tile, string? chat)
     {
         Tile = tile;
+        if (chat is not null && RunsHere(chat))
+        {
+            Earlier.IsOpen = false; // the list has it
+        }
+
         Folders = YardDirectory.FoldersOf(tile.Workspace, WorkspaceProbe.FoldersOf);
         ShowChat(chat
             ?? (_lastShown.GetValueOrDefault(tile.Id) is { } last && RowOf(last) is not null ? last : null)
@@ -250,6 +261,11 @@ public sealed partial class ProjectViewModel : ObservableObject
         _ui.Post(() =>
         {
             _moving = null;
+            if (RunsHere(chat) && IsShown(chat))
+            {
+                Earlier.IsOpen = false; // it is on the list now
+            }
+
             if (why is not null && RunsHere(chat))
             {
                 if (Writer is { } writer && writer.SessionId == chat)
@@ -260,6 +276,7 @@ public sealed partial class ProjectViewModel : ObservableObject
             else if (why is not null)
             {
                 _notMoved = (chat, why);
+                Earlier.Refresh(); // it may be gone
             }
 
             TellWhereToAnswer();
@@ -306,6 +323,7 @@ public sealed partial class ProjectViewModel : ObservableObject
         {
             if (Tile == tile)
             {
+                Earlier.IsOpen = false; // the list has it
                 ShowChat(id);
             }
         });
@@ -326,6 +344,14 @@ public sealed partial class ProjectViewModel : ObservableObject
     }
 
     private bool CanStartChat => HasProject && _hosted is not null;
+
+    /// <summary>One of the earlier chats is read. Nothing of it runs until the user continues it.</summary>
+    private void ShowEarlier(string chat)
+    {
+        ShowChat(chat);
+        _closedHere = true;
+        TellWhereToAnswer();
+    }
 
     /// <param name="but">A chat that is gone, though its row may still be there.</param>
     private string? FirstChat(string? but = null)
@@ -349,6 +375,7 @@ public sealed partial class ProjectViewModel : ObservableObject
             _lastShown[tile.Id] = chat;
         }
 
+        Earlier.Mark(chat);
         Read();
         if (left is not null && left != chat)
         {
@@ -456,11 +483,18 @@ public sealed partial class ProjectViewModel : ObservableObject
         {
             newValue.Chats.CollectionChanged += OnChatsChanged;
         }
+
+        Earlier.Of(newValue);
     }
 
     /// <summary>The chat stays on screen when its row goes, as the user is reading it; a project without a chat shows the first that comes.</summary>
     private void OnChatsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (e.Action != NotifyCollectionChangedAction.Move)
+        {
+            Earlier.Refresh();
+        }
+
         if (ChatId is null)
         {
             ShowChat(FirstChat());

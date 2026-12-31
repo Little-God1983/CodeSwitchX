@@ -116,6 +116,31 @@ public sealed class YardTools(IYardDirectory yard, ChatAsks? asks = null, ChatSc
         };
     }
 
+    /// <summary>How many earlier chats are told at most: they are said, or picked from.</summary>
+    private const int MostEarlier = 10;
+
+    [McpServerTool(Name = "find_earlier_chats", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Finds chats that are closed and no longer on the Yard, by words of their title (\"the chat about the flicker\", \"what did we have on the login?\"): title, workspace, when each "
+        + "was last used, the latest first. list_chats has those on the Yard: look there first. reopen_chat opens one of these again.")]
+    public async Task<EarlierChatsView> FindEarlierChats(
+        [Description("Only those of the workspace this name finds best, matched like find_workspace; left out for every workspace.")] string? workspace = null,
+        [Description("Words that are all in the title, one or two that say it best; left out for the ones used last.")] string? words = null,
+        CancellationToken cancellationToken = default)
+    {
+        var everywhere = string.IsNullOrWhiteSpace(workspace) || string.Equals(workspace.Trim(), AllWorkspaces, StringComparison.OrdinalIgnoreCase);
+        var window = everywhere ? null : (await YardLookup.OneWorkspaceAsync(yard, workspace, cancellationToken).ConfigureAwait(false)).Workspace;
+        if (window is not null)
+        {
+            actions?.ActedOn(scope?.Key, window.Id);
+        }
+
+        var workspaces = (await yard.WorkspacesAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(w => w.Id);
+        var fitting = (await yard.EarlierChatsAsync(window?.Id, cancellationToken).ConfigureAwait(false)).Where(c => c.Fits(words) && workspaces.ContainsKey(c.WorkspaceId)).ToList();
+        return new EarlierChatsView(
+            [.. fitting.Take(MostEarlier).Select(c => new EarlierChatView(c.Id, c.Title, workspaces[c.WorkspaceId].Name, workspaces[c.WorkspaceId].Number, c.LastUsedAt.ToLocalTime()))],
+            Math.Max(0, fitting.Count - MostEarlier));
+    }
+
     /// <summary>The turn looks at <paramref name="chat"/>: the talk is about it.</summary>
     private YardChat On(YardChat chat)
     {
@@ -188,6 +213,12 @@ public sealed record WorkspaceView(int Number, string Name, string Track, IReadO
         return line.Folder is null ? state : $"{line.Folder}: {state}";
     }
 }
+
+/// <param name="Id">For reopen_chat; its first 8 characters are enough.</param>
+public sealed record EarlierChatView(string Id, string Title, string Workspace, int WorkspaceNumber, DateTimeOffset LastUsed);
+
+/// <param name="More">How many fit beside these.</param>
+public sealed record EarlierChatsView(IReadOnlyList<EarlierChatView> Chats, int More);
 
 /// <param name="MatchedName">The name that matched: the workspace's, or one of its folders'.</param>
 public sealed record WorkspaceMatchView(string MatchedName, double Score, WorkspaceView Workspace);

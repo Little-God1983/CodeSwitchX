@@ -13,7 +13,17 @@ public interface IYardDirectory
 
     /// <summary>Every chat the board shows a row for, each once.</summary>
     Task<IReadOnlyList<YardChat>> ChatsAsync(CancellationToken ct);
+
+    /// <summary>The conversations that have no row any more and can be opened again (#548), the latest used first: a workspace's, or for null every one's.</summary>
+    Task<IReadOnlyList<EarlierChat>> EarlierChatsAsync(Guid? workspaceId, CancellationToken ct);
+
+    /// <summary>The chat the user has in front of them when the board has no row for it: an earlier one that they only read (#548), or one it hides. Null when there is none.</summary>
+    Task<ChatRead?> EarlierOnScreenAsync(CancellationToken ct);
 }
+
+/// <summary>A chat that is read and has no row on the board (#548).</summary>
+/// <param name="Hidden">It is no earlier chat, and is not opened again as one: it is idle, and the Yard hides those after a while.</param>
+public sealed record ChatRead(string Id, string Title, bool Hidden = false);
 
 /// <param name="Folders">The folders a .code-workspace file lists, the root first; just the root for a folder workspace.</param>
 /// <param name="Git">One line per repository, as the tile shows them; the root's first.</param>
@@ -57,7 +67,7 @@ public sealed record YardGitLine(string? Folder, string? Branch, string? Changes
 /// <param name="OnScreen">The user has it in front of them now, in the app's project view (#517): what they mean by "this chat". At most one is.</param>
 /// <param name="RunsHere">It runs in CodeSwitchX (#530), at work or at rest: the app tells it something (<see cref="IYardActions.PlaceOrdersAsync"/>), not SendMessage.</param>
 /// <param name="ClosingCosts">
-/// What is lost when it is closed, which the user is to say yes to first: "only a terminal can open it again". Null for one that can be opened again from a list.
+/// What is lost when it is closed, which the user is to say yes to first: a message written in it and not sent. Null for nothing: it can be opened again (#548).
 /// </param>
 /// <param name="IsBusyHere">
 /// It runs in CodeSwitchX, and has something at work or a message on its way, whatever its state on the Yard: that is told by its hooks, which come later, and

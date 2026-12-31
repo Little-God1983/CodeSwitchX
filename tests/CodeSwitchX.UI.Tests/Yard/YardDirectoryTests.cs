@@ -290,6 +290,57 @@ public sealed class YardDirectoryTests
             .ShouldBe([("s-here", true, null, "a message is lost", true), ("s-code", false, "name-of-s-code", null, false)], ignoreOrder: true);
     }
 
+    /// <summary>#548: of one project, or of all with the latest used first; not those that have a row, on whatever tile.</summary>
+    [Fact]
+    public async Task The_earlier_chats_are_those_without_a_row()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Has a row");
+        var day = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        EarlierChat Of(string id, Workspace workspace, int day0) => new(id, id, workspace.Id, day.AddDays(day0), id + ".jsonl");
+        var store = Substitute.For<ISessionStore>();
+        store.GetConversationsOfAsync(_codeSwitchX.Id, Arg.Any<CancellationToken>()).Returns([Of("new", _codeSwitchX, 3), Of("old", _codeSwitchX, 1)]);
+        store.GetConversationsOfAsync(_diffusion.Id, Arg.Any<CancellationToken>()).Returns([Of("s-row", _diffusion, 4), Of("between", _diffusion, 2)]);
+        var directory = new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), _ => null, earlier: new EarlierChats(store, new FakeHostedChats(), _ => true));
+
+        (await directory.EarlierChatsAsync(_codeSwitchX.Id, CancellationToken.None)).Select(c => c.Id).ShouldBe(["new", "old"]);
+        (await directory.EarlierChatsAsync(null, CancellationToken.None)).Select(c => c.Id).ShouldBe(["new", "between", "old"]);
+        (await directory.EarlierChatsAsync(Guid.NewGuid(), CancellationToken.None)).ShouldBeEmpty("it left the Yard");
+    }
+
+    /// <summary>#548: "this chat" is that one then, and none of those on the board.</summary>
+    [Fact]
+    public async Task An_earlier_chat_that_is_being_read_is_told_by_its_title()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Release notes");
+        var store = Substitute.For<ISessionStore>();
+        store.GetConversationsOfAsync(_codeSwitchX.Id, Arg.Any<CancellationToken>()).Returns([new EarlierChat("old", "Fix the lamp", _codeSwitchX.Id, default, "old.jsonl")]);
+        var directory = new YardDirectory(_yard, _ => null, new ImmediateDispatcher(), _ => null, earlier: new EarlierChats(store, new FakeHostedChats(), _ => true));
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBeNull("nothing is on screen");
+
+        _yard.ChatShows(_codeSwitchX.Id, "s-row");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBeNull("it has its row");
+
+        _yard.ChatShows(_codeSwitchX.Id, "old");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("old", "Fix the lamp"));
+        _yard.ChatShows(_codeSwitchX.Id, "unknown");
+        (await directory.EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("unknown", "a closed chat"));
+    }
+
+    /// <summary>#548: it is no earlier chat, and none of those lists has it: its tab is open, and it only has no row while nothing goes on in it.</summary>
+    [Fact]
+    public async Task An_idle_chat_the_Yard_hides_is_told_as_that_while_it_is_being_read()
+    {
+        await _yard.InitializeAsync(CancellationToken.None);
+        Chat("s-row", _codeSwitchX, SessionState.Idle, "Release notes");
+        _yard.FindTile(_codeSwitchX.Id)!.ShowTabs(new OpenChatTabs(Now, [new OpenChatTab("s-row", "Release notes")]), new Dictionary<string, TabConversation>());
+        _yard.HideIdleAfter = TimeSpan.Zero;
+        _yard.ChatShows(_codeSwitchX.Id, "s-row");
+
+        (await Directory().EarlierOnScreenAsync(CancellationToken.None)).ShouldBe(new ChatRead("s-row", "Release notes", Hidden: true));
+    }
+
     /// <summary>#507: also one nobody knows any more that Raven started, as after a restart of the app.</summary>
     [Fact]
     public async Task A_chat_Raven_keeps_for_GitHub_issues_is_told_as_that()

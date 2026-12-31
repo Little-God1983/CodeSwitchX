@@ -177,6 +177,28 @@ public sealed class SessionEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// A chat the app takes over is known again as it was stored (#548), its title above all; one the engine knows already stays as it is. All are told of it either way: its row is made anew,
+    /// and nothing else may be heard of it for a while.
+    /// </summary>
+    /// <param name="stored">Null when nothing is stored of it, or it is known.</param>
+    public void Recall(string sessionId, SessionSnapshot? stored)
+    {
+        lock (_gate)
+        {
+            if (stored is not null && !_sessions.ContainsKey(stored.SessionId))
+            {
+                // Before it is known, as that is told to all: it belongs where it was put, not where it was stored, which may be another project or one that was removed.
+                Restore([_claims.TryGetValue(sessionId, out var claimed) ? stored with { WorkspaceId = claimed } : stored]);
+            }
+
+            if (_sessions.TryGetValue(sessionId, out var known))
+            {
+                Commit(null, known);
+            }
+        }
+    }
+
     public void Start()
     {
         _subscriptions.Add(_bus.Subscribe<HookEventReceived>(m => Apply(m.Event)));

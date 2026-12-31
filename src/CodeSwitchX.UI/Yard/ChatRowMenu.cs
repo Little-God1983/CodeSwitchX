@@ -29,7 +29,7 @@ public interface IChatRowMenu
 
     void StopKeepingWarm(string sessionId);
 
-    /// <summary>Closes a chat that runs in CodeSwitchX, asking first when that stops it or it is hard to find again. Its conversation stays on disk. Never throws.</summary>
+    /// <summary>Closes a chat that runs in CodeSwitchX, asking first when that stops it or loses what was written and not sent. It is among the earlier chats then. Never throws.</summary>
     Task CloseAsync(string sessionId);
 }
 
@@ -137,11 +137,11 @@ public sealed class ChatRowMenu(Func<IYardDirectory> yard, Func<IYardActions> ac
             }
 
             var title = (await FindAsync(sessionId).ConfigureAwait(true))?.Title ?? ChatRowViewModel.NewChatTitle;
-            const string Again = "Until CodeSwitchX has its list of earlier chats, it can only be opened again in a terminal.";
-            var isLost = chat.BeganHere && !hosted.IsUnused(sessionId); // one of VS Code's stays in VS Code's list
-            var question = chat.Status is { AtWork: true } ? $"The {title} chat is still working. Closing it stops it. {(isLost ? Again + " " : "")}Close it anyway?"
-                : isLost ? $"Close the {title} chat? {Again}"
-                : null;
+            var lost = string.IsNullOrWhiteSpace(hosted.DraftOf(sessionId)) ? null : "What you wrote in it and did not send is gone then.";
+            var question = chat.Status is { AtWork: true } ? $"The {title} chat is still working. Closing it stops it. {(lost is null ? "" : lost + " ")}Close it anyway?"
+                : chat.IsBusy ? $"A message to the {title} chat is on its way. Closing it stops that. {(lost is null ? "" : lost + " ")}Close it anyway?"
+                : lost is not null ? $"Close the {title} chat? {lost}"
+                : null; // the earlier chats have it (#548)
             if (question is null || dialogs.Confirm(question))
             {
                 await hosted.CloseAsync(sessionId, CancellationToken.None).ConfigureAwait(true);

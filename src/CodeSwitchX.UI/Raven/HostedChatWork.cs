@@ -16,6 +16,8 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
     /// <summary>How long a compaction that is over may take to be in the chat's conversation, which tells whether there was one.</summary>
     internal static readonly TimeSpan WrittenWait = TimeSpan.FromSeconds(3);
 
+    internal const string AmongTheEarlier = "It is among the project's earlier chats now, and can be opened again.";
+
     private static readonly TimeSpan BetweenLooks = TimeSpan.FromMilliseconds(250);
 
     private enum Stop
@@ -26,23 +28,13 @@ internal sealed class HostedChatWork(IHostedChats hosted, TurnStops stops, Func<
     }
 
     /// <summary>What closing the chat loses, as it finishes "once it is closed, …"; null for nothing.</summary>
-    public static string? ClosingCosts(IHostedChats hosted, string id) => (OnlyInTerminal(hosted, id), string.IsNullOrWhiteSpace(hosted.DraftOf(id))) switch
-    {
-        (true, true) => "only a terminal can open it again",
-        (true, false) => "only a terminal can open it again, and the message written in it that was not sent is gone",
-        (false, false) => "the message written in it that was not sent is gone",
-        _ => null,
-    };
-
-    /// <summary>One of VS Code's stays in VS Code's list; in one never used there is nothing to open.</summary>
-    private static bool OnlyInTerminal(IHostedChats hosted, string id) => hosted.Get(id) is { BeganHere: true } && !hosted.IsUnused(id);
+    public static string? ClosingCosts(IHostedChats hosted, string id) =>
+        string.IsNullOrWhiteSpace(hosted.DraftOf(id)) ? null : "the message written in it that was not sent is gone";
 
     /// <returns>Where it can be opened again, as Raven says it; empty when nothing was said in it.</returns>
     public async Task<string> CloseAsync(string id, CancellationToken ct)
     {
-        var where = OnlyInTerminal(hosted, id) ? "Only a terminal can open it again."
-            : hosted.Get(id) is { BeganHere: false } ? "Its conversation stays in VS Code's session list, where the user can open it again."
-            : "";
+        var where = hosted.IsUnused(id) || conversationOf(id) is null ? "" : AmongTheEarlier;
         await hosted.CloseAsync(id, ct).ConfigureAwait(false);
         return where;
     }

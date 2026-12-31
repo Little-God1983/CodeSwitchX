@@ -44,14 +44,14 @@ public sealed class CloseIdleChatsTests
     public async Task One_that_closing_costs_something_is_left_open_until_the_user_says_so()
     {
         var at = _yard.Chats.FindIndex(c => c.Title == "Package update");
-        _yard.Chats[at] = _yard.Chats[at] with { RunsHere = true, HasTab = false, ClosingCosts = "only a terminal can open it again" };
+        _yard.Chats[at] = _yard.Chats[at] with { RunsHere = true, HasTab = false, ClosingCosts = "the message written in it that was not sent is gone" };
 
         var said = await Tools().CloseIdleChats("Diffusion Full", cancellationToken: Ct);
 
         _actions.ClosedAll.Select(c => c.Title).ShouldBe(["Installer icons", "Engine uninstall", "NuGet check"]);
-        said.ShouldContain("Left open: Build fix (still working), LoRA download (waiting for the user), Package update (closed, only a terminal can open it again).");
+        said.ShouldContain("Left open: Build fix (still working), LoRA download (waiting for the user), Package update (closed, the message written in it that was not sent is gone).");
 
-        (await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct)).ShouldContain("Package update (closed, only a terminal can open it again)",
+        (await Tools().CloseIdleChats("Diffusion Full", anyway: true, Ct)).ShouldContain("Package update (closed, the message written in it that was not sent is gone)",
             customMessage: "the yes may have been for another one");
         _actions.ClosedAll.Select(c => c.Title).ShouldContain("Package update");
         _actions.ClosedAll.Select(c => c.Title).ShouldNotContain("Build fix");

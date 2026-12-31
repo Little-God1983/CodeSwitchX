@@ -141,6 +141,7 @@ public sealed class TileTabsTests
         await VsCodeWrites(Tab("a"));
 
         Rows.ShouldBeEmpty();
+        App.ListedOnYard.ShouldBeEmpty("it is an earlier chat now (#548)");
 
         await Pass(TimeSpan.FromMinutes(4));
         _yard.Tick(Now);
@@ -419,6 +420,22 @@ public sealed class TileTabsTests
 
         Says(Chat("a", SessionState.Working, title: null));
         App.Chats[0].Title.ShouldBe("Voice setup");
+    }
+
+    /// <summary>#548: it is no earlier chat, though "hide idle chats" took its row away.</summary>
+    [Fact]
+    public async Task A_chat_with_a_tab_is_on_the_Yard_also_when_its_row_is_hidden()
+    {
+        _yard.HideIdleAfter = TimeSpan.FromHours(1);
+        await _yard.InitializeAsync(CancellationToken.None);
+        await VsCodeWrites(Tab("a"));
+        Says(Chat("a", SessionState.Idle));
+        await Pass(TimeSpan.FromHours(2));
+        _yard.Tick(Now);
+        Rows.ShouldBeEmpty();
+
+        App.ListedOnYard.ShouldBe(["a"]);
+        _yard.Tiles.ShouldAllBe(t => t.ListedOnYard.Contains("a"), "whichever tile asks");
     }
 
     [Fact]
