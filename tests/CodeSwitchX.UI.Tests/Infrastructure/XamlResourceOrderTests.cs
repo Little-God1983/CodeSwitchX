@@ -61,7 +61,7 @@ public sealed partial class XamlResourceOrderTests
     private static int Line(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
 
     /// <summary>The UI project's sources, found from where the tests run (tests/…/bin/…).</summary>
-    private static string SourceOfUi()
+    internal static string SourceOfUi()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {

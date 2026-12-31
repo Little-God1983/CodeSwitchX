@@ -259,11 +259,6 @@
       </Style.Triggers>
     </Style>
 
-    <Style x:Key="Field" TargetType="TextBox">
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="Padding" Value="8,6" />
-    </Style>
-
     <!-- The sidebar's pages, under their group's heading. -->
     <CollectionViewSource x:Key="PageGroups" Source="{Binding Pages}">
       <CollectionViewSource.GroupDescriptions>
@@ -722,7 +717,7 @@
                            Text="With the free app ntfy: in the app, subscribe to a topic with a name nobody can guess, and write its address here. Whoever knows the address can read along. Your phone hears once of each thing: after an hour and forty minutes, or, while the PC is locked, ten minutes after it came up. Empty, nothing is sent." />
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="Send a test" Command="{Binding TestPhoneCommand}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                  <TextBox Style="{StaticResource Field}" Text="{Binding RavenPhoneAddress, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Address of your ntfy topic" />
+                  <TextBox FontSize="14" Text="{Binding RavenPhoneAddress, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Address of your ntfy topic" />
                 </DockPanel>
                 <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="{Binding PhoneNote}" AutomationProperties.LiveSetting="Polite"
                            Visibility="{Binding PhoneNote, Converter={StaticResource NullToCollapsed}}" />
