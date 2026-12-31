@@ -92,6 +92,28 @@ public sealed class DoneWorkTests : IDisposable
         made[^1].ShouldBe([("acme/atlas", 12)]);
     }
 
+    /// <summary>git and gh that are stopped give no answer, and do not throw: that is no "no", and the user talks into nearly every look.</summary>
+    [Fact]
+    public async Task A_look_that_was_cut_off_says_nothing_about_the_chat()
+    {
+        var path = Transcript("feature/lamp");
+        using var talks = new CancellationTokenSource();
+        var cutOff = true;
+        var work = new DoneWork(_ => path, (_, _) => Task.FromResult<IReadOnlyList<RepositoryHere>>([new(@"C:\Atlas", new GitHubRepo("acme", "atlas"), "amy", "main")]), (_, _, _, _) =>
+        {
+            if (cutOff)
+            {
+                talks.Cancel();
+            }
+
+            return Task.FromResult(!cutOff);
+        }, _time);
+        await Should.ThrowAsync<OperationCanceledException>(() => work.IsDoneAsync(Lamp(), talks.Token));
+
+        cutOff = false;
+        (await work.IsDoneAsync(Lamp(), Ct)).ShouldBeTrue("nothing was found out before");
+    }
+
     [Fact]
     public async Task Without_a_conversation_a_branch_or_a_repository_it_is_not()
     {

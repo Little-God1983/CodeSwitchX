@@ -17,7 +17,9 @@ public sealed record RepositoryHere(string Path, GitHubRepo Repo, string Account
 /// </summary>
 /// <param name="repoOf">The repository of a folder; null for none, or when it cannot be told.</param>
 /// <param name="exists">Whether a folder is there: a worktree is taken away once its work is merged.</param>
-public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<string, CancellationToken, Task<GitHubRepo?>> repoOf, Func<string, bool> exists)
+/// <param name="allHere">The folders of all repositories known on this PC, those of other projects too.</param>
+public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<string, CancellationToken, Task<GitHubRepo?>> repoOf, Func<string, bool> exists,
+    Func<CancellationToken, Task<IReadOnlyList<string>>> allHere)
 {
     /// <summary>What Claude Code writes for a folder that is on no branch.</summary>
     private const string NoBranch = "HEAD";
@@ -98,16 +100,22 @@ public sealed class MergedBranches(GitHubReader github, GitInspector git, Func<s
     private static bool IsName(string branch) => branch != NoBranch && !branch.StartsWith('-') && branch.AsSpan().IndexOfAny("\" \\\t\r\n$`") < 0;
 
     /// <summary>
-    /// Neither git here nor GitHub knows the branch, which a command alone named: it was made in a repository of its own for a try, or in words that only look like a command. Nothing is left
-    /// behind on it.
+    /// GitHub has no pull request of the branch, which a command alone named, and no repository known here has it, that of another project neither: it was made in a repository of its own for a
+    /// try, or in words that only look like a command. Nothing is left behind on it.
     /// </summary>
     private async Task<bool> IsNowhereAsync(string branch, List<RepositoryHere> of, Func<RepositoryHere, string, Task<BranchMerge?>> mergeOf, CancellationToken ct)
     {
         foreach (var repository in of)
         {
-            if (await mergeOf(repository, branch).ConfigureAwait(false) is not { Known: false }
-                || await git.RunAsync(repository.Path, $"for-each-ref --format=%(objectname) \"refs/heads/{branch}\" \"refs/remotes/origin/{branch}\"", ct).ConfigureAwait(false) is not { } refs
-                || refs.Trim().Length > 0)
+            if (await mergeOf(repository, branch).ConfigureAwait(false) is not { Known: false })
+            {
+                return false;
+            }
+        }
+
+        foreach (var folder in of.Select(r => r.Path).Union(await allHere(ct).ConfigureAwait(false), StringComparer.OrdinalIgnoreCase))
+        {
+            if (await git.RunAsync(folder, $"for-each-ref --format=%(objectname) \"refs/heads/{branch}\" \"refs/remotes/origin/{branch}\"", ct).ConfigureAwait(false) is not { } refs || refs.Trim().Length > 0)
             {
                 return false;
             }

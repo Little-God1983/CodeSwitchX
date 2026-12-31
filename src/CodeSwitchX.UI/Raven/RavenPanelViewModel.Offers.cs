@@ -34,6 +34,9 @@ public sealed partial class RavenPanelViewModel
 
     private DateTimeOffset? _offeredAt;
 
+    /// <summary>The chat GitHub took too long for to be offered: the others have their turn before it.</summary>
+    private string? _tookTooLong;
+
     /// <summary>Raven offers to close what is done ("Offer to close what is done" in Settings).</summary>
     public bool OffersToClose
     {
@@ -80,7 +83,7 @@ public sealed partial class RavenPanelViewModel
                 return;
             }
 
-            foreach (var (chat, at) in chats.Where(MayBeOffered).Select(c => (c, ledger.Of(c.Id)?.At ?? default)).OrderBy(c => c.Item2).ToList())
+            foreach (var (chat, at) in chats.Where(MayBeOffered).Select(c => (c, ledger.Of(c.Id)?.At ?? default)).OrderBy(c => c.c.Id == _tookTooLong).ThenBy(c => c.Item2).ToList())
             {
                 if (answered.IsCompleted && _time.GetUtcNow() - await answered > OfferHolds)
                 {
@@ -93,6 +96,7 @@ public sealed partial class RavenPanelViewModel
                 }
 
                 var answeredAt = await answered.WaitAsync(ends.Token); // however long it is, the offer comes after it
+                _tookTooLong = _time.GetUtcNow() - answeredAt > OfferHolds ? chat.Id : null;
                 if (!ends.IsCancellationRequested && !_isAway && !IsMuted && OffersToClose)
                 {
                     _offerToClose = (chat.Id, at, answeredAt);

@@ -82,9 +82,10 @@ public sealed class MergedBranchesTests : IDisposable
     private RepositoryHere Here(string? defaultBranch = "main") => new(_folder, Atlas, "amy", defaultBranch);
 
     private readonly List<(string, int)> _made = [];
+    private readonly List<string> _elsewhere = [];
 
     private Task<bool> AskAsync(IReadOnlyList<RepositoryHere>? repositories = null, params (string? Folder, string Branch)[] branches) =>
-        new MergedBranches(new GitHubReader(_gh), _git, (_, _) => Task.FromResult(_repoOfFolder), Directory.Exists)
+        new MergedBranches(new GitHubReader(_gh), _git, (_, _) => Task.FromResult(_repoOfFolder), Directory.Exists, _ => Task.FromResult<IReadOnlyList<string>>(_elsewhere))
             .AreAllMergedAsync(branches.Length > 0 ? branches : [(_folder, "main"), (_folder, "feature/lamp")], _made, repositories ?? [Here()], Ct);
 
     [Fact]
@@ -268,6 +269,29 @@ public sealed class MergedBranchesTests : IDisposable
         await GitAsync("update-ref -d refs/remotes/origin/fix-a");
         await GitAsync("branch fix-a");
         (await AskAsync(null, (_folder, "feature/lamp"), (null, "fix-a"))).ShouldBeFalse("it is here");
+    }
+
+    /// <summary>A chat of this project that made a branch in the repository of another one: its work there is not merged by what is merged here.</summary>
+    [Fact]
+    public async Task A_branch_only_a_command_named_counts_too_if_another_repository_on_this_PC_has_it()
+    {
+        var head = await LampAsync();
+        _gh.Of["acme/atlas feature/lamp"] = PullRequest("MERGED", head);
+        var boats = Directory.CreateDirectory(Path.Combine(_folder, ".git", "boats")).FullName;
+        await GitAsync($"init -b main \"{boats}\"");
+        await GitAsync($"-C \"{boats}\" commit --allow-empty -m first");
+        _elsewhere.Add(boats);
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "feature/sail"))).ShouldBeTrue("no repository has it");
+
+        await GitAsync($"-C \"{boats}\" update-ref refs/remotes/origin/feature/sail HEAD");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "feature/sail"))).ShouldBeFalse("it was pushed there");
+        await GitAsync($"-C \"{boats}\" update-ref -d refs/remotes/origin/feature/sail");
+        await GitAsync($"-C \"{boats}\" branch feature/sail");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "feature/sail"))).ShouldBeFalse("it was made there");
+        (await AskAsync(null, (_folder, "feature/lamp"))).ShouldBeTrue();
+
+        _elsewhere[0] = Path.Combine(_folder, "gone");
+        (await AskAsync(null, (_folder, "feature/lamp"), (null, "feature/sail"))).ShouldBeFalse("what is there nobody can tell");
     }
 
     /// <summary>A project may be a folder that only holds repositories: Claude Code writes "HEAD" there.</summary>
